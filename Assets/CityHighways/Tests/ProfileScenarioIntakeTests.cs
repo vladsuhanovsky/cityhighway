@@ -127,6 +127,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Vest, "FittedTrials/F01-B3-v2_VestTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.Glasses, "FittedTrials/M03-3_GlassesTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Glasses, "FittedTrials/F01-B3-v2_GlassesTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Wardrobe, "FittedTrials/M03-3_WardrobeTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Wardrobe, "FittedTrials/F01-B3-v2_WardrobeTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -359,6 +361,53 @@ namespace CityHighways.Tests
             Assert.IsFalse(surface.CrossesAny(CrossingProbe(2,-.3f)));
             Assert.IsFalse(new ProfileSurfaceCrossingAudit.Surface(new ProfileSurfaceCrossingAudit.Triangle[0])
                 .CrossesAny(CrossingProbe(0,-.3f)));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HelmetAndVestSuppressWithoutUnequipping(bool female)
+        {
+            var requested = ProfileScenarioIntake.DefaultTrialWear |
+                ProfileScenarioIntake.TrialWear.Hardhat | ProfileScenarioIntake.TrialWear.Vest;
+            var visible = ProfileScenarioIntake.VisibleTrialWear(requested, female);
+            Assert.AreEqual(0, (int)(visible & ProfileScenarioIntake.TrialWear.Hair));
+            Assert.AreEqual(0, (int)(visible & ProfileScenarioIntake.TrialWear.Jacket));
+            Assert.AreEqual(ProfileScenarioIntake.DefaultTrialWear,
+                ProfileScenarioIntake.VisibleTrialWear(requested &
+                    ~(ProfileScenarioIntake.TrialWear.Hardhat | ProfileScenarioIntake.TrialWear.Vest), female));
+        }
+
+        [Test]
+        public void TrialWearNormalizesUnsupportedGenderItemsAndUnknownBits()
+        {
+            var raw = ProfileScenarioIntake.TrialWear.All | (ProfileScenarioIntake.TrialWear)2048;
+            Assert.AreEqual(ProfileScenarioIntake.TrialWear.All, ProfileScenarioIntake.NormalizeTrialWear(raw, false));
+            Assert.AreEqual(ProfileScenarioIntake.TrialWear.All &
+                ~(ProfileScenarioIntake.TrialWear.Beard | ProfileScenarioIntake.TrialWear.Moustache),
+                ProfileScenarioIntake.NormalizeTrialWear(raw, true));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CombinedWardrobeRequiresEveryExpectedGroup(bool female)
+        {
+            var groups = new[] {"Body / other", "Hair", "Hardhat / RW04", "Glasses / RW07",
+                "Jacket / RW02", "Trousers / RW03", "Boots / RW05", "Gloves / RW06", "Vest / RW01"}.ToList();
+            if (!female) groups.AddRange(new[] {"Beard", "Moustache"});
+            Assert.IsTrue(ProfileScenarioIntake.TrialWearIsComplete(groups, female));
+            foreach (var group in groups.ToArray())
+                Assert.IsFalse(ProfileScenarioIntake.TrialWearIsComplete(groups.Where(g => g != group), female), group);
+        }
+
+        [TestCase("MH02_FitTrial", "Hair")]
+        [TestCase("FH01_FitTrial", "Hair")]
+        [TestCase("B01_FitTrial", "Beard")]
+        [TestCase("ST01_FitTrial", "Moustache")]
+        [TestCase("RW04_FitTrial", "Hardhat / RW04")]
+        public void CombinedWardrobeRecognizesExactHeadModuleNames(string node, string group)
+        {
+            Assert.AreEqual(group, ProfileScenarioIntake.WorkwearGroup(node));
+            Assert.AreNotEqual(ProfileScenarioIntake.TrialWear.None, ProfileScenarioIntake.TrialWearForGroup(group));
         }
 
         [Test]
