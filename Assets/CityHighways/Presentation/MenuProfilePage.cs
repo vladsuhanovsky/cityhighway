@@ -288,6 +288,32 @@ namespace CityHighways.Presentation
             _animateSlot = null;
             _avatarStage.Show(ProfileAppearance.FromOutfit(previewLook), CharacterLayers.ShowDebug);
             left.Add(_avatarStage);
+            var viewControls = Ui.Row();
+            viewControls.style.flexWrap = Wrap.Wrap;
+            viewControls.style.justifyContent = Justify.Center;
+            var viewButtons = new List<Button>();
+            void ViewButton(string label, string key, Action action)
+            {
+                var button = Btn(label, action, ButtonKind.Secondary, 13f);
+                button.tooltip = LocalizationService.Get("profile.wardrobe.view." + key);
+                button.style.marginRight = 4f; button.style.marginBottom = 4f;
+                viewButtons.Add(button); viewControls.Add(button);
+            }
+            ViewButton("↶", "left", () => _avatarStage.RotateView(-15f));
+            ViewButton("↷", "right", () => _avatarStage.RotateView(15f));
+            ViewButton("−", "out", () => _avatarStage.ZoomView(-.1f));
+            ViewButton("+", "in", () => _avatarStage.ZoomView(.1f));
+            ViewButton("⌂", "reset", _avatarStage.ResetView);
+            var fallbackNote = Ui.Text(LocalizationService.Get("profile.wardrobe.view.2d"), 11f, Theme.TextDim);
+            left.Add(viewControls); left.Add(fallbackNote);
+            void UpdateViewControls()
+            {
+                bool threeD = _avatarStage.IsShowing3D;
+                foreach (var button in viewButtons) Ui.SetEnabled(button, threeD);
+                Ui.Show(fallbackNote, !threeD);
+            }
+            UpdateViewControls();
+            viewControls.schedule.Execute(UpdateViewControls).Every(250);
 
             if (_tryOn != null)
             {
@@ -347,7 +373,7 @@ namespace CityHighways.Presentation
             right.Add(GenderSwitch(profile, gender));
             var availableSlots = CharacterCatalog.AvailableSlots(gender).ToArray();
             if (!availableSlots.Contains(_slot)) _slot = "body";
-            foreach (var group in availableSlots.GroupBy(ProfileWardrobePolicy.Group))
+            foreach (var group in availableSlots.GroupBy(ProfileWardrobePolicy.Group).OrderBy(g => Array.IndexOf(new[] { "appearance", "head", "clothing", "accessories" }, g.Key)))
             {
                 right.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.group." + group.Key), 12f, Theme.TextDim, true));
                 var slots = Ui.Row();
