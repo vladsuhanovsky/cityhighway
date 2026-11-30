@@ -58,6 +58,19 @@ namespace CityHighways.Tests
             }
         }
 
+        [TestCase("m", 13)]
+        [TestCase("f", 7)]
+        [TestCase("unknown", 0)]
+        public void BatchFittingSelectsOnlyCompatibleHeadItems(string gender, int count)
+        {
+            var entries = ProfileScenarioIntake.CompatibleRigidEntries(gender).ToArray();
+            Assert.AreEqual(count, entries.Length);
+            Assert.AreEqual(count, entries.Select(e => e.Id).Distinct().Count());
+            Assert.IsTrue(entries.All(e => e.Fits(gender) &&
+                ProfileScenarioIntake.TryRigidBone(e.Kind, out _)));
+            Assert.IsFalse(entries.Any(e => e.Id == "RW01" || e.Id == "RW05" || e.Id == "RW06"));
+        }
+
         [Test]
         public void InvalidAnimatorAndNonHumanoidClipAreRejected()
         {
