@@ -20,7 +20,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     ProfileScenarioIntake.TrialWear wardrobeWear;
     int wardrobeTint;
     bool wardrobeReady;
-    const int WardrobeSet = 14;
+    const int WardrobeSet = 14, WardrobeLiteSet = 15;
+    bool IsWardrobeSet => assetSet == WardrobeSet || assetSet == WardrobeLiteSet;
+    string budgetReport = "";
     Renderer[] feetCoverage = Array.Empty<Renderer>(), leftBoot = Array.Empty<Renderer>(), rightBoot = Array.Empty<Renderer>();
     string[] moduleNames = Array.Empty<string>();
     Renderer[][] moduleRenderers = Array.Empty<Renderer[]>();
@@ -106,7 +108,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -220,8 +222,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     EditorGUIUtility.systemCopyBuffer = motionAuditCsv;
             }
         }
-        if (assetSet == WardrobeSet && wardrobeReady) DrawWardrobeControls();
-        if ((assetSet == 1 || assetSet == 2 || (assetSet >= 8 && assetSet != WardrobeSet)) && moduleNames.Length != 0)
+        if (IsWardrobeSet && wardrobeReady) DrawWardrobeControls();
+        if ((assetSet == 1 || assetSet == 2 || (assetSet >= 8 && !IsWardrobeSet)) && moduleNames.Length != 0)
         {
             selectedModule = EditorGUILayout.Popup("Modules", selectedModule, moduleNames);
             using (new EditorGUILayout.HorizontalScope())
@@ -238,7 +240,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         foreach (var r in group) r.enabled = true;
             }
         }
-        if ((assetSet == 10 || assetSet == WardrobeSet) && feetCoverage.Length != 0)
+        if ((assetSet == 10 || IsWardrobeSet) && feetCoverage.Length != 0)
         {
             maskFeet = EditorGUILayout.Toggle("Mask feet under both boots", maskFeet);
             ApplyFeetCoverage();
@@ -257,6 +259,16 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 EditorGUILayout.HelpBox(crossingSummary, MessageType.Info);
                 if (!string.IsNullOrEmpty(crossingCsv) && GUILayout.Button("Copy crossing audit CSV"))
                     EditorGUIUtility.systemCopyBuffer = crossingCsv;
+            }
+        }
+        if (IsWardrobeSet && wardrobeReady)
+        {
+            EditorGUILayout.LabelField("Geometry and texture budget", EditorStyles.boldLabel);
+            if (GUILayout.Button("Measure current outfit")) MeasureBudget();
+            if (!string.IsNullOrEmpty(budgetReport))
+            {
+                EditorGUILayout.HelpBox(budgetReport, MessageType.Info);
+                if (GUILayout.Button("Copy budget report")) EditorGUIUtility.systemCopyBuffer = budgetReport;
             }
         }
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
@@ -358,7 +370,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     }
                     return assetSet >= 8 ? "Body / other" : "Other / unmatched";
                 }
-                if (assetSet == 10 || assetSet == WardrobeSet)
+                if (assetSet == 10 || IsWardrobeSet)
                 {
                     var feet = renderers.Where(r => HasAncestorNamed(r, ProfileScenarioIntake.FeetCoverageNode)).ToArray();
                     var left = renderers.Where(r => HasAncestorNamed(r, ProfileScenarioIntake.LeftBootNode)).ToArray();
@@ -376,7 +388,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 moduleRenderers = groups.Select(g => g.ToArray()).ToArray();
                 selectedModule = 0;
             }
-            if (assetSet == WardrobeSet)
+            if (IsWardrobeSet)
             {
                 if (!ProfileScenarioIntake.TrialWearIsComplete(moduleNames, female) || feetCoverage.Length == 0 ||
                     !renderers.Any(r => HasAncestorNamed(r, "RW06_Left_GloveTrial")) ||
@@ -393,7 +405,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet == WardrobeSet ? "Combined wardrobe prototype. Helmet suppresses hair; vest suppresses jacket. Glove/vest/jacket fit and animated clipping require review." :
+            status = IsWardrobeSet ? "Combined wardrobe prototype. Helmet suppresses hair; vest suppresses jacket. Glove/vest/jacket fit and animated clipping require review." :
                 assetSet == 10 ? (feetCoverage.Length > 0 ?
                 "Experimental paired boots. Feet coverage is reversible; inspect ankle seams and animated fit." :
                 "Boot coverage nodes missing: all body geometry is retained. Check imported node names.") :
@@ -428,6 +440,53 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         return "Body / other";
     }
 
+    void MeasureBudget()
+    {
+        try
+        {
+            var all = instance.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .Where(r => r.sharedMesh != null).ToArray();
+            var visible = all.Where(r => r.enabled && r.gameObject.activeInHierarchy).ToArray();
+            long Triangles(IEnumerable<SkinnedMeshRenderer> source)
+            {
+                long total = 0;
+                foreach (var renderer in source)
+                    for (int i = 0; i < renderer.sharedMesh.subMeshCount; i++)
+                        if (renderer.sharedMesh.GetTopology(i) == MeshTopology.Triangles)
+                            total += renderer.sharedMesh.GetIndexCount(i) / 3;
+                return total;
+            }
+            HashSet<Texture2D> Textures(IEnumerable<SkinnedMeshRenderer> source)
+            {
+                var textures = new HashSet<Texture2D>();
+                foreach (var material in source.SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct())
+                    foreach (var property in material.GetTexturePropertyNames())
+                        if (material.GetTexture(property) is Texture2D texture) textures.Add(texture);
+                return textures;
+            }
+            long Estimate(IEnumerable<Texture2D> textures) => textures.Sum(t =>
+                ProfileScenarioIntake.EstimateRgba32Bytes(t.width, t.height));
+            string MiB(long bytes) => (bytes / 1048576d).ToString("F1", CultureInfo.InvariantCulture);
+            long triangles = Triangles(visible);
+            var activeTextures = Textures(visible);
+            var allTextures = Textures(all);
+            budgetReport = "Last measurement: " + (female ? "F01-B3-v2" : "M03-3") +
+                (assetSet == WardrobeLiteSet ? " / Lite" : " / 2K") +
+                "\nVisible / all triangles: " + triangles + " / " + Triangles(all) +
+                "\nVisible / all skinned renderers: " + visible.Length + " / " + all.Length +
+                "\nVisible material slots (not draw calls): " + visible.Sum(r => r.sharedMaterials.Length) +
+                "\nUnique referenced Texture2D (visible / all): " + activeTextures.Count + " / " + allTextures.Count +
+                "\nRGBA32 base level estimate (visible / all): " + MiB(Estimate(activeTextures)) + " / " +
+                MiB(Estimate(allTextures)) + " MiB" +
+                "\nProvisional reduction needed (profile / city near / city far): " +
+                ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.ProfileTriangleTarget) + "% / " +
+                ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.CityNearTriangleTarget) + "% / " +
+                ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.CityFarTriangleTarget) + "%" +
+                "\nCounts/estimates only. Not measured memory, FPS or draw calls. Lite changes texture resolution, not geometry.";
+        }
+        catch (Exception ex) { budgetReport = "Budget measurement failed: " + ex.Message; }
+    }
+
     void DrawWardrobeControls()
     {
         EditorGUILayout.LabelField("Modular wardrobe (local prototype)", EditorStyles.boldLabel);
@@ -459,6 +518,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             EditorPrefs.SetInt(WardrobePreferenceKey + ".wear", (int)wardrobeWear);
             EditorPrefs.SetInt(WardrobePreferenceKey + ".tint", wardrobeTint);
             ApplyWardrobe();
+            budgetReport = "";
             motionAuditSummary = ""; motionAuditCsv = ""; crossingSummary = ""; crossingCsv = "";
             Repaint();
         }
@@ -1022,5 +1082,6 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         motionAuditCsv = ""; motionAuditSummary = "";
         crossingCsv = ""; crossingSummary = "";
         wardrobeReady = false;
+        budgetReport = "";
     }
 }
