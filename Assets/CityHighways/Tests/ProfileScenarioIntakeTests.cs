@@ -129,6 +129,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Glasses, "FittedTrials/F01-B3-v2_GlassesTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.Wardrobe, "FittedTrials/M03-3_WardrobeTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Wardrobe, "FittedTrials/F01-B3-v2_WardrobeTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeLite, "FittedTrials/M03-3_WardrobeLiteTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeLite, "FittedTrials/F01-B3-v2_WardrobeLiteTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -408,6 +410,33 @@ namespace CityHighways.Tests
         {
             Assert.AreEqual(group, ProfileScenarioIntake.WorkwearGroup(node));
             Assert.AreNotEqual(ProfileScenarioIntake.TrialWear.None, ProfileScenarioIntake.TrialWearForGroup(group));
+        }
+
+        [TestCase(2048, 2048, 16777216L)]
+        [TestCase(1024, 1024, 4194304L)]
+        [TestCase(512, 256, 524288L)]
+        public void TextureBudgetUsesRgba32BaseLevel(int width, int height, long bytes)
+        {
+            Assert.AreEqual(bytes, ProfileScenarioIntake.EstimateRgba32Bytes(width, height));
+        }
+
+        [TestCase(0, 65000, 0)]
+        [TestCase(65000, 65000, 0)]
+        [TestCase(53244, 20000, 63)]
+        [TestCase(62797, 20000, 69)]
+        [TestCase(53244, 5000, 91)]
+        [TestCase(62797, 5000, 93)]
+        public void GeometryBudgetRoundsRequiredReductionUp(long triangles, int target, int expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.RequiredReductionPercent(triangles, target));
+        }
+
+        [Test]
+        public void BudgetRejectsInvalidInputs()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.EstimateRgba32Bytes(0, 1024));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.RequiredReductionPercent(-1, 20000));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.RequiredReductionPercent(100, 0));
         }
 
         [Test]
