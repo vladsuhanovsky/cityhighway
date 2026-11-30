@@ -95,6 +95,45 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void LocalMotionRejectsMissingAndGenericClipsWithoutAddingAnimator()
+        {
+            var model = new GameObject("Local motion rejection");
+            var idle = new AnimationClip();
+            var walk = new AnimationClip();
+            try
+            {
+                idle.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0,0,1,1));
+                walk.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0,0,1,2));
+                Assert.IsFalse(ProfileScenarioMotionPreferences.IsUsable(null));
+                Assert.IsFalse(ProfileScenarioMotionPreferences.IsUsable(idle));
+                Assert.IsFalse(ProfileScenarioMotionPreview.TryCreate(model, idle, walk, out var player, out var error));
+                Assert.IsNull(player);
+                Assert.IsNotEmpty(error);
+                Assert.IsNull(model.GetComponent<Animator>());
+                Assert.IsFalse(ProfileScenarioMotionPreview.TryCreate(model, null, null, out player, out error));
+                Assert.IsNull(player);
+                Assert.IsNull(model.GetComponent<Animator>());
+            }
+            finally { Object.DestroyImmediate(model); Object.DestroyImmediate(idle); Object.DestroyImmediate(walk); }
+        }
+
+        [Test]
+        public void SharedAvatarBuilderRejectsMissingSkinnedModelWithoutCreatingAvatar()
+        {
+            var model = new GameObject("Missing skeleton");
+            try
+            {
+                var before = model.transform.localRotation;
+                Assert.IsFalse(ProfileScenarioAvatarBuilder.TryBuildAvatar(model, out var avatar, out var report, true));
+                Assert.IsNull(avatar);
+                Assert.IsNotEmpty(report);
+                Assert.AreEqual(before, model.transform.localRotation);
+                Assert.IsNull(model.GetComponent<Animator>());
+            }
+            finally { Object.DestroyImmediate(model); }
+        }
+
+        [Test]
         public void UnknownTintFallsBackToOriginal()
         {
             Assert.AreEqual(Color.white, ProfileScenarioWardrobePreview.HairTint(-1));
