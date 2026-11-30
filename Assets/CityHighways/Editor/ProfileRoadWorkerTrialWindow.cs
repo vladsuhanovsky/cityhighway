@@ -25,6 +25,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     int selectedClip;
     string status = "";
     string motionAuditCsv = "", motionAuditSummary = "";
+    string crossingCsv = "", crossingSummary = "";
     ProfileRoadWorkerTrial.Inspection inspection;
     AnimationClip[] clips = Array.Empty<AnimationClip>(), embeddedClips = Array.Empty<AnimationClip>();
     AnimationClip externalIdle, externalWalk, externalRun;
@@ -228,6 +229,22 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         {
             maskFeet = EditorGUILayout.Toggle("Mask feet under both boots", maskFeet);
             ApplyFeetCoverage();
+        }
+        if (assetSet >= 8)
+        {
+            EditorGUILayout.LabelField("Clothing surface crossings", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Visible skinned clothing versus visible body. Checks rest pose and 9 animated poses if a Humanoid clip is selected. Does not detect full containment or coplanar contact.", MessageType.Info);
+            using (new EditorGUI.DisabledScope(selectedClip != 0 &&
+                (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
+            {
+                if (GUILayout.Button("Audit clothing crossings")) AuditClothingCrossings();
+            }
+            if (!string.IsNullOrEmpty(crossingSummary))
+            {
+                EditorGUILayout.HelpBox(crossingSummary, MessageType.Info);
+                if (!string.IsNullOrEmpty(crossingCsv) && GUILayout.Button("Copy crossing audit CSV"))
+                    EditorGUIUtility.systemCopyBuffer = crossingCsv;
+            }
         }
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
@@ -693,6 +710,131 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         }
     }
 
+    sealed class CrossingMesh
+    {
+        public SkinnedMeshRenderer Renderer;
+        public Mesh Baked;
+        public int[] Indices;
+        public string Name;
+        public string Group;
+    }
+
+    CrossingMesh PrepareCrossingMesh(SkinnedMeshRenderer renderer, string group, List<Mesh> owned)
+    {
+        var source = renderer.sharedMesh;
+        if (source == null) throw new InvalidOperationException("Missing shared mesh: " + renderer.name);
+        var indices = new List<int>();
+        for (int sub = 0; sub < source.subMeshCount; sub++)
+            if (source.GetTopology(sub) == MeshTopology.Triangles)
+                indices.AddRange(source.GetTriangles(sub));
+        if (indices.Count == 0) throw new InvalidOperationException("No triangle surfaces: " + renderer.name);
+        var baked = new Mesh();
+        owned.Add(baked);
+        return new CrossingMesh { Renderer = renderer, Baked = baked, Indices = indices.ToArray(),
+            Name = AnimationUtility.CalculateTransformPath(renderer.transform, instance.transform), Group = group };
+    }
+
+    static ProfileSurfaceCrossingAudit.Triangle[] BakeCrossingMesh(CrossingMesh mesh)
+    {
+        mesh.Renderer.BakeMesh(mesh.Baked);
+        var vertices = mesh.Baked.vertices;
+        if (vertices.Length != mesh.Renderer.sharedMesh.vertexCount)
+            throw new InvalidOperationException("Unexpected baked vertex count: " + mesh.Name);
+        var matrix = mesh.Renderer.localToWorldMatrix;
+        for (int i = 0; i < vertices.Length; i++) vertices[i] = matrix.MultiplyPoint3x4(vertices[i]);
+        var triangles = new ProfileSurfaceCrossingAudit.Triangle[mesh.Indices.Length / 3];
+        for (int i = 0; i < triangles.Length; i++)
+            triangles[i] = new ProfileSurfaceCrossingAudit.Triangle(vertices[mesh.Indices[3*i]],
+                vertices[mesh.Indices[3*i+1]], vertices[mesh.Indices[3*i+2]]);
+        return triangles;
+    }
+
+    void AuditClothingCrossings()
+    {
+        if (!loaded || assetSet < 8) return;
+        float oldPhase = phase;
+        int oldClip = selectedClip;
+        playing = false;
+        crossingCsv = ""; crossingSummary = "";
+        var owned = new List<Mesh>();
+        try
+        {
+            StopGraph(); ResetPose(); ApplyFeetCoverage();
+            int bodyIndex = Array.IndexOf(moduleNames, "Body / other");
+            if (bodyIndex < 0) throw new InvalidOperationException("Body renderer group not found.");
+            var body = moduleRenderers[bodyIndex].Concat(feetCoverage).OfType<SkinnedMeshRenderer>()
+                .Where(r => r.enabled && r.gameObject.activeInHierarchy).Distinct()
+                .Select(r => PrepareCrossingMesh(r, "Body / other", owned)).ToArray();
+            if (body.Length == 0) throw new InvalidOperationException("Show the body before running the audit.");
+            var garments = new List<CrossingMesh>();
+            for (int i = 0; i < moduleNames.Length; i++)
+            {
+                if (i == bodyIndex || moduleNames[i] == "Glasses / RW07") continue;
+                foreach (var r in moduleRenderers[i].OfType<SkinnedMeshRenderer>()
+                    .Where(r => r.enabled && r.gameObject.activeInHierarchy).Distinct())
+                    garments.Add(PrepareCrossingMesh(r, moduleNames[i], owned));
+            }
+            if (garments.Count == 0) throw new InvalidOperationException("Show at least one skinned clothing module.");
+            int sampleCount = oldClip == 0 ? 1 : 10;
+            string clipName = oldClip == 0 ? "Rest only" : clips[oldClip - 1].name;
+            var csv = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,feet_mask,group,renderer,body_valid,body_invalid,garment_valid,garment_invalid,crossing_triangles\n");
+            int flaggedPoses = 0, invalidPoses = 0, peak = 0;
+            string peakPose = "";
+            for (int i = 0; i < sampleCount; i++)
+            {
+                if (EditorUtility.DisplayCancelableProgressBar("Clothing crossing audit",
+                    "Sampling pose " + (i + 1) + "/" + sampleCount, (float)i / sampleCount))
+                { crossingSummary = "Audit canceled; no partial report retained."; return; }
+                StopGraph(); ResetPose();
+                selectedClip = i == 0 ? 0 : oldClip;
+                phase = i == 0 ? 0f : ProfileScenarioIntake.DiagnosticSamplePhase(i - 1, 9);
+                Sample();
+                var surface = new ProfileSurfaceCrossingAudit.Surface(body.SelectMany(BakeCrossingMesh));
+                if (surface.ValidCount == 0) throw new InvalidOperationException("No usable body triangles.");
+                bool invalid = surface.InvalidCount > 0;
+                int total = 0;
+                foreach (var garment in garments)
+                {
+                    var triangles = BakeCrossingMesh(garment);
+                    int valid = 0, invalidTriangles = 0, hits = 0;
+                    foreach (var triangle in triangles)
+                    {
+                        if (!triangle.Valid) { invalidTriangles++; continue; }
+                        valid++;
+                        if (surface.CrossesAny(triangle)) hits++;
+                    }
+                    total += hits;
+                    invalid |= invalidTriangles > 0 || valid == 0;
+                    csv.Append(Csv(female ? "F01-B3 v2" : "M03-3")).Append(',').Append(assetSet - 5)
+                        .Append(',').Append(Csv(clipName)).Append(',').Append(i == 0 ? "rest" : "animation")
+                        .Append(',').Append(i == 0 ? "" : Num(phase)).Append(',')
+                        .Append(applyFootIK ? "1" : "0").Append(',').Append(lockPreviewRoot ? "1" : "0")
+                        .Append(',').Append(feetCoverage.Length > 0 && feetCoverage.All(r => !r.enabled) ? "1" : "0")
+                        .Append(',').Append(Csv(garment.Group)).Append(',').Append(Csv(garment.Name)).Append(',')
+                        .Append(surface.ValidCount).Append(',').Append(surface.InvalidCount).Append(',')
+                        .Append(valid).Append(',').Append(invalidTriangles).Append(',').Append(hits).Append('\n');
+                }
+                if (total > 0) flaggedPoses++;
+                if (invalid) invalidPoses++;
+                if (total > peak) { peak = total; peakPose = i == 0 ? "rest" : Num(phase); }
+            }
+            crossingCsv = csv.ToString();
+            crossingSummary = "Last crossing audit: " + clipName + ". " + sampleCount + " poses; " +
+                garments.Count + " clothing renderers. Poses with crossings: " + flaggedPoses + "/" + sampleCount +
+                "; poses with invalid/degenerate triangles: " + invalidPoses + "/" + sampleCount +
+                "; peak crossing garment triangles: " + peak + (peak > 0 ? " at " + peakPose : "") +
+                ". Zero crossings is not a fit pass.";
+        }
+        catch (Exception ex) { crossingSummary = "Crossing audit failed: " + ex.Message; }
+        finally
+        {
+            EditorUtility.ClearProgressBar();
+            StopGraph(); ResetPose(); selectedClip = oldClip; phase = oldPhase;
+            foreach (var mesh in owned) DestroyImmediate(mesh);
+            Repaint();
+        }
+    }
+
     void ResetPreviewRoot()
     {
         if (instance == null) return;
@@ -764,5 +906,6 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         clips = Array.Empty<AnimationClip>(); embeddedClips = Array.Empty<AnimationClip>(); selectedClip = 0; phase = 0f;
         repeatMotion = true; applyFootIK = false; lockPreviewRoot = true;
         motionAuditCsv = ""; motionAuditSummary = "";
+        crossingCsv = ""; crossingSummary = "";
     }
 }
