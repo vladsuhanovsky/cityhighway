@@ -17,6 +17,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     bool female, fbx, playing, loaded;
     int assetSet, selectedModule, selectedHair;
     bool hairHelmet, maskFeet;
+    ProfileScenarioIntake.TrialWear wardrobeWear;
+    int wardrobeTint;
+    bool wardrobeReady;
+    const int WardrobeSet = 14;
     Renderer[] feetCoverage = Array.Empty<Renderer>(), leftBoot = Array.Empty<Renderer>(), rightBoot = Array.Empty<Renderer>();
     string[] moduleNames = Array.Empty<string>();
     Renderer[][] moduleRenderers = Array.Empty<Renderer[]>();
@@ -94,7 +98,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -208,7 +212,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     EditorGUIUtility.systemCopyBuffer = motionAuditCsv;
             }
         }
-        if ((assetSet == 1 || assetSet == 2 || assetSet >= 8) && moduleNames.Length != 0)
+        if (assetSet == WardrobeSet && wardrobeReady) DrawWardrobeControls();
+        if ((assetSet == 1 || assetSet == 2 || (assetSet >= 8 && assetSet != WardrobeSet)) && moduleNames.Length != 0)
         {
             selectedModule = EditorGUILayout.Popup("Modules", selectedModule, moduleNames);
             using (new EditorGUILayout.HorizontalScope())
@@ -225,7 +230,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         foreach (var r in group) r.enabled = true;
             }
         }
-        if (assetSet == 10 && feetCoverage.Length != 0)
+        if ((assetSet == 10 || assetSet == WardrobeSet) && feetCoverage.Length != 0)
         {
             maskFeet = EditorGUILayout.Toggle("Mask feet under both boots", maskFeet);
             ApplyFeetCoverage();
@@ -345,7 +350,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     }
                     return assetSet >= 8 ? "Body / other" : "Other / unmatched";
                 }
-                if (assetSet == 10)
+                if (assetSet == 10 || assetSet == WardrobeSet)
                 {
                     var feet = renderers.Where(r => HasAncestorNamed(r, ProfileScenarioIntake.FeetCoverageNode)).ToArray();
                     var left = renderers.Where(r => HasAncestorNamed(r, ProfileScenarioIntake.LeftBootNode)).ToArray();
@@ -363,9 +368,25 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 moduleRenderers = groups.Select(g => g.ToArray()).ToArray();
                 selectedModule = 0;
             }
+            if (assetSet == WardrobeSet)
+            {
+                if (!ProfileScenarioIntake.TrialWearIsComplete(moduleNames, female) || feetCoverage.Length == 0 ||
+                    !renderers.Any(r => HasAncestorNamed(r, "RW06_Left_GloveTrial")) ||
+                    !renderers.Any(r => HasAncestorNamed(r, "RW06_Right_GloveTrial")) ||
+                    !renderers.Where(r => r.enabled).All(r => HasAncestorNamed(r, "Mesh_0") ||
+                        HasAncestorNamed(r, ProfileScenarioIntake.FeetCoverageNode) ||
+                        ProfileScenarioIntake.TrialWearForGroup(GroupWardrobeRenderer(r)) != ProfileScenarioIntake.TrialWear.None))
+                    throw new InvalidOperationException("Combined wardrobe has missing or unrecognized module nodes. Reimport the supplied GLB.");
+                wardrobeReady = true;
+                wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear((ProfileScenarioIntake.TrialWear)
+                    EditorPrefs.GetInt(WardrobePreferenceKey + ".wear", (int)ProfileScenarioIntake.DefaultTrialWear), female);
+                wardrobeTint = Mathf.Clamp(EditorPrefs.GetInt(WardrobePreferenceKey + ".tint", 0), 0, HairTints.Length - 1);
+                ApplyWardrobe();
+            }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet == 10 ? (feetCoverage.Length > 0 ?
+            status = assetSet == WardrobeSet ? "Combined wardrobe prototype. Helmet suppresses hair; vest suppresses jacket. Glove/vest/jacket fit and animated clipping require review." :
+                assetSet == 10 ? (feetCoverage.Length > 0 ?
                 "Experimental paired boots. Feet coverage is reversible; inspect ankle seams and animated fit." :
                 "Boot coverage nodes missing: all body geometry is retained. Check imported node names.") :
                 assetSet == 11 ? "Diagnostic gloves only: finger intersections remain. No hand coverage mask is applied." :
@@ -382,6 +403,90 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         }
         catch (Exception ex) { Release(); status = "Import preview failed: " + ex.Message; }
         Repaint();
+    }
+
+    string WardrobePreferenceKey => "CityHighways.ScenarioV2.Wardrobe." + (female ? "f" : "m");
+    static readonly string[] HairTintLabels = { "Original", "Dark", "Warm brown", "Cool brown" };
+    static readonly Color[] HairTints = { Color.white, new Color(.35f,.35f,.35f), new Color(1f,.72f,.48f), new Color(.72f,.83f,1f) };
+
+    string GroupWardrobeRenderer(Renderer renderer)
+    {
+        for (var t = renderer.transform; t != null; t = t.parent)
+        {
+            string group = ProfileScenarioIntake.WorkwearGroup(t.name);
+            if (group != null) return group;
+            if (t == instance.transform) break;
+        }
+        return "Body / other";
+    }
+
+    void DrawWardrobeControls()
+    {
+        EditorGUILayout.LabelField("Modular wardrobe (local prototype)", EditorStyles.boldLabel);
+        var visible = ProfileScenarioIntake.VisibleTrialWear(wardrobeWear, female);
+        var next = wardrobeWear;
+        for (int i = 0; i < moduleNames.Length; i++)
+        {
+            var flag = ProfileScenarioIntake.TrialWearForGroup(moduleNames[i]);
+            if (flag == ProfileScenarioIntake.TrialWear.None) continue;
+            bool equipped = (wardrobeWear & flag) != 0;
+            string label = moduleNames[i] + (equipped && (visible & flag) == 0 ? " (covered)" : "");
+            if (flag == ProfileScenarioIntake.TrialWear.Gloves || flag == ProfileScenarioIntake.TrialWear.Vest)
+                label += " [diagnostic]";
+            bool enabled = EditorGUILayout.ToggleLeft(label, equipped);
+            if (enabled) next |= flag; else next &= ~flag;
+        }
+        int tint = EditorGUILayout.Popup("Hair / facial hair tint", wardrobeTint, HairTintLabels);
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button("Base appearance")) next = ProfileScenarioIntake.TrialWear.Hair;
+            if (GUILayout.Button("Road Worker preset"))
+                next = ProfileScenarioIntake.DefaultTrialWear | ProfileScenarioIntake.TrialWear.Hardhat |
+                    ProfileScenarioIntake.TrialWear.Glasses;
+        }
+        if (next != wardrobeWear || tint != wardrobeTint)
+        {
+            wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear(next, female);
+            wardrobeTint = tint;
+            EditorPrefs.SetInt(WardrobePreferenceKey + ".wear", (int)wardrobeWear);
+            EditorPrefs.SetInt(WardrobePreferenceKey + ".tint", wardrobeTint);
+            ApplyWardrobe();
+            motionAuditSummary = ""; motionAuditCsv = ""; crossingSummary = ""; crossingCsv = "";
+            Repaint();
+        }
+        EditorGUILayout.HelpBox("Selections are saved in EditorPrefs for each body, not the player profile. Colors multiply the existing hair texture; no material asset is modified.", MessageType.Info);
+    }
+
+    void ApplyWardrobe()
+    {
+        var visible = ProfileScenarioIntake.VisibleTrialWear(wardrobeWear, female);
+        for (int i = 0; i < moduleNames.Length; i++)
+        {
+            var flag = ProfileScenarioIntake.TrialWearForGroup(moduleNames[i]);
+            foreach (var renderer in moduleRenderers[i])
+            {
+                renderer.enabled = flag == ProfileScenarioIntake.TrialWear.None || (visible & flag) != 0;
+                if ((flag & (ProfileScenarioIntake.TrialWear.Hair | ProfileScenarioIntake.TrialWear.Beard |
+                    ProfileScenarioIntake.TrialWear.Moustache)) == 0) continue;
+                var materials = renderer.sharedMaterials;
+                for (int m = 0; m < materials.Length; m++)
+                {
+                    var material = materials[m];
+                    if (material == null) continue;
+                    string property = material.HasProperty("_BaseColor") ? "_BaseColor" :
+                        material.HasProperty("_Color") ? "_Color" : null;
+                    if (property == null) continue;
+                    var block = new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(block, m);
+                    var original = material.GetColor(property);
+                    var multiplier = HairTints[wardrobeTint];
+                    block.SetColor(property, new Color(original.r * multiplier.r, original.g * multiplier.g,
+                        original.b * multiplier.b, original.a));
+                    renderer.SetPropertyBlock(block, m);
+                }
+            }
+        }
+        ApplyFeetCoverage();
     }
 
     bool HasAncestorNamed(Renderer renderer, string name)
@@ -769,7 +874,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             var garments = new List<CrossingMesh>();
             for (int i = 0; i < moduleNames.Length; i++)
             {
-                if (i == bodyIndex || moduleNames[i] == "Glasses / RW07") continue;
+                if (i == bodyIndex || moduleNames[i] == "Glasses / RW07" || moduleNames[i] == "Hair" ||
+                    moduleNames[i] == "Beard" || moduleNames[i] == "Moustache" || moduleNames[i] == "Hardhat / RW04") continue;
                 foreach (var r in moduleRenderers[i].OfType<SkinnedMeshRenderer>()
                     .Where(r => r.enabled && r.gameObject.activeInHierarchy).Distinct())
                     garments.Add(PrepareCrossingMesh(r, moduleNames[i], owned));
@@ -907,5 +1013,6 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         repeatMotion = true; applyFootIK = false; lockPreviewRoot = true;
         motionAuditCsv = ""; motionAuditSummary = "";
         crossingCsv = ""; crossingSummary = "";
+        wardrobeReady = false;
     }
 }
