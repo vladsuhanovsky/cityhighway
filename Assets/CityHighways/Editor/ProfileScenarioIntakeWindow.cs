@@ -55,8 +55,8 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
             attachForCalibration = EditorGUILayout.Toggle("Add selected rigid item (inactive)", attachForCalibration);
         if (GUILayout.Button("Create local socket trial prefab"))
         {
-            var items = attachAllImported ? entries.Where(e => e.Fits(body.Gender) &&
-                ProfileScenarioIntake.TryRigidBone(e.Kind, out _) && AssetDatabase.LoadAssetAtPath<GameObject>(e.LocalPath) != null).ToArray() :
+            var items = attachAllImported ? ProfileScenarioIntake.CompatibleRigidEntries(body.Gender)
+                .Where(e => AssetDatabase.LoadAssetAtPath<GameObject>(e.LocalPath) != null).ToArray() :
                 attachForCalibration ? new[] { entry } : Array.Empty<ProfileScenarioIntake.Entry>();
             Build(body, items);
         }
