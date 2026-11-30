@@ -162,6 +162,16 @@ namespace CityHighways.Presentation
             playable.SetTime(Mathf.Repeat(phase,1f) * clip.length);
             graph.Evaluate(0f);
             root.localPosition = positions[0]; root.localRotation = rotations[0]; root.localScale = scales[0];
+            foreach (var node in nodes)
+            {
+                if (node == null || !ProfileScenarioIntake.IsFiniteDiagnostic(node.localPosition) ||
+                    !ProfileScenarioIntake.IsFiniteDiagnostic(node.localScale))
+                    throw new InvalidOperationException("Nonfinite sampled skeleton transform.");
+                var q = node.localRotation;
+                if (float.IsNaN(q.x) || float.IsInfinity(q.x) || float.IsNaN(q.y) || float.IsInfinity(q.y) ||
+                    float.IsNaN(q.z) || float.IsInfinity(q.z) || float.IsNaN(q.w) || float.IsInfinity(q.w))
+                    throw new InvalidOperationException("Nonfinite sampled skeleton rotation.");
+            }
         }
 
         public void Dispose()
