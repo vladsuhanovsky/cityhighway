@@ -26,6 +26,7 @@ namespace CityHighways.Presentation
         ProfileHumanoidPreviewPlayer humanoid;
 #if UNITY_EDITOR
         readonly Button trialButton, scenarioButton;
+        readonly Label scenarioNote;
         bool trialRequested, scenarioRequested;
         ProfileRoadWorkerPreviewPlayer trialPlayer;
         Transform trialFraming;
@@ -115,6 +116,16 @@ namespace CityHighways.Presentation
             scenarioButton.style.display = DisplayStyle.None;
             StylePreviewButton(scenarioButton);
             Add(scenarioButton);
+            scenarioNote = new Label { name = "profile-scenario-v2-note", pickingMode = PickingMode.Ignore };
+            scenarioNote.style.position = Position.Absolute;
+            scenarioNote.style.left = 4f; scenarioNote.style.right = 4f; scenarioNote.style.bottom = 4f;
+            scenarioNote.style.whiteSpace = WhiteSpace.Normal;
+            scenarioNote.style.unityTextAlign = TextAnchor.MiddleCenter;
+            scenarioNote.style.color = Color.white;
+            scenarioNote.style.backgroundColor = new Color(.08f,.13f,.19f,.96f);
+            scenarioNote.style.fontSize = 11f;
+            scenarioNote.style.display = DisplayStyle.None;
+            Add(scenarioNote);
 #endif
             UpdateMotionLabel();
             RegisterCallback<AttachToPanelEvent>(_ => { attached = true; Refresh(); });
@@ -370,6 +381,13 @@ namespace CityHighways.Presentation
                 surface.style.backgroundImage = new StyleBackground(Background.FromRenderTexture(texture));
                 surface.style.display = DisplayStyle.Flex;
                 fallback.style.opacity = 0f;
+#if UNITY_EDITOR
+                if (scenarioRequested)
+                {
+                    scenarioNote.text = LocalizationService.Language == "en" ? "Local V2 demo · not equipped" : "Локальное демо V2 · не экипировка";
+                    scenarioNote.style.display = DisplayStyle.Flex;
+                }
+#endif
                 motion = rig == null ? null : rig.GetComponent<ProfileAvatarMotion>();
                 if (motion != null && !motion.IsValid()) motion = null;
                 if (HasMotion)
@@ -580,6 +598,7 @@ namespace CityHighways.Presentation
             trialPlayer?.Dispose();
             trialPlayer = null;
             trialFraming = null;
+            scenarioNote.style.display = DisplayStyle.None;
 #endif
             motion = null;
             motionMode = ProfileAvatarMotionMode.Still;
