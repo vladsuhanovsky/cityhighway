@@ -61,6 +61,14 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         window.Load(ProfileScenarioIntake.GlbTrialPath(window.female, ProfileScenarioIntake.GlbTrial.Trousers));
     }
 
+    [MenuItem("City Highways/Profile/Scenario V2 Modular Wardrobe")]
+    static void OpenWardrobe()
+    {
+        var window = GetWindow<ProfileRoadWorkerTrialWindow>("Scenario V2 Wardrobe");
+        window.Release(); window.assetSet = WardrobeSet; window.fbx = false;
+        window.Load(ProfileScenarioIntake.GlbTrialPath(window.female, ProfileScenarioIntake.GlbTrial.Wardrobe));
+    }
+
     void OnDisable() => Release();
 
     void Update()
