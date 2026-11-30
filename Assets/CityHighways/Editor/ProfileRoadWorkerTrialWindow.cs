@@ -13,7 +13,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 {
     bool female, fbx, playing, loaded;
     int assetSet, selectedModule, selectedHair;
-    bool hairHelmet;
+    bool hairHelmet, maskFeet;
+    Renderer[] feetCoverage = Array.Empty<Renderer>(), leftBoot = Array.Empty<Renderer>(), rightBoot = Array.Empty<Renderer>();
     string[] moduleNames = Array.Empty<string>();
     Renderer[][] moduleRenderers = Array.Empty<Renderer[]>();
     float phase, yaw = 180f, zoom = 1f;
@@ -71,7 +72,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -156,6 +157,11 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     foreach (var group in moduleRenderers)
                         foreach (var r in group) r.enabled = true;
             }
+        }
+        if (assetSet == 10 && feetCoverage.Length != 0)
+        {
+            maskFeet = EditorGUILayout.Toggle("Mask feet under both boots", maskFeet);
+            ApplyFeetCoverage();
         }
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
@@ -246,13 +252,31 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     }
                     return assetSet >= 8 ? "Body / other" : "Other / unmatched";
                 }
-                var groups = renderers.GroupBy(Group).OrderBy(g => g.Key, StringComparer.Ordinal).ToArray();
+                if (assetSet == 10)
+                {
+                    var feet = renderers.Where(r => HasAncestorNamed(r, ProfileScenarioIntake.FeetCoverageNode)).ToArray();
+                    var left = renderers.Where(r => HasAncestorNamed(r, ProfileScenarioIntake.LeftBootNode)).ToArray();
+                    var right = renderers.Where(r => HasAncestorNamed(r, ProfileScenarioIntake.RightBootNode)).ToArray();
+                    // Fail open if any required authored node is missing or renamed by import.
+                    if (feet.Length != 0 && left.Length != 0 && right.Length != 0 &&
+                        !feet.Intersect(left).Any() && !feet.Intersect(right).Any() && !left.Intersect(right).Any() &&
+                        renderers.Except(feet).Any(r => Group(r) == "Body / other"))
+                    {
+                        feetCoverage = feet; leftBoot = left; rightBoot = right; maskFeet = true;
+                    }
+                }
+                var groups = renderers.Except(feetCoverage).GroupBy(Group).OrderBy(g => g.Key, StringComparer.Ordinal).ToArray();
                 moduleNames = groups.Select(g => g.Key).ToArray();
                 moduleRenderers = groups.Select(g => g.ToArray()).ToArray();
                 selectedModule = 0;
             }
+            ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 8 ? "Experimental workwear: shared skin and transferred weights. Inspect jacket seams, sleeves and trousers; body coverage and animated clipping are not verified." :
+            status = assetSet == 10 ? (feetCoverage.Length > 0 ?
+                "Experimental paired boots. Feet coverage is reversible; inspect ankle seams and animated fit." :
+                "Boot coverage nodes missing: all body geometry is retained. Check imported node names.") :
+                assetSet == 11 ? "Diagnostic gloves only: finger intersections remain. No hand coverage mask is applied." :
+                assetSet >= 8 ? "Experimental workwear: shared skin and transferred weights. Inspect jacket seams, sleeves and trousers; body coverage and animated clipping are not verified." :
                 assetSet >= 5 ? "Scenario V2 rest-pose trial. No embedded clips; actual Humanoid retargeting and fit acceptance are pending." :
                 clips.Length == 0 ? "No imported animation clips. Check the importer's animation setting." :
                 assetSet == 4 ? "V13: paired normal and fitted meshes on one skeleton. Hardhat toggles the mesh automatically. Prototype fit still needs visual acceptance." :
@@ -263,6 +287,27 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         }
         catch (Exception ex) { Release(); status = "Import preview failed: " + ex.Message; }
         Repaint();
+    }
+
+    bool HasAncestorNamed(Renderer renderer, string name)
+    {
+        for (var t = renderer.transform; t != null; t = t.parent)
+        {
+            if (t.name == name) return true;
+            if (t == instance.transform) break;
+        }
+        return false;
+    }
+
+    void ApplyFeetCoverage()
+    {
+        if (feetCoverage.Length == 0) return;
+        int body = Array.IndexOf(moduleNames, "Body / other");
+        bool bodyVisible = body >= 0 && moduleRenderers[body].Any(r => r.enabled);
+        bool show = ProfileScenarioIntake.ShowFeetCoverage(bodyVisible,
+            leftBoot.Length != 0 && leftBoot.All(r => r.enabled),
+            rightBoot.Length != 0 && rightBoot.All(r => r.enabled), maskFeet);
+        foreach (var r in feetCoverage) r.enabled = show;
     }
 
     static string FullPath(string assetPath) =>
@@ -412,6 +457,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         nodes = null; positions = null; rotations = null; scales = null;
         moduleNames = Array.Empty<string>(); moduleRenderers = Array.Empty<Renderer[]>(); selectedModule = 0;
         selectedHair = 0; hairHelmet = false;
+        feetCoverage = Array.Empty<Renderer>(); leftBoot = Array.Empty<Renderer>(); rightBoot = Array.Empty<Renderer>(); maskFeet = false;
         clips = Array.Empty<AnimationClip>(); selectedClip = 0; phase = 0f;
     }
 }
