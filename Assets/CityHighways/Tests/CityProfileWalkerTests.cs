@@ -79,6 +79,96 @@ namespace CityHighways.Tests
             finally { Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
         }
 
+        [TestCase(.19f, ProfileAvatarDetail.Full, false, ProfileAvatarDetail.Full)]
+        [TestCase(.19f, ProfileAvatarDetail.Near, false, ProfileAvatarDetail.Near)]
+        [TestCase(.23f, ProfileAvatarDetail.Near, false, ProfileAvatarDetail.Full)]
+        [TestCase(.17f, ProfileAvatarDetail.Full, false, ProfileAvatarDetail.Near)]
+        [TestCase(.06f, ProfileAvatarDetail.Near, false, ProfileAvatarDetail.Near)]
+        [TestCase(.06f, ProfileAvatarDetail.Far, false, ProfileAvatarDetail.Far)]
+        [TestCase(.07f, ProfileAvatarDetail.Far, false, ProfileAvatarDetail.Near)]
+        [TestCase(.05f, ProfileAvatarDetail.Near, false, ProfileAvatarDetail.Far)]
+        [TestCase(.01f, ProfileAvatarDetail.Far, true, ProfileAvatarDetail.Full)]
+        [TestCase(float.NaN, ProfileAvatarDetail.Far, false, ProfileAvatarDetail.Full)]
+        [TestCase(-1f, ProfileAvatarDetail.Near, false, ProfileAvatarDetail.Full)]
+        public void CityDetailUsesHysteresisAndCloseupPriority(float height, ProfileAvatarDetail previous,
+            bool closeup, ProfileAvatarDetail expected)
+        {
+            Assert.AreEqual(expected, ProfileAvatarLodPolicy.Select(height, previous, closeup));
+        }
+
+        [Test]
+        public void ProjectedHeightWorksForOrthographicCameraAndRejectsBehindCamera()
+        {
+            var owner = new GameObject("LOD projection");
+            try
+            {
+                var camera = owner.AddComponent<Camera>();
+                camera.enabled = false;
+                camera.orthographic = true; camera.orthographicSize = 2f;
+                Assert.AreEqual(.25f, ProfileAvatarLodPolicy.ScreenHeight(camera, new Vector3(0,0,5), 1f), .00001f);
+                Assert.AreEqual(-1f, ProfileAvatarLodPolicy.ScreenHeight(camera, new Vector3(0,0,-5), 1f));
+                Assert.AreEqual(-1f, ProfileAvatarLodPolicy.ScreenHeight(null, Vector3.zero, 1f));
+            }
+            finally { Object.DestroyImmediate(owner); }
+        }
+
+        [Test]
+        public void AuthoredMeshLodPreservesVisibilityAndRejectsIncompatibleBindPose()
+        {
+            var prefab = ProfileAvatarPrototype.Build("m", _ => null);
+            Mesh full = null, near = null, far = null;
+            Mesh Make(int count)
+            {
+                var mesh = new Mesh();
+                mesh.vertices = new[] { Vector3.zero, Vector3.right, Vector3.up };
+                var indices = new int[count * 3];
+                for (int i = 0; i < count; i++) { indices[i*3] = 0; indices[i*3+1] = 1; indices[i*3+2] = 2; }
+                mesh.triangles = indices;
+                mesh.bindposes = new[] { Matrix4x4.identity };
+                mesh.boneWeights = new[] { new BoneWeight { weight0 = 1f }, new BoneWeight { weight0 = 1f },
+                    new BoneWeight { weight0 = 1f } };
+                return mesh;
+            }
+            try
+            {
+                var child = new GameObject("Authored mesh");
+                child.transform.SetParent(prefab.transform, false);
+                var renderer = child.AddComponent<SkinnedMeshRenderer>();
+                full = Make(4); near = Make(2); far = Make(1);
+                renderer.sharedMesh = full;
+                renderer.sharedMaterials = new Material[1];
+                renderer.bones = new[] { prefab.transform }; renderer.rootBone = prefab.transform;
+                renderer.enabled = false;
+                var lod = prefab.AddComponent<ProfileAvatarLod>();
+                var serialized = new UnityEditor.SerializedObject(lod);
+                var entries = serialized.FindProperty("bindings");
+                entries.arraySize = 1;
+                var entry = entries.GetArrayElementAtIndex(0);
+                entry.FindPropertyRelative("renderer").objectReferenceValue = renderer;
+                entry.FindPropertyRelative("full").objectReferenceValue = full;
+                entry.FindPropertyRelative("near").objectReferenceValue = near;
+                entry.FindPropertyRelative("far").objectReferenceValue = far;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                Assert.IsTrue(lod.TryApply(ProfileAvatarDetail.Near, out var error), error);
+                Assert.AreSame(near, renderer.sharedMesh);
+                Assert.IsFalse(renderer.enabled);
+                Assert.AreEqual(ProfileAvatarDetail.Near, lod.Current);
+                far.bindposes = new[] { Matrix4x4.Translate(Vector3.up) };
+                Assert.IsFalse(lod.TryApply(ProfileAvatarDetail.Far, out error));
+                Assert.AreSame(near, renderer.sharedMesh);
+                Assert.AreEqual(ProfileAvatarDetail.Near, lod.Current);
+                far.bindposes = new[] { Matrix4x4.identity };
+                Assert.IsTrue(lod.TryApply(ProfileAvatarDetail.Full, out error), error);
+                Assert.AreSame(full, renderer.sharedMesh);
+                Assert.IsFalse(renderer.enabled);
+            }
+            finally
+            {
+                Object.DestroyImmediate(prefab);
+                Object.DestroyImmediate(full); Object.DestroyImmediate(near); Object.DestroyImmediate(far);
+            }
+        }
+
         [Test]
         public void WalkerUsesCommittedOwnedAppearanceOfVerifiedSeatOnly()
         {
