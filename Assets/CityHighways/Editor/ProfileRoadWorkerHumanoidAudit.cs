@@ -24,6 +24,7 @@ public static class ProfileRoadWorkerHumanoidAudit
         { report = error; return false; }
         Transform[] poseNodes = null;
         Quaternion[] originalRotations = null;
+        Vector3[] originalPositions = null, originalScales = null;
         try
         {
             var boneSet = new HashSet<Transform>();
@@ -57,7 +58,9 @@ public static class ProfileRoadWorkerHumanoidAudit
             {
                 poseNodes = ordered;
                 originalRotations = ordered.Select(t => t.localRotation).ToArray();
-                if (!TryCalibrateReferencePose(names, clone.transform.up, out var calibrationError))
+                originalPositions = ordered.Select(t => t.localPosition).ToArray();
+                originalScales = ordered.Select(t => t.localScale).ToArray();
+                if (!ProfileScenarioIntake.TryCalibrateReferencePose(names, clone.transform.up, out var calibrationError))
                 { report = calibrationError; return false; }
             }
             var desc = new HumanDescription {
@@ -88,54 +91,12 @@ public static class ProfileRoadWorkerHumanoidAudit
         {
             if (poseNodes != null && originalRotations != null)
                 for (int i = 0; i < poseNodes.Length; i++)
+                {
+                    poseNodes[i].localPosition = originalPositions[i];
                     poseNodes[i].localRotation = originalRotations[i];
+                    poseNodes[i].localScale = originalScales[i];
+                }
         }
-    }
-
-    // Only align major limb directions; preserve authored bone lengths and use
-    // shortest-arc rotations to avoid arbitrary axial twist. This is a trial
-    // reference, not a substitute for a manually approved Avatar/T-pose.
-    public static bool TryCalibrateReferencePose(IReadOnlyDictionary<string, Transform> bones,
-        Vector3 up, out string error)
-    {
-        error = null;
-        var required = new[] { "LeftUpperArm", "LeftLowerArm", "LeftHand",
-            "RightUpperArm", "RightLowerArm", "RightHand",
-            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-            "RightUpperLeg", "RightLowerLeg", "RightFoot" };
-        if (bones == null || up.sqrMagnitude < .0001f ||
-            required.Any(name => !bones.TryGetValue(name, out var t) || t == null))
-        { error = "Cannot calibrate reference: missing limb bones or up axis."; return false; }
-        up.Normalize();
-        Vector3 left = Vector3.ProjectOnPlane(
-            bones["LeftUpperArm"].position - bones["RightUpperArm"].position, up);
-        if (left.sqrMagnitude < .0001f)
-        { error = "Cannot calibrate reference: shoulder axis is degenerate."; return false; }
-        left.Normalize();
-        // Preflight every chain before touching transforms.
-        foreach (var side in new[] { "Left", "Right" })
-            foreach (var pair in new[] { new[] {"UpperArm", "LowerArm"}, new[] {"LowerArm", "Hand"},
-                new[] {"UpperLeg", "LowerLeg"}, new[] {"LowerLeg", "Foot"} })
-            {
-                var a = bones[side + pair[0]];
-                var b = bones[side + pair[1]];
-                if (!b.IsChildOf(a) || (b.position - a.position).sqrMagnitude < .00000001f)
-                { error = "Cannot calibrate reference: invalid chain " + a.name; return false; }
-            }
-        foreach (var side in new[] { "Left", "Right" })
-        {
-            Vector3 outward = side == "Left" ? left : -left;
-            Align(bones[side + "UpperArm"], bones[side + "LowerArm"], outward);
-            Align(bones[side + "LowerArm"], bones[side + "Hand"], outward);
-            Align(bones[side + "UpperLeg"], bones[side + "LowerLeg"], -up);
-            Align(bones[side + "LowerLeg"], bones[side + "Foot"], -up);
-        }
-        return true;
-    }
-
-    static void Align(Transform bone, Transform child, Vector3 target)
-    {
-        bone.rotation = Quaternion.FromToRotation(child.position - bone.position, target) * bone.rotation;
     }
 
     static void AuditPaths(IEnumerable<string> paths)
