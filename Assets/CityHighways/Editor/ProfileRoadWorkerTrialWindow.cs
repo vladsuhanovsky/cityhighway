@@ -20,8 +20,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     ProfileScenarioIntake.TrialWear wardrobeWear;
     int wardrobeTint;
     bool wardrobeReady;
-    const int WardrobeSet = 14, WardrobeLiteSet = 15;
-    bool IsWardrobeSet => assetSet == WardrobeSet || assetSet == WardrobeLiteSet;
+    const int WardrobeSet = 14;
+    bool IsWardrobeSet => assetSet >= 5 && ProfileScenarioIntake.IsWardrobeTrial((ProfileScenarioIntake.GlbTrial)(assetSet - 5));
+    float relativeScreenHeight = .15f;
     string budgetReport = "";
     Renderer[] feetCoverage = Array.Empty<Renderer>(), leftBoot = Array.Empty<Renderer>(), rightBoot = Array.Empty<Renderer>();
     string[] moduleNames = Array.Empty<string>();
@@ -108,7 +109,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -270,6 +271,11 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (IsWardrobeSet && wardrobeReady)
         {
             EditorGUILayout.LabelField("Geometry and texture budget", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Loaded quality", ProfileScenarioIntake.WardrobeTrialLabel((ProfileScenarioIntake.GlbTrial)(assetSet - 5)));
+            relativeScreenHeight = EditorGUILayout.Slider("City screen height (trial)", relativeScreenHeight, .01f, .5f);
+            var recommended = ProfileScenarioIntake.RecommendWardrobeTrial(relativeScreenHeight);
+            EditorGUILayout.LabelField("Suggested comparison", ProfileScenarioIntake.WardrobeTrialLabel(recommended));
+            EditorGUILayout.HelpBox("Manual LOD comparison only. Screen height bands are provisional; no automatic LODGroup. Reduced geometry may distort texture patterns and skinning.", MessageType.Info);
             if (GUILayout.Button("Measure current outfit")) MeasureBudget();
             if (!string.IsNullOrEmpty(budgetReport))
             {
@@ -477,7 +483,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             var activeTextures = Textures(visible);
             var allTextures = Textures(all);
             budgetReport = "Last measurement: " + (female ? "F01-B3-v2" : "M03-3") +
-                (assetSet == WardrobeLiteSet ? " / Lite" : " / 2K") +
+                " / " + ProfileScenarioIntake.WardrobeTrialLabel((ProfileScenarioIntake.GlbTrial)(assetSet - 5)) +
                 "\nVisible / all triangles: " + triangles + " / " + Triangles(all) +
                 "\nVisible / all skinned renderers: " + visible.Length + " / " + all.Length +
                 "\nVisible material slots (not draw calls): " + visible.Sum(r => r.sharedMaterials.Length) +
@@ -488,7 +494,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.ProfileTriangleTarget) + "% / " +
                 ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.CityNearTriangleTarget) + "% / " +
                 ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.CityFarTriangleTarget) + "%" +
-                "\nCounts/estimates only. Not measured memory, FPS or draw calls. Lite changes texture resolution, not geometry.";
+                "\nCounts/estimates only. Not measured memory, FPS or draw calls. LOD1/2 are geometry trials; Lite retains original geometry.";
         }
         catch (Exception ex) { budgetReport = "Budget measurement failed: " + ex.Message; }
     }
