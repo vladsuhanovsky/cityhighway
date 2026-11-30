@@ -55,6 +55,21 @@ namespace CityHighways.Presentation
             new Entry("RW07", Slot.Glasses, "", "asset_8oDzaayKJx9HzDd5Q5UAXhKg"),
         });
 
+        // GLB fitting archive: original rigged source plus separately calibrated local trials.
+        public enum GlbTrial { Base, Hair, Hardhat }
+
+        public static string GlbTrialPath(bool female, GlbTrial trial)
+        {
+            string body = female ? "F01-B3-v2" : "M03-3";
+            switch (trial)
+            {
+                case GlbTrial.Base: return Root + "Source/" + body + ".glb";
+                case GlbTrial.Hair: return Root + "FittedTrials/" + body + "_HairFit.glb";
+                case GlbTrial.Hardhat: return Root + "FittedTrials/" + body + "_HardhatFit.glb";
+                default: throw new ArgumentOutOfRangeException(nameof(trial));
+            }
+        }
+
         public static Entry Find(string id)
         {
             foreach (var e in Entries) if (e.Id == id) return e;
