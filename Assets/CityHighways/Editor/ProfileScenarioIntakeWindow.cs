@@ -15,7 +15,7 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
     AnimationClip idle, walk, run;
     Vector2 scroll;
     string status = "";
-    bool attachForCalibration;
+    bool attachForCalibration, attachAllImported, restPoseOnly = true;
     static readonly string[] SocketNames = { "HairSocket", "BeardSocket", "MoustacheSocket", "HeadwearSocket", "GlassesSocket" };
 
     [MenuItem("City Highways/Profile/Scenario V2 Intake")]
@@ -33,6 +33,8 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
         EditorGUILayout.SelectableLabel(entry.LocalPath, EditorStyles.wordWrappedLabel, GUILayout.Height(38));
         if (GUILayout.Button("Open source in Scenario")) Application.OpenURL(entry.SourceUrl);
         if (GUILayout.Button("Choose downloaded " + entry.Extension.ToUpperInvariant())) Import(entry);
+        if (GUILayout.Button("Import folder (exact filenames)")) ImportFolder();
+        EditorGUILayout.LabelField("Imported sources", entries.Count(e => AssetDatabase.LoadAssetAtPath<GameObject>(e.LocalPath) != null) + "/" + entries.Count);
         var source = AssetDatabase.LoadAssetAtPath<GameObject>(entry.LocalPath);
         EditorGUILayout.LabelField("Imported model", source != null ? "Present" : "Missing");
         if (source != null && GUILayout.Button("Show imported model")) { Selection.activeObject = source; EditorGUIUtility.PingObject(source); }
@@ -47,9 +49,18 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
         bodyIndex = EditorGUILayout.Popup("Base avatar", bodyIndex, new[] { "M03-3", "F01-B3-v2" });
         var body = entries[bodyIndex];
         if (GUILayout.Button("Audit base Avatar and finger mapping")) Audit(body);
-        attachForCalibration = EditorGUILayout.Toggle("Add selected rigid item (inactive)", attachForCalibration);
-        if (GUILayout.Button("Create local socket trial prefab")) Build(body, attachForCalibration ? entry : null);
-        EditorGUILayout.HelpBox("The trial creates a local prefab with head sockets and an Idle/Walk/Run blend tree. Added rigid items are inactive until manually fitted; no clothing skin weights or body masks are fabricated.", MessageType.Info);
+        restPoseOnly = EditorGUILayout.Toggle("Rest-pose fitting (no clips required)", restPoseOnly);
+        attachAllImported = EditorGUILayout.Toggle("Add all imported compatible head items", attachAllImported);
+        using (new EditorGUI.DisabledScope(attachAllImported))
+            attachForCalibration = EditorGUILayout.Toggle("Add selected rigid item (inactive)", attachForCalibration);
+        if (GUILayout.Button("Create local socket trial prefab"))
+        {
+            var items = attachAllImported ? ProfileScenarioIntake.CompatibleRigidEntries(body.Gender)
+                .Where(e => AssetDatabase.LoadAssetAtPath<GameObject>(e.LocalPath) != null).ToArray() :
+                attachForCalibration ? new[] { entry } : Array.Empty<ProfileScenarioIntake.Entry>();
+            Build(body, items);
+        }
+        EditorGUILayout.HelpBox("Rest-pose trials do not need an animation package. Every accessory is inactive until fitted. Fit one variant at a time in Prefab Mode using its ID-named parent; clothing needs skinning.", MessageType.Info);
         if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.None);
         EditorGUILayout.EndScrollView();
     }
@@ -75,6 +86,31 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
                 : "Copied but no model GameObject was imported. See Console.";
         }
         catch (Exception ex) { status = ex.Message; }
+    }
+
+    void ImportFolder()
+    {
+        string folder = EditorUtility.OpenFolderPanel("Select folder with ID-named GLB/FBX files", "", "");
+        if (string.IsNullOrEmpty(folder)) return;
+        var entries = ProfileScenarioIntake.Entries;
+        var pending = entries.Where(e => File.Exists(Path.Combine(folder, Path.GetFileName(e.LocalPath))) &&
+            !File.Exists(FullPath(e.LocalPath))).ToArray();
+        if (pending.Length == 0) { status = "No new exact filenames found. Existing sources are never replaced."; return; }
+        if (!EditorUtility.DisplayDialog("Import local sources", "Copy " + pending.Length + " missing files only?", "Copy", "Cancel")) return;
+        int copied = 0;
+        try
+        {
+            foreach (var e in pending)
+            {
+                string target = FullPath(e.LocalPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(Path.Combine(folder, Path.GetFileName(e.LocalPath)), target, false);
+                copied++;
+            }
+            status = "Copied " + copied + " files. Check imported model count and Console; copying is not import validation.";
+        }
+        catch (Exception ex) { status = "Copied " + copied + " files before error: " + ex.Message; }
+        finally { AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport); }
     }
 
     void Configure(ProfileScenarioIntake.Entry entry)
@@ -136,25 +172,28 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
         AssetDatabase.GetAssetPath(clip).StartsWith("Assets/CityHighwaysLicensedArt/", StringComparison.Ordinal) &&
         AnimationUtility.GetAnimationClipSettings(clip).loopTime;
 
-    void Build(ProfileScenarioIntake.Entry body, ProfileScenarioIntake.Entry item)
+    void Build(ProfileScenarioIntake.Entry body, ProfileScenarioIntake.Entry[] items)
     {
         Scene scene = default;
         string controllerPath = null;
         bool saved = false;
         try
         {
-            if (!LocalClip(idle) || !LocalClip(walk) || !LocalClip(run))
+            if (!restPoseOnly && (!LocalClip(idle) || !LocalClip(walk) || !LocalClip(run)))
                 throw new InvalidOperationException("Assign three valid looping Humanoid clips from the ignored local art folder.");
             var model = LoadModel(body);
-            GameObject itemModel = null;
-            if (item != null)
+            var itemModels = new GameObject[items.Length];
+            for (int i = 0; i < items.Length; i++)
             {
+                var item = items[i];
                 if (!item.Fits(body.Gender) || !ProfileScenarioIntake.TryRigidBone(item.Kind, out _))
                     throw new InvalidOperationException("Select a compatible head accessory. Clothing requires skinning first.");
-                itemModel = LoadModel(item);
+                var itemModel = LoadModel(item);
+                itemModels[i] = itemModel;
                 if (itemModel.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length != 0 ||
                     itemModel.GetComponentsInChildren<Animator>(true).Length != 0 ||
-                    itemModel.GetComponentsInChildren<MonoBehaviour>(true).Length != 0)
+                    itemModel.GetComponentsInChildren<MonoBehaviour>(true).Length != 0 ||
+                    itemModel.GetComponentsInChildren<MeshRenderer>(true).Length == 0)
                     throw new InvalidOperationException("Expected a static accessory without skinning, Animator or runtime scripts.");
             }
             scene = EditorSceneManager.NewPreviewScene();
@@ -170,18 +209,23 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
                 var socket = new GameObject(name).transform;
                 socket.SetParent(head, false);
             }
-            if (itemModel != null)
+            for (int i = 0; i < items.Length; i++)
             {
+                var item = items[i];
                 string socketName = item.Kind + "Socket";
                 var socket = head.Find(socketName);
                 if (socket == null) throw new InvalidOperationException("Missing socket: " + socketName);
-                var instance = (GameObject)PrefabUtility.InstantiatePrefab(itemModel, scene);
-                instance.transform.SetParent(socket, false);
-                instance.SetActive(false);
+                var variant = new GameObject(item.Id);
+                variant.transform.SetParent(socket, false);
+                var instance = (GameObject)PrefabUtility.InstantiatePrefab(itemModels[i], scene);
+                instance.transform.SetParent(variant.transform, false);
+                variant.SetActive(false);
             }
             string folder = ProfileScenarioIntake.Root + "Trials";
             Directory.CreateDirectory(FullPath(folder));
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            if (!restPoseOnly)
+            {
             controllerPath = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + body.Id + "_Locomotion.controller");
             var controller = AnimatorController.CreateAnimatorControllerAtPath(controllerPath);
             if (controller == null) throw new InvalidOperationException("Could not create controller.");
@@ -195,6 +239,8 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
             tree.AddChild(run, 2f);
             controller.layers[0].stateMachine.defaultState = state;
             animator.runtimeAnimatorController = controller;
+            }
+            else animator.runtimeAnimatorController = null;
             animator.applyRootMotion = false;
             animator.fireEvents = false;
             string path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + root.name + ".prefab");
@@ -203,7 +249,8 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
             saved = true;
             AssetDatabase.SaveAssets();
             Selection.activeObject = prefab;
-            status = "Local trial saved: " + path + ". Fit the inactive accessory manually before enabling it. Check Speed 0/1/2 and foot sliding.";
+            status = "Local trial saved: " + path + ". " + items.Length + " inactive accessories. Fit one at a time in Prefab Mode. " +
+                (restPoseOnly ? "Rest pose only." : "Check Speed 0/1/2 and foot sliding.");
         }
         catch (Exception ex) { status = ex.Message; }
         finally
