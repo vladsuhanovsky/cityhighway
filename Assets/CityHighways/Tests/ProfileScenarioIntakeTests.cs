@@ -77,9 +77,23 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Hair, "FittedTrials/F01-B3-v2_HairFit.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.Hardhat, "FittedTrials/M03-3_HardhatFit.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Hardhat, "FittedTrials/F01-B3-v2_HardhatFit.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Trousers, "FittedTrials/M03-3_TrousersTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Trousers, "FittedTrials/F01-B3-v2_TrousersTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Workwear, "FittedTrials/M03-3_WorkwearTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Workwear, "FittedTrials/F01-B3-v2_WorkwearTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
+        }
+
+        [TestCase("RW02_SkinnedTrial", "Jacket / RW02")]
+        [TestCase("RW03_SkinnedTrial", "Trousers / RW03")]
+        [TestCase("Head", null)]
+        [TestCase("RW03_SkinnedTrial_bone", null)]
+        [TestCase(null, null)]
+        public void WorkwearGroupingUsesExactNodeNames(string name, string expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.WorkwearGroup(name));
         }
 
         [Test]
