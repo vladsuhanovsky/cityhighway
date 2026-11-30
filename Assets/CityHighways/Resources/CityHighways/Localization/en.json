@@ -5141,6 +5141,114 @@
       "value": "Accessory"
     },
     {
+      "key": "profile.wardrobe.group.appearance",
+      "value": "Appearance"
+    },
+    {
+      "key": "profile.wardrobe.group.head",
+      "value": "Headwear"
+    },
+    {
+      "key": "profile.wardrobe.group.clothing",
+      "value": "Clothing"
+    },
+    {
+      "key": "profile.wardrobe.group.accessories",
+      "value": "Accessories"
+    },
+    {
+      "key": "profile.wardrobe.filter.all",
+      "value": "All"
+    },
+    {
+      "key": "profile.wardrobe.filter.owned",
+      "value": "Owned"
+    },
+    {
+      "key": "profile.wardrobe.filter.affordable",
+      "value": "Affordable"
+    },
+    {
+      "key": "profile.wardrobe.filter.unowned",
+      "value": "Not owned"
+    },
+    {
+      "key": "profile.wardrobe.empty",
+      "value": "No matching items"
+    },
+    {
+      "key": "profile.wardrobe.compare.try",
+      "value": "Show try-on"
+    },
+    {
+      "key": "profile.wardrobe.compare.worn",
+      "value": "Show equipped"
+    },
+    {
+      "key": "profile.wardrobe.changes",
+      "value": "Changed slots: {0}"
+    },
+    {
+      "key": "profile.wardrobe.buy.outfit",
+      "value": "Buy and apply · {0}"
+    },
+    {
+      "key": "profile.wardrobe.buy.item",
+      "value": "Buy · {0}"
+    },
+    {
+      "key": "profile.wardrobe.state.try",
+      "value": "Trying on"
+    },
+    {
+      "key": "profile.wardrobe.state.worn",
+      "value": "Equipped"
+    },
+    {
+      "key": "profile.wardrobe.state.owned",
+      "value": "Owned"
+    },
+    {
+      "key": "profile.wardrobe.state.unowned",
+      "value": "Not owned"
+    },
+    {
+      "key": "profile.wardrobe.plan.invalid",
+      "value": "Invalid outfit. Select a compatible outfit."
+    },
+    {
+      "key": "profile.wardrobe.plan.funds",
+      "value": "Not enough influence for the complete outfit."
+    },
+    {
+      "key": "profile.wardrobe.plan.ownership",
+      "value": "Some items are not owned."
+    },
+    {
+      "key": "profile.wardrobe.view.left",
+      "value": "Rotate left"
+    },
+    {
+      "key": "profile.wardrobe.view.right",
+      "value": "Rotate right"
+    },
+    {
+      "key": "profile.wardrobe.view.in",
+      "value": "Zoom in"
+    },
+    {
+      "key": "profile.wardrobe.view.out",
+      "value": "Zoom out"
+    },
+    {
+      "key": "profile.wardrobe.view.reset",
+      "value": "Reset view"
+    },
+    {
+      "key": "profile.wardrobe.view.2d",
+      "value": "2D preview"
+    },
+    {
       "key": "wardrobe.slot.beard",
       "value": "Beard"
     },
