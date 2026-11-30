@@ -28,10 +28,15 @@ namespace CityHighways.Presentation
             switch (slot)
             {
                 case "hair":
+                case "beard":
+                case "moustache":
+                case "glasses":
                 case "hat": return Socket.Head;
+                case "outer":
                 case "top": return Socket.Chest;
                 case "bottom": return Socket.Hips;
                 case "shoes": return Socket.Feet;
+                case "gloves":
                 case "accessory": return Socket.Hand;
                 default: return Socket.Body;
             }
@@ -98,6 +103,17 @@ namespace CityHighways.Presentation
                 order.Remove("bottom");
                 int index = order.IndexOf("top");
                 order.Insert(index < 0 ? order.Count : index + 1, "bottom");
+            }
+            // A separate outer layer must stay above overTop trousers and top.
+            if (order.Contains("outer"))
+            {
+                int after = Mathf.Max(order.IndexOf("top"), order.IndexOf("bottom"));
+                if (order.IndexOf("outer") < after)
+                {
+                    order.Remove("outer");
+                    after = Mathf.Max(order.IndexOf("top"), order.IndexOf("bottom"));
+                    order.Insert(after + 1, "outer");
+                }
             }
             return order;
         }
