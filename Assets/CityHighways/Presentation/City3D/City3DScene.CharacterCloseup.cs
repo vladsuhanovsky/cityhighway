@@ -77,6 +77,7 @@ namespace CityHighways.Presentation
                 }
                 _characterCloseupCamera.backgroundColor = _camera.backgroundColor;
                 _characterCloseupCamera.transform.SetPositionAndRotation(position, rotation);
+                _profileWalker?.UpdateDetail(_camera, true);
                 _characterCloseupCamera.enabled = true;
                 texture = _characterCloseupTexture;
                 return true;
