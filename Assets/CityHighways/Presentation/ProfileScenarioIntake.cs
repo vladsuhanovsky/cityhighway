@@ -57,7 +57,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2 }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -75,6 +75,8 @@ namespace CityHighways.Presentation
                 case GlbTrial.Glasses: return Root + "FittedTrials/" + body + "_GlassesTrial.glb";
                 case GlbTrial.Wardrobe: return Root + "FittedTrials/" + body + "_WardrobeTrial.glb";
                 case GlbTrial.WardrobeLite: return Root + "FittedTrials/" + body + "_WardrobeLiteTrial.glb";
+                case GlbTrial.WardrobeLOD1: return Root + "FittedTrials/" + body + "_WardrobeLOD1Trial.glb";
+                case GlbTrial.WardrobeLOD2: return Root + "FittedTrials/" + body + "_WardrobeLOD2Trial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -159,6 +161,36 @@ namespace CityHighways.Presentation
         public const int ProfileTriangleTarget = 65000;
         public const int CityNearTriangleTarget = 20000;
         public const int CityFarTriangleTarget = 5000;
+
+        // Suggested screen-height bands for manual comparison only. No
+        // production LODGroup or automatic switching is installed here.
+        public const float NearScreenHeight = .20f;
+        public const float FarScreenHeight = .06f;
+
+        public static GlbTrial RecommendWardrobeTrial(float relativeHeight)
+        {
+            if (float.IsNaN(relativeHeight) || float.IsInfinity(relativeHeight) || relativeHeight < 0f)
+                throw new ArgumentOutOfRangeException(nameof(relativeHeight));
+            if (relativeHeight >= NearScreenHeight) return GlbTrial.WardrobeLite;
+            if (relativeHeight >= FarScreenHeight) return GlbTrial.WardrobeLOD1;
+            return GlbTrial.WardrobeLOD2;
+        }
+
+        public static bool IsWardrobeTrial(GlbTrial trial) =>
+            trial == GlbTrial.Wardrobe || trial == GlbTrial.WardrobeLite ||
+            trial == GlbTrial.WardrobeLOD1 || trial == GlbTrial.WardrobeLOD2;
+
+        public static string WardrobeTrialLabel(GlbTrial trial)
+        {
+            switch (trial)
+            {
+                case GlbTrial.Wardrobe: return "2K original";
+                case GlbTrial.WardrobeLite: return "1K original geometry";
+                case GlbTrial.WardrobeLOD1: return "LOD1 diagnostic";
+                case GlbTrial.WardrobeLOD2: return "LOD2 diagnostic";
+                default: throw new ArgumentOutOfRangeException(nameof(trial));
+            }
+        }
 
         public static long EstimateRgba32Bytes(int width, int height)
         {
