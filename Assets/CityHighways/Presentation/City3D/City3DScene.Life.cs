@@ -682,6 +682,7 @@ namespace CityHighways.Presentation
                     if (_profilePadRoute != null && _profilePadRoute.TrySample(distance, out var loopPoint, out var loopHeading))
                         _profileWalker?.SetPose(loopPoint, loopHeading, distance / .006f);
                     else _profileWalker?.SetPose(p, rotation, time * 1.1f);
+                    _profileWalker?.UpdateDetail(_camera, _characterCloseupCamera != null && _characterCloseupCamera.enabled);
                 }
             }
         }
