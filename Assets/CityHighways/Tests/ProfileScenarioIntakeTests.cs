@@ -126,6 +126,32 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ExternalMotionSetRejectsEmptyAssignment()
+        {
+            Assert.IsFalse(ProfileScenarioIntake.TryMotionSet(null, null, null, out var clips, out var error));
+            Assert.IsEmpty(clips);
+            StringAssert.Contains("at least one", error);
+        }
+
+        [TestCase(0, "Idle")]
+        [TestCase(1, "Walk")]
+        [TestCase(2, "Run")]
+        public void ExternalMotionSetRejectsInvalidClipInEverySlot(int slot, string label)
+        {
+            var clip = new AnimationClip();
+            try
+            {
+                var assigned = new AnimationClip[3];
+                assigned[slot] = clip;
+                Assert.IsFalse(ProfileScenarioIntake.TryMotionSet(assigned[0], assigned[1], assigned[2],
+                    out var clips, out var error));
+                Assert.IsEmpty(clips);
+                StringAssert.Contains(label, error);
+            }
+            finally { Object.DestroyImmediate(clip); }
+        }
+
+        [Test]
         public void InvalidAnimatorAndNonHumanoidClipAreRejected()
         {
             var root = new GameObject("Synthetic avatar");
