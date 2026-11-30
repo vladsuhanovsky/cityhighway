@@ -8,11 +8,16 @@ using UnityEngine;
 public static class ProfileRoadWorkerHumanoidAudit
 {
     [MenuItem("City Highways/Profile/Audit Road Worker Humanoid")]
-    public static void Audit()
+    public static void Audit() => AuditPaths(new[] { false, true }.Select(female => ProfileRoadWorkerTrial.AssetPath(female, false)));
+
+    [MenuItem("City Highways/Profile/Audit Scenario V2 GLB Humanoid")]
+    public static void AuditScenario() => AuditPaths(new[] { false, true }.Select(female =>
+        ProfileScenarioIntake.GlbTrialPath(female, ProfileScenarioIntake.GlbTrial.Base)));
+
+    static void AuditPaths(IEnumerable<string> paths)
     {
-        foreach (bool female in new[] { false, true })
+        foreach (string path in paths)
         {
-            string path = ProfileRoadWorkerTrial.AssetPath(female, false);
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (!ProfileRoadWorkerTrial.TryInspect(asset, out _, out var error))
             { Debug.LogWarning(path + ": " + error); continue; }

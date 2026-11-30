@@ -71,6 +71,17 @@ namespace CityHighways.Tests
             Assert.IsFalse(entries.Any(e => e.Id == "RW01" || e.Id == "RW05" || e.Id == "RW06"));
         }
 
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Base, "Source/M03-3.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Base, "Source/F01-B3-v2.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Hair, "FittedTrials/M03-3_HairFit.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Hair, "FittedTrials/F01-B3-v2_HairFit.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Hardhat, "FittedTrials/M03-3_HardhatFit.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Hardhat, "FittedTrials/F01-B3-v2_HardhatFit.glb")]
+        public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
+        {
+            Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
+        }
+
         [Test]
         public void InvalidAnimatorAndNonHumanoidClipAreRejected()
         {
