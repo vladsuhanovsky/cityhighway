@@ -26,6 +26,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     AnimationClip externalIdle, externalWalk, externalRun;
     Avatar temporaryAvatar;
     float playbackRate = 1f;
+    Vector2 previewScroll;
     PreviewRenderUtility preview;
     GameObject instance;
     Animator animator;
@@ -67,6 +68,15 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     }
 
     void OnGUI()
+    {
+        using (var scroll = new EditorGUILayout.ScrollViewScope(previewScroll))
+        {
+            previewScroll = scroll.scrollPosition;
+            DrawContents();
+        }
+    }
+
+    void DrawContents()
     {
         EditorGUILayout.HelpBox("Local art trial only. Scenario V2 previews fitted head accessories and experimental skinned workwear; no production wardrobe or animation acceptance.", MessageType.Info);
         if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -183,8 +193,15 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
         Rect rect = GUILayoutUtility.GetRect(100f, Mathf.Clamp(position.height - (assetSet == 0 ? 330f : 370f), 180f, 900f), GUILayout.ExpandWidth(true));
         if (Event.current.type != EventType.Repaint || rect.width < 10 || rect.height < 10) return;
-        try { Sample(); Draw(rect); }
-        catch (Exception ex) { Release(); status = "Preview failed: " + ex.Message; Repaint(); }
+        try { Sample(); }
+        catch (Exception ex)
+        {
+            StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+            status = "Motion sampling failed: " + ex.Message + ". Rest pose restored.";
+            Repaint();
+        }
+        try { Draw(rect); }
+        catch (Exception ex) { Release(); status = "Preview rendering failed: " + ex.Message; Repaint(); }
     }
 
     void Load(string path)
@@ -401,6 +418,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (animator != null && animator.gameObject != instance)
         { report = "Cannot safely attach a root Avatar: existing Animator is on a child. Use the FBX intake path."; return false; }
         if (!ProfileRoadWorkerHumanoidAudit.TryBuildAvatar(instance, out var avatar, out report)) return false;
+        if (temporaryAvatar != null) DestroyImmediate(temporaryAvatar);
         temporaryAvatar = avatar;
         if (animator == null) animator = instance.AddComponent<Animator>();
         animator.enabled = false;
