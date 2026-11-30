@@ -258,6 +258,72 @@ namespace CityHighways.Tests
             Assert.IsFalse(ProfileScenarioIntake.IsFiniteDiagnostic(new Vector3(0f, 0f, float.NegativeInfinity)));
         }
 
+        static ProfileSurfaceCrossingAudit.Triangle CrossingBase() =>
+            new ProfileSurfaceCrossingAudit.Triangle(new Vector3(-1,-1,0), new Vector3(1,-1,0), new Vector3(0,1,0));
+
+        static ProfileSurfaceCrossingAudit.Triangle CrossingProbe(float x, float y) =>
+            new ProfileSurfaceCrossingAudit.Triangle(new Vector3(x,y,-1), new Vector3(x,y,1), new Vector3(x,y+.4f,1));
+
+        [Test]
+        public void CrossingDetectsBothTriangleOrdersAndReversedWinding()
+        {
+            var a = CrossingBase();
+            var b = CrossingProbe(0f, -.3f);
+            Assert.IsTrue(ProfileSurfaceCrossingAudit.Crosses(a,b));
+            Assert.IsTrue(ProfileSurfaceCrossingAudit.Crosses(b,a));
+            Assert.IsTrue(ProfileSurfaceCrossingAudit.Crosses(a,
+                new ProfileSurfaceCrossingAudit.Triangle(b.C,b.B,b.A)));
+        }
+
+        [Test]
+        public void CrossingRejectsOverlappingBoundsWithoutSurfaceIntersection()
+        {
+            var a = CrossingBase();
+            var b = CrossingProbe(.9f,.8f);
+            Assert.IsTrue(a.Bounds.Intersects(b.Bounds));
+            Assert.IsFalse(ProfileSurfaceCrossingAudit.Crosses(a,b));
+        }
+
+        [Test]
+        public void CrossingIgnoresCoplanarAndTouchOnlyContacts()
+        {
+            var a = CrossingBase();
+            Assert.IsFalse(ProfileSurfaceCrossingAudit.Crosses(a,a));
+            var touching = new ProfileSurfaceCrossingAudit.Triangle(
+                new Vector3(0,0,0), new Vector3(0,0,1), new Vector3(0,.5f,1));
+            Assert.IsFalse(ProfileSurfaceCrossingAudit.Crosses(a,touching));
+        }
+
+        [Test]
+        public void CrossingRejectsDegenerateAndNonfiniteTriangles()
+        {
+            var zero = new ProfileSurfaceCrossingAudit.Triangle(Vector3.zero, Vector3.zero, Vector3.zero);
+            var nan = new ProfileSurfaceCrossingAudit.Triangle(new Vector3(float.NaN,0,0), Vector3.right, Vector3.up);
+            var surface = new ProfileSurfaceCrossingAudit.Surface(new[] { zero, nan, CrossingBase() });
+            Assert.AreEqual(2, surface.InvalidCount);
+            Assert.AreEqual(1, surface.ValidCount);
+            Assert.IsFalse(surface.CrossesAny(zero));
+            Assert.IsTrue(surface.CrossesAny(CrossingProbe(0f,-.3f)));
+        }
+
+        [Test]
+        public void CrossingHierarchyFindsHitsAcrossMultipleLeaves()
+        {
+            var tris = Enumerable.Range(0, 40).Select(i =>
+            {
+                var a = CrossingBase();
+                var offset = new Vector3(i*4,0,0);
+                return new ProfileSurfaceCrossingAudit.Triangle(a.A+offset,a.B+offset,a.C+offset);
+            }).ToArray();
+            var surface = new ProfileSurfaceCrossingAudit.Surface(tris);
+            Assert.AreEqual(40, surface.ValidCount);
+            Assert.IsTrue(surface.CrossesAny(CrossingProbe(0,-.3f)));
+            Assert.IsTrue(surface.CrossesAny(CrossingProbe(156,-.3f)));
+            Assert.IsFalse(surface.CrossesAny(CrossingProbe(2,-.3f)));
+            Assert.IsFalse(new ProfileSurfaceCrossingAudit.Surface(new ProfileSurfaceCrossingAudit.Triangle[0])
+                .CrossesAny(CrossingProbe(0,-.3f)));
+        }
+
         [Test]
         public void InvalidAnimatorAndNonHumanoidClipAreRejected()
         {
