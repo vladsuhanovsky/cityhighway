@@ -128,6 +128,31 @@ namespace CityHighways.Presentation
         public static bool ValidHumanoidClip(AnimationClip clip) =>
             clip != null && !clip.legacy && clip.humanMotion && clip.length > .001f;
 
+        // Allow a partial set so a single downloaded motion can be tested first.
+        // Never silently accept a generic clip as a retargeted humanoid motion.
+        public static bool TryMotionSet(AnimationClip idle, AnimationClip walk, AnimationClip run,
+            out AnimationClip[] clips, out string error)
+        {
+            clips = Array.Empty<AnimationClip>();
+            error = null;
+            var input = new[] { idle, walk, run };
+            var labels = new[] { "Idle", "Walk", "Run" };
+            var selected = new List<AnimationClip>();
+            for (int i = 0; i < input.Length; i++)
+            {
+                if (input[i] == null) continue;
+                if (!ValidHumanoidClip(input[i]))
+                { error = labels[i] + " must be a non-legacy Humanoid clip with positive duration."; return false; }
+                if (selected.Contains(input[i]))
+                { error = "Assign different clips to different motion slots."; return false; }
+                selected.Add(input[i]);
+            }
+            if (selected.Count == 0)
+            { error = "Assign at least one imported Humanoid clip."; return false; }
+            clips = selected.ToArray();
+            return true;
+        }
+
         public static bool TryGetHead(Animator animator, out Transform head)
         {
             head = null;
