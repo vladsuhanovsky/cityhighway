@@ -56,20 +56,21 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 
     void OnGUI()
     {
-        EditorGUILayout.HelpBox("Local art trial only. V9 inspects body regions; V11 previews experimental hairstyles. Neither is a production wardrobe.", MessageType.Info);
+        EditorGUILayout.HelpBox("Local art trial only. Scenario V2 previews the approved rigged bodies and fitted head accessories; no production wardrobe or animation acceptance.", MessageType.Info);
         if (EditorApplication.isPlayingOrWillChangePlaymode)
         {
             EditorGUILayout.HelpBox("Exit Play Mode to use this Editor-only preview.", MessageType.Warning);
             return;
         }
         EditorGUI.BeginChangeCheck();
-        female = EditorGUILayout.Popup("Character", female ? 1 : 0, new[] {"M02", "F01"}) == 1;
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat"});
+        female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
         else fbx = false;
         if (EditorGUI.EndChangeCheck()) { Release(); status = ""; }
-        string path = assetSet == 0 ? ProfileRoadWorkerTrial.AssetPath(female, fbx) :
+        string path = assetSet >= 5 ? ProfileScenarioIntake.GlbTrialPath(female, (ProfileScenarioIntake.GlbTrial)(assetSet - 5)) :
+            assetSet == 0 ? ProfileRoadWorkerTrial.AssetPath(female, fbx) :
             assetSet == 4 ? ProfileHairTrial.AutoAssetPath(female) :
             assetSet == 3 ? ProfileHairTrial.AssetPath(female) :
             ProfileRoadWorkerTrial.ModularAssetPath(female, assetSet == 2);
@@ -243,7 +244,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 selectedModule = 0;
             }
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = clips.Length == 0 ? "No imported animation clips. Check the importer's animation setting." :
+            status = assetSet >= 5 ? "Scenario V2 rest-pose trial. No embedded clips; actual Humanoid retargeting and fit acceptance are pending." :
+                clips.Length == 0 ? "No imported animation clips. Check the importer's animation setting." :
                 assetSet == 4 ? "V13: paired normal and fitted meshes on one skeleton. Hardhat toggles the mesh automatically. Prototype fit still needs visual acceptance." :
                 assetSet == 3 ? "V11: seven hairstyle candidates, five are rough silhouette prototypes. Beard is baked into M02. Helmet fit is not corrected." :
                 assetSet == 2 ? "Full original surface; hair, shirt and shorts remain baked. Hiding segments reveals open boundaries." :
@@ -259,7 +261,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 
     void ChooseFile(string path)
     {
-        string source = EditorUtility.OpenFilePanel("Select the approved " + (female ? "F01" : "M02") + " model",
+        string source = EditorUtility.OpenFilePanel("Select the approved " + (assetSet >= 5 ? (female ? "F01-B3 v2" : "M03-3") : (female ? "F01" : "M02")) + " model",
             "", fbx ? "fbx" : "glb");
         if (string.IsNullOrEmpty(source)) return;
         if (!string.Equals(Path.GetExtension(source), fbx ? ".fbx" : ".glb", StringComparison.OrdinalIgnoreCase))
