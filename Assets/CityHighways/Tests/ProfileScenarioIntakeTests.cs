@@ -85,6 +85,10 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Boots, "FittedTrials/F01-B3-v2_BootsTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.Gloves, "FittedTrials/M03-3_GlovesTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Gloves, "FittedTrials/F01-B3-v2_GlovesTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Vest, "FittedTrials/M03-3_VestTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Vest, "FittedTrials/F01-B3-v2_VestTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Glasses, "FittedTrials/M03-3_GlassesTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Glasses, "FittedTrials/F01-B3-v2_GlassesTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -100,6 +104,9 @@ namespace CityHighways.Tests
         [TestCase("RW06_Left_GloveTrial", "Gloves / RW06")]
         [TestCase("RW06_Right_GloveTrial", "Gloves / RW06")]
         [TestCase("Feet_CoverageTrial", null)]
+        [TestCase("RW01_VestExtractTrial", "Vest / RW01")]
+        [TestCase("RW07_FitTrial", "Glasses / RW07")]
+        [TestCase("RW07_FitTrial_bone", null)]
         public void WorkwearGroupingUsesExactNodeNames(string name, string expected)
         {
             Assert.AreEqual(expected, ProfileScenarioIntake.WorkwearGroup(name));
