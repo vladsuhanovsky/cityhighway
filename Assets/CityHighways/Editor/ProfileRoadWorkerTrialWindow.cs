@@ -26,6 +26,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     AnimationClip externalIdle, externalWalk, externalRun;
     Avatar temporaryAvatar;
     float playbackRate = 1f;
+    bool repeatMotion = true, lockPreviewRoot = true, applyFootIK;
+    Vector3 initialRootPosition;
+    Quaternion initialRootRotation;
     Vector2 previewScroll;
     PreviewRenderUtility preview;
     GameObject instance;
@@ -63,7 +66,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (now - lastTick < 1d / 30d) return;
         float dt = Mathf.Clamp((float)(now - lastTick), 0f, .1f);
         lastTick = now;
-        phase = Mathf.Repeat(phase + dt * playbackRate / clips[selectedClip - 1].length, 1f);
+        phase = ProfileScenarioIntake.AdvancePreviewPhase(phase, dt * playbackRate / clips[selectedClip - 1].length, repeatMotion, out bool finished);
+        if (finished) playing = false;
         Repaint();
     }
 
@@ -123,6 +127,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (assetSet >= 5)
         {
             EditorGUILayout.LabelField("External Humanoid motions (local preview)", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Slots are labels only: a Turn, Jump or Sprint is not an Idle or Walk. Compare with straight Idle / Walk / Run first; root-motion clips are previewed in place.", MessageType.Info);
             externalIdle = (AnimationClip)EditorGUILayout.ObjectField("Idle", externalIdle, typeof(AnimationClip), false);
             externalWalk = (AnimationClip)EditorGUILayout.ObjectField("Walk", externalWalk, typeof(AnimationClip), false);
             externalRun = (AnimationClip)EditorGUILayout.ObjectField("Run", externalRun, typeof(AnimationClip), false);
@@ -135,11 +140,26 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         var labels = new[] {"Rest pose"}.Concat(clips.Select(c => c.name +
             (c.humanMotion ? " [Humanoid]" : c.legacy ? " [Legacy]" : " [Generic]"))).ToArray();
         int next = EditorGUILayout.Popup("Animation", selectedClip, labels);
-        if (next != selectedClip) { StopGraph(); selectedClip = next; phase = 0f; playing = false; }
+        if (next != selectedClip)
+        {
+            StopGraph(); selectedClip = next; phase = 0f; playing = false;
+            if (assetSet >= 5 && next > 0) repeatMotion = AnimationUtility.GetAnimationClipSettings(clips[next - 1]).loopTime;
+        }
         using (new EditorGUI.DisabledScope(selectedClip == 0))
         {
-            bool play = GUILayout.Toggle(playing, "Play loop", "Button");
-            if (play != playing) { playing = play; lastTick = EditorApplication.timeSinceStartup; }
+            if (assetSet >= 5)
+            {
+                repeatMotion = EditorGUILayout.Toggle("Repeat clip", repeatMotion);
+                lockPreviewRoot = EditorGUILayout.Toggle("Lock preview root (in-place)", lockPreviewRoot);
+                bool footIK = EditorGUILayout.Toggle("Foot IK (diagnostic)", applyFootIK);
+                if (footIK != applyFootIK) { applyFootIK = footIK; StopGraph(); }
+            }
+            bool play = GUILayout.Toggle(playing, assetSet >= 5 && !repeatMotion ? "Play once" : "Play loop", "Button");
+            if (play != playing)
+            {
+                if (play && phase >= 1f) { phase = 0f; StopGraph(); }
+                playing = play; lastTick = EditorApplication.timeSinceStartup;
+            }
             EditorGUI.BeginChangeCheck();
             phase = EditorGUILayout.Slider("Normalized time", phase, 0f, 1f);
             if (EditorGUI.EndChangeCheck()) playing = false;
@@ -251,6 +271,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             foreach (var skin in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 skin.updateWhenOffscreen = true;
+            initialRootPosition = instance.transform.localPosition;
+            initialRootRotation = instance.transform.localRotation;
             nodes = instance.GetComponentsInChildren<Transform>(true);
             positions = nodes.Select(n => n.localPosition).ToArray();
             rotations = nodes.Select(n => n.localRotation).ToArray();
@@ -404,6 +426,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             { status = report + " Rest-pose preview remains available."; return; }
             clips = embeddedClips.Concat(selected).Distinct().ToArray();
             selectedClip = Array.IndexOf(clips, selected[0]) + 1;
+            repeatMotion = AnimationUtility.GetAnimationClipSettings(selected[0]).loopTime;
             status = report + " External clips assigned: " + selected.Length +
                 ". Select a motion and Play loop; inspect deformation and floor contact.";
         }
@@ -417,7 +440,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         { inspection.ValidHumanoid = true; report = "Valid Humanoid Avatar already available on preview clone."; return true; }
         if (animator != null && animator.gameObject != instance)
         { report = "Cannot safely attach a root Avatar: existing Animator is on a child. Use the FBX intake path."; return false; }
-        if (!ProfileRoadWorkerHumanoidAudit.TryBuildAvatar(instance, out var avatar, out report)) return false;
+        if (!ProfileRoadWorkerHumanoidAudit.TryBuildAvatar(instance, out var avatar, out report, calibrateReferencePose: true)) return false;
         if (temporaryAvatar != null) DestroyImmediate(temporaryAvatar);
         temporaryAvatar = avatar;
         if (animator == null) animator = instance.AddComponent<Animator>();
@@ -466,13 +489,18 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 graph = PlayableGraph.Create("Road Worker local trial");
                 graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
                 clipPlayable = AnimationClipPlayable.Create(graph, clip);
-                clipPlayable.SetApplyFootIK(false); clipPlayable.SetApplyPlayableIK(false);
+                clipPlayable.SetApplyFootIK(assetSet >= 5 && applyFootIK); clipPlayable.SetApplyPlayableIK(false);
                 var output = AnimationPlayableOutput.Create(graph, "Trial", animator);
                 output.SetSourcePlayable(clipPlayable);
                 graph.Play(); graphClip = clip;
             }
+            // Explicitly isolate root transform from RM clips while retaining
+            // the animated pelvis/limbs. This is a fixed-position inspection,
+            // not a locomotion or root-motion trajectory simulation.
+            if (assetSet >= 5 && lockPreviewRoot) ResetPreviewRoot();
             clipPlayable.SetTime(t);
             graph.Evaluate(0f);
+            if (assetSet >= 5 && lockPreviewRoot) ResetPreviewRoot();
         }
         else
         {
@@ -483,6 +511,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 throw new InvalidOperationException("Transform curves do not resolve on the imported root.");
             clip.SampleAnimation(instance, t);
         }
+    }
+
+    void ResetPreviewRoot()
+    {
+        if (instance == null) return;
+        instance.transform.localPosition = initialRootPosition;
+        instance.transform.localRotation = initialRootRotation;
     }
 
     void Draw(Rect rect)
@@ -547,5 +582,6 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         selectedHair = 0; hairHelmet = false;
         feetCoverage = Array.Empty<Renderer>(); leftBoot = Array.Empty<Renderer>(); rightBoot = Array.Empty<Renderer>(); maskFeet = false;
         clips = Array.Empty<AnimationClip>(); embeddedClips = Array.Empty<AnimationClip>(); selectedClip = 0; phase = 0f;
+        repeatMotion = true; applyFootIK = false; lockPreviewRoot = true;
     }
 }
