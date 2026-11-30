@@ -56,7 +56,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -70,6 +70,8 @@ namespace CityHighways.Presentation
                 case GlbTrial.Workwear: return Root + "FittedTrials/" + body + "_WorkwearTrial.glb";
                 case GlbTrial.Boots: return Root + "FittedTrials/" + body + "_BootsTrial.glb";
                 case GlbTrial.Gloves: return Root + "FittedTrials/" + body + "_GlovesTrial.glb";
+                case GlbTrial.Vest: return Root + "FittedTrials/" + body + "_VestTrial.glb";
+                case GlbTrial.Glasses: return Root + "FittedTrials/" + body + "_GlassesTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -79,6 +81,8 @@ namespace CityHighways.Presentation
         {
             switch (nodeName)
             {
+                case "RW01_VestExtractTrial": return "Vest / RW01";
+                case "RW07_FitTrial": return "Glasses / RW07";
                 case "RW02_SkinnedTrial": return "Jacket / RW02";
                 case "RW03_SkinnedTrial": return "Trousers / RW03";
                 case "RW05_Left_BootTrial":
