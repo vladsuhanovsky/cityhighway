@@ -57,7 +57,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -74,6 +74,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.Vest: return Root + "FittedTrials/" + body + "_VestTrial.glb";
                 case GlbTrial.Glasses: return Root + "FittedTrials/" + body + "_GlassesTrial.glb";
                 case GlbTrial.Wardrobe: return Root + "FittedTrials/" + body + "_WardrobeTrial.glb";
+                case GlbTrial.WardrobeLite: return Root + "FittedTrials/" + body + "_WardrobeLiteTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -152,6 +153,23 @@ namespace CityHighways.Presentation
             var found = TrialWear.None;
             foreach (var group in names) found |= TrialWearForGroup(group);
             return found == NormalizeTrialWear(TrialWear.All, female);
+        }
+
+        // Provisional per-character planning targets, not platform performance guarantees.
+        public const int ProfileTriangleTarget = 65000;
+        public const int CityNearTriangleTarget = 20000;
+        public const int CityFarTriangleTarget = 5000;
+
+        public static long EstimateRgba32Bytes(int width, int height)
+        {
+            if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException();
+            return checked((long)width * height * 4);
+        }
+
+        public static int RequiredReductionPercent(long triangles, int target)
+        {
+            if (triangles < 0 || target <= 0) throw new ArgumentOutOfRangeException();
+            return triangles <= target ? 0 : (int)Math.Ceiling(100d * (triangles - target) / triangles);
         }
 
         public const string FeetCoverageNode = "Feet_CoverageTrial";
