@@ -1,0 +1,33 @@
+# Scenario V2 — modular wardrobe intake
+
+Status: first technical integration, local editor trial only. Existing V4–V13 trials, profile storage, catalog IDs, ownership and production preview are unchanged. No vendor or generated binaries are committed.
+
+## Asset sources and import
+
+The [Scenario intake manifest](../Assets/CityHighways/Presentation/ProfileScenarioIntake.cs) lists two approved bodies (M03-3 and F01-B3 v2), ten hairstyles, four beards, two moustaches and seven Road Worker modules. These are intake IDs, not live wardrobe item IDs.
+
+1. Open City Highways > Profile > Scenario V2 Intake. Select each required source and use **Open source in Scenario**.
+2. Download accessories as GLB. For the two rigged bodies download/export as FBX with one armature, skinning, materials and bone hierarchy preserved. If the Scenario FBX export does not preserve the rig, export the original rigged GLB from Blender with Add Leaf Bones disabled. Do not use the separately generated female Idle as the canonical base (it has a different skeleton).
+3. Use **Choose downloaded GLB/FBX** to copy each file into `Assets/CityHighwaysLicensedArt/ScenarioV2/Source/`. The tool refuses overwrite. glTFast 6.15.0 is already installed. Any external FBX textures must also be copied into the ignored local art tree; inspect URP materials and orientation.
+4. For each base FBX choose **Configure FBX Humanoid**, then inspect Rig > Configure. Verify Avatar validity, T-pose, required bones and finger mapping. **Audit base Avatar and finger mapping** inspects an isolated clone and reports mapped human bones and mapped fingers (30 possible), not raw joint count. The male rig had 66 bones and the corrected female rig 67 in Scenario metadata; identical hierarchy is not established.
+5. Acquire [Human Basic Motions FREE](https://marketplace.unity.com/packages/3d/animations/human-basic-motions-free-154271) under your Unity account. Review the license and import into a separate local Unity project first; move the needed animations and their dependencies using Unity with preserved .meta GUIDs into the ignored local art directory in City Highways. Do not commit the Asset Store package or dependencies into the public repo. Configure Humanoid on the source animation FBXs as appropriate. Set Loop Time and bake root translation/rotation into pose as required for in-place locomotion; verify each clip in Inspector and visually. Assign Idle, Walk, Run in the intake window. Generic or legacy clips, non-looping clips and clips outside the ignored local art directory are rejected.
+6. Select a base and click **Create local socket trial prefab**. The generated unique prefab and Animator Controller live under the ignored `ScenarioV2/Trials/` directory. The controller's Speed parameter blends idle (0), walk (1), and run (2), with root motion and animation events disabled. Open in Prefab Mode or instantiate in a disposable local scene. This is a separate trial, not the live profile.
+
+## Fitting rules
+
+- Hair, beard, moustache, hardhat and glasses have separate sockets under the mapped Head. Select an imported compatible rigid item, enable **Add selected rigid item (inactive)**, and create a trial. The object starts inactive because generated dimensions, orientation and inner contours are not calibrated. Fit scale/rotation/position in Prefab Mode before enabling. Long hair and facial expression movement may require skinning; helmet needs fitted hair variants or a hiding rule.
+- Jacket, vest, trousers and gloves need separate male/female geometry fit, shared skeleton bone references and copied/painted weights. Boots and gloves are single-side source models: author opposite-side copies in Blender, correct normals and UV/material orientation, fit each side. Do not use a rigid attachment to pretend that deformation works.
+- Validate RW01 isolation: its generated description suggests a complete outfit, so separate or regenerate the vest if needed. RW07 needs a separate transparent lens material. Baked gray base clothing must be masked or removed without exposing holes.
+- Skinning, masks, fitting and animation acceptance are prerequisites, not implemented by this importer.
+
+## Production integration sequence
+
+1. Fit one representative hair and road-worker outfit per body. Validate skin deformation in rest/idle/walk/run and helmet combinations.
+2. Define explicit mapping from reviewed Scenario intake IDs to existing catalog IDs. Extend the existing catalog and Outfit serialization in a backwards-compatible migration for independent beard/moustache, gloves, glasses and outerwear slots; preserve ownership/unlocks, old saves, cloud sync, default outfits, localization, and 2D fallback. No duplicate catalog or profile persistence.
+3. Build production visual-only prefabs using existing ProfileAvatarRig, ProfileBodyCoverage and ProfileHumanoidArt; keep shared bones outside toggled variant roots. Current professional validation requires complete catalog bindings. Do not register dummy objects or enable incomplete production prefabs.
+4. Keep current profile PlayableGraph preview separate from the trial controller; map equipped items and reuse the appearance snapshot for city avatars. Add city LOD and measured animation/mesh budgets before using high-detail assets on the map.
+5. Manual acceptance: both avatars valid, finger motion, correct scale and floor contact, no visible clipping in motion, transparent glasses, independent beard/moustache, safe helmet behavior, unchanged old profiles and fallback without local art.
+
+## Verification
+
+Public CI can run synthetic ProfileScenarioIntakeTests (manifest, compatibility, socket whitelist, rejection of missing Avatar and invalid clips). Real import, Avatar mapping, animation retargeting, rendering and skinning require the locally downloaded binaries and Unity Editor; this change does not certify those results.

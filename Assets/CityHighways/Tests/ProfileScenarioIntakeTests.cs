@@ -1,0 +1,80 @@
+using System.Linq;
+using CityHighways.Presentation;
+using NUnit.Framework;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace CityHighways.Tests
+{
+    public sealed class ProfileScenarioIntakeTests
+    {
+        [Test]
+        public void ManifestContainsTwoBodiesAndAllTwentyThreeModules()
+        {
+            var entries = ProfileScenarioIntake.Entries;
+            Assert.AreEqual(25, entries.Count);
+            Assert.AreEqual(25, entries.Select(e => e.Id).Distinct().Count());
+            Assert.AreEqual(25, entries.Select(e => e.ScenarioId).Distinct().Count());
+            Assert.AreEqual(2, entries.Count(e => e.Kind == ProfileScenarioIntake.Slot.Body));
+            Assert.AreEqual(10, entries.Count(e => e.Kind == ProfileScenarioIntake.Slot.Hair));
+            Assert.AreEqual(4, entries.Count(e => e.Kind == ProfileScenarioIntake.Slot.Beard));
+            Assert.AreEqual(2, entries.Count(e => e.Kind == ProfileScenarioIntake.Slot.Moustache));
+            Assert.AreEqual(7, entries.Count(e => e.Id.StartsWith("RW")));
+            foreach (var e in entries)
+            {
+                Assert.IsTrue(e.LocalPath.StartsWith("Assets/CityHighwaysLicensedArt/ScenarioV2/Source/"));
+                Assert.IsFalse(e.LocalPath.Contains(".."));
+                Assert.IsTrue(e.ScenarioId.StartsWith("asset_"));
+                Assert.AreEqual(e.Kind == ProfileScenarioIntake.Slot.Body ? "fbx" : "glb", e.Extension);
+                Assert.AreSame(e, ProfileScenarioIntake.Find(e.Id));
+            }
+        }
+
+        [Test]
+        public void CompatibilityDoesNotExposeBeardsOrMaleHairToFemaleTrial()
+        {
+            Assert.IsTrue(ProfileScenarioIntake.Find("MH01").Fits(CharacterCatalog.Male));
+            Assert.IsFalse(ProfileScenarioIntake.Find("MH01").Fits(CharacterCatalog.Female));
+            Assert.IsTrue(ProfileScenarioIntake.Find("FH01").Fits(CharacterCatalog.Female));
+            Assert.IsFalse(ProfileScenarioIntake.Find("B01-v2").Fits(CharacterCatalog.Female));
+            Assert.IsTrue(ProfileScenarioIntake.Find("RW04").Fits(CharacterCatalog.Male));
+            Assert.IsTrue(ProfileScenarioIntake.Find("RW04").Fits(CharacterCatalog.Female));
+            Assert.IsFalse(ProfileScenarioIntake.Find("RW04").Fits("unknown"));
+            Assert.IsNull(ProfileScenarioIntake.Find("../unexpected"));
+        }
+
+        [Test]
+        public void OnlyHeadAccessoriesCanUseRigidHeadSocket()
+        {
+            foreach (ProfileScenarioIntake.Slot slot in System.Enum.GetValues(typeof(ProfileScenarioIntake.Slot)))
+            {
+                bool expected = slot == ProfileScenarioIntake.Slot.Hair ||
+                    slot == ProfileScenarioIntake.Slot.Beard ||
+                    slot == ProfileScenarioIntake.Slot.Moustache ||
+                    slot == ProfileScenarioIntake.Slot.Headwear ||
+                    slot == ProfileScenarioIntake.Slot.Glasses;
+                Assert.AreEqual(expected, ProfileScenarioIntake.TryRigidBone(slot, out var bone));
+                if (expected) Assert.AreEqual(HumanBodyBones.Head, bone);
+            }
+        }
+
+        [Test]
+        public void InvalidAnimatorAndNonHumanoidClipAreRejected()
+        {
+            var root = new GameObject("Synthetic avatar");
+            var clip = new AnimationClip();
+            try
+            {
+                Assert.IsFalse(ProfileScenarioIntake.TryGetHead(null, out _));
+                Assert.IsFalse(ProfileScenarioIntake.TryGetHead(root.AddComponent<Animator>(), out _));
+                Assert.IsFalse(ProfileScenarioIntake.ValidHumanoidClip(null));
+                Assert.IsFalse(ProfileScenarioIntake.ValidHumanoidClip(clip));
+            }
+            finally
+            {
+                Object.DestroyImmediate(clip);
+                Object.DestroyImmediate(root);
+            }
+        }
+    }
+}
