@@ -72,7 +72,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -276,6 +276,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 "Experimental paired boots. Feet coverage is reversible; inspect ankle seams and animated fit." :
                 "Boot coverage nodes missing: all body geometry is retained. Check imported node names.") :
                 assetSet == 11 ? "Diagnostic gloves only: finger intersections remain. No hand coverage mask is applied." :
+                assetSet == 12 ? "Extracted vest shell: rough edges and possible clipping remain. No body mask is applied." :
+                assetSet == 13 ? "Safety glasses: inspect lens transparency and contact with nose and ears. Rest-pose trial only." :
                 assetSet >= 8 ? "Experimental workwear: shared skin and transferred weights. Inspect jacket seams, sleeves and trousers; body coverage and animated clipping are not verified." :
                 assetSet >= 5 ? "Scenario V2 rest-pose trial. No embedded clips; actual Humanoid retargeting and fit acceptance are pending." :
                 clips.Length == 0 ? "No imported animation clips. Check the importer's animation setting." :
