@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace CityHighways.Presentation
@@ -151,6 +152,71 @@ namespace CityHighways.Presentation
             { error = "Assign at least one imported Humanoid clip."; return false; }
             clips = selected.ToArray();
             return true;
+        }
+
+        // Only align major limb directions; preserve authored bone lengths and use
+        // shortest-arc rotations to avoid arbitrary axial twist. This is a trial
+        // reference, not a substitute for a manually approved Avatar/T-pose.
+        public static bool TryCalibrateReferencePose(IReadOnlyDictionary<string, Transform> bones,
+            Vector3 up, out string error)
+        {
+            error = null;
+            var required = new[] { "LeftUpperArm", "LeftLowerArm", "LeftHand",
+                "RightUpperArm", "RightLowerArm", "RightHand",
+                "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+                "RightUpperLeg", "RightLowerLeg", "RightFoot" };
+            if (bones == null || up.sqrMagnitude < .0001f ||
+                required.Any(name => !bones.TryGetValue(name, out var t) || t == null))
+            { error = "Cannot calibrate reference: missing limb bones or up axis."; return false; }
+            up.Normalize();
+            Vector3 left = Vector3.ProjectOnPlane(
+                bones["LeftUpperArm"].position - bones["RightUpperArm"].position, up);
+            if (left.sqrMagnitude < .0001f)
+            { error = "Cannot calibrate reference: shoulder axis is degenerate."; return false; }
+            left.Normalize();
+            // Preflight every chain before touching transforms.
+            foreach (var side in new[] { "Left", "Right" })
+                foreach (var pair in new[] { new[] {"UpperArm", "LowerArm"}, new[] {"LowerArm", "Hand"},
+                    new[] {"UpperLeg", "LowerLeg"}, new[] {"LowerLeg", "Foot"} })
+                {
+                    var a = bones[side + pair[0]];
+                    var b = bones[side + pair[1]];
+                    if (!b.IsChildOf(a) || (b.position - a.position).sqrMagnitude < .00000001f)
+                    { error = "Cannot calibrate reference: invalid chain " + a.name; return false; }
+                }
+            foreach (var side in new[] { "Left", "Right" })
+            {
+                Vector3 outward = side == "Left" ? left : -left;
+                Align(bones[side + "UpperArm"], bones[side + "LowerArm"], outward);
+                Align(bones[side + "LowerArm"], bones[side + "Hand"], outward);
+                // Preserve the nearer palm normal (up/down) while making the
+                // wrist axis straight and palm plane approximately horizontal.
+                if (bones.TryGetValue(side + "MiddleProximal", out var middle) && middle != null &&
+                    bones.TryGetValue(side + "IndexProximal", out var index) && index != null &&
+                    bones.TryGetValue(side + "LittleProximal", out var little) && little != null)
+                {
+                    var hand = bones[side + "Hand"];
+                    if (middle.IsChildOf(hand) && index.IsChildOf(hand) && little.IsChildOf(hand) &&
+                        (middle.position - hand.position).sqrMagnitude > .00000001f)
+                    {
+                        Align(hand, middle, outward);
+                        Vector3 normal = Vector3.Cross(outward, index.position - little.position);
+                        if (normal.sqrMagnitude > .00000001f && Mathf.Abs(Vector3.Dot(normal.normalized, up)) > .1f)
+                        {
+                            Vector3 target = Vector3.Dot(normal, up) > 0f ? up : -up;
+                            hand.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(normal, target, outward), outward) * hand.rotation;
+                        }
+                    }
+                }
+                Align(bones[side + "UpperLeg"], bones[side + "LowerLeg"], -up);
+                Align(bones[side + "LowerLeg"], bones[side + "Foot"], -up);
+            }
+            return true;
+        }
+    
+        static void Align(Transform bone, Transform child, Vector3 target)
+        {
+            bone.rotation = Quaternion.FromToRotation(child.position - bone.position, target) * bone.rotation;
         }
 
         public static bool TryGetHead(Animator animator, out Transform head)
