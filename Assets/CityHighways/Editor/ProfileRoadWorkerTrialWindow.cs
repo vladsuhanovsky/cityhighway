@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
 using System.IO;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using CityHighways.Presentation;
 using UnityEditor;
 using UnityEngine;
@@ -21,6 +24,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     double lastTick;
     int selectedClip;
     string status = "";
+    string motionAuditCsv = "", motionAuditSummary = "";
     ProfileRoadWorkerTrial.Inspection inspection;
     AnimationClip[] clips = Array.Empty<AnimationClip>(), embeddedClips = Array.Empty<AnimationClip>();
     AnimationClip externalIdle, externalWalk, externalRun;
@@ -143,6 +147,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (next != selectedClip)
         {
             StopGraph(); selectedClip = next; phase = 0f; playing = false;
+            motionAuditSummary = ""; motionAuditCsv = "";
             if (assetSet >= 5 && next > 0) repeatMotion = AnimationUtility.GetAnimationClipSettings(clips[next - 1]).loopTime;
         }
         using (new EditorGUI.DisabledScope(selectedClip == 0))
@@ -186,6 +191,21 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             if (assetSet == 4)
                 EditorGUILayout.LabelField("Active mesh", hairHelmet ? "Hardhat fitted" : "Normal");
+        }
+        if (assetSet >= 5)
+        {
+            EditorGUILayout.LabelField("Motion diagnostics", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Samples 17 poses, including the endpoints. Checks mapped limb lengths and visible skinned mesh edge deformation. Flags are diagnostic, not collision or fit approval.", MessageType.Info);
+            using (new EditorGUI.DisabledScope(selectedClip == 0 || !clips[selectedClip - 1].humanMotion || !inspection.ValidHumanoid))
+            {
+                if (GUILayout.Button("Audit selected motion (17 poses)")) AuditSelectedMotion();
+            }
+            if (!string.IsNullOrEmpty(motionAuditSummary))
+            {
+                EditorGUILayout.HelpBox(motionAuditSummary, MessageType.Info);
+                if (!string.IsNullOrEmpty(motionAuditCsv) && GUILayout.Button("Copy last audit CSV"))
+                    EditorGUIUtility.systemCopyBuffer = motionAuditCsv;
+            }
         }
         if ((assetSet == 1 || assetSet == 2 || assetSet >= 8) && moduleNames.Length != 0)
         {
@@ -424,6 +444,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         {
             if (!EnsurePreviewHumanoid(out var report))
             { status = report + " Rest-pose preview remains available."; return; }
+            motionAuditSummary = ""; motionAuditCsv = "";
             clips = embeddedClips.Concat(selected).Distinct().ToArray();
             selectedClip = Array.IndexOf(clips, selected[0]) + 1;
             repeatMotion = AnimationUtility.GetAnimationClipSettings(selected[0]).loopTime;
@@ -458,6 +479,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     {
         StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
         clips = embeddedClips;
+        motionAuditSummary = ""; motionAuditCsv = "";
         externalIdle = externalWalk = externalRun = null;
         status = "External motions cleared; rest pose restored.";
         Repaint();
@@ -510,6 +532,164 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (curves.Length == 0 || curves.Any(b => !string.IsNullOrEmpty(b.path) && instance.transform.Find(b.path) == null))
                 throw new InvalidOperationException("Transform curves do not resolve on the imported root.");
             clip.SampleAnimation(instance, t);
+        }
+    }
+
+    sealed class AuditMesh
+    {
+        public SkinnedMeshRenderer Renderer;
+        public Mesh Baked;
+        public int[] A, B;
+        public float[] Rest;
+    }
+
+    static string Csv(string s) => "\"" + (s ?? "").Replace("\"", "\"\"") + "\"";
+    static string Num(float f) => f.ToString("G9", CultureInfo.InvariantCulture);
+
+    // BakeMesh returns vertices in renderer space. Measure world-space lengths
+    // using the renderer transform, not just raw local vertex differences.
+    static AuditMesh PrepareAuditMesh(SkinnedMeshRenderer renderer, Mesh baked)
+    {
+        renderer.BakeMesh(baked);
+        var vertices = baked.vertices;
+        var source = renderer.sharedMesh;
+        if (source == null || vertices.Length != source.vertexCount)
+            throw new InvalidOperationException("Unexpected baked vertex count: " + renderer.name);
+        if (vertices.Any(v => !ProfileScenarioIntake.IsFiniteDiagnostic(v)))
+            throw new InvalidOperationException("Non-finite rest vertices: " + renderer.name);
+        var a = new List<int>();
+        var b = new List<int>();
+        var rest = new List<float>();
+        var seen = new HashSet<long>();
+        void Edge(int x, int y)
+        {
+            int lo = Mathf.Min(x, y), hi = Mathf.Max(x, y);
+            long key = ((long)lo << 32) | (uint)hi;
+            if (!seen.Add(key)) return;
+            float length = renderer.transform.TransformVector(vertices[x] - vertices[y]).magnitude;
+            if (!ProfileScenarioIntake.TryDiagnosticRatio(length, length, out _)) return;
+            a.Add(x); b.Add(y); rest.Add(length);
+        }
+        for (int sub = 0; sub < source.subMeshCount; sub++)
+        {
+            if (source.GetTopology(sub) != MeshTopology.Triangles) continue;
+            var triangles = source.GetTriangles(sub);
+            for (int i = 0; i + 2 < triangles.Length; i += 3)
+            {
+                Edge(triangles[i], triangles[i + 1]);
+                Edge(triangles[i + 1], triangles[i + 2]);
+                Edge(triangles[i + 2], triangles[i]);
+            }
+        }
+        return new AuditMesh { Renderer = renderer, Baked = baked, A = a.ToArray(), B = b.ToArray(), Rest = rest.ToArray() };
+    }
+
+    void AuditSelectedMotion()
+    {
+        if (!loaded || selectedClip == 0 || animator == null || !inspection.ValidHumanoid ||
+            !clips[selectedClip - 1].humanMotion) return;
+        const int count = 17;
+        float oldPhase = phase;
+        playing = false;
+        motionAuditCsv = ""; motionAuditSummary = "";
+        var meshes = new List<AuditMesh>();
+        var allocated = new List<Mesh>();
+        try
+        {
+            StopGraph(); ResetPose();
+            var clip = clips[selectedClip - 1];
+            var pairs = new[] {
+                (HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm),
+                (HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand),
+                (HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm),
+                (HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand),
+                (HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg),
+                (HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot),
+                (HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg),
+                (HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot)
+            };
+            var bones = pairs.Select(p => (a: animator.GetBoneTransform(p.Item1), b: animator.GetBoneTransform(p.Item2))).ToArray();
+            if (bones.Any(p => p.a == null || p.b == null))
+                throw new InvalidOperationException("Missing mapped major limb bone.");
+            var lengths = bones.Select(p => Vector3.Distance(p.a.position, p.b.position)).ToArray();
+            if (lengths.Any(l => !ProfileScenarioIntake.TryDiagnosticRatio(l, l, out _)))
+                throw new InvalidOperationException("Invalid rest limb length.");
+            foreach (var renderer in instance.GetComponentsInChildren<SkinnedMeshRenderer>(false).Where(r => r.enabled))
+            {
+                var baked = new Mesh();
+                allocated.Add(baked);
+                meshes.Add(PrepareAuditMesh(renderer, baked));
+            }
+            if (meshes.Count == 0) throw new InvalidOperationException("No visible skinned meshes to audit.");
+            var csv = new StringBuilder("character,asset_set,clip,phase,foot_ik,root_lock,kind,name,checked,invalid,flagged,min_ratio,max_ratio\n");
+            int flaggedFrames = 0, invalidFrames = 0;
+            float maxLimbDeviation = 0f;
+            void Row(string kind, string name, int checkedCount, int invalid, int flagged, float min, float max)
+            {
+                csv.Append(Csv(female ? "F01-B3 v2" : "M03-3")).Append(',').Append(assetSet - 5)
+                    .Append(',').Append(Csv(clip.name)).Append(',').Append(Num(phase))
+                    .Append(',').Append(applyFootIK ? "1" : "0").Append(',').Append(lockPreviewRoot ? "1" : "0")
+                    .Append(',').Append(Csv(kind)).Append(',').Append(Csv(name))
+                    .Append(',').Append(checkedCount).Append(',').Append(invalid).Append(',').Append(flagged)
+                    .Append(',').Append(checkedCount == 0 ? "" : Num(min)).Append(',')
+                    .Append(checkedCount == 0 ? "" : Num(max)).Append('\n');
+            }
+            for (int i = 0; i < count; i++)
+            {
+                // Start each sample from identical rest transforms. This
+                // deliberately tests isolated poses, not accumulated RM.
+                StopGraph(); ResetPose();
+                phase = ProfileScenarioIntake.DiagnosticSamplePhase(i, count);
+                Sample();
+                bool frameFlag = false, frameInvalid = false;
+                for (int j = 0; j < bones.Length; j++)
+                {
+                    bool ok = ProfileScenarioIntake.TryDiagnosticRatio(lengths[j],
+                        Vector3.Distance(bones[j].a.position, bones[j].b.position), out var ratio);
+                    bool flag = ok && Mathf.Abs(ratio - 1f) > .05f;
+                    if (ok) maxLimbDeviation = Mathf.Max(maxLimbDeviation, Mathf.Abs(ratio - 1f));
+                    frameFlag |= flag; frameInvalid |= !ok;
+                    Row("limb", pairs[j].Item1 + "-" + pairs[j].Item2, ok ? 1 : 0, ok ? 0 : 1, flag ? 1 : 0, ratio, ratio);
+                }
+                foreach (var mesh in meshes)
+                {
+                    mesh.Renderer.BakeMesh(mesh.Baked);
+                    var vertices = mesh.Baked.vertices;
+                    if (vertices.Length != mesh.Renderer.sharedMesh.vertexCount)
+                        throw new InvalidOperationException("Baked vertex count changed.");
+                    int invalid = vertices.Count(v => !ProfileScenarioIntake.IsFiniteDiagnostic(v));
+                    int checkedCount = 0, flagged = 0;
+                    float min = float.PositiveInfinity, max = 0f;
+                    for (int j = 0; j < mesh.Rest.Length; j++)
+                    {
+                        float length = mesh.Renderer.transform.TransformVector(vertices[mesh.A[j]] - vertices[mesh.B[j]]).magnitude;
+                        if (!ProfileScenarioIntake.TryDiagnosticRatio(mesh.Rest[j], length, out var ratio))
+                        { invalid++; continue; }
+                        checkedCount++;
+                        min = Mathf.Min(min, ratio); max = Mathf.Max(max, ratio);
+                        if (ProfileScenarioIntake.IsDiagnosticStretch(ratio)) flagged++;
+                    }
+                    frameFlag |= flagged > 0;
+                    frameInvalid |= invalid > 0 || checkedCount == 0;
+                    Row("mesh", AnimationUtility.CalculateTransformPath(mesh.Renderer.transform, instance.transform), checkedCount, invalid, flagged, min, max);
+                }
+                if (frameFlag) flaggedFrames++;
+                if (frameInvalid) invalidFrames++;
+            }
+            motionAuditCsv = csv.ToString();
+            motionAuditSummary = "Last audit: " + clip.name + " (Foot IK " + (applyFootIK ? "on" : "off") +
+                ", root lock " + (lockPreviewRoot ? "on" : "off") + "). " + count + " poses, " + meshes.Count +
+                " visible skinned renderers. Flagged poses: " + flaggedFrames + "/" + count +
+                "; invalid/unmeasurable poses: " + invalidFrames + "/" + count +
+                "; maximum limb length deviation: " + (maxLimbDeviation * 100f).ToString("F1", CultureInfo.InvariantCulture) +
+                "%. Flags: limb change >5%, edge ratio outside 0.5–2.0. Not a clipping test.";
+        }
+        catch (Exception ex) { motionAuditSummary = "Audit failed: " + ex.Message; }
+        finally
+        {
+            StopGraph(); ResetPose(); phase = oldPhase;
+            foreach (var mesh in allocated) DestroyImmediate(mesh);
+            Repaint();
         }
     }
 
@@ -583,5 +763,6 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         feetCoverage = Array.Empty<Renderer>(); leftBoot = Array.Empty<Renderer>(); rightBoot = Array.Empty<Renderer>(); maskFeet = false;
         clips = Array.Empty<AnimationClip>(); embeddedClips = Array.Empty<AnimationClip>(); selectedClip = 0; phase = 0f;
         repeatMotion = true; applyFootIK = false; lockPreviewRoot = true;
+        motionAuditCsv = ""; motionAuditSummary = "";
     }
 }

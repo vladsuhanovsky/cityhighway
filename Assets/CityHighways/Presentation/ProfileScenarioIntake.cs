@@ -219,6 +219,32 @@ namespace CityHighways.Presentation
             bone.rotation = Quaternion.FromToRotation(child.position - bone.position, target) * bone.rotation;
         }
 
+        // Diagnostic thresholds, not garment acceptance criteria. Very short
+        // rest edges are ignored to avoid dividing by near-zero lengths.
+        public const float MinimumDiagnosticEdge = .00001f;
+        public static bool IsFiniteDiagnostic(Vector3 v) =>
+            !float.IsNaN(v.x) && !float.IsInfinity(v.x) &&
+            !float.IsNaN(v.y) && !float.IsInfinity(v.y) &&
+            !float.IsNaN(v.z) && !float.IsInfinity(v.z);
+
+        public static bool TryDiagnosticRatio(float rest, float sampled, out float ratio)
+        {
+            ratio = 0f;
+            if (float.IsNaN(rest) || float.IsInfinity(rest) || rest < MinimumDiagnosticEdge ||
+                float.IsNaN(sampled) || float.IsInfinity(sampled) || sampled < 0f) return false;
+            ratio = sampled / rest;
+            return !float.IsNaN(ratio) && !float.IsInfinity(ratio);
+        }
+
+        public static bool IsDiagnosticStretch(float ratio) => ratio > 2f || ratio < .5f;
+
+        public static float DiagnosticSamplePhase(int index, int count)
+        {
+            if (count < 2) throw new ArgumentOutOfRangeException(nameof(count));
+            if (index < 0 || index >= count) throw new ArgumentOutOfRangeException(nameof(index));
+            return (float)index / (count - 1);
+        }
+
         public static float AdvancePreviewPhase(float current, float delta, bool repeat, out bool finished)
         {
             float next = Mathf.Clamp01(current) + Mathf.Max(0f, delta);

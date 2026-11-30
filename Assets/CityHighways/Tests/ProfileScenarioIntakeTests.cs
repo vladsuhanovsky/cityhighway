@@ -209,6 +209,55 @@ namespace CityHighways.Tests
             StringAssert.Contains("missing limb bones", error);
         }
 
+        [TestCase(0, 17, 0f)]
+        [TestCase(8, 17, .5f)]
+        [TestCase(16, 17, 1f)]
+        public void DiagnosticSamplesIncludeEndpoints(int index, int count, float expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.DiagnosticSamplePhase(index, count), .00001f);
+        }
+
+        [Test]
+        public void DiagnosticSamplesRejectInvalidRange()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.DiagnosticSamplePhase(0, 1));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.DiagnosticSamplePhase(17, 17));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.DiagnosticSamplePhase(-1, 17));
+        }
+
+        [TestCase(1f, 1f, 1f, false)]
+        [TestCase(1f, .5f, .5f, false)]
+        [TestCase(1f, 2f, 2f, false)]
+        [TestCase(1f, .49f, .49f, true)]
+        [TestCase(1f, 2.01f, 2.01f, true)]
+        [TestCase(1f, 0f, 0f, true)]
+        public void DiagnosticRatioFlagsStretchAndCompression(float rest, float sample, float expected, bool flagged)
+        {
+            Assert.IsTrue(ProfileScenarioIntake.TryDiagnosticRatio(rest, sample, out var ratio));
+            Assert.AreEqual(expected, ratio, .00001f);
+            Assert.AreEqual(flagged, ProfileScenarioIntake.IsDiagnosticStretch(ratio));
+        }
+
+        [TestCase(0f, 1f)]
+        [TestCase(.000001f, 1f)]
+        [TestCase(1f, -1f)]
+        [TestCase(float.NaN, 1f)]
+        [TestCase(1f, float.PositiveInfinity)]
+        [TestCase(1f, float.NaN)]
+        public void DiagnosticRatioRejectsUnusableLengths(float rest, float sample)
+        {
+            Assert.IsFalse(ProfileScenarioIntake.TryDiagnosticRatio(rest, sample, out _));
+        }
+
+        [Test]
+        public void DiagnosticVertexChecksEveryCoordinate()
+        {
+            Assert.IsTrue(ProfileScenarioIntake.IsFiniteDiagnostic(Vector3.zero));
+            Assert.IsFalse(ProfileScenarioIntake.IsFiniteDiagnostic(new Vector3(float.NaN, 0f, 0f)));
+            Assert.IsFalse(ProfileScenarioIntake.IsFiniteDiagnostic(new Vector3(0f, float.PositiveInfinity, 0f)));
+            Assert.IsFalse(ProfileScenarioIntake.IsFiniteDiagnostic(new Vector3(0f, 0f, float.NegativeInfinity)));
+        }
+
         [Test]
         public void InvalidAnimatorAndNonHumanoidClipAreRejected()
         {
