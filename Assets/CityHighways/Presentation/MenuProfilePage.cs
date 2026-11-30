@@ -35,6 +35,8 @@ namespace CityHighways.Presentation
 
         // Персонаж
         string _slot = "hat";
+        WardrobeFilter _wardrobeFilter;
+        bool _compareWorn;
         Outfit _tryOn;
         TurntableCharacter _turntable;
         ProfileAvatarPreviewStage _avatarStage;
@@ -198,6 +200,8 @@ namespace CityHighways.Presentation
             {
                 _shownProfile = profile;
                 _tryOn = null;
+                _compareWorn = false;
+                _wardrobeFilter = WardrobeFilter.All;
                 _preview = null;
                 _animateSlot = null;
                 _spinActive = false;
@@ -266,6 +270,8 @@ namespace CityHighways.Presentation
 
             var worn = profile.Outfit;
             var shown = _tryOn ?? worn;
+            if (_tryOn == null) _compareWorn = false;
+            var previewLook = _compareWorn ? worn : shown;
 
             var left = Card(14f);
             left.style.alignItems = Align.Center;
@@ -278,55 +284,67 @@ namespace CityHighways.Presentation
             hint.style.marginBottom = 8f;
             left.Add(hint);
             _avatarStage.RemoveFromHierarchy();
-            _turntable.Set(shown, _animateSlot);
+            _turntable.Set(previewLook, _compareWorn ? null : _animateSlot);
             _animateSlot = null;
-            _avatarStage.Show(ProfileAppearance.FromOutfit(shown), CharacterLayers.ShowDebug);
+            _avatarStage.Show(ProfileAppearance.FromOutfit(previewLook), CharacterLayers.ShowDebug);
             left.Add(_avatarStage);
+            var viewControls = Ui.Row();
+            viewControls.style.flexWrap = Wrap.Wrap;
+            viewControls.style.justifyContent = Justify.Center;
+            var viewButtons = new List<Button>();
+            void ViewButton(string label, string key, Action action)
+            {
+                var button = Btn(label, action, ButtonKind.Secondary, 13f);
+                button.tooltip = LocalizationService.Get("profile.wardrobe.view." + key);
+                button.style.marginRight = 4f; button.style.marginBottom = 4f;
+                viewButtons.Add(button); viewControls.Add(button);
+            }
+            ViewButton("↶", "left", () => _avatarStage.RotateView(-15f));
+            ViewButton("↷", "right", () => _avatarStage.RotateView(15f));
+            ViewButton("−", "out", () => _avatarStage.ZoomView(-.1f));
+            ViewButton("+", "in", () => _avatarStage.ZoomView(.1f));
+            ViewButton("⌂", "reset", _avatarStage.ResetView);
+            var fallbackNote = Ui.Text(LocalizationService.Get("profile.wardrobe.view.2d"), 11f, Theme.TextDim);
+            left.Add(viewControls); left.Add(fallbackNote);
+            void UpdateViewControls()
+            {
+                bool threeD = _avatarStage.IsShowing3D;
+                foreach (var button in viewButtons) Ui.SetEnabled(button, threeD);
+                Ui.Show(fallbackNote, !threeD);
+            }
+            UpdateViewControls();
+            viewControls.schedule.Execute(UpdateViewControls).Every(250);
 
             if (_tryOn != null)
             {
-                var note = Ui.Text(LocalizationService.Get("menu.profile.014"), 13f, GameColors.Warning, true);
+                var note = Ui.Text(LocalizationService.Get(_compareWorn ? "profile.wardrobe.state.worn" : "menu.profile.014"), 13f, GameColors.Warning, true);
                 note.style.marginTop = 8f;
                 left.Add(note);
-                // Что из примеренного ещё не куплено и сколько стоит.
-                var toBuy = CharacterCatalog.Slots.Select(s => CharacterCatalog.Item(_tryOn.Get(s)))
-                    .Where(i => i != null && !profile.HasClothing(i)).ToList();
-                int total = toBuy.Sum(i => i.price);
-                if (toBuy.Count > 0)
+                var changes = ProfileWardrobePolicy.ChangedSlots(worn, shown);
+                var compare = Btn(LocalizationService.Get(_compareWorn ? "profile.wardrobe.compare.try" : "profile.wardrobe.compare.worn"),
+                    () => { _compareWorn = !_compareWorn; Rebuild(); }, ButtonKind.Secondary, 13f);
+                left.Add(compare);
+                var summary = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.changes"), changes.Length), 12f, Theme.TextDim);
+                summary.style.whiteSpace = WhiteSpace.Normal;
+                left.Add(summary);
+                bool allowed = ProfileWardrobePolicy.TryPlan(profile, shown, out var toBuy, out long total, out var planError);
+                var apply = Btn(toBuy.Length > 0
+                    ? string.Format(LocalizationService.Get("profile.wardrobe.buy.outfit"), total)
+                    : LocalizationService.Get("menu.profile.016"), () =>
                 {
-                    var buyAll = Btn($"Купить примеренное · {total}", () =>
+                    if (ProfileWardrobePolicy.TryApply(profile, _tryOn, true, out var error))
                     {
-                        foreach (var item in toBuy)
-                        {
-                            var error = Profiles.BuyClothing(profile, item);
-                            if (error != null)
-                            {
-                                _status = error;
-                                Rebuild();
-                                return;
-                            }
-                        }
-                        foreach (var slot in CharacterCatalog.Slots) Profiles.Wear(profile, slot, _tryOn.Get(slot));
-                        _status = LocalizationService.Get("menu.profile.015");
-                        _tryOn = null;
-                        Rebuild();
-                    }, ButtonKind.Primary, 14f);
-                    buyAll.style.marginTop = 6f;
-                    Ui.SetEnabled(buyAll, profile.wallet >= total);
-                    left.Add(buyAll);
-                }
-                else
-                {
-                    var wearAll = Btn(LocalizationService.Get("menu.profile.016"), () =>
-                    {
-                        foreach (var slot in CharacterCatalog.Slots) Profiles.Wear(profile, slot, _tryOn.Get(slot));
-                        _tryOn = null;
+                        Profiles.Save();
+                        _tryOn = null; _compareWorn = false;
                         _status = LocalizationService.Get("menu.profile.017");
-                        Rebuild();
-                    }, ButtonKind.Primary, 14f);
-                    wearAll.style.marginTop = 6f;
-                    left.Add(wearAll);
-                }
+                    }
+                    else _status = LocalizationService.Get(error);
+                    Rebuild();
+                }, ButtonKind.Primary, 14f);
+                apply.style.marginTop = 6f;
+                Ui.SetEnabled(apply, allowed);
+                left.Add(apply);
+                if (!allowed) left.Add(Ui.Text(LocalizationService.Get(planError), 12f, GameColors.Warning));
                 var cancel = Btn(LocalizationService.Get("menu.profile.018"), () =>
                 {
                     _tryOn = null;
@@ -355,26 +373,44 @@ namespace CityHighways.Presentation
             right.Add(GenderSwitch(profile, gender));
             var availableSlots = CharacterCatalog.AvailableSlots(gender).ToArray();
             if (!availableSlots.Contains(_slot)) _slot = "body";
-            var slots = Ui.Row();
-            slots.style.flexWrap = Wrap.Wrap;
-            foreach (var slot in availableSlots)
+            foreach (var group in availableSlots.GroupBy(ProfileWardrobePolicy.Group).OrderBy(g => Array.IndexOf(new[] { "appearance", "head", "clothing", "accessories" }, g.Key)))
             {
-                string s = slot;
-                var tab = Btn(CharacterCatalog.SlotTitle(slot), () => { _slot = s; Rebuild(); },
-                    slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
-                tab.style.marginRight = 6f;
-                tab.style.marginBottom = 6f;
-                slots.Add(tab);
+                right.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.group." + group.Key), 12f, Theme.TextDim, true));
+                var slots = Ui.Row();
+                slots.style.flexWrap = Wrap.Wrap;
+                foreach (var slot in group)
+                {
+                    string s = slot;
+                    var tab = Btn(CharacterCatalog.SlotTitle(slot), () => { _slot = s; Rebuild(); },
+                        slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
+                    tab.style.marginRight = 6f;
+                    tab.style.marginBottom = 6f;
+                    slots.Add(tab);
+                }
+                right.Add(slots);
             }
-            right.Add(slots);
+            var filters = Ui.Row();
+            filters.style.flexWrap = Wrap.Wrap;
+            foreach (WardrobeFilter filter in Enum.GetValues(typeof(WardrobeFilter)))
+            {
+                var chosen = filter;
+                var button = Btn(LocalizationService.Get("profile.wardrobe.filter." + filter.ToString().ToLowerInvariant()),
+                    () => { _wardrobeFilter = chosen; Rebuild(); }, filter == _wardrobeFilter ? ButtonKind.Primary : ButtonKind.Secondary, 12f);
+                button.style.marginRight = 5f; button.style.marginBottom = 5f;
+                filters.Add(button);
+            }
+            right.Add(filters);
 
             var grid = Ui.Row();
             grid.style.flexWrap = Wrap.Wrap;
             grid.style.alignItems = Align.FlexStart;
             grid.style.marginTop = 6f;
-            if (!CharacterCatalog.IsRequired(_slot)) grid.Add(ClothingTile(profile, null, worn));
-            foreach (var item in CharacterCatalog.ItemsIn(_slot, gender).OrderBy(i => i.Level).ThenBy(i => i.price))
-                grid.Add(ClothingTile(profile, item, worn));
+            if (!CharacterCatalog.IsRequired(_slot) && (_wardrobeFilter == WardrobeFilter.All || _wardrobeFilter == WardrobeFilter.Owned))
+                grid.Add(ClothingTile(profile, null, worn));
+            var matching = CharacterCatalog.ItemsIn(_slot, gender).Where(i => ProfileWardrobePolicy.Matches(i, profile, _wardrobeFilter))
+                .OrderBy(i => i.Level).ThenBy(i => i.price).ToArray();
+            foreach (var item in matching) grid.Add(ClothingTile(profile, item, worn));
+            if (grid.childCount == 0) grid.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.empty"), 13f, Theme.TextDim));
             right.Add(grid);
             // Описание вещи: по умолчанию — надетой (или примеряемой) в этом слоте, при наведении — той, что под курсором.
             _itemInfo = Ui.Column();
@@ -479,6 +515,8 @@ namespace CityHighways.Presentation
             rarityRow.style.justifyContent = Justify.Center;
             if (item != null) rarityRow.Add(Rarity.Tag(item.Level));
             tile.Add(rarityRow);
+            tile.Add(Ui.Text(LocalizationService.Get(trying ? "profile.wardrobe.state.try" : wearing ? "profile.wardrobe.state.worn" :
+                has ? "profile.wardrobe.state.owned" : "profile.wardrobe.state.unowned"), 11f, trying ? GameColors.Warning : Theme.TextDim));
 
             UnityEngine.UIElements.Button button;
             if (wearing)
@@ -490,7 +528,7 @@ namespace CityHighways.Presentation
                 button = Btn(LocalizationService.Get("menu.profile.025"), () => Apply(profile, item, slot, true), ButtonKind.Secondary, 12f);
             else
             {
-                button = Btn($"Купить · {item.price}", () =>
+                button = Btn(string.Format(LocalizationService.Get("profile.wardrobe.buy.item"), item.price), () =>
                 {
                     var error = Profiles.BuyClothing(profile, item);
                     _status = error ?? $"Куплено и надето: {item.DisplayName}.";
@@ -676,6 +714,7 @@ namespace CityHighways.Presentation
                 if (_tryOn.Serialize() == worn.Serialize()) _tryOn = null;
                 _status = item == null ? "" : has ? $"Примерка: {item.DisplayName}" : $"Примерка: {item.DisplayName} — купить за {item.price}";
             }
+            _compareWorn = false;
             _animateSlot = slot;
             Rebuild();
         }

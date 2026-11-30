@@ -27,3 +27,11 @@ In City Highways > Profile > Scenario V2 Intake choose a source and base avatar,
 5. Measure geometry/animation costs before LOD decisions.
 
 CI additions cover optional slots, legacy defaults/serialization, layer order, legacy anchors, invalid wear operations, and source mapping. They do not prove actual new-item round-trip against published catalog data, actual binary import, real animation quality, or garment fit. No new GLB, production prefab or asset-store data added.
+
+## Live wardrobe UI iteration
+
+The existing Profile > Wardrobe tab now groups available slots into Appearance, Headwear, Clothing and Accessories. Empty extension slots remain hidden. Filters show All, Owned (including free catalog items), Affordable (unowned and within current wallet), or Not owned. Empty result text and equipped/trying/owned/unowned labels are provided. The existing try-on and drag/drop workflows remain. Comparison toggles the preview between the committed outfit and the pending outfit without changing either; the change count and apply action continue to refer to the pending outfit. Rotation, zoom and reset buttons use the existing 3D preview camera; they are disabled when 2D fallback is active. New labels have Russian and English entries.
+
+ProfileWardrobePolicy validates the complete outfit against catalog, gender, ownership and current wallet before applying. Missing items are charged once with existing clothing wallet history records; the full outfit is applied in memory and the UI invokes existing Profiles.Save once. This prevents partial purchases on rejected preflight, not a distributed transaction or guarantee of disk/cloud persistence. Existing individual purchases remain unchanged. Gender switching remains explicit. No economy price, ownership schema, profile save format, Scenario model or production asset changes. Existing 3D fallback rules remain; this is not yet a production Scenario-powered 3D wardrobe.
+
+Added 11 unit test cases for grouping, filtering, total affordability, ownership, idempotent application and gender rejection. Actual UI layout, preview behavior and existing art need manual Unity verification.

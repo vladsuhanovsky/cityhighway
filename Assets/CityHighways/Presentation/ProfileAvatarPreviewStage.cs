@@ -480,6 +480,23 @@ namespace CityHighways.Presentation
             light.shadows = LightShadows.None;
         }
 
+        // Explicit controls for wardrobe UI (keyboard/pointer drag remain supported).
+        // Do not advertise 360-degree control when only the 2D fallback is present.
+        public void RotateView(float degrees)
+        {
+            if (IsShowing3D) Rotate(degrees);
+        }
+
+        public void ZoomView(float delta)
+        {
+            if (IsShowing3D) SetZoom(zoom + delta);
+        }
+
+        public void ResetView()
+        {
+            yaw = 25f; zoom = 1f; UpdateCamera();
+        }
+
         void Rotate(float delta)
         {
             yaw = Mathf.Repeat(yaw + delta, 360f);
