@@ -30,6 +30,8 @@ namespace CityHighways.Presentation
             if (rig == null || !rig.TryValidate(out _) || rig.MissingCatalogIds().Length != 0 ||
                 !rig.IsStableSkeletonTransform(animator.transform))
             { error = "Expected complete wardrobe bindings outside the shared skeleton."; return false; }
+            var lod = GetComponent<ProfileAvatarLod>();
+            if (lod != null && !lod.TryValidate(out error)) return false;
             var skins = GetComponentsInChildren<SkinnedMeshRenderer>(true);
             if (skins.Length == 0)
             { error = "Missing skinned geometry."; return false; }
@@ -44,7 +46,7 @@ namespace CityHighways.Presentation
             }
             foreach (var behaviour in GetComponentsInChildren<MonoBehaviour>(true))
                 if (behaviour == null || !(behaviour is ProfileAvatarRig || behaviour is ProfileHumanoidArt ||
-                    (behaviour is ProfileBodyCoverage && behaviour.transform == transform)))
+                    ((behaviour is ProfileBodyCoverage || behaviour is ProfileAvatarLod) && behaviour.transform == transform)))
                 { error = "Remove vendor runtime behaviours from the authored preview prefab."; return false; }
             if (GetComponentsInChildren<Camera>(true).Length != 0 ||
                 GetComponentsInChildren<Light>(true).Length != 0 ||

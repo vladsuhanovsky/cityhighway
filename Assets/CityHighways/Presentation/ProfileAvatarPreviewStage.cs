@@ -254,6 +254,8 @@ namespace CityHighways.Presentation
                 {
                     rig = Object.Instantiate(prefab, pivot.transform, false);
                     if (!rig.TryApply(appearance, out _)) { Release(); return; }
+                    var lod = rig.GetComponent<ProfileAvatarLod>();
+                    if (lod != null && !lod.TryApply(ProfileAvatarDetail.Full, out _)) { Release(); return; }
                     model = rig.gameObject;
                     framing = rig.transform;
                 }
