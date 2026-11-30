@@ -147,6 +147,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (next != selectedClip)
         {
             StopGraph(); selectedClip = next; phase = 0f; playing = false;
+            motionAuditSummary = ""; motionAuditCsv = "";
             if (assetSet >= 5 && next > 0) repeatMotion = AnimationUtility.GetAnimationClipSettings(clips[next - 1]).loopTime;
         }
         using (new EditorGUI.DisabledScope(selectedClip == 0))
@@ -443,6 +444,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         {
             if (!EnsurePreviewHumanoid(out var report))
             { status = report + " Rest-pose preview remains available."; return; }
+            motionAuditSummary = ""; motionAuditCsv = "";
             clips = embeddedClips.Concat(selected).Distinct().ToArray();
             selectedClip = Array.IndexOf(clips, selected[0]) + 1;
             repeatMotion = AnimationUtility.GetAnimationClipSettings(selected[0]).loopTime;
@@ -477,6 +479,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     {
         StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
         clips = embeddedClips;
+        motionAuditSummary = ""; motionAuditCsv = "";
         externalIdle = externalWalk = externalRun = null;
         status = "External motions cleared; rest pose restored.";
         Repaint();
@@ -668,13 +671,14 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     }
                     frameFlag |= flagged > 0;
                     frameInvalid |= invalid > 0 || checkedCount == 0;
-                    Row("mesh", mesh.Renderer.name, checkedCount, invalid, flagged, min, max);
+                    Row("mesh", AnimationUtility.CalculateTransformPath(mesh.Renderer.transform, instance.transform), checkedCount, invalid, flagged, min, max);
                 }
                 if (frameFlag) flaggedFrames++;
                 if (frameInvalid) invalidFrames++;
             }
             motionAuditCsv = csv.ToString();
-            motionAuditSummary = clip.name + ": " + count + " poses, " + meshes.Count +
+            motionAuditSummary = "Last audit: " + clip.name + " (Foot IK " + (applyFootIK ? "on" : "off") +
+                ", root lock " + (lockPreviewRoot ? "on" : "off") + "). " + count + " poses, " + meshes.Count +
                 " visible skinned renderers. Flagged poses: " + flaggedFrames + "/" + count +
                 "; invalid/unmeasurable poses: " + invalidFrames + "/" + count +
                 "; maximum limb length deviation: " + (maxLimbDeviation * 100f).ToString("F1", CultureInfo.InvariantCulture) +
