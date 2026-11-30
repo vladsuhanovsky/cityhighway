@@ -70,6 +70,13 @@ namespace CityHighways.Presentation
                 slot == Slot.Headwear || slot == Slot.Glasses;
         }
 
+        public static IEnumerable<Entry> CompatibleRigidEntries(string gender)
+        {
+            foreach (var e in Entries)
+                if (e.Fits(gender) && TryRigidBone(e.Kind, out _))
+                    yield return e;
+        }
+
         public static bool ValidHumanoidClip(AnimationClip clip) =>
             clip != null && !clip.legacy && clip.humanMotion && clip.length > .001f;
 
