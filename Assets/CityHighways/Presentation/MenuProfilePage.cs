@@ -317,7 +317,7 @@ namespace CityHighways.Presentation
 
             if (_tryOn != null)
             {
-                var note = Ui.Text(LocalizationService.Get("menu.profile.014"), 13f, GameColors.Warning, true);
+                var note = Ui.Text(LocalizationService.Get(_compareWorn ? "profile.wardrobe.state.worn" : "menu.profile.014"), 13f, GameColors.Warning, true);
                 note.style.marginTop = 8f;
                 left.Add(note);
                 var changes = ProfileWardrobePolicy.ChangedSlots(worn, shown);
@@ -380,11 +380,11 @@ namespace CityHighways.Presentation
                 slots.style.flexWrap = Wrap.Wrap;
                 foreach (var slot in group)
                 {
-                string s = slot;
-                var tab = Btn(CharacterCatalog.SlotTitle(slot), () => { _slot = s; Rebuild(); },
-                    slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
-                tab.style.marginRight = 6f;
-                tab.style.marginBottom = 6f;
+                    string s = slot;
+                    var tab = Btn(CharacterCatalog.SlotTitle(slot), () => { _slot = s; Rebuild(); },
+                        slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
+                    tab.style.marginRight = 6f;
+                    tab.style.marginBottom = 6f;
                     slots.Add(tab);
                 }
                 right.Add(slots);
