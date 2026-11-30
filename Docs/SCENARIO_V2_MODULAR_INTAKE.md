@@ -31,3 +31,7 @@ The [Scenario intake manifest](../Assets/CityHighways/Presentation/ProfileScenar
 ## Verification
 
 Public CI can run synthetic ProfileScenarioIntakeTests (manifest, compatibility, socket whitelist, rejection of missing Avatar and invalid clips). Real import, Avatar mapping, animation retargeting, rendering and skinning require the locally downloaded binaries and Unity Editor; this change does not certify those results.
+
+## Batch intake and rest-pose fitting
+
+Use **Import folder (exact filenames)** to copy missing source files in one operation. Name each download exactly as the intake manifest (e.g. M03-3.fbx, F01-B3-v2.fbx, MH02.glb, FH01.glb, B01-v2.glb, RW04.glb). Existing files are not replaced; the counter reports actual imported GameObjects, not the number of copies. For the initial test use **Rest-pose fitting (no clips required)**, configure the base as Humanoid and choose **Add all imported compatible head items**. A new local trial prefab contains inactive ID-named children of the five head sockets (up to 13 male and 7 female variants). Open the prefab in Prefab Mode, enable one variant per slot and calibrate its parent transform. Do not edit the imported model or shared skeleton. Disable rest-pose fitting when all three verified Humanoid clips are assigned. This is a manual fitting workbench, not an automatic fit or production wardrobe. Clothing, masks, skinning, animation acceptance and profile migration remain pending.
