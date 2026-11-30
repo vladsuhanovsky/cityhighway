@@ -5141,6 +5141,114 @@
       "value": "Аксессуар"
     },
     {
+      "key": "profile.wardrobe.group.appearance",
+      "value": "Внешность"
+    },
+    {
+      "key": "profile.wardrobe.group.head",
+      "value": "Головные уборы"
+    },
+    {
+      "key": "profile.wardrobe.group.clothing",
+      "value": "Одежда"
+    },
+    {
+      "key": "profile.wardrobe.group.accessories",
+      "value": "Аксессуары"
+    },
+    {
+      "key": "profile.wardrobe.filter.all",
+      "value": "Все"
+    },
+    {
+      "key": "profile.wardrobe.filter.owned",
+      "value": "В наличии"
+    },
+    {
+      "key": "profile.wardrobe.filter.affordable",
+      "value": "Доступны по цене"
+    },
+    {
+      "key": "profile.wardrobe.filter.unowned",
+      "value": "Не куплены"
+    },
+    {
+      "key": "profile.wardrobe.empty",
+      "value": "Нет подходящих предметов"
+    },
+    {
+      "key": "profile.wardrobe.compare.try",
+      "value": "Показать примерку"
+    },
+    {
+      "key": "profile.wardrobe.compare.worn",
+      "value": "Показать надетое"
+    },
+    {
+      "key": "profile.wardrobe.changes",
+      "value": "Изменено слотов: {0}"
+    },
+    {
+      "key": "profile.wardrobe.buy.outfit",
+      "value": "Купить и применить · {0}"
+    },
+    {
+      "key": "profile.wardrobe.buy.item",
+      "value": "Купить · {0}"
+    },
+    {
+      "key": "profile.wardrobe.state.try",
+      "value": "Примерка"
+    },
+    {
+      "key": "profile.wardrobe.state.worn",
+      "value": "Надето"
+    },
+    {
+      "key": "profile.wardrobe.state.owned",
+      "value": "В наличии"
+    },
+    {
+      "key": "profile.wardrobe.state.unowned",
+      "value": "Не куплено"
+    },
+    {
+      "key": "profile.wardrobe.plan.invalid",
+      "value": "Некорректный комплект. Выберите совместимые предметы."
+    },
+    {
+      "key": "profile.wardrobe.plan.funds",
+      "value": "Недостаточно влияния для всего комплекта."
+    },
+    {
+      "key": "profile.wardrobe.plan.ownership",
+      "value": "Некоторые предметы ещё не куплены."
+    },
+    {
+      "key": "profile.wardrobe.view.left",
+      "value": "Поворот влево"
+    },
+    {
+      "key": "profile.wardrobe.view.right",
+      "value": "Поворот вправо"
+    },
+    {
+      "key": "profile.wardrobe.view.in",
+      "value": "Приблизить"
+    },
+    {
+      "key": "profile.wardrobe.view.out",
+      "value": "Отдалить"
+    },
+    {
+      "key": "profile.wardrobe.view.reset",
+      "value": "Сбросить вид"
+    },
+    {
+      "key": "profile.wardrobe.view.2d",
+      "value": "2D-просмотр"
+    },
+    {
       "key": "wardrobe.slot.beard",
       "value": "Борода"
     },
