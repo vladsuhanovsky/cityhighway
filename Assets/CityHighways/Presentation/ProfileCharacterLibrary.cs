@@ -25,11 +25,11 @@ namespace CityHighways.Presentation
         {
             switch (slot)
             {
-                case "hair": case "hat": return ProfileCharacterSocket.Head;
-                case "top": return ProfileCharacterSocket.Chest;
+                case "hair": case "hat": case "beard": case "moustache": case "glasses": return ProfileCharacterSocket.Head;
+                case "top": case "outer": return ProfileCharacterSocket.Chest;
                 case "bottom": return ProfileCharacterSocket.Hips;
                 case "shoes": return ProfileCharacterSocket.Feet;
-                case "accessory": return ProfileCharacterSocket.Hand;
+                case "accessory": case "gloves": return ProfileCharacterSocket.Hand;
                 default: return ProfileCharacterSocket.Body;
             }
         }

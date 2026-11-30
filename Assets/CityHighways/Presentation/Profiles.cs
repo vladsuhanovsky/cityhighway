@@ -517,9 +517,10 @@ namespace CityHighways.Presentation
         /// <summary>Надеть вещь (или снять: id пустой — только для необязательных слотов).</summary>
         public static void Wear(PlayerProfile profile, string slot, string id)
         {
-            if (string.IsNullOrEmpty(id) && CharacterCatalog.IsRequired(slot)) return;
+            if (profile == null || !CharacterCatalog.IsKnownSlot(slot) ||
+                (string.IsNullOrEmpty(id) && CharacterCatalog.IsRequired(slot))) return;
             var item = CharacterCatalog.Item(id);
-            if (!string.IsNullOrEmpty(id) && !profile.HasClothing(item)) return;
+            if (!string.IsNullOrEmpty(id) && (item == null || item.slot != slot || !profile.HasClothing(item))) return;
             // Вещь чужого пола на текущую фигуру не надевается (внешность другого пола меняет весь гардероб — см. Outfit.With).
             if (item != null && slot != "body" && !item.Fits(profile.Outfit.Gender)) return;
             profile.outfit = profile.Outfit.With(slot, id).Serialize();

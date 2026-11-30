@@ -5141,6 +5141,26 @@
       "value": "Аксессуар"
     },
     {
+      "key": "wardrobe.slot.beard",
+      "value": "Борода"
+    },
+    {
+      "key": "wardrobe.slot.moustache",
+      "value": "Усы"
+    },
+    {
+      "key": "wardrobe.slot.glasses",
+      "value": "Очки"
+    },
+    {
+      "key": "wardrobe.slot.gloves",
+      "value": "Перчатки"
+    },
+    {
+      "key": "wardrobe.slot.outer",
+      "value": "Верхняя одежда"
+    },
+    {
       "key": "wardrobe.gender.female",
       "value": "Женщина"
     },

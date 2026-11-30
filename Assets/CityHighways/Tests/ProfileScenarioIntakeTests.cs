@@ -45,6 +45,43 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void EveryScenarioSourceHasKnownCatalogSlot()
+        {
+            foreach (var source in ProfileScenarioIntake.Entries)
+                Assert.IsTrue(CharacterCatalog.IsKnownSlot(ProfileScenarioIntake.CatalogSlot(source.Kind)), source.Id);
+            Assert.IsNull(ProfileScenarioIntake.CatalogSlot((ProfileScenarioIntake.Slot)999));
+        }
+
+        [TestCase("B01-v2", "beard", "m", "m", true)]
+        [TestCase("B01-v2", "moustache", "m", "m", false)]
+        [TestCase("B01-v2", "beard", "", "m", false)]
+        [TestCase("B01-v2", "beard", "f", "f", false)]
+        [TestCase("ST01", "moustache", "m", "m", true)]
+        [TestCase("RW01", "outer", "", "m", true)]
+        [TestCase("RW01", "top", "", "m", false)]
+        [TestCase("RW04", "hat", "", "f", true)]
+        [TestCase("RW05", "shoes", "", "f", true)]
+        [TestCase("RW06", "gloves", "", "f", true)]
+        [TestCase("RW07", "glasses", "", "unknown", false)]
+        [TestCase("missing", "beard", "m", "m", false)]
+        public void CandidateMappingRequiresExplicitSlotAndGender(string source, string slot,
+            string itemGender, string characterGender, bool expected)
+        {
+            var item = new CharacterItem { id = "test_candidate", slot = slot, gender = itemGender };
+            Assert.AreEqual(expected, ProfileScenarioIntake.TryCheckCatalogCandidate(source, item, characterGender, out var error));
+            if (!expected) Assert.IsNotEmpty(error);
+        }
+
+        [Test]
+        public void MappingDoesNotRegisterUnapprovedSourceAsCatalogItem()
+        {
+            Assert.IsFalse(ProfileScenarioIntake.TryCheckCatalogMapping("B01-v2", "B01-v2", "m", out var error));
+            Assert.IsNotEmpty(error);
+            Assert.IsNull(CharacterCatalog.Item("B01-v2"));
+            Assert.IsFalse(ProfileScenarioIntake.TryCheckCatalogCandidate("MH01", null, "m", out _));
+        }
+
+        [Test]
         public void OnlyHeadAccessoriesCanUseRigidHeadSocket()
         {
             foreach (ProfileScenarioIntake.Slot slot in System.Enum.GetValues(typeof(ProfileScenarioIntake.Slot)))

@@ -28,6 +28,92 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ExtendedSlotsAppendWithoutChangingLegacySerializationOrder()
+        {
+            CollectionAssert.AreEqual(new[] {"body", "hair", "hat", "top", "bottom", "shoes", "accessory"},
+                CharacterCatalog.Slots.Take(7).ToArray());
+            CollectionAssert.AreEqual(new[] {"beard", "moustache", "glasses", "gloves", "outer"},
+                CharacterCatalog.Slots.Skip(7).ToArray());
+            Assert.AreEqual(CharacterCatalog.Slots.Length, CharacterCatalog.Slots.Distinct().Count());
+            Assert.IsFalse(CharacterCatalog.IsKnownSlot(null));
+            Assert.IsFalse(CharacterCatalog.IsKnownSlot("unknown"));
+        }
+
+        [TestCase("beard")]
+        [TestCase("moustache")]
+        [TestCase("glasses")]
+        [TestCase("gloves")]
+        [TestCase("outer")]
+        public void ExtendedSlotIsOptionalAndHasNoImplicitLegacyDefault(string slot)
+        {
+            Assert.IsTrue(CharacterCatalog.IsKnownSlot(slot));
+            Assert.IsTrue(CharacterCatalog.IsExtendedSlot(slot));
+            Assert.IsFalse(CharacterCatalog.IsRequired(slot));
+            Assert.IsEmpty(CharacterCatalog.DefaultFor(slot, CharacterCatalog.Male));
+            Assert.IsEmpty(CharacterCatalog.DefaultFor(slot, CharacterCatalog.Female));
+        }
+
+        [TestCase("m")]
+        [TestCase("f")]
+        public void LegacyOutfitRemainsStableWithEmptyExtensionSlots(string gender)
+        {
+            var original = Outfit.DefaultFor(gender);
+            var serialized = original.Serialize();
+            var restored = Outfit.Parse(serialized);
+            Assert.AreEqual(serialized, restored.Serialize());
+            foreach (var slot in CharacterCatalog.Slots.Where(CharacterCatalog.IsExtendedSlot))
+            {
+                Assert.IsEmpty(restored.Get(slot));
+                Assert.AreEqual(serialized, restored.With(slot, "").Serialize());
+                Assert.AreEqual(serialized, restored.With(slot, "missing_scenario_id").Serialize());
+                if (!CharacterCatalog.ItemsIn(slot, gender).Any())
+                    Assert.IsFalse(CharacterCatalog.AvailableSlots(gender).Contains(slot));
+            }
+            Assert.AreEqual(serialized, restored.With(null, "body_light").Serialize());
+            Assert.AreEqual(serialized, restored.With("unknown", "body_light").Serialize());
+        }
+
+        [Test]
+        public void ExtendedDrawOrderPreservesLegacyRelativeOrderAndAddsEachLayerOnce()
+        {
+            var old = new[] {"body", "bottom", "shoes", "top", "hair", "accessory", "hat"};
+            var order = CharacterCatalog.CompleteDrawOrder(old);
+            CollectionAssert.AreEqual(old, order.Where(s => !CharacterCatalog.IsExtendedSlot(s)).ToArray());
+            CollectionAssert.AreEquivalent(CharacterCatalog.Slots, order);
+            Assert.Less(Array.IndexOf(order, "top"), Array.IndexOf(order, "outer"));
+            Assert.Less(Array.IndexOf(order, "outer"), Array.IndexOf(order, "hair"));
+            Assert.Less(Array.IndexOf(order, "beard"), Array.IndexOf(order, "hat"));
+            Assert.Less(Array.IndexOf(order, "moustache"), Array.IndexOf(order, "hat"));
+            Assert.Less(Array.IndexOf(order, "glasses"), Array.IndexOf(order, "hat"));
+            Assert.Less(Array.IndexOf(order, "gloves"), Array.IndexOf(order, "accessory"));
+            CollectionAssert.AreEqual(order, CharacterCatalog.CompleteDrawOrder(order));
+        }
+
+        [TestCase("beard", CharacterLayers.Socket.Head, ProfileCharacterSocket.Head)]
+        [TestCase("moustache", CharacterLayers.Socket.Head, ProfileCharacterSocket.Head)]
+        [TestCase("glasses", CharacterLayers.Socket.Head, ProfileCharacterSocket.Head)]
+        [TestCase("gloves", CharacterLayers.Socket.Hand, ProfileCharacterSocket.Hand)]
+        [TestCase("outer", CharacterLayers.Socket.Chest, ProfileCharacterSocket.Chest)]
+        public void ExtendedSlotsUseCompatibleLegacyAnchors(string slot, CharacterLayers.Socket layer,
+            ProfileCharacterSocket anchor)
+        {
+            Assert.AreEqual(layer, CharacterLayers.SocketOf(slot));
+            Assert.AreEqual(anchor, ProfileCharacterLibrary.SocketFor(slot));
+        }
+
+        [Test]
+        public void WearRejectsWrongSlotAndUnknownSlotWithoutMutatingProfile()
+        {
+            var profile = new PlayerProfile { outfit = Outfit.Default.Serialize(), wallet = 10 };
+            string before = profile.outfit;
+            Profiles.Wear(profile, "top", "body_light");
+            Profiles.Wear(profile, "unknown", "");
+            Profiles.Wear(profile, "beard", "B01-v2");
+            Assert.AreEqual(before, profile.outfit);
+            Assert.AreEqual(10, profile.wallet);
+        }
+
+        [Test]
         public void HiddenTieRemainsEquippedButNotVisible()
         {
             var outfit = Outfit.Default.With("accessory", "acc_tie").With("top", "top_sweater");

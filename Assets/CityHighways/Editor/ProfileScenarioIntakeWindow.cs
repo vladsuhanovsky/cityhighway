@@ -15,6 +15,7 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
     AnimationClip idle, walk, run;
     Vector2 scroll;
     string status = "";
+    string mappingCatalogId = "";
     bool attachForCalibration, attachAllImported, restPoseOnly = true;
     static readonly string[] SocketNames = { "HairSocket", "BeardSocket", "MoustacheSocket", "HeadwearSocket", "GlassesSocket" };
 
@@ -48,6 +49,16 @@ public sealed class ProfileScenarioIntakeWindow : EditorWindow
         EditorGUILayout.HelpBox("Assign imported Humanoid clips from ignored local art. Each must be non-legacy, loopable and in-place; visual retargeting is a separate check.", MessageType.Info);
         bodyIndex = EditorGUILayout.Popup("Base avatar", bodyIndex, new[] { "M03-3", "F01-B3-v2" });
         var body = entries[bodyIndex];
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("Catalog mapping preflight (read-only)", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("Target slot", ProfileScenarioIntake.CatalogSlot(entry.Kind));
+        mappingCatalogId = EditorGUILayout.TextField("Existing catalog ID", mappingCatalogId);
+        if (GUILayout.Button("Check source / catalog compatibility"))
+        {
+            bool compatible = ProfileScenarioIntake.TryCheckCatalogMapping(entry.Id, mappingCatalogId.Trim(),
+                body.Gender, out var error);
+            status = compatible ? "Slot and gender compatible. This is not a saved mapping or visual approval." : error;
+        }
         if (GUILayout.Button("Audit base Avatar and finger mapping")) Audit(body);
         restPoseOnly = EditorGUILayout.Toggle("Rest-pose fitting (no clips required)", restPoseOnly);
         attachAllImported = EditorGUILayout.Toggle("Add all imported compatible head items", attachAllImported);

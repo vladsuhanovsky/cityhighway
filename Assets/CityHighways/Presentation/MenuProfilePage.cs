@@ -353,9 +353,11 @@ namespace CityHighways.Presentation
             right.style.flexShrink = 1f;
             string gender = shown.Gender;
             right.Add(GenderSwitch(profile, gender));
+            var availableSlots = CharacterCatalog.AvailableSlots(gender).ToArray();
+            if (!availableSlots.Contains(_slot)) _slot = "body";
             var slots = Ui.Row();
             slots.style.flexWrap = Wrap.Wrap;
-            foreach (var slot in CharacterCatalog.Slots)
+            foreach (var slot in availableSlots)
             {
                 string s = slot;
                 var tab = Btn(CharacterCatalog.SlotTitle(slot), () => { _slot = s; Rebuild(); },

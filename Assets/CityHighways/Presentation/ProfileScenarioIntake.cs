@@ -110,6 +110,47 @@ namespace CityHighways.Presentation
             return null;
         }
 
+        // Source slot names are not persisted catalog keys. Require an explicit
+        // author-reviewed item mapping; this API never registers or sells art.
+        public static string CatalogSlot(Slot kind)
+        {
+            switch (kind)
+            {
+                case Slot.Body: return "body";
+                case Slot.Hair: return "hair";
+                case Slot.Beard: return "beard";
+                case Slot.Moustache: return "moustache";
+                case Slot.Outer: return "outer";
+                case Slot.Top: return "top";
+                case Slot.Bottom: return "bottom";
+                case Slot.Headwear: return "hat";
+                case Slot.Footwear: return "shoes";
+                case Slot.Gloves: return "gloves";
+                case Slot.Glasses: return "glasses";
+                default: return null;
+            }
+        }
+
+        public static bool TryCheckCatalogMapping(string sourceId, string catalogId, string gender, out string error)
+        {
+            return TryCheckCatalogCandidate(sourceId, CharacterCatalog.Item(catalogId), gender, out error);
+        }
+
+        public static bool TryCheckCatalogCandidate(string sourceId, CharacterItem item, string gender, out string error)
+        {
+            error = null;
+            var source = Find(sourceId);
+            if (source == null || !source.Fits(gender))
+            { error = "Unknown or incompatible Scenario source: " + sourceId; return false; }
+            if (item == null || string.IsNullOrEmpty(item.id) || !item.Fits(gender) || item.slot != CatalogSlot(source.Kind))
+            { error = "Catalog item must match source slot and character gender."; return false; }
+            // Male/female-specific art must not be assigned to an item sold as
+            // universal unless a matching source is provided for each body.
+            if (source.Gender.Length != 0 && item.gender != source.Gender)
+            { error = "Gender-specific source requires a gender-specific catalog item."; return false; }
+            return true;
+        }
+
         // Long hair may require additional skinning later. Clothing must not be
         // attached as a rigid mesh merely to pass this trial.
         public static bool TryRigidBone(Slot slot, out HumanBodyBones bone)

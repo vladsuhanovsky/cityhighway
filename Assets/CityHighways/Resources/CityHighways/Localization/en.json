@@ -5141,6 +5141,26 @@
       "value": "Accessory"
     },
     {
+      "key": "wardrobe.slot.beard",
+      "value": "Beard"
+    },
+    {
+      "key": "wardrobe.slot.moustache",
+      "value": "Moustache"
+    },
+    {
+      "key": "wardrobe.slot.glasses",
+      "value": "Glasses"
+    },
+    {
+      "key": "wardrobe.slot.gloves",
+      "value": "Gloves"
+    },
+    {
+      "key": "wardrobe.slot.outer",
+      "value": "Outerwear"
+    },
+    {
       "key": "wardrobe.gender.female",
       "value": "Female"
     },
