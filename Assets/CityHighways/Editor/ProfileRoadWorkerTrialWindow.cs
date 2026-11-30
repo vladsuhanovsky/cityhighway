@@ -156,6 +156,15 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 if (GUILayout.Button("Apply external clips")) ApplyExternalClips();
                 if (GUILayout.Button("Clear external clips")) ClearExternalClips();
             }
+            EditorGUILayout.HelpBox("Profile demo uses explicitly selected looping Idle and Walk, shared across both bodies. Save only after reviewing both motions. Run remains in the trial window.", MessageType.Info);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Save Idle / Walk for profile demo"))
+                    status = ProfileScenarioMotionPreferences.TrySave(externalIdle, externalWalk, out var error) ?
+                        "Local profile demo motions saved." : error;
+                if (GUILayout.Button("Clear profile demo motions"))
+                { ProfileScenarioMotionPreferences.Clear(); status = "Local profile demo returns to rest pose."; }
+            }
         }
         var labels = new[] {"Rest pose"}.Concat(clips.Select(c => c.name +
             (c.humanMotion ? " [Humanoid]" : c.legacy ? " [Legacy]" : " [Generic]"))).ToArray();
