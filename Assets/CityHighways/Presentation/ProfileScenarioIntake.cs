@@ -56,7 +56,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -68,6 +68,8 @@ namespace CityHighways.Presentation
                 case GlbTrial.Hardhat: return Root + "FittedTrials/" + body + "_HardhatFit.glb";
                 case GlbTrial.Trousers: return Root + "FittedTrials/" + body + "_TrousersTrial.glb";
                 case GlbTrial.Workwear: return Root + "FittedTrials/" + body + "_WorkwearTrial.glb";
+                case GlbTrial.Boots: return Root + "FittedTrials/" + body + "_BootsTrial.glb";
+                case GlbTrial.Gloves: return Root + "FittedTrials/" + body + "_GlovesTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -79,9 +81,23 @@ namespace CityHighways.Presentation
             {
                 case "RW02_SkinnedTrial": return "Jacket / RW02";
                 case "RW03_SkinnedTrial": return "Trousers / RW03";
+                case "RW05_Left_BootTrial":
+                case "RW05_Right_BootTrial": return "Boots / RW05";
+                case "RW06_Left_GloveTrial":
+                case "RW06_Right_GloveTrial": return "Gloves / RW06";
                 default: return null;
             }
         }
+
+        public const string FeetCoverageNode = "Feet_CoverageTrial";
+        public const string LeftBootNode = "RW05_Left_BootTrial";
+        public const string RightBootNode = "RW05_Right_BootTrial";
+
+        // A missing/hidden boot must never hide the underlying body surface.
+        // Body visibility is still controlled independently by the isolated trial.
+        public static bool ShowFeetCoverage(bool bodyVisible, bool leftBootVisible,
+            bool rightBootVisible, bool maskEnabled) =>
+            bodyVisible && !(maskEnabled && leftBootVisible && rightBootVisible);
 
         public static Entry Find(string id)
         {
