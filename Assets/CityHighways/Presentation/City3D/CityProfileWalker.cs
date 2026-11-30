@@ -13,9 +13,11 @@ namespace CityHighways.Presentation
         public const int MaxTransforms = 512, MaxVisibleRenderers = 48;
         public GameObject Root { get; }
         readonly ProfileAvatarMotion motion;
+        readonly ProfileAvatarLod lod;
+        bool lodFailed;
 
-        CityProfileWalker(GameObject root, ProfileAvatarMotion motion)
-        { Root = root; this.motion = motion; }
+        CityProfileWalker(GameObject root, ProfileAvatarMotion motion, ProfileAvatarLod lod)
+        { Root = root; this.motion = motion; this.lod = lod; }
 
         public static CityProfileWalker TryCreate(ProfileAppearance appearance, Transform parent,
             Func<string, ProfileAvatarRig> load = null)
@@ -32,7 +34,8 @@ namespace CityHighways.Presentation
                     prefab.GetComponentsInChildren<Transform>(true).Length > MaxTransforms) return null;
                 // Reject authored behaviour before instantiating anything in the city.
                 foreach (var behaviour in prefab.GetComponentsInChildren<MonoBehaviour>(true))
-                    if (behaviour == null || !(behaviour is ProfileAvatarRig || behaviour is ProfileAvatarMotion)) return null;
+                    if (behaviour == null || !(behaviour is ProfileAvatarRig || behaviour is ProfileAvatarMotion ||
+                        (behaviour is ProfileAvatarLod && behaviour.transform == prefab.transform))) return null;
                 if (prefab.GetComponentsInChildren<ProfileAvatarRig>(true).Length != 1 ||
                     prefab.GetComponentsInChildren<ProfileAvatarMotion>(true).Length > 1 ||
                     prefab.GetComponentsInChildren<Camera>(true).Length != 0 ||
@@ -49,6 +52,8 @@ namespace CityHighways.Presentation
                 holder.transform.SetParent(parent, false);
                 var rig = Object.Instantiate(prefab, holder.transform, false);
                 if (!rig.TryApply(appearance, out _)) return Fail(holder);
+                var lod = rig.GetComponent<ProfileAvatarLod>();
+                if (lod != null && !lod.TryApply(ProfileAvatarDetail.Full, out _)) return Fail(holder);
                 foreach (var child in holder.GetComponentsInChildren<Transform>(true))
                     child.gameObject.layer = parent.gameObject.layer;
                 var motion = rig.GetComponent<ProfileAvatarMotion>();
@@ -78,7 +83,7 @@ namespace CityHighways.Presentation
                 rig.transform.localPosition -= bottom;
                 holder.transform.localScale = Vector3.one * (Height / height);
                 holder.SetActive(false);
-                return new CityProfileWalker(holder, motion);
+                return new CityProfileWalker(holder, motion, lod);
             }
             catch (Exception ex)
             {
@@ -101,6 +106,21 @@ namespace CityHighways.Presentation
             Root.transform.SetPositionAndRotation(position, rotation);
             if (motion != null && Finite(phase)) motion.SampleValidated(ProfileAvatarMotionMode.Walk, phase);
             if (!Root.activeSelf) Root.SetActive(true);
+        }
+
+        // Only opt-in authored LODs are switched. Do not repeatedly revalidate
+        // an unchanged level. A close-up gets priority over the board camera.
+        public void UpdateDetail(Camera camera, bool closeup)
+        {
+            if (Root == null || lod == null || lodFailed) return;
+            var next = ProfileAvatarLodPolicy.Select(ProfileAvatarLodPolicy.ScreenHeight(camera,
+                Root.transform.position, Height), lod.Current, closeup);
+            if (next == lod.Current) return;
+            if (!lod.TryApply(next, out var error))
+            {
+                lodFailed = true;
+                Debug.LogWarning("Profile pedestrian LOD disabled: " + error);
+            }
         }
 
         public void Hide() { if (Root != null) Root.SetActive(false); }
