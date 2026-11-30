@@ -242,7 +242,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         }
         if ((assetSet == 10 || IsWardrobeSet) && feetCoverage.Length != 0)
         {
-            maskFeet = EditorGUILayout.Toggle("Mask feet under both boots", maskFeet);
+            bool nextMask = EditorGUILayout.Toggle("Mask feet under both boots", maskFeet);
+            if (nextMask != maskFeet)
+            {
+                maskFeet = nextMask;
+                budgetReport = "";
+                motionAuditSummary = ""; motionAuditCsv = ""; crossingSummary = ""; crossingCsv = "";
+            }
             ApplyFeetCoverage();
         }
         if (assetSet >= 8)
