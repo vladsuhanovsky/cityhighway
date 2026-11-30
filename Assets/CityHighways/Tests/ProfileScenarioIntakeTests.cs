@@ -131,6 +131,10 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Wardrobe, "FittedTrials/F01-B3-v2_WardrobeTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeLite, "FittedTrials/M03-3_WardrobeLiteTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeLite, "FittedTrials/F01-B3-v2_WardrobeLiteTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeLOD1, "FittedTrials/M03-3_WardrobeLOD1Trial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeLOD1, "FittedTrials/F01-B3-v2_WardrobeLOD1Trial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeLOD2, "FittedTrials/M03-3_WardrobeLOD2Trial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeLOD2, "FittedTrials/F01-B3-v2_WardrobeLOD2Trial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -437,6 +441,36 @@ namespace CityHighways.Tests
             Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.EstimateRgba32Bytes(0, 1024));
             Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.RequiredReductionPercent(-1, 20000));
             Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.RequiredReductionPercent(100, 0));
+        }
+
+        [TestCase(0f, ProfileScenarioIntake.GlbTrial.WardrobeLOD2)]
+        [TestCase(.059f, ProfileScenarioIntake.GlbTrial.WardrobeLOD2)]
+        [TestCase(.06f, ProfileScenarioIntake.GlbTrial.WardrobeLOD1)]
+        [TestCase(.199f, ProfileScenarioIntake.GlbTrial.WardrobeLOD1)]
+        [TestCase(.2f, ProfileScenarioIntake.GlbTrial.WardrobeLite)]
+        [TestCase(1f, ProfileScenarioIntake.GlbTrial.WardrobeLite)]
+        public void WardrobeRecommendationUsesProvisionalScreenHeightBands(float height, ProfileScenarioIntake.GlbTrial expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.RecommendWardrobeTrial(height));
+            Assert.IsTrue(ProfileScenarioIntake.IsWardrobeTrial(expected));
+        }
+
+        [Test]
+        public void WardrobeRecommendationRejectsInvalidHeight()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.RecommendWardrobeTrial(-.1f));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.RecommendWardrobeTrial(float.NaN));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => ProfileScenarioIntake.RecommendWardrobeTrial(float.PositiveInfinity));
+        }
+
+        [Test]
+        public void WardrobeTrialQualityClassificationIncludesOnlyCombinedModels()
+        {
+            var combined = new[] { ProfileScenarioIntake.GlbTrial.Wardrobe, ProfileScenarioIntake.GlbTrial.WardrobeLite,
+                ProfileScenarioIntake.GlbTrial.WardrobeLOD1, ProfileScenarioIntake.GlbTrial.WardrobeLOD2 };
+            foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
+                Assert.AreEqual(combined.Contains(trial), ProfileScenarioIntake.IsWardrobeTrial(trial), trial.ToString());
+            foreach (var trial in combined) Assert.IsNotEmpty(ProfileScenarioIntake.WardrobeTrialLabel(trial));
         }
 
         [Test]
