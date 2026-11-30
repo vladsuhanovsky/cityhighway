@@ -57,7 +57,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -73,6 +73,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.Gloves: return Root + "FittedTrials/" + body + "_GlovesTrial.glb";
                 case GlbTrial.Vest: return Root + "FittedTrials/" + body + "_VestTrial.glb";
                 case GlbTrial.Glasses: return Root + "FittedTrials/" + body + "_GlassesTrial.glb";
+                case GlbTrial.Wardrobe: return Root + "FittedTrials/" + body + "_WardrobeTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -82,6 +83,11 @@ namespace CityHighways.Presentation
         {
             switch (nodeName)
             {
+                case "MH02_FitTrial":
+                case "FH01_FitTrial": return "Hair";
+                case "B01_FitTrial": return "Beard";
+                case "ST01_FitTrial": return "Moustache";
+                case "RW04_FitTrial": return "Hardhat / RW04";
                 case "RW01_VestExtractTrial": return "Vest / RW01";
                 case "RW07_FitTrial": return "Glasses / RW07";
                 case "RW02_SkinnedTrial": return "Jacket / RW02";
@@ -92,6 +98,60 @@ namespace CityHighways.Presentation
                 case "RW06_Right_GloveTrial": return "Gloves / RW06";
                 default: return null;
             }
+        }
+
+        // Local diagnostic selection, deliberately separate from live Outfit and
+        // ownership. These flags refer to the fitted prototype variants only.
+        [Flags]
+        public enum TrialWear
+        {
+            None = 0, Hair = 1, Beard = 2, Moustache = 4, Hardhat = 8,
+            Glasses = 16, Jacket = 32, Trousers = 64, Boots = 128,
+            Gloves = 256, Vest = 512, All = 1023
+        }
+
+        public const TrialWear DefaultTrialWear = TrialWear.Hair | TrialWear.Jacket |
+            TrialWear.Trousers | TrialWear.Boots;
+
+        public static TrialWear TrialWearForGroup(string group)
+        {
+            switch (group)
+            {
+                case "Hair": return TrialWear.Hair;
+                case "Beard": return TrialWear.Beard;
+                case "Moustache": return TrialWear.Moustache;
+                case "Hardhat / RW04": return TrialWear.Hardhat;
+                case "Glasses / RW07": return TrialWear.Glasses;
+                case "Jacket / RW02": return TrialWear.Jacket;
+                case "Trousers / RW03": return TrialWear.Trousers;
+                case "Boots / RW05": return TrialWear.Boots;
+                case "Gloves / RW06": return TrialWear.Gloves;
+                case "Vest / RW01": return TrialWear.Vest;
+                default: return TrialWear.None;
+            }
+        }
+
+        public static TrialWear NormalizeTrialWear(TrialWear requested, bool female) =>
+            requested & (female ? TrialWear.All & ~(TrialWear.Beard | TrialWear.Moustache) : TrialWear.All);
+
+        // Conservative preview only: hat hides unfitted hair and vest replaces
+        // jacket visually. The underlying selections remain intact.
+        public static TrialWear VisibleTrialWear(TrialWear requested, bool female)
+        {
+            var visible = NormalizeTrialWear(requested, female);
+            if ((visible & TrialWear.Hardhat) != 0) visible &= ~TrialWear.Hair;
+            if ((visible & TrialWear.Vest) != 0) visible &= ~TrialWear.Jacket;
+            return visible;
+        }
+
+        public static bool TrialWearIsComplete(IEnumerable<string> groups, bool female)
+        {
+            if (groups == null) return false;
+            var names = new HashSet<string>(groups, StringComparer.Ordinal);
+            if (!names.Contains("Body / other")) return false;
+            var found = TrialWear.None;
+            foreach (var group in names) found |= TrialWearForGroup(group);
+            return found == NormalizeTrialWear(TrialWear.All, female);
         }
 
         public const string FeetCoverageNode = "Feet_CoverageTrial";
