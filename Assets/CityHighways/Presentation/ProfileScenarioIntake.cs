@@ -219,6 +219,13 @@ namespace CityHighways.Presentation
             bone.rotation = Quaternion.FromToRotation(child.position - bone.position, target) * bone.rotation;
         }
 
+        public static float AdvancePreviewPhase(float current, float delta, bool repeat, out bool finished)
+        {
+            float next = Mathf.Clamp01(current) + Mathf.Max(0f, delta);
+            finished = !repeat && next >= 1f;
+            return repeat ? Mathf.Repeat(next, 1f) : Mathf.Clamp01(next);
+        }
+
         public static bool TryGetHead(Animator animator, out Transform head)
         {
             head = null;
