@@ -81,6 +81,10 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Trousers, "FittedTrials/F01-B3-v2_TrousersTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.Workwear, "FittedTrials/M03-3_WorkwearTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.Workwear, "FittedTrials/F01-B3-v2_WorkwearTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Boots, "FittedTrials/M03-3_BootsTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Boots, "FittedTrials/F01-B3-v2_BootsTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.Gloves, "FittedTrials/M03-3_GlovesTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.Gloves, "FittedTrials/F01-B3-v2_GlovesTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -91,9 +95,27 @@ namespace CityHighways.Tests
         [TestCase("Head", null)]
         [TestCase("RW03_SkinnedTrial_bone", null)]
         [TestCase(null, null)]
+        [TestCase("RW05_Left_BootTrial", "Boots / RW05")]
+        [TestCase("RW05_Right_BootTrial", "Boots / RW05")]
+        [TestCase("RW06_Left_GloveTrial", "Gloves / RW06")]
+        [TestCase("RW06_Right_GloveTrial", "Gloves / RW06")]
+        [TestCase("Feet_CoverageTrial", null)]
         public void WorkwearGroupingUsesExactNodeNames(string name, string expected)
         {
             Assert.AreEqual(expected, ProfileScenarioIntake.WorkwearGroup(name));
+        }
+
+        [TestCase(true, true, true, true, false)]
+        [TestCase(true, true, false, true, true)]
+        [TestCase(true, false, true, true, true)]
+        [TestCase(true, false, false, true, true)]
+        [TestCase(true, true, true, false, true)]
+        [TestCase(false, true, true, true, false)]
+        [TestCase(false, false, false, false, false)]
+        public void FeetCoverageFollowsBothBootsAndBodyVisibility(bool body, bool left, bool right,
+            bool mask, bool expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.ShowFeetCoverage(body, left, right, mask));
         }
 
         [Test]
