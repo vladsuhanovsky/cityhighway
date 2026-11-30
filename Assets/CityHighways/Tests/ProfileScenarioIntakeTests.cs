@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Collections.Generic;
 using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
@@ -149,6 +150,63 @@ namespace CityHighways.Tests
                 StringAssert.Contains(label, error);
             }
             finally { Object.DestroyImmediate(clip); }
+        }
+
+        [TestCase(true, .9f, .3f, .2f, false)]
+        [TestCase(false, .9f, .3f, 1f, true)]
+        [TestCase(false, .2f, .3f, .5f, false)]
+        [TestCase(false, .8f, -.3f, .8f, false)]
+        public void PreviewPhaseHandlesLoopAndOneShot(bool repeat, float start, float delta, float expected, bool finished)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.AdvancePreviewPhase(start, delta, repeat, out var end), .00001f);
+            Assert.AreEqual(finished, end);
+        }
+
+        [Test]
+        public void ReferenceCalibrationAlignsArmsAndLegsWithoutChangingLocalOffsets()
+        {
+            var root = new GameObject("Synthetic A pose");
+            var bones = new Dictionary<string, Transform>();
+            Transform Add(string name, Transform parent, Vector3 position)
+            {
+                var t = new GameObject(name).transform;
+                t.SetParent(parent, false);
+                t.localPosition = position;
+                bones.Add(name, t);
+                return t;
+            }
+            try
+            {
+                foreach (var side in new[] {"Left", "Right"})
+                {
+                    float sign = side == "Left" ? -1f : 1f;
+                    var arm = Add(side + "UpperArm", root.transform, new Vector3(sign * .2f, 1.4f, 0));
+                    var elbow = Add(side + "LowerArm", arm, new Vector3(sign * .2f, -.25f, 0));
+                    Add(side + "Hand", elbow, new Vector3(sign * .16f, -.2f, .03f));
+                    var thigh = Add(side + "UpperLeg", root.transform, new Vector3(sign * .1f, .9f, 0));
+                    var knee = Add(side + "LowerLeg", thigh, new Vector3(sign * .03f, -.4f, 0));
+                    Add(side + "Foot", knee, new Vector3(sign * .02f, -.4f, 0));
+                }
+                var positions = bones.ToDictionary(x => x.Key, x => x.Value.localPosition);
+                Assert.IsTrue(ProfileScenarioIntake.TryCalibrateReferencePose(bones, Vector3.up, out var error), error);
+                foreach (var side in new[] {"Left", "Right"})
+                {
+                    Vector3 target = side == "Left" ? Vector3.left : Vector3.right;
+                    Assert.Less(Vector3.Angle(bones[side + "LowerArm"].position - bones[side + "UpperArm"].position, target), .1f);
+                    Assert.Less(Vector3.Angle(bones[side + "Hand"].position - bones[side + "LowerArm"].position, target), .1f);
+                    Assert.Less(Vector3.Angle(bones[side + "Foot"].position - bones[side + "LowerLeg"].position, Vector3.down), .1f);
+                }
+                foreach (var bone in bones) Assert.AreEqual(positions[bone.Key], bone.Value.localPosition);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void ReferenceCalibrationRejectsIncompleteSkeleton()
+        {
+            var bones = new Dictionary<string, Transform>();
+            Assert.IsFalse(ProfileScenarioIntake.TryCalibrateReferencePose(bones, Vector3.up, out var error));
+            StringAssert.Contains("missing limb bones", error);
         }
 
         [Test]

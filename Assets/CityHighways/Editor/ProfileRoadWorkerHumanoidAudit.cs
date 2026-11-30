@@ -16,12 +16,15 @@ public static class ProfileRoadWorkerHumanoidAudit
 
     // The returned Avatar is temporary and owned by the caller. Build only on
     // an isolated preview clone, never on a source asset or live character.
-    public static bool TryBuildAvatar(GameObject clone, out Avatar avatar, out string report)
+    public static bool TryBuildAvatar(GameObject clone, out Avatar avatar, out string report, bool calibrateReferencePose = false)
     {
         avatar = null;
         report = "";
         if (!ProfileRoadWorkerTrial.TryInspect(clone, out _, out var error))
         { report = error; return false; }
+        Transform[] poseNodes = null;
+        Quaternion[] originalRotations = null;
+        Vector3[] originalPositions = null, originalScales = null;
         try
         {
             var boneSet = new HashSet<Transform>();
@@ -49,6 +52,17 @@ public static class ProfileRoadWorkerHumanoidAudit
             }
             if (missing.Count != 0)
             { report = "Missing required bones: " + string.Join(", ", missing); return false; }
+            // The authored bind pose remains intact. Build the Avatar against a
+            // temporary, approximately neutral T reference, then restore the clone.
+            if (calibrateReferencePose)
+            {
+                poseNodes = ordered;
+                originalRotations = ordered.Select(t => t.localRotation).ToArray();
+                originalPositions = ordered.Select(t => t.localPosition).ToArray();
+                originalScales = ordered.Select(t => t.localScale).ToArray();
+                if (!ProfileScenarioIntake.TryCalibrateReferencePose(names, clone.transform.up, out var calibrationError))
+                { report = calibrationError; return false; }
+            }
             var desc = new HumanDescription {
                 human = human.ToArray(),
                 skeleton = ordered.Select(t => new SkeletonBone { name = t.name, position = t.localPosition,
@@ -59,7 +73,8 @@ public static class ProfileRoadWorkerHumanoidAudit
             avatar = AvatarBuilder.BuildHumanAvatar(clone, desc);
             bool valid = avatar != null && avatar.isValid && avatar.isHuman;
             report = "Mapped " + human.Count + " human bones; temporary Humanoid Avatar valid: " + valid +
-                ". Rest pose and retargeting require visual verification.";
+                ". " + (calibrateReferencePose ? "Temporary arm/leg T-reference calibration applied. " : "") +
+                "Rest pose, hand twist and retargeting require visual verification.";
             if (valid) return true;
             if (avatar != null) UnityEngine.Object.DestroyImmediate(avatar);
             avatar = null;
@@ -71,6 +86,16 @@ public static class ProfileRoadWorkerHumanoidAudit
             avatar = null;
             report = "Avatar build failed: " + ex.Message;
             return false;
+        }
+        finally
+        {
+            if (poseNodes != null && originalRotations != null)
+                for (int i = 0; i < poseNodes.Length; i++)
+                {
+                    poseNodes[i].localPosition = originalPositions[i];
+                    poseNodes[i].localRotation = originalRotations[i];
+                    poseNodes[i].localScale = originalScales[i];
+                }
         }
     }
 
@@ -90,7 +115,7 @@ public static class ProfileRoadWorkerHumanoidAudit
                 clone = preview.InstantiatePrefabInScene(asset);
                 foreach (var a in clone.GetComponentsInChildren<Animator>(true)) a.enabled = false;
                 foreach (var a in clone.GetComponentsInChildren<Animation>(true)) a.enabled = false;
-                bool valid = TryBuildAvatar(clone, out avatar, out var report);
+                bool valid = TryBuildAvatar(clone, out avatar, out var report, path.StartsWith(ProfileScenarioIntake.Root, StringComparison.Ordinal));
                 if (valid) Debug.Log(path + ": " + report); else Debug.LogWarning(path + ": " + report);
             }
             catch (Exception ex) { Debug.LogWarning(path + ": Humanoid audit failed: " + ex.Message); }
