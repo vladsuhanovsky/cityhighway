@@ -99,7 +99,18 @@ namespace CityHighways.Presentation
         const string Root = "CityHighways/Character/";
 
         /// <summary>Слоты в порядке показа в магазине.</summary>
-        public static readonly string[] Slots = { "body", "hair", "hat", "top", "bottom", "shoes", "accessory" };
+        // Keep the seven original slots in their exact serialization order.
+        public static readonly string[] Slots = { "body", "hair", "hat", "top", "bottom", "shoes", "accessory",
+            "beard", "moustache", "glasses", "gloves", "outer" };
+
+        public static bool IsKnownSlot(string slot) => !string.IsNullOrEmpty(slot) && Array.IndexOf(Slots, slot) >= 0;
+
+        public static bool IsExtendedSlot(string slot) => slot == "beard" || slot == "moustache" ||
+            slot == "glasses" || slot == "gloves" || slot == "outer";
+
+        // Do not advertise empty experimental categories in the live shop.
+        public static IEnumerable<string> AvailableSlots(string gender) =>
+            Slots.Where(slot => !IsExtendedSlot(slot) || ItemsIn(slot, gender).Any());
         /// <summary>Слоты, которые нельзя оставить пустыми.</summary>
         static readonly HashSet<string> Required = new HashSet<string> { "body", "hair", "top", "bottom", "shoes" };
 
@@ -113,6 +124,11 @@ namespace CityHighways.Presentation
                 case "top": return LocalizationService.Get("wardrobe.slot.top");
                 case "bottom": return LocalizationService.Get("wardrobe.slot.bottom");
                 case "shoes": return LocalizationService.Get("wardrobe.slot.shoes");
+                case "beard": return LocalizationService.Get("wardrobe.slot.beard");
+                case "moustache": return LocalizationService.Get("wardrobe.slot.moustache");
+                case "glasses": return LocalizationService.Get("wardrobe.slot.glasses");
+                case "gloves": return LocalizationService.Get("wardrobe.slot.gloves");
+                case "outer": return LocalizationService.Get("wardrobe.slot.outer");
                 default: return LocalizationService.Get("wardrobe.slot.accessory");
             }
         }
@@ -138,10 +154,30 @@ namespace CityHighways.Presentation
                 }
                 _data = _data ?? new CharacterCatalogData();
                 _data.items = _data.items ?? new CharacterItem[0];
-                _data.order = _data.order ?? new[] { "body", "bottom", "shoes", "top", "hair", "accessory", "hat" };
+                _data.order = CompleteDrawOrder(_data.order);
                 _data.defaults = _data.defaults ?? new CharacterDefaults();
                 return _data;
             }
+        }
+
+        // Preserve the relative order of legacy layers and any authored extended
+        // layers. Insert missing optional layers at deterministic anchors.
+        public static string[] CompleteDrawOrder(IEnumerable<string> authored)
+        {
+            var order = (authored ?? new[] { "body", "bottom", "shoes", "top", "hair", "accessory", "hat" })
+                .Where(IsKnownSlot).Distinct().ToList();
+            void InsertBefore(string slot, string anchor)
+            {
+                if (order.Contains(slot)) return;
+                int index = order.IndexOf(anchor);
+                order.Insert(index < 0 ? order.Count : index, slot);
+            }
+            InsertBefore("outer", "hair");
+            InsertBefore("gloves", "accessory");
+            InsertBefore("beard", "hat");
+            InsertBefore("moustache", "hat");
+            InsertBefore("glasses", "hat");
+            return order.ToArray();
         }
 
         /// <summary>Порядок слоёв при рисовании: снизу вверх.</summary>
@@ -173,7 +209,8 @@ namespace CityHighways.Presentation
                 case "bottom": return d.bottom;
                 case "shoes": return d.shoes;
                 case "hat": return d.hat;
-                default: return d.accessory;
+                case "accessory": return d.accessory;
+                default: return "";
             }
         }
 
@@ -259,6 +296,7 @@ namespace CityHighways.Presentation
         public Outfit With(string slot, string id)
         {
             var copy = Parse(Serialize());
+            if (!CharacterCatalog.IsKnownSlot(slot)) return copy;
             copy._items[slot] = id ?? "";
             return Parse(copy.Serialize());
         }
@@ -279,7 +317,7 @@ namespace CityHighways.Presentation
                 if (eq <= 0) continue;
                 string slot = part.Substring(0, eq).Trim(), id = part.Substring(eq + 1).Trim();
                 var item = CharacterCatalog.Item(id);
-                if (item != null && item.slot == slot) outfit._items[slot] = id;
+                if (CharacterCatalog.IsKnownSlot(slot) && item != null && item.slot == slot) outfit._items[slot] = id;
             }
             string gender = outfit.Gender;
             if (!outfit._items.ContainsKey("body")) outfit._items["body"] = CharacterCatalog.DefaultFor("body", gender) ?? "";
@@ -307,6 +345,7 @@ namespace CityHighways.Presentation
             foreach (var slot in CharacterCatalog.Slots)
             {
                 var items = CharacterCatalog.ItemsIn(slot, gender).ToList();
+                if (CharacterCatalog.IsExtendedSlot(slot) && items.Count == 0) continue;
                 bool skip = !CharacterCatalog.IsRequired(slot) && random.NextDouble() < 0.4;
                 outfit._items[slot] = items.Count == 0 || skip ? "" : items[random.Next(items.Count)].id;
             }
