@@ -29,6 +29,7 @@ namespace CityHighways.Presentation
         readonly Label scenarioNote;
         bool trialRequested, scenarioRequested;
         ProfileRoadWorkerPreviewPlayer trialPlayer;
+        ProfileScenarioMotionPreview scenarioPlayer;
         Transform trialFraming;
         float trialGroundY;
 #endif
@@ -308,6 +309,11 @@ namespace CityHighways.Presentation
                 foreach (var collider in model.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
                 foreach (var body in model.GetComponentsInChildren<Rigidbody>(true)) { body.isKinematic = true; body.detectCollisions = false; }
                 root.SetActive(true);
+#if UNITY_EDITOR
+                if (scenarioRequested && ProfileScenarioMotionPreferences.TryLoad(out var idle, out var walk) &&
+                    !ProfileScenarioMotionPreview.TryCreate(model, idle, walk, out scenarioPlayer, out var motionError))
+                    Debug.LogWarning("Scenario V2 motion unavailable; rest pose retained: " + motionError);
+#endif
                 var authored = rig == null ? null : rig.GetComponent<ProfileHumanoidArt>();
                 if (authored != null && authored.TryValidate(out _))
                     humanoid = new ProfileHumanoidPreviewPlayer(authored);
@@ -411,13 +417,14 @@ namespace CityHighways.Presentation
 
         bool HasMotion =>
 #if UNITY_EDITOR
-            trialPlayer != null ||
+            trialPlayer != null || scenarioPlayer != null ||
 #endif
             humanoid != null || motion != null;
 
         float MotionRate()
         {
 #if UNITY_EDITOR
+            if (scenarioPlayer != null) return scenarioPlayer.Rate(motionMode);
             if (trialPlayer != null) return trialPlayer.Rate(motionMode);
 #endif
             return motionMode == ProfileAvatarMotionMode.Walk ? 1.1f : .35f;
@@ -432,8 +439,8 @@ namespace CityHighways.Presentation
             trialButton.tooltip = en ? "Editor only. Fixed outfit, not equipped or purchased." :
                 "Только редактор. Фиксированный комплект, не покупка и не примерка.";
             scenarioButton.text = scenarioRequested ? (en ? "Exit V2 demo" : "Выйти из V2") : "Scenario V2";
-            scenarioButton.tooltip = en ? "Editor only. Static local wardrobe selection, not equipped or purchased." :
-                "Только редактор. Статичный локальный комплект, не покупка и не примерка.";
+            scenarioButton.tooltip = en ? "Editor only. Local wardrobe and optional review motions, not equipped or purchased." :
+                "Только редактор. Локальный комплект и проверочные анимации, не покупка и не примерка.";
             if (scenarioRequested) trialButton.style.display = DisplayStyle.None;
             if (trialRequested) scenarioButton.style.display = DisplayStyle.None;
         }
@@ -466,6 +473,18 @@ namespace CityHighways.Presentation
         void SampleMotion()
         {
 #if UNITY_EDITOR
+            if (scenarioPlayer != null)
+            {
+                try { scenarioPlayer.Sample(motionMode, phase); }
+                catch (Exception ex)
+                {
+                    scenarioPlayer.Dispose(); scenarioPlayer = null;
+                    motionMode = ProfileAvatarMotionMode.Still; phase = 0f;
+                    motionButton.style.display = DisplayStyle.None;
+                    Debug.LogWarning("Scenario V2 motion stopped; rest pose restored: " + ex.Message);
+                }
+                return;
+            }
             if (trialPlayer != null)
             {
                 trialPlayer.Sample(motionMode, phase);
@@ -595,6 +614,8 @@ namespace CityHighways.Presentation
             humanoid?.Dispose();
             humanoid = null;
 #if UNITY_EDITOR
+            scenarioPlayer?.Dispose();
+            scenarioPlayer = null;
             trialPlayer?.Dispose();
             trialPlayer = null;
             trialFraming = null;
