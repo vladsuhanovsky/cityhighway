@@ -22,7 +22,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     int selectedClip;
     string status = "";
     ProfileRoadWorkerTrial.Inspection inspection;
-    AnimationClip[] clips = Array.Empty<AnimationClip>();
+    AnimationClip[] clips = Array.Empty<AnimationClip>(), embeddedClips = Array.Empty<AnimationClip>();
+    AnimationClip externalIdle, externalWalk, externalRun;
+    Avatar temporaryAvatar;
+    float playbackRate = 1f;
     PreviewRenderUtility preview;
     GameObject instance;
     Animator animator;
@@ -59,7 +62,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (now - lastTick < 1d / 30d) return;
         float dt = Mathf.Clamp((float)(now - lastTick), 0f, .1f);
         lastTick = now;
-        phase = Mathf.Repeat(phase + dt / clips[selectedClip - 1].length, 1f);
+        phase = Mathf.Repeat(phase + dt * playbackRate / clips[selectedClip - 1].length, 1f);
         Repaint();
     }
 
@@ -107,6 +110,18 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (!loaded) return;
         EditorGUILayout.LabelField($"Skins: {inspection.Skins}  |  bones: {inspection.Bones}  |  triangles: {inspection.Triangles:N0}");
         EditorGUILayout.LabelField("Valid Humanoid Avatar: " + (inspection.ValidHumanoid ? "yes" : "no / not verified"));
+        if (assetSet >= 5)
+        {
+            EditorGUILayout.LabelField("External Humanoid motions (local preview)", EditorStyles.boldLabel);
+            externalIdle = (AnimationClip)EditorGUILayout.ObjectField("Idle", externalIdle, typeof(AnimationClip), false);
+            externalWalk = (AnimationClip)EditorGUILayout.ObjectField("Walk", externalWalk, typeof(AnimationClip), false);
+            externalRun = (AnimationClip)EditorGUILayout.ObjectField("Run", externalRun, typeof(AnimationClip), false);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Apply external clips")) ApplyExternalClips();
+                if (GUILayout.Button("Clear external clips")) ClearExternalClips();
+            }
+        }
         var labels = new[] {"Rest pose"}.Concat(clips.Select(c => c.name +
             (c.humanMotion ? " [Humanoid]" : c.legacy ? " [Legacy]" : " [Generic]"))).ToArray();
         int next = EditorGUILayout.Popup("Animation", selectedClip, labels);
@@ -118,6 +133,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             EditorGUI.BeginChangeCheck();
             phase = EditorGUILayout.Slider("Normalized time", phase, 0f, 1f);
             if (EditorGUI.EndChangeCheck()) playing = false;
+            playbackRate = EditorGUILayout.Slider("Playback speed", playbackRate, .25f, 2f);
         }
         if (assetSet == 3 || assetSet == 4)
         {
@@ -202,6 +218,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
                 .Where(c => c.length > .001f && !c.name.StartsWith("__preview__", StringComparison.Ordinal))
                 .OrderBy(c => c.name, StringComparer.Ordinal).ToArray();
+            embeddedClips = clips;
             preview = new PreviewRenderUtility();
             instance = preview.InstantiatePrefabInScene(asset);
             if (instance == null) throw new InvalidOperationException("Could not instantiate imported model.");
@@ -356,6 +373,55 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         catch (Exception ex) { status = "Unity import failed: " + ex.Message; }
     }
 
+    void ApplyExternalClips()
+    {
+        if (!loaded || assetSet < 5) return;
+        if (!ProfileScenarioIntake.TryMotionSet(externalIdle, externalWalk, externalRun, out var selected, out var error))
+        { status = error; return; }
+        if (selected.Any(c => string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c))))
+        { status = "External clips must be imported project assets."; return; }
+        StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+        try
+        {
+            if (!EnsurePreviewHumanoid(out var report))
+            { status = report + " Rest-pose preview remains available."; return; }
+            clips = embeddedClips.Concat(selected).Distinct().ToArray();
+            selectedClip = Array.IndexOf(clips, selected[0]) + 1;
+            status = report + " External clips assigned: " + selected.Length +
+                ". Select a motion and Play loop; inspect deformation and floor contact.";
+        }
+        catch (Exception ex) { status = "External motion setup failed: " + ex.Message; }
+        Repaint();
+    }
+
+    bool EnsurePreviewHumanoid(out string report)
+    {
+        if (animator != null && animator.avatar != null && animator.avatar.isHuman && animator.avatar.isValid)
+        { inspection.ValidHumanoid = true; report = "Valid Humanoid Avatar already available on preview clone."; return true; }
+        if (animator != null && animator.gameObject != instance)
+        { report = "Cannot safely attach a root Avatar: existing Animator is on a child. Use the FBX intake path."; return false; }
+        if (!ProfileRoadWorkerHumanoidAudit.TryBuildAvatar(instance, out var avatar, out report)) return false;
+        temporaryAvatar = avatar;
+        if (animator == null) animator = instance.AddComponent<Animator>();
+        animator.enabled = false;
+        animator.runtimeAnimatorController = null;
+        animator.avatar = temporaryAvatar;
+        animator.applyRootMotion = false;
+        animator.fireEvents = false;
+        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        inspection.ValidHumanoid = animator.avatar != null && animator.avatar.isValid && animator.avatar.isHuman;
+        return inspection.ValidHumanoid;
+    }
+
+    void ClearExternalClips()
+    {
+        StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+        clips = embeddedClips;
+        externalIdle = externalWalk = externalRun = null;
+        status = "External motions cleared; rest pose restored.";
+        Repaint();
+    }
+
     void ResetPose()
     {
         for (int i = 0; i < nodes.Length; i++)
@@ -455,11 +521,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         StopGraph();
         if (instance != null) DestroyImmediate(instance);
         instance = null; animator = null;
+        if (temporaryAvatar != null) DestroyImmediate(temporaryAvatar);
+        temporaryAvatar = null;
         if (preview != null) { preview.Cleanup(); preview = null; }
         nodes = null; positions = null; rotations = null; scales = null;
         moduleNames = Array.Empty<string>(); moduleRenderers = Array.Empty<Renderer[]>(); selectedModule = 0;
         selectedHair = 0; hairHelmet = false;
         feetCoverage = Array.Empty<Renderer>(); leftBoot = Array.Empty<Renderer>(); rightBoot = Array.Empty<Renderer>(); maskFeet = false;
-        clips = Array.Empty<AnimationClip>(); selectedClip = 0; phase = 0f;
+        clips = Array.Empty<AnimationClip>(); embeddedClips = Array.Empty<AnimationClip>(); selectedClip = 0; phase = 0f;
     }
 }
