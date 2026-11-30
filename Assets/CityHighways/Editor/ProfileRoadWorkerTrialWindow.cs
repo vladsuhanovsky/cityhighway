@@ -36,6 +36,14 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     [MenuItem("City Highways/Profile/Road Worker V4 Trial")]
     static void Open() => GetWindow<ProfileRoadWorkerTrialWindow>("Road Worker V4");
 
+    [MenuItem("City Highways/Profile/Scenario V2 Trial")]
+    static void OpenScenario()
+    {
+        var window = GetWindow<ProfileRoadWorkerTrialWindow>("Road Worker V4");
+        window.Release(); window.assetSet = 8; window.fbx = false;
+        window.Load(ProfileScenarioIntake.GlbTrialPath(window.female, ProfileScenarioIntake.GlbTrial.Trousers));
+    }
+
     void OnDisable() => Release();
 
     void Update()
@@ -56,14 +64,14 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 
     void OnGUI()
     {
-        EditorGUILayout.HelpBox("Local art trial only. Scenario V2 previews the approved rigged bodies and fitted head accessories; no production wardrobe or animation acceptance.", MessageType.Info);
+        EditorGUILayout.HelpBox("Local art trial only. Scenario V2 previews fitted head accessories and experimental skinned workwear; no production wardrobe or animation acceptance.", MessageType.Info);
         if (EditorApplication.isPlayingOrWillChangePlaymode)
         {
             EditorGUILayout.HelpBox("Exit Play Mode to use this Editor-only preview.", MessageType.Warning);
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -132,7 +140,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (assetSet == 4)
                 EditorGUILayout.LabelField("Active mesh", hairHelmet ? "Hardhat fitted" : "Normal");
         }
-        if ((assetSet == 1 || assetSet == 2) && moduleNames.Length != 0)
+        if ((assetSet == 1 || assetSet == 2 || assetSet >= 8) && moduleNames.Length != 0)
         {
             selectedModule = EditorGUILayout.Popup("Modules", selectedModule, moduleNames);
             using (new EditorGUILayout.HorizontalScope())
@@ -226,17 +234,17 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             foreach (var r in renderers) bounds.Encapsulate(r.bounds);
             if (!(bounds.size.y > .001f) || float.IsInfinity(bounds.size.magnitude))
                 throw new InvalidOperationException("Invalid rest bounds.");
-            if (assetSet == 1 || assetSet == 2)
+            if (assetSet == 1 || assetSet == 2 || assetSet >= 8)
             {
                 string Group(Renderer renderer)
                 {
                     for (var t = renderer.transform; t != null; t = t.parent)
                     {
-                        string name = ProfileRoadWorkerTrial.ModularGroup(t.name);
+                        string name = assetSet >= 8 ? ProfileScenarioIntake.WorkwearGroup(t.name) : ProfileRoadWorkerTrial.ModularGroup(t.name);
                         if (name != null) return name;
                         if (t == instance.transform) break;
                     }
-                    return "Other / unmatched";
+                    return assetSet >= 8 ? "Body / other" : "Other / unmatched";
                 }
                 var groups = renderers.GroupBy(Group).OrderBy(g => g.Key, StringComparer.Ordinal).ToArray();
                 moduleNames = groups.Select(g => g.Key).ToArray();
@@ -244,7 +252,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 selectedModule = 0;
             }
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 5 ? "Scenario V2 rest-pose trial. No embedded clips; actual Humanoid retargeting and fit acceptance are pending." :
+            status = assetSet >= 8 ? "Experimental workwear: shared skin and transferred weights. Inspect jacket seams, sleeves and trousers; body coverage and animated clipping are not verified." :
+                assetSet >= 5 ? "Scenario V2 rest-pose trial. No embedded clips; actual Humanoid retargeting and fit acceptance are pending." :
                 clips.Length == 0 ? "No imported animation clips. Check the importer's animation setting." :
                 assetSet == 4 ? "V13: paired normal and fitted meshes on one skeleton. Hardhat toggles the mesh automatically. Prototype fit still needs visual acceptance." :
                 assetSet == 3 ? "V11: seven hairstyle candidates, five are rough silhouette prototypes. Beard is baked into M02. Helmet fit is not corrected." :
