@@ -412,7 +412,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 wardrobeReady = true;
                 wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear((ProfileScenarioIntake.TrialWear)
                     EditorPrefs.GetInt(WardrobePreferenceKey + ".wear", (int)ProfileScenarioIntake.DefaultTrialWear), female);
-                wardrobeTint = Mathf.Clamp(EditorPrefs.GetInt(WardrobePreferenceKey + ".tint", 0), 0, HairTints.Length - 1);
+                wardrobeTint = Mathf.Clamp(EditorPrefs.GetInt(WardrobePreferenceKey + ".tint", 0), 0, HairTintLabels.Length - 1);
                 ApplyWardrobe();
             }
             ApplyFeetCoverage();
@@ -437,9 +437,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         Repaint();
     }
 
-    string WardrobePreferenceKey => "CityHighways.ScenarioV2.Wardrobe." + (female ? "f" : "m");
+    string WardrobePreferenceKey => ProfileScenarioWardrobePreview.PreferenceKey(female);
     static readonly string[] HairTintLabels = { "Original", "Dark", "Warm brown", "Cool brown" };
-    static readonly Color[] HairTints = { Color.white, new Color(.35f,.35f,.35f), new Color(1f,.72f,.48f), new Color(.72f,.83f,1f) };
+
 
     string GroupWardrobeRenderer(Renderer renderer)
     {
@@ -559,7 +559,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     var block = new MaterialPropertyBlock();
                     renderer.GetPropertyBlock(block, m);
                     var original = material.GetColor(property);
-                    var multiplier = HairTints[wardrobeTint];
+                    var multiplier = ProfileScenarioWardrobePreview.HairTint(wardrobeTint);
                     block.SetColor(property, new Color(original.r * multiplier.r, original.g * multiplier.g,
                         original.b * multiplier.b, original.a));
                     renderer.SetPropertyBlock(block, m);

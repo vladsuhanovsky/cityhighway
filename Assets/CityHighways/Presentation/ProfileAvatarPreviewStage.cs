@@ -25,8 +25,9 @@ namespace CityHighways.Presentation
         ProfileAvatarMotion motion;
         ProfileHumanoidPreviewPlayer humanoid;
 #if UNITY_EDITOR
-        readonly Button trialButton;
-        bool trialRequested;
+        readonly Button trialButton, scenarioButton;
+        readonly Label scenarioNote;
+        bool trialRequested, scenarioRequested;
         ProfileRoadWorkerPreviewPlayer trialPlayer;
         Transform trialFraming;
         float trialGroundY;
@@ -99,7 +100,7 @@ namespace CityHighways.Presentation
             StylePreviewButton(motionButton);
             Add(motionButton);
 #if UNITY_EDITOR
-            trialButton = new Button(() => { trialRequested = !trialRequested; Refresh(); })
+            trialButton = new Button(() => { trialRequested = !trialRequested; scenarioRequested = false; Refresh(); })
                 { name = "profile-road-worker-v7-demo" };
             trialButton.style.position = Position.Absolute;
             trialButton.style.top = 4f;
@@ -107,6 +108,24 @@ namespace CityHighways.Presentation
             trialButton.style.display = DisplayStyle.None;
             StylePreviewButton(trialButton);
             Add(trialButton);
+            scenarioButton = new Button(() => { scenarioRequested = !scenarioRequested; trialRequested = false; Refresh(); })
+                { name = "profile-scenario-v2-demo" };
+            scenarioButton.style.position = Position.Absolute;
+            scenarioButton.style.top = 4f;
+            scenarioButton.style.right = 4f;
+            scenarioButton.style.display = DisplayStyle.None;
+            StylePreviewButton(scenarioButton);
+            Add(scenarioButton);
+            scenarioNote = new Label { name = "profile-scenario-v2-note", pickingMode = PickingMode.Ignore };
+            scenarioNote.style.position = Position.Absolute;
+            scenarioNote.style.left = 4f; scenarioNote.style.right = 4f; scenarioNote.style.bottom = 4f;
+            scenarioNote.style.whiteSpace = WhiteSpace.Normal;
+            scenarioNote.style.unityTextAlign = TextAnchor.MiddleCenter;
+            scenarioNote.style.color = Color.white;
+            scenarioNote.style.backgroundColor = new Color(.08f,.13f,.19f,.96f);
+            scenarioNote.style.fontSize = 11f;
+            scenarioNote.style.display = DisplayStyle.None;
+            Add(scenarioNote);
 #endif
             UpdateMotionLabel();
             RegisterCallback<AttachToPanelEvent>(_ => { attached = true; Refresh(); });
@@ -181,7 +200,7 @@ namespace CityHighways.Presentation
         {
 #if UNITY_EDITOR
             // Selecting a different actual outfit must exit the fixed-look demo.
-            if (appearance?.Serialized != look?.Serialized || force2D) trialRequested = false;
+            if (appearance?.Serialized != look?.Serialized || force2D) { trialRequested = false; scenarioRequested = false; }
 #endif
             appearance = look;
             debugFallback = force2D;
@@ -193,7 +212,7 @@ namespace CityHighways.Presentation
             if (debugFallback == value) return;
             debugFallback = value;
 #if UNITY_EDITOR
-            if (value) trialRequested = false;
+            if (value) { trialRequested = false; scenarioRequested = false; }
 #endif
             Refresh();
         }
@@ -203,6 +222,7 @@ namespace CityHighways.Presentation
             Release();
 #if UNITY_EDITOR
             trialButton.style.display = DisplayStyle.None;
+            scenarioButton.style.display = DisplayStyle.None;
 #endif
             if (!attached || debugFallback || appearance == null || !Application.isPlaying) return;
             string path = ResourceFor(appearance.Gender);
@@ -223,8 +243,20 @@ namespace CityHighways.Presentation
                     trialRequested = false;
                     Debug.LogWarning("Road Worker V7 demo unavailable: validate local GLB and Idle/Walk in Road Worker Trial.");
                 }
+                bool female = appearance.Gender == CharacterCatalog.Female;
+                GameObject scenarioAsset = null;
+                bool scenarioAvailable = false;
+                foreach (var candidate in ProfileScenarioWardrobePreview.CandidatePaths(female))
+                    if (UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(candidate) != null)
+                    { scenarioAvailable = true; break; }
+                scenarioButton.style.display = scenarioAvailable ? DisplayStyle.Flex : DisplayStyle.None;
+                if (scenarioRequested && !ProfileScenarioWardrobePreview.TryLoad(female, out scenarioAsset, out var scenarioError))
+                {
+                    scenarioRequested = false;
+                    Debug.LogWarning("Scenario V2 local demo unavailable: " + scenarioError);
+                }
                 UpdateTrialLabel();
-                if (!trialRequested)
+                if (!trialRequested && !scenarioRequested)
 #endif
                 {
                     prefab = load(path);
@@ -240,7 +272,19 @@ namespace CityHighways.Presentation
                 GameObject model;
                 Transform framing;
 #if UNITY_EDITOR
-                if (trialRequested)
+                if (scenarioRequested)
+                {
+                    framing = new GameObject("Local Scenario demo framing").transform;
+                    framing.SetParent(pivot.transform, false);
+                    model = Object.Instantiate(scenarioAsset, framing, false);
+                    string key = ProfileScenarioWardrobePreview.PreferenceKey(female);
+                    var wear = (ProfileScenarioIntake.TrialWear)UnityEditor.EditorPrefs.GetInt(key + ".wear",
+                        (int)ProfileScenarioIntake.DefaultTrialWear);
+                    int tint = UnityEditor.EditorPrefs.GetInt(key + ".tint", 0);
+                    if (!ProfileScenarioWardrobePreview.TryApply(model, female, wear, tint, out var error))
+                        throw new InvalidOperationException(error);
+                }
+                else if (trialRequested)
                 {
                     // Animation can target the imported root; framing must live outside it.
                     framing = new GameObject("Local demo framing").transform;
@@ -278,7 +322,14 @@ namespace CityHighways.Presentation
                     else bounds.Encapsulate(renderer.bounds);
                 }
 #if UNITY_EDITOR
-                if (trialPlayer != null && trialPlayer.TryGetGeometryBounds(pivot.transform, false, out var actual))
+                if (scenarioRequested)
+                {
+                    if (!ProfileScenarioWardrobePreview.TryGeometryBounds(model, pivot.transform, out var geometry))
+                        throw new InvalidOperationException("Scenario rest geometry unavailable.");
+                    bounds = new Bounds(pivot.transform.TransformPoint(geometry.center), geometry.size);
+                    hasBounds = true;
+                }
+                else if (trialPlayer != null && trialPlayer.TryGetGeometryBounds(pivot.transform, false, out var actual))
                 {
                     // Pivot is not yet rotated/scaled. Convert the actual local
                     // geometry center to world for the existing framing calculation.
@@ -330,6 +381,13 @@ namespace CityHighways.Presentation
                 surface.style.backgroundImage = new StyleBackground(Background.FromRenderTexture(texture));
                 surface.style.display = DisplayStyle.Flex;
                 fallback.style.opacity = 0f;
+#if UNITY_EDITOR
+                if (scenarioRequested)
+                {
+                    scenarioNote.text = LocalizationService.Language == "en" ? "Local V2 demo · not equipped" : "Локальное демо V2 · не экипировка";
+                    scenarioNote.style.display = DisplayStyle.Flex;
+                }
+#endif
                 motion = rig == null ? null : rig.GetComponent<ProfileAvatarMotion>();
                 if (motion != null && !motion.IsValid()) motion = null;
                 if (HasMotion)
@@ -344,6 +402,7 @@ namespace CityHighways.Presentation
                 Release();
 #if UNITY_EDITOR
                 trialRequested = false;
+                scenarioRequested = false;
                 UpdateTrialLabel();
 #endif
                 Debug.LogWarning("Profile 3D preview fell back to 2D: " + ex.Message);
@@ -372,6 +431,11 @@ namespace CityHighways.Presentation
                 (en ? "Worker demo" : "Демо рабочего");
             trialButton.tooltip = en ? "Editor only. Fixed outfit, not equipped or purchased." :
                 "Только редактор. Фиксированный комплект, не покупка и не примерка.";
+            scenarioButton.text = scenarioRequested ? (en ? "Exit V2 demo" : "Выйти из V2") : "Scenario V2";
+            scenarioButton.tooltip = en ? "Editor only. Static local wardrobe selection, not equipped or purchased." :
+                "Только редактор. Статичный локальный комплект, не покупка и не примерка.";
+            if (scenarioRequested) trialButton.style.display = DisplayStyle.None;
+            if (trialRequested) scenarioButton.style.display = DisplayStyle.None;
         }
 #endif
 
@@ -534,6 +598,7 @@ namespace CityHighways.Presentation
             trialPlayer?.Dispose();
             trialPlayer = null;
             trialFraming = null;
+            scenarioNote.style.display = DisplayStyle.None;
 #endif
             motion = null;
             motionMode = ProfileAvatarMotionMode.Still;
