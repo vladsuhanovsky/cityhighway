@@ -45,17 +45,18 @@ namespace CityHighways.Presentation
         public static string Group(Transform node, Transform root, bool female)
         {
             if (node == null || root == null || (node != root && !node.IsChildOf(root))) return null;
+            bool body = false;
             for (var t = node; t != null; t = t.parent)
             {
                 if (t.name == ProfileScenarioIntake.FeetCoverageNode) return "Feet coverage";
-                if (t.name == "Mesh_0") return "Body / other";
+                if (t.name == "Mesh_0") body = true;
                 if ((female && (t.name == "MH02_FitTrial" || t.name == "B01_FitTrial" || t.name == "ST01_FitTrial")) ||
                     (!female && t.name == "FH01_FitTrial")) return null;
                 string group = ProfileScenarioIntake.WorkwearGroup(t.name);
                 if (group != null) return group;
                 if (t == root) break;
             }
-            return null;
+            return body ? "Body / other" : null;
         }
 
         public static bool TryValidate(GameObject model, bool female, out string error)
