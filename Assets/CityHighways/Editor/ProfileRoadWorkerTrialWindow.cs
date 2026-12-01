@@ -174,7 +174,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (next != selectedClip)
         {
             StopGraph(); selectedClip = next; phase = 0f; playing = false;
-            motionAuditSummary = ""; motionAuditCsv = "";
+            ClearPoseAudits();
             if (assetSet >= 5 && next > 0) repeatMotion = AnimationUtility.GetAnimationClipSettings(clips[next - 1]).loopTime;
         }
         using (new EditorGUI.DisabledScope(selectedClip == 0))
@@ -182,9 +182,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (assetSet >= 5)
             {
                 repeatMotion = EditorGUILayout.Toggle("Repeat clip", repeatMotion);
-                lockPreviewRoot = EditorGUILayout.Toggle("Lock preview root (in-place)", lockPreviewRoot);
+                bool rootLock = EditorGUILayout.Toggle("Lock preview root (in-place)", lockPreviewRoot);
                 bool footIK = EditorGUILayout.Toggle("Foot IK (diagnostic)", applyFootIK);
-                if (footIK != applyFootIK) { applyFootIK = footIK; StopGraph(); }
+                if (rootLock != lockPreviewRoot || footIK != applyFootIK)
+                {
+                    lockPreviewRoot = rootLock; applyFootIK = footIK;
+                    StopGraph(); ResetPose(); ClearPoseAudits();
+                }
             }
             bool play = GUILayout.Toggle(playing, assetSet >= 5 && !repeatMotion ? "Play once" : "Play loop", "Button");
             if (play != playing)
@@ -222,7 +226,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (assetSet >= 5)
         {
             EditorGUILayout.LabelField("Motion diagnostics", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Samples 17 poses, including the endpoints. Checks mapped limb lengths and visible skinned mesh edge deformation. Flags are diagnostic, not collision or fit approval.", MessageType.Info);
+            EditorGUILayout.HelpBox("Samples 17 poses, including the endpoints. Checks mapped limb and finger lengths and visible skinned mesh edge deformation. Flags are diagnostic, not collision or fit approval.", MessageType.Info);
             using (new EditorGUI.DisabledScope(selectedClip == 0 || !clips[selectedClip - 1].humanMotion || !inspection.ValidHumanoid))
             {
                 if (GUILayout.Button("Audit selected motion (17 poses)")) AuditSelectedMotion();
@@ -243,13 +247,22 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 var chosen = moduleRenderers[selectedModule];
                 bool visible = chosen.All(r => r.enabled);
                 if (GUILayout.Button(visible ? "Hide selected" : "Show selected"))
+                {
                     foreach (var r in chosen) r.enabled = !visible;
+                    ClearPoseAudits();
+                }
                 if (GUILayout.Button("Isolate"))
+                {
                     for (int i = 0; i < moduleRenderers.Length; i++)
                         foreach (var r in moduleRenderers[i]) r.enabled = i == selectedModule;
+                    ClearPoseAudits();
+                }
                 if (GUILayout.Button("Show all"))
+                {
                     foreach (var group in moduleRenderers)
                         foreach (var r in group) r.enabled = true;
+                    ClearPoseAudits();
+                }
             }
         }
         if ((assetSet == 10 || IsWardrobeSet) && feetCoverage.Length != 0)
@@ -302,6 +315,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         catch (Exception ex)
         {
             StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+            ClearPoseAudits();
             status = "Motion sampling failed: " + ex.Message + ". Rest pose restored.";
             Repaint();
         }
@@ -714,6 +728,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (selected.Any(c => string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c))))
         { status = "External clips must be imported project assets."; return; }
         StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+        ClearPoseAudits();
         try
         {
             if (!EnsurePreviewHumanoid(out var report))
@@ -753,7 +768,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     {
         StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
         clips = embeddedClips;
-        motionAuditSummary = ""; motionAuditCsv = "";
+        ClearPoseAudits();
         externalIdle = externalWalk = externalRun = null;
         status = "External motions cleared; rest pose restored.";
         Repaint();
@@ -858,6 +873,12 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         return new AuditMesh { Renderer = renderer, Baked = baked, A = a.ToArray(), B = b.ToArray(), Rest = rest.ToArray() };
     }
 
+    void ClearPoseAudits()
+    {
+        motionAuditSummary = ""; motionAuditCsv = "";
+        crossingSummary = ""; crossingCsv = "";
+    }
+
     void AuditSelectedMotion()
     {
         if (!loaded || selectedClip == 0 || animator == null || !inspection.ValidHumanoid ||
@@ -888,6 +909,12 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             var lengths = bones.Select(p => Vector3.Distance(p.a.position, p.b.position)).ToArray();
             if (lengths.Any(l => !ProfileScenarioIntake.TryDiagnosticRatio(l, l, out _)))
                 throw new InvalidOperationException("Invalid rest limb length.");
+            var fingerPairs = ProfileScenarioIntake.FingerDiagnosticPairs();
+            var fingerBones = fingerPairs.Select(p => (a: animator.GetBoneTransform(p.Item1),
+                b: animator.GetBoneTransform(p.Item2))).ToArray();
+            var fingerLengths = fingerBones.Select(p => p.a == null || p.b == null ? 0f :
+                Vector3.Distance(p.a.position, p.b.position)).ToArray();
+            int measuredFingerPairs = fingerLengths.Count(l => ProfileScenarioIntake.TryDiagnosticRatio(l, l, out _));
             foreach (var renderer in instance.GetComponentsInChildren<SkinnedMeshRenderer>(false).Where(r => r.enabled))
             {
                 var baked = new Mesh();
@@ -897,7 +924,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (meshes.Count == 0) throw new InvalidOperationException("No visible skinned meshes to audit.");
             var csv = new StringBuilder("character,asset_set,clip,phase,foot_ik,root_lock,kind,name,checked,invalid,flagged,min_ratio,max_ratio\n");
             int flaggedFrames = 0, invalidFrames = 0;
-            float maxLimbDeviation = 0f;
+            float maxLimbDeviation = 0f, maxFingerDeviation = 0f;
             void Row(string kind, string name, int checkedCount, int invalid, int flagged, float min, float max)
             {
                 csv.Append(Csv(female ? "F01-B3 v2" : "M03-3")).Append(',').Append(assetSet - 5)
@@ -924,6 +951,19 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     if (ok) maxLimbDeviation = Mathf.Max(maxLimbDeviation, Mathf.Abs(ratio - 1f));
                     frameFlag |= flag; frameInvalid |= !ok;
                     Row("limb", pairs[j].Item1 + "-" + pairs[j].Item2, ok ? 1 : 0, ok ? 0 : 1, flag ? 1 : 0, ratio, ratio);
+                }
+                for (int j = 0; j < fingerBones.Length; j++)
+                {
+                    var pair = fingerBones[j];
+                    float ratio = 0f;
+                    bool ok = pair.a != null && pair.b != null &&
+                        ProfileScenarioIntake.TryDiagnosticRatio(fingerLengths[j],
+                            Vector3.Distance(pair.a.position, pair.b.position), out ratio);
+                    bool flag = ok && Mathf.Abs(ratio - 1f) > .05f;
+                    if (ok) maxFingerDeviation = Mathf.Max(maxFingerDeviation, Mathf.Abs(ratio - 1f));
+                    frameFlag |= flag; frameInvalid |= !ok;
+                    Row("finger", fingerPairs[j].Item1 + "-" + fingerPairs[j].Item2,
+                        ok ? 1 : 0, ok ? 0 : 1, flag ? 1 : 0, ratio, ratio);
                 }
                 foreach (var mesh in meshes)
                 {
@@ -956,7 +996,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 " visible skinned renderers. Flagged poses: " + flaggedFrames + "/" + count +
                 "; invalid/unmeasurable poses: " + invalidFrames + "/" + count +
                 "; maximum limb length deviation: " + (maxLimbDeviation * 100f).ToString("F1", CultureInfo.InvariantCulture) +
-                "%. Flags: limb change >5%, edge ratio outside 0.5–2.0. Not a clipping test.";
+                "%; measurable rest finger pairs: " + measuredFingerPairs + "/" + fingerPairs.Length +
+                "; maximum measured finger length deviation: " + (maxFingerDeviation * 100f).ToString("F1", CultureInfo.InvariantCulture) +
+                "%. Flags: limb/finger change >5%, edge ratio outside 0.5–2.0. Not a clipping test.";
         }
         catch (Exception ex) { motionAuditSummary = "Audit failed: " + ex.Message; }
         finally
