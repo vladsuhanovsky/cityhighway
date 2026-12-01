@@ -7,7 +7,7 @@ using UnityEngine;
 
 public sealed class ProfileScenarioBindingPlanWindow : EditorWindow
 {
-    const string Key = "CityHighways.ScenarioV2.BindingPlan.v1";
+    const string Key = ProfileScenarioBindingPlan.LocalPreferenceKey;
     ProfileScenarioBindingPlan plan;
     ProfileAvatarRig rig;
     Vector2 scroll;
@@ -96,6 +96,7 @@ public sealed class ProfileScenarioBindingPlanWindow : EditorWindow
                 "\nMissing female:\n" + string.Join("\n", report.MissingFemale);
 
         EditorGUILayout.Space();
+        EditorGUILayout.HelpBox("Save the draft, then open the local Scenario V2 profile demo and choose Preview catalog mapping to inspect the actual selected outfit. Missing or incompatible mappings are rejected. This is not a purchase or visual approval.", MessageType.Info);
         EditorGUILayout.LabelField("Existing authored rig preflight", EditorStyles.boldLabel);
         rig = (ProfileAvatarRig)EditorGUILayout.ObjectField("Rig prefab", rig, typeof(ProfileAvatarRig), false);
         if (GUILayout.Button("Audit rig (read-only)"))
