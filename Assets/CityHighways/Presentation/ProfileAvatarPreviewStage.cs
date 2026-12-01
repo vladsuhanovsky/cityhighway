@@ -512,6 +512,27 @@ namespace CityHighways.Presentation
                 report.text = en ? "Mapped catalog outfit · diagnostic only" : "Комплект каталога по схеме привязок · только диагностика";
                 return;
             }
+            var kitTitle = new Label(en ? "Road Worker review kits" : "Комплекты «Дорожный строитель»");
+            kitTitle.style.whiteSpace = WhiteSpace.Normal;
+            ScenarioControls.Add(kitTitle);
+            void KitButton(string label, ProfileScenarioIntake.RoadWorkerReview preset)
+            {
+                var button = new Button(() =>
+                {
+                    if (ApplyScenarioSelection(ProfileScenarioIntake.RoadWorkerReviewWear(preset),
+                        scenarioTint, scenarioChoices)) BuildScenarioControls();
+                }) { text = label };
+                StylePreviewButton(button);
+                ScenarioControls.Add(button);
+            }
+            KitButton(en ? "Starter kit" : "Стартовый комплект", ProfileScenarioIntake.RoadWorkerReview.Starter);
+            KitButton(en ? "Kit + gloves (review)" : "Комплект + перчатки (проверка)", ProfileScenarioIntake.RoadWorkerReview.Gloves);
+            KitButton(en ? "Vest + gloves (review)" : "Жилет + перчатки (проверка)", ProfileScenarioIntake.RoadWorkerReview.Vest);
+            var kitNote = new Label(en ?
+                "Local try-on only. Gloves and vest still require fit review; vest hides the jacket." :
+                "Только примерка. Перчатки и жилет требуют проверки посадки; жилет скрывает куртку.");
+            kitNote.style.whiteSpace = WhiteSpace.Normal;
+            ScenarioControls.Add(kitNote);
             foreach (var group in new[] { "Hair", "Beard", "Moustache" })
             {
                 var ids = ProfileScenarioIntake.HeadVariantIds(group, female);
@@ -548,6 +569,23 @@ namespace CityHighways.Presentation
                     helmet.SetValueWithoutNotify(e.previousValue);
             });
             ScenarioControls.Add(helmet);
+            void WearToggle(string label, ProfileScenarioIntake.TrialWear flag)
+            {
+                var toggle = new Toggle(label) { value = (scenarioWear & flag) != 0 };
+                toggle.RegisterValueChangedCallback(e =>
+                {
+                    var next = e.newValue ? scenarioWear | flag : scenarioWear & ~flag;
+                    if (!ApplyScenarioSelection(next, scenarioTint, scenarioChoices))
+                        toggle.SetValueWithoutNotify(e.previousValue);
+                });
+                ScenarioControls.Add(toggle);
+            }
+            WearToggle(en ? "Jacket" : "Куртка", ProfileScenarioIntake.TrialWear.Jacket);
+            WearToggle(en ? "Trousers" : "Брюки", ProfileScenarioIntake.TrialWear.Trousers);
+            WearToggle(en ? "Boots" : "Ботинки", ProfileScenarioIntake.TrialWear.Boots);
+            WearToggle(en ? "Safety glasses" : "Защитные очки", ProfileScenarioIntake.TrialWear.Glasses);
+            WearToggle(en ? "Gloves (review)" : "Перчатки (проверка)", ProfileScenarioIntake.TrialWear.Gloves);
+            WearToggle(en ? "Vest (hides jacket; review)" : "Жилет (скрывает куртку; проверка)", ProfileScenarioIntake.TrialWear.Vest);
             var tints = new List<string>(en ? new[] { "Original", "Dark", "Warm brown", "Cool brown" } :
                 new[] { "Исходный", "Тёмный", "Тёплый каштан", "Холодный каштан" });
             var tint = new DropdownField(en ? "Hair tint" : "Оттенок волос", tints, scenarioTint);

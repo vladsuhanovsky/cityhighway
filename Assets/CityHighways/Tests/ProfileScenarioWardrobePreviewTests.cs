@@ -186,6 +186,85 @@ namespace CityHighways.Tests
             finally { Object.DestroyImmediate(root); Object.DestroyImmediate(mesh); }
         }
 
+        [TestCase(false, ProfileScenarioIntake.RoadWorkerReview.Starter)]
+        [TestCase(true, ProfileScenarioIntake.RoadWorkerReview.Starter)]
+        [TestCase(false, ProfileScenarioIntake.RoadWorkerReview.Gloves)]
+        [TestCase(true, ProfileScenarioIntake.RoadWorkerReview.Gloves)]
+        [TestCase(false, ProfileScenarioIntake.RoadWorkerReview.Vest)]
+        [TestCase(true, ProfileScenarioIntake.RoadWorkerReview.Vest)]
+        public void RoadWorkerKitsKeepBodyAndApplyPairedGearWithReversibleCoverage(
+            bool female, ProfileScenarioIntake.RoadWorkerReview preset)
+        {
+            var root = new GameObject("Local road worker kit test");
+            var mesh = new Mesh();
+            mesh.vertices = new[] { Vector3.zero, Vector3.up, Vector3.right };
+            mesh.triangles = new[] { 0,1,2 };
+            mesh.bindposes = new[] { Matrix4x4.identity };
+            mesh.boneWeights = Enumerable.Range(0,3).Select(_ => new BoneWeight { weight0 = 1f }).ToArray();
+            try
+            {
+                var names = new[] { "Mesh_0", "Feet_CoverageTrial", "RW04_FitTrial",
+                    "RW01_VestExtractTrial", "RW07_FitTrial", "RW02_SkinnedTrial", "RW03_SkinnedTrial",
+                    "RW05_Left_BootTrial", "RW05_Right_BootTrial", "RW06_Left_GloveTrial", "RW06_Right_GloveTrial" }
+                    .Concat(new[] { "Hair", "Beard", "Moustache" }
+                        .SelectMany(group => ProfileScenarioIntake.HeadVariantIds(group, female))
+                        .Select(id => id + "_FitTrial"));
+                var skins = names.ToDictionary(n => n, n =>
+                {
+                    var child = new GameObject(n);
+                    child.transform.SetParent(root.transform, false);
+                    var skin = child.AddComponent<SkinnedMeshRenderer>();
+                    skin.sharedMesh = mesh;
+                    skin.rootBone = root.transform;
+                    skin.bones = new[] { root.transform };
+                    return skin;
+                });
+                var animator = root.AddComponent<Animator>();
+                animator.enabled = true;
+                var hair = female ? "FH04" : "MH04";
+                var choices = new System.Collections.Generic.Dictionary<string,string> { ["Hair"] = hair };
+                var wear = ProfileScenarioIntake.RoadWorkerReviewWear(preset);
+                bool gloves = preset != ProfileScenarioIntake.RoadWorkerReview.Starter;
+                bool vest = preset == ProfileScenarioIntake.RoadWorkerReview.Vest;
+                Assert.IsTrue(ProfileScenarioWardrobePreview.TryApplySelection(root, female, wear, 2,
+                    out var error, true, choices), error);
+                Assert.IsTrue(skins["Mesh_0"].enabled);
+                Assert.IsFalse(skins["Feet_CoverageTrial"].enabled);
+                Assert.IsTrue(skins["RW04_FitTrial"].enabled);
+                Assert.IsTrue(skins["RW07_FitTrial"].enabled);
+                Assert.IsTrue(skins["RW03_SkinnedTrial"].enabled);
+                Assert.IsTrue(skins["RW05_Left_BootTrial"].enabled);
+                Assert.IsTrue(skins["RW05_Right_BootTrial"].enabled);
+                Assert.AreEqual(gloves, skins["RW06_Left_GloveTrial"].enabled);
+                Assert.AreEqual(gloves, skins["RW06_Right_GloveTrial"].enabled);
+                Assert.AreEqual(vest, skins["RW01_VestExtractTrial"].enabled);
+                Assert.AreEqual(!vest, skins["RW02_SkinnedTrial"].enabled);
+                Assert.IsTrue((wear & Wear.Jacket) != 0);
+                Assert.IsTrue((wear & Wear.Hair) != 0);
+                Assert.IsFalse(skins[hair + "_FitTrial"].enabled);
+                Assert.IsTrue(ProfileScenarioWardrobePreview.TryApplySelection(root, female,
+                    wear & ~(Wear.Vest | Wear.Hardhat | Wear.Boots), 2, out error, true, choices), error);
+                Assert.IsTrue(skins["RW02_SkinnedTrial"].enabled);
+                Assert.IsFalse(skins["RW01_VestExtractTrial"].enabled);
+                Assert.IsTrue(skins[hair + "_FitTrial"].enabled);
+                Assert.IsFalse(skins["RW04_FitTrial"].enabled);
+                Assert.IsFalse(skins["RW05_Left_BootTrial"].enabled);
+                Assert.IsFalse(skins["RW05_Right_BootTrial"].enabled);
+                Assert.IsTrue(skins["Feet_CoverageTrial"].enabled);
+                Assert.IsTrue(animator.enabled);
+                Assert.IsTrue(skins.Values.All(s => s.gameObject.activeSelf && s.sharedMesh == mesh));
+                Assert.AreEqual(hair, choices["Hair"]);
+            }
+            finally { Object.DestroyImmediate(root); Object.DestroyImmediate(mesh); }
+        }
+
+        [Test]
+        public void UnknownRoadWorkerPresetIsRejected()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                ProfileScenarioIntake.RoadWorkerReviewWear((ProfileScenarioIntake.RoadWorkerReview)99));
+        }
+
         [Test]
         public void LocalMotionRejectsMissingAndGenericClipsWithoutAddingAnimator()
         {

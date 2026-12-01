@@ -166,6 +166,24 @@ namespace CityHighways.Presentation
         public const TrialWear DefaultTrialWear = TrialWear.Hair | TrialWear.Jacket |
             TrialWear.Trousers | TrialWear.Boots;
 
+        // Shared review presets for the trial editor and the local game profile.
+        // These are not catalog IDs, ownership grants, or certified PPE.
+        public enum RoadWorkerReview { Starter, Gloves, Vest }
+
+        public static TrialWear RoadWorkerReviewWear(RoadWorkerReview preset)
+        {
+            var starter = DefaultTrialWear | TrialWear.Hardhat | TrialWear.Glasses;
+            switch (preset)
+            {
+                case RoadWorkerReview.Starter: return starter;
+                case RoadWorkerReview.Gloves: return starter | TrialWear.Gloves;
+                // Keep the jacket selected underneath so removing the vest
+                // restores it. The existing conservative coverage rule hides it.
+                case RoadWorkerReview.Vest: return starter | TrialWear.Gloves | TrialWear.Vest;
+                default: throw new ArgumentOutOfRangeException(nameof(preset));
+            }
+        }
+
         public static TrialWear TrialWearForGroup(string group)
         {
             switch (group)
