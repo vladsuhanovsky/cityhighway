@@ -680,9 +680,10 @@ namespace CityHighways.Presentation
                 {
                     float distance = Mathf.Max(0f, time - _profileRouteStart) * ProfilePadRoute.Speed;
                     bool posed;
+                    bool closeup = _characterCloseupCamera != null && _characterCloseupCamera.enabled;
                     if (_profilePadRoute != null && _profilePadRoute.TrySample(distance, out var loopPoint, out var loopHeading))
-                        posed = _profileWalker != null && _profileWalker.SetPose(loopPoint, loopHeading, distance / .006f);
-                    else posed = _profileWalker != null && _profileWalker.SetPose(p, rotation, time * 1.1f);
+                        posed = _profileWalker != null && _profileWalker.SetPose(loopPoint, loopHeading, distance / .006f, _camera, closeup);
+                    else posed = _profileWalker != null && _profileWalker.SetPose(p, rotation, time * 1.1f, _camera, closeup);
                     if (!posed)
                     {
                         RestoreProfileRoute();
@@ -691,7 +692,7 @@ namespace CityHighways.Presentation
                         _profileWalkerAttempted = true;
                         CloseCharacterCloseup();
                     }
-                    else _profileWalker.UpdateDetail(_camera, _characterCloseupCamera != null && _characterCloseupCamera.enabled);
+                    else _profileWalker.UpdateDetail(_camera, closeup);
                 }
             }
         }
