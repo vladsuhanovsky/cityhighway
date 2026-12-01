@@ -131,6 +131,45 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PooledVehicleReappliesIndividualPaintForActualOwner()
+        {
+            var parent = new GameObject("Fleet individual paint pool");
+            var material = NewMaterial();
+            var pool = new ConstructionFleetPool(parent.transform, material);
+            try
+            {
+                var book = new ProfileBook();
+                var a = new PlayerProfile { name = "Alpha" };
+                var b = new PlayerProfile { name = "Beta" };
+                book.profiles.Add(a); book.profiles.Add(b);
+                FleetLivery.Store(book, a, "mixer", "company", false, "red", "white");
+                FleetLivery.Store(book, b, "mixer", "company", false, "green", "steel");
+                var first = pool.Acquire(FleetLivery.ForActionOwner(book, a, "mixer"));
+                Assert.IsNotNull(first);
+                int colorId = Shader.PropertyToID(material.HasProperty("_BaseColor") ? "_BaseColor" : "_Color");
+                Color Read(FleetVehicleVisual model, string name)
+                {
+                    var block = new MaterialPropertyBlock();
+                    model.Root.transform.Find(name).GetComponent<Renderer>().GetPropertyBlock(block);
+                    return block.GetColor(colorId);
+                }
+                AssertPaint(CompanyIdentity.Paint("red"), Read(first, "Cab"), "Owner A primary");
+                AssertPaint(CompanyIdentity.Paint("white"), Read(first, "Door stripe"), "Owner A secondary");
+                pool.Release(first);
+                var second = pool.Acquire(FleetLivery.ForActionOwner(book, b, "mixer"));
+                Assert.AreSame(first, second);
+                AssertPaint(CompanyIdentity.Paint("green"), Read(second, "Cab"), "Owner B primary");
+                AssertPaint(CompanyIdentity.Paint("steel"), Read(second, "Door stripe"), "Owner B secondary");
+                pool.Release(second);
+                var neutral = pool.Acquire(FleetLivery.ForActionOwner(book, null, "mixer"));
+                Assert.AreSame(first, neutral);
+                AssertPaint(CompanyIdentity.Paint("navy"), Read(neutral, "Cab"), "Neutral primary");
+                AssertPaint(CompanyIdentity.Paint("orange"), Read(neutral, "Door stripe"), "Neutral secondary");
+            }
+            finally { pool.Clear(); Object.DestroyImmediate(parent); Object.DestroyImmediate(material); }
+        }
+
+        [Test]
         public void PoolReleaseResetsWorkingPoseAndRootTransform()
         {
             var parent = new GameObject("Fleet reset test");
