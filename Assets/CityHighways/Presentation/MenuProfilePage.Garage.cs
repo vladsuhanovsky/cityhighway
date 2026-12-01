@@ -48,21 +48,48 @@ namespace CityHighways.Presentation
                 schemes.IndexOf(current.Scheme));
             paint.name = "garage-scheme-" + vehicle;
             card.Add(paint);
+            var colors = new List<string> { "" };
+            colors.AddRange(CompanyIdentity.ColorIds);
+            var colorLabels = colors.Select(id => LocalizationService.Get(id.Length == 0 ?
+                "profile.garage.color.inherit" : "profile.company.color." + id)).ToList();
+            card.Add(Ui.Text(LocalizationService.Get("profile.garage.color.primary"), 12f, Theme.TextDim));
+            var primary = new DropdownField("", new List<string>(colorLabels), colors.IndexOf(current.PrimaryOverride));
+            primary.name = "garage-primary-" + vehicle;
+            card.Add(primary);
+            card.Add(Ui.Text(LocalizationService.Get("profile.garage.color.secondary"), 12f, Theme.TextDim));
+            var secondary = new DropdownField("", new List<string>(colorLabels), colors.IndexOf(current.SecondaryOverride));
+            secondary.name = "garage-secondary-" + vehicle;
+            card.Add(secondary);
             var emblem = new Toggle(LocalizationService.Get("profile.garage.show_emblem")) { value = !current.HideEmblem };
             card.Add(emblem);
             string Scheme() => paint.index >= 0 && paint.index < schemes.Count ? schemes[paint.index] : "company";
-            FleetLivery Draft() => FleetLivery.Preview(Profiles.Book, profile, vehicle, Scheme(), !emblem.value);
-            void Refresh() => preview.Set(Draft());
+            string ColorId(DropdownField field) => field.index >= 0 && field.index < colors.Count ? colors[field.index] : "";
+            FleetLivery Draft() => FleetLivery.Preview(Profiles.Book, profile, vehicle, Scheme(), !emblem.value,
+                ColorId(primary), ColorId(secondary));
+            void Refresh()
+            {
+                preview.Set(Draft());
+                secondary.SetEnabled(Scheme() != "solid");
+            }
             card.Add(Btn(LocalizationService.Get("profile.garage.inspect"), () => stage.Show(Draft()), ButtonKind.Secondary, 13f));
             paint.RegisterValueChangedCallback(_ => { Refresh(); stage.Show(Draft()); });
             emblem.RegisterValueChangedCallback(_ => { Refresh(); stage.Show(Draft()); });
+            primary.RegisterValueChangedCallback(_ => { Refresh(); stage.Show(Draft()); });
+            secondary.RegisterValueChangedCallback(_ => { Refresh(); stage.Show(Draft()); });
+            card.Add(Btn(LocalizationService.Get("profile.garage.color.reset"), () =>
+            {
+                primary.SetValueWithoutNotify(colorLabels[0]);
+                secondary.SetValueWithoutNotify(colorLabels[0]);
+                Refresh(); stage.Show(Draft());
+            }, ButtonKind.Secondary, 12f));
             Refresh();
             var save = Btn(LocalizationService.Get("profile.garage.save"), () =>
             {
                 if (Profiles.Active != profile) return;
                 var book = Profiles.Book;
                 bool saved = ProfileCosmeticSave.TryCommit(book, profile,
-                    () => FleetLivery.Store(book, profile, vehicle, Scheme(), !emblem.value), Profiles.TrySaveLocal);
+                    () => FleetLivery.Store(book, profile, vehicle, Scheme(), !emblem.value,
+                        ColorId(primary), ColorId(secondary)), Profiles.TrySaveLocal);
                 _status = LocalizationService.Get(saved ? "profile.garage.saved" : "profile.company.failed");
                 Rebuild();
             }, ButtonKind.Secondary, 13f);
