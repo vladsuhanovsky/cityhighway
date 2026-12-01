@@ -28,6 +28,7 @@ namespace CityHighways.Presentation
         readonly Button trialButton, scenarioButton;
         readonly Label scenarioNote;
         bool trialRequested, scenarioRequested, scenarioExpanded, scenarioMapped;
+        bool gloveReviewRequested, gloveReviewLoaded;
         GameObject scenarioModel;
         ProfileScenarioIntake.TrialWear scenarioWear;
         int scenarioTint;
@@ -114,7 +115,7 @@ namespace CityHighways.Presentation
             trialButton.style.display = DisplayStyle.None;
             StylePreviewButton(trialButton);
             Add(trialButton);
-            scenarioButton = new Button(() => { scenarioRequested = !scenarioRequested; trialRequested = false; Refresh(); })
+            scenarioButton = new Button(() => { scenarioRequested = !scenarioRequested; gloveReviewRequested = false; trialRequested = false; Refresh(); })
                 { name = "profile-scenario-v2-demo" };
             scenarioButton.style.position = Position.Absolute;
             scenarioButton.style.top = 4f;
@@ -210,7 +211,7 @@ namespace CityHighways.Presentation
         {
 #if UNITY_EDITOR
             // Selecting a different actual outfit must exit the fixed-look demo.
-            if (appearance?.Serialized != look?.Serialized || force2D) { trialRequested = false; scenarioRequested = false; }
+            if (appearance?.Serialized != look?.Serialized || force2D) { trialRequested = false; scenarioRequested = false; gloveReviewRequested = false; }
 #endif
             appearance = look;
             debugFallback = force2D;
@@ -260,7 +261,17 @@ namespace CityHighways.Presentation
                     if (UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(candidate) != null)
                     { scenarioAvailable = true; break; }
                 scenarioButton.style.display = scenarioAvailable ? DisplayStyle.Flex : DisplayStyle.None;
-                if (scenarioRequested && !ProfileScenarioWardrobePreview.TryLoadProfile(female, out scenarioAsset, out scenarioExpanded, out var scenarioError))
+                if (scenarioRequested && gloveReviewRequested)
+                {
+                    if (ProfileScenarioWardrobePreview.TryLoadGloveReview(female, out scenarioAsset, out var gloveError))
+                        scenarioExpanded = gloveReviewLoaded = true;
+                    else
+                    {
+                        gloveReviewRequested = false;
+                        Debug.LogWarning("Scenario V2 glove review rejected; trying original bank: " + gloveError);
+                    }
+                }
+                if (scenarioRequested && scenarioAsset == null && !ProfileScenarioWardrobePreview.TryLoadProfile(female, out scenarioAsset, out scenarioExpanded, out var scenarioError))
                 {
                     scenarioRequested = false;
                     Debug.LogWarning("Scenario V2 local demo unavailable: " + scenarioError);
@@ -406,7 +417,9 @@ namespace CityHighways.Presentation
                 if (scenarioRequested)
                 {
                     bool en = LocalizationService.Language == "en";
-                    scenarioNote.text = scenarioExpanded ?
+                    scenarioNote.text = gloveReviewLoaded ?
+                        (en ? "Glove fit review · not equipped" : "Коррекция перчаток · не экипировка") :
+                        scenarioExpanded ?
                         (en ? "Local V2 variants · not equipped" : "Варианты V2 · не экипировка") :
                         (en ? "Local V2 demo · not equipped" : "Локальное демо V2 · не экипировка");
                     scenarioNote.style.display = DisplayStyle.Flex;
@@ -511,6 +524,26 @@ namespace CityHighways.Presentation
             {
                 report.text = en ? "Mapped catalog outfit · diagnostic only" : "Комплект каталога по схеме привязок · только диагностика";
                 return;
+            }
+            if (gloveReviewLoaded || UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                ProfileScenarioWardrobePreview.GloveReviewPath(female)) != null)
+            {
+                var compare = new Button(() =>
+                {
+                    if (!gloveReviewLoaded && !ProfileScenarioWardrobePreview.TryLoadGloveReview(female, out _, out var error))
+                    { report.text = error; return; }
+                    gloveReviewRequested = !gloveReviewLoaded;
+                    Refresh();
+                })
+                {
+                    text = gloveReviewLoaded ?
+                        (en ? "Compare: original gloves" : "Сравнить: исходные перчатки") :
+                        (en ? "Compare: corrected gloves" : "Сравнить: исправленные перчатки")
+                };
+                StylePreviewButton(compare);
+                compare.tooltip = en ? "Reloads the local model in Still pose; keeps local outfit and tint." :
+                    "Перезагружает локальную модель в статичной позе, сохраняя комплект и оттенок.";
+                ScenarioControls.Add(compare);
             }
             var kitTitle = new Label(en ? "Road Worker review kits" : "Комплекты «Дорожный строитель»");
             kitTitle.style.whiteSpace = WhiteSpace.Normal;
@@ -823,6 +856,7 @@ namespace CityHighways.Presentation
             ScenarioControls.style.display = DisplayStyle.None;
             scenarioModel = null;
             scenarioExpanded = false;
+            gloveReviewLoaded = false;
             scenarioMapped = false;
             scenarioChoices.Clear();
 #endif
