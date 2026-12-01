@@ -113,7 +113,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -169,6 +169,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 if (GUILayout.Button("Clear profile demo motions"))
                 { ProfileScenarioMotionPreferences.Clear(); status = "Local profile demo returns to rest pose."; }
             }
+            if (GUILayout.Button("Load saved profile Idle / Walk")) LoadSavedProfilePair();
         }
         var labels = new[] {"Rest pose"}.Concat(clips.Select(c => c.name +
             (c.humanMotion ? " [Humanoid]" : c.legacy ? " [Legacy]" : " [Generic]"))).ToArray();
@@ -202,6 +203,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             phase = EditorGUILayout.Slider("Normalized time", phase, 0f, 1f);
             if (EditorGUI.EndChangeCheck()) playing = false;
             playbackRate = EditorGUILayout.Slider("Playback speed", playbackRate, .25f, 2f);
+            using (new EditorGUILayout.HorizontalScope())
+                foreach (float step in new[] { 0f, .25f, .5f, .75f, 1f })
+                    if (GUILayout.Button((step * 100f).ToString("0") + "%"))
+                    { StopGraph(); ResetPose(); phase = step; playing = false; }
         }
         if (assetSet == 3 || assetSet == 4)
         {
@@ -329,6 +334,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(crossingCsv) && string.IsNullOrEmpty(headCsv) &&
                     string.IsNullOrEmpty(motionAuditCsv) && string.IsNullOrEmpty(budgetReport)))
                     if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
+                EditorGUILayout.HelpBox("Review the current outfit using the exact saved profile Idle and Walk. Root locked, Foot IK off. Both reports must finish before export. No visual acceptance is recorded.", MessageType.Info);
+                if (GUILayout.Button("Audit saved Idle + Walk and export...")) AuditSavedProfilePair();
             }
         }
         using (new EditorGUILayout.HorizontalScope())
@@ -487,7 +494,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
+            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview ?
+                "Hair fit review: bounded local corrections to eight hair modules. MH04/MH05 unchanged; glasses and all other modules retained. Static and animated appearance still require review." :
+                assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
                 "Head fit review: bounded hardhat correction on the cumulative vest/glove bank. Hair and glasses remain unchanged; inspect their interfaces and helmet contact. No animated or visual approval." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement ?
                 "Vest refinement: cumulative glove correction plus tapered torso correction. Open shell and remaining static/animated intersections require review. Compare with Glove fit review using the same kit." :
@@ -557,42 +566,104 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (string.IsNullOrEmpty(path)) return;
         try
         {
-            var clip = selectedClip == 0 ? null : clips[selectedClip - 1];
-            var report = new OutfitReviewFile
-            {
-                character = female ? "F01-B3-v2" : "M03-3",
-                assetPath = ProfileScenarioIntake.GlbTrialPath(female, (ProfileScenarioIntake.GlbTrial)(assetSet - 5)),
-                clipName = clip == null ? "Rest only" : clip.name,
-                clipAssetPath = clip == null ? "" : AssetDatabase.GetAssetPath(clip),
-                requestedWear = (int)wardrobeWear,
-                visibleWear = (int)ProfileScenarioIntake.VisibleTrialWear(wardrobeWear, female),
-                tint = wardrobeTint,
-                headVariants = headChoices.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                    .Where(pair => !string.IsNullOrEmpty(pair.Value))
-                    .Select(pair => pair.Key + "=" + pair.Value).ToArray(),
-                footIK = applyFootIK, rootLock = lockPreviewRoot, feetMaskEnabled = maskFeet,
-                feetActuallyHidden = feetCoverage.Length > 0 && feetCoverage.All(r => !r.enabled),
-                hasMotionCsv = !string.IsNullOrEmpty(motionAuditCsv), hasCrossingCsv = !string.IsNullOrEmpty(crossingCsv),
-                motionSummary = motionAuditSummary, motionCsv = motionAuditCsv,
-                crossingSummary = crossingSummary, crossingsCsv = crossingCsv, geometrySummary = budgetReport,
-                hasInterfaceCsv = !string.IsNullOrEmpty(interfaceCsv), interfaceCrossingsCsv = interfaceCsv,
-                hasHeadCsv = !string.IsNullOrEmpty(headCsv), headCrossingsCsv = headCsv
-            };
-            // Record the source file on disk and current AssetDatabase identity
-            // independently; neither is proof that visual quality was approved.
-            using (var stream = File.OpenRead(FullPath(report.assetPath)))
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-                report.sourceFileSha256 = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
-            report.importedDependencyHash = AssetDatabase.GetAssetDependencyHash(report.assetPath).ToString();
-            if (clip != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(clip, out string clipGuid, out long clipLocalId))
-            { report.clipGuid = clipGuid; report.clipLocalId = clipLocalId; }
+            var report = BuildOutfitReview();
             File.WriteAllText(path, JsonUtility.ToJson(report, true));
             status = "Local outfit review exported. Visual approval remains separate.";
         }
         catch (Exception ex) { status = "Review export failed: " + ex.Message; }
     }
 
-    void MeasureBudget()
+    OutfitReviewFile BuildOutfitReview()
+    {
+        var clip = selectedClip == 0 ? null : clips[selectedClip - 1];
+        var report = new OutfitReviewFile
+        {
+            character = female ? "F01-B3-v2" : "M03-3",
+            assetPath = ProfileScenarioIntake.GlbTrialPath(female, (ProfileScenarioIntake.GlbTrial)(assetSet - 5)),
+            clipName = clip == null ? "Rest only" : clip.name,
+            clipAssetPath = clip == null ? "" : AssetDatabase.GetAssetPath(clip),
+            requestedWear = (int)wardrobeWear,
+            visibleWear = (int)ProfileScenarioIntake.VisibleTrialWear(wardrobeWear, female),
+            tint = wardrobeTint,
+            headVariants = headChoices.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Where(pair => !string.IsNullOrEmpty(pair.Value))
+                .Select(pair => pair.Key + "=" + pair.Value).ToArray(),
+            footIK = applyFootIK, rootLock = lockPreviewRoot, feetMaskEnabled = maskFeet,
+            feetActuallyHidden = feetCoverage.Length > 0 && feetCoverage.All(r => !r.enabled),
+            hasMotionCsv = !string.IsNullOrEmpty(motionAuditCsv), hasCrossingCsv = !string.IsNullOrEmpty(crossingCsv),
+            motionSummary = motionAuditSummary, motionCsv = motionAuditCsv,
+            crossingSummary = crossingSummary, crossingsCsv = crossingCsv, geometrySummary = budgetReport,
+            hasInterfaceCsv = !string.IsNullOrEmpty(interfaceCsv), interfaceCrossingsCsv = interfaceCsv,
+            hasHeadCsv = !string.IsNullOrEmpty(headCsv), headCrossingsCsv = headCsv
+        };
+        // Record the source file on disk and current AssetDatabase identity
+        // independently; neither is proof that visual quality was approved.
+        using (var stream = File.OpenRead(FullPath(report.assetPath)))
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+            report.sourceFileSha256 = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        report.importedDependencyHash = AssetDatabase.GetAssetDependencyHash(report.assetPath).ToString();
+        if (clip != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(clip, out string clipGuid, out long clipLocalId))
+        { report.clipGuid = clipGuid; report.clipLocalId = clipLocalId; }
+        return report;
+    }
+
+    [Serializable]
+    sealed class MotionPairReviewFile
+    {
+        public int version = 1;
+        public string note = "Local diagnostic only; not visual approval.";
+        public OutfitReviewFile idle, walk;
+    }
+
+    void AuditSavedProfilePair()
+    {
+        if (!loaded || !IsHeadVariants || !wardrobeReady ||
+            !ProfileScenarioMotionPreferences.TryLoad(out var idle, out var walk))
+        { status = "Load an expanded bank and save two distinct usable profile motions first."; return; }
+        var path = EditorUtility.SaveFilePanel("Export saved Idle and Walk review", "",
+            (female ? "F01-B3-v2" : "M03-3") + "-idle-walk-review", "json");
+        if (string.IsNullOrEmpty(path)) return;
+        var oldClips = clips;
+        int oldClip = selectedClip;
+        float oldPhase = phase;
+        bool oldRepeat = repeatMotion, oldLock = lockPreviewRoot, oldIK = applyFootIK;
+        playing = false;
+        try
+        {
+            StopGraph(); ResetPose(); ClearPoseAudits();
+            if (!EnsurePreviewHumanoid(out var avatarReport))
+                throw new InvalidOperationException(avatarReport);
+            clips = oldClips.Concat(new[] { idle, walk }).Distinct().ToArray();
+            repeatMotion = true; lockPreviewRoot = true; applyFootIK = false;
+            OutfitReviewFile Audit(AnimationClip clip)
+            {
+                selectedClip = Array.IndexOf(clips, clip) + 1; phase = 0f;
+                ClearPoseAudits(); budgetReport = "";
+                AuditSelectedMotion();
+                if (string.IsNullOrEmpty(motionAuditCsv))
+                    throw new InvalidOperationException(motionAuditSummary);
+                AuditClothingCrossings();
+                if (string.IsNullOrEmpty(crossingCsv) && string.IsNullOrEmpty(headCsv))
+                    throw new InvalidOperationException(crossingSummary);
+                if (!MeasureBudget()) throw new InvalidOperationException(budgetReport);
+                return BuildOutfitReview();
+            }
+            var report = new MotionPairReviewFile { idle = Audit(idle), walk = Audit(walk) };
+            File.WriteAllText(path, JsonUtility.ToJson(report, true));
+            status = "Idle and Walk diagnostic reports exported; visual approval remains separate.";
+        }
+        catch (Exception ex) { status = "Motion pair review did not complete: " + ex.Message; }
+        finally
+        {
+            StopGraph(); ResetPose();
+            clips = oldClips; selectedClip = oldClip; phase = oldPhase;
+            repeatMotion = oldRepeat; lockPreviewRoot = oldLock; applyFootIK = oldIK;
+            ClearPoseAudits(); budgetReport = "";
+            Repaint();
+        }
+    }
+
+    bool MeasureBudget()
     {
         try
         {
@@ -635,8 +706,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.CityNearTriangleTarget) + "% / " +
                 ProfileScenarioIntake.RequiredReductionPercent(triangles, ProfileScenarioIntake.CityFarTriangleTarget) + "%" +
                 "\nCounts/estimates only. Not measured memory, FPS or draw calls. LOD1/2 are geometry trials; Lite retains original geometry.";
+            return true;
         }
-        catch (Exception ex) { budgetReport = "Budget measurement failed: " + ex.Message; }
+        catch (Exception ex) { budgetReport = "Budget measurement failed: " + ex.Message; return false; }
     }
 
     string FindHeadVariant(Renderer renderer)
@@ -696,6 +768,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (GUILayout.Button("Vest + gloves review"))
                 next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.Vest);
         }
+        if (IsHeadVariants && GUILayout.Button("Hair + glasses review"))
+            next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.HairAndGlasses);
         EditorGUILayout.HelpBox("Review presets retain the chosen hair IDs/tint. Gloves and vest still require fit checks; vest hides the jacket.", MessageType.Info);
         if (next != wardrobeWear || tint != wardrobeTint || variantChanged)
         {
@@ -813,6 +887,25 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             Load(path);
         }
         catch (Exception ex) { status = "Unity import failed: " + ex.Message; }
+    }
+
+    void LoadSavedProfilePair()
+    {
+        if (!loaded || !ProfileScenarioMotionPreferences.TryLoad(out var idle, out var walk))
+        { status = "Save two distinct usable profile Idle and Walk clips first."; return; }
+        try
+        {
+            StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+            ClearPoseAudits();
+            if (!EnsurePreviewHumanoid(out var report)) { status = report; return; }
+            externalIdle = idle; externalWalk = walk; externalRun = null;
+            clips = embeddedClips.Concat(new[] { idle, walk }).Distinct().ToArray();
+            selectedClip = Array.IndexOf(clips, idle) + 1;
+            repeatMotion = true; lockPreviewRoot = true; applyFootIK = false;
+            status = report + " Saved profile Idle and Walk loaded. Run is not required.";
+        }
+        catch (Exception ex) { status = "Saved motion setup failed: " + ex.Message; }
+        Repaint();
     }
 
     void ApplyExternalClips()
