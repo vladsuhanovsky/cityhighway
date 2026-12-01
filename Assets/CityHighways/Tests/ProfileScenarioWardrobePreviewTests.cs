@@ -105,6 +105,16 @@ namespace CityHighways.Tests
             CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.CandidatePaths(female), expected);
         }
 
+        [TestCase(false, "M03-3")]
+        [TestCase(true, "F01-B3-v2")]
+        public void CorrectedGloveBankIsSeparateFromExistingDefaultAndCityPaths(bool female, string name)
+        {
+            string expected = ProfileScenarioIntake.Root + "FittedTrials/" + name + "_WardrobeGloveFitReviewTrial.glb";
+            Assert.AreEqual(expected, ProfileScenarioWardrobePreview.GloveReviewPath(female));
+            Assert.AreNotEqual(ProfileScenarioWardrobePreview.ExpandedPath(female), expected);
+            CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.CandidatePaths(female), expected);
+        }
+
         [TestCase(false, "MH04_FitTrial", "Hair", "MH04")]
         [TestCase(true, "FH04_FitTrial", "Hair", "FH04")]
         [TestCase(false, "B04_FitTrial", "Beard", "B04")]
