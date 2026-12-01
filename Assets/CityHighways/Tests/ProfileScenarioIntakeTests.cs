@@ -69,6 +69,24 @@ namespace CityHighways.Tests
             Assert.IsFalse(ProfileScenarioIntake.TryConfigureReviewLens(null));
         }
 
+        [TestCase("FH02", 497)]
+        [TestCase("FH04", 977)]
+        public void HairMotionReviewMatchesAuditedOutfits(string hair, int expected)
+        {
+            Assert.IsTrue(ProfileScenarioIntake.TryHairMotionReviewWear(true, hair, out var wear));
+            Assert.AreEqual(expected, (int)wear);
+            Assert.AreEqual(wear, ProfileScenarioIntake.VisibleTrialWear(wear, true));
+        }
+
+        [TestCase(false, "FH02")]
+        [TestCase(true, "FH01")]
+        [TestCase(true, null)]
+        public void HairMotionReviewRejectsOtherBodiesOrStyles(bool female, string hair)
+        {
+            Assert.IsFalse(ProfileScenarioIntake.TryHairMotionReviewWear(female, hair, out var wear));
+            Assert.AreEqual(ProfileScenarioIntake.TrialWear.None, wear);
+        }
+
         [Test]
         public void ManifestContainsTwoBodiesAndAllTwentyThreeModules()
         {
@@ -217,6 +235,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, "FittedTrials/F01-B3-v2_WardrobeHeadDetailReviewTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview, "FittedTrials/M03-3_WardrobeSkinIndexReviewTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview, "FittedTrials/F01-B3-v2_WardrobeSkinIndexReviewTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate, "FittedTrials/M03-3_WardrobeHairMotionCandidateTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate, "FittedTrials/F01-B3-v2_WardrobeHairMotionCandidateTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -561,7 +581,7 @@ namespace CityHighways.Tests
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants ||
                     trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate,
                     ProfileScenarioIntake.HasExpandedHeadVariants(trial), trial.ToString());
         }
 
@@ -780,14 +800,14 @@ namespace CityHighways.Tests
                 ProfileScenarioIntake.GlbTrial.WardrobeLOD1, ProfileScenarioIntake.GlbTrial.WardrobeLOD2,
                 ProfileScenarioIntake.GlbTrial.WardrobeFitReview, ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview,
                 ProfileScenarioIntake.GlbTrial.WardrobePpeReview, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement, ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview,
-                ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview };
+                ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview, ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate };
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(combined.Contains(trial), ProfileScenarioIntake.IsWardrobeTrial(trial), trial.ToString());
             foreach (var trial in combined) Assert.IsNotEmpty(ProfileScenarioIntake.WardrobeTrialLabel(trial));
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeFitReview ||
                     trial == ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobePpeReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants || trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate,
                     ProfileScenarioIntake.IsFitReviewTrial(trial));
         }
 
