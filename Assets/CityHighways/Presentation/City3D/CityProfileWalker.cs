@@ -17,6 +17,10 @@ namespace CityHighways.Presentation
         bool lodFailed, released;
 #if UNITY_EDITOR
         ProfileScenarioMotionPreview scenarioMotion;
+        readonly ProfileCityMotionBudget motionBudget = new ProfileCityMotionBudget();
+        ProfileAvatarDetail motionDetail;
+        float requestedPhase;
+        bool pendingMotion;
 #endif
 
         CityProfileWalker(GameObject root, ProfileAvatarMotion motion, ProfileAvatarLod lod)
@@ -184,7 +188,7 @@ namespace CityHighways.Presentation
             return null;
         }
 
-        public bool SetPose(Vector3 position, Quaternion rotation, float phase)
+        public bool SetPose(Vector3 position, Quaternion rotation, float phase, Camera camera = null, bool closeup = false)
         {
             if (released || Root == null) return false;
             Root.transform.SetPositionAndRotation(position, rotation);
@@ -192,16 +196,52 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
             if (scenarioMotion != null)
             {
-                try { scenarioMotion.Sample(ProfileAvatarMotionMode.Walk, phase); }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning("Scenario V2 city trial motion failed: " + ex.Message);
-                    Release();
-                    return false;
-                }
+                requestedPhase = phase;
+                pendingMotion = true;
+                motionDetail = ProfileAvatarLodPolicy.Select(
+                    ProfileAvatarLodPolicy.ScreenHeight(camera, position, Height), motionDetail, closeup);
+                if (motionBudget.ShouldSample(Time.realtimeSinceStartupAsDouble, motionDetail) &&
+                    !SampleRequestedMotion()) return false;
             }
 #endif
             if (motion != null && Finite(phase)) motion.SampleValidated(ProfileAvatarMotionMode.Walk, phase);
+            return true;
+        }
+
+#if UNITY_EDITOR
+        bool SampleRequestedMotion()
+        {
+            try
+            {
+                scenarioMotion.Sample(ProfileAvatarMotionMode.Walk, requestedPhase);
+                pendingMotion = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("Scenario V2 city trial motion failed: " + ex.Message);
+                Release();
+                return false;
+            }
+        }
+#endif
+
+        // The portrait camera can open between city updates. Do not expose a
+        // stale throttled pose, or sample twice when the pose is already current.
+        public bool RefreshMotionForCloseup()
+        {
+            if (released || Root == null) return false;
+#if UNITY_EDITOR
+            if (scenarioMotion != null)
+            {
+                if (motionDetail != ProfileAvatarDetail.Full)
+                {
+                    motionDetail = ProfileAvatarDetail.Full;
+                    motionBudget.Reset();
+                }
+                if (pendingMotion && !SampleRequestedMotion()) return false;
+            }
+#endif
             return true;
         }
 
@@ -225,6 +265,9 @@ namespace CityHighways.Presentation
             if (released || Root == null || !Root.activeSelf) return;
 #if UNITY_EDITOR
             scenarioMotion?.Sample(ProfileAvatarMotionMode.Still, 0f);
+            motionBudget.Reset();
+            pendingMotion = false;
+            motionDetail = ProfileAvatarDetail.Full;
 #endif
             Root.SetActive(false);
         }
