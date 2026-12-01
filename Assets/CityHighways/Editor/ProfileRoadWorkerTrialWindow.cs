@@ -333,8 +333,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(crossingCsv) && string.IsNullOrEmpty(headCsv) &&
                     string.IsNullOrEmpty(motionAuditCsv) && string.IsNullOrEmpty(budgetReport)))
                     if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
-                EditorGUILayout.HelpBox("Apply three distinct imported Humanoid clips to Idle / Walk / Run first. Batch export checks each slot with the same outfit and settings; cancellation or failure writes no batch file. Slot names do not verify motion content.", MessageType.Info);
-                if (GUILayout.Button("Audit Idle / Walk / Run and export JSON...")) ExportMotionBatch();
+                EditorGUILayout.HelpBox("Apply distinct imported Humanoid clips first. Idle / Walk is a partial profile-motion review; Run remains unverified. The full batch also requires Run. Both use the same outfit and settings; cancellation or failure writes no batch file.", MessageType.Info);
+                if (GUILayout.Button("Audit Idle / Walk and export partial JSON...")) ExportMotionBatch(false);
+                if (GUILayout.Button("Audit Idle / Walk / Run and export JSON...")) ExportMotionBatch(true);
                 EditorGUILayout.HelpBox("Export the selected pose in four fixed directions, full outfit and head/collar crop, with local review metadata. Save outside the repository. This is visual evidence, not approval.", MessageType.Info);
                 if (GUILayout.Button("Export visual review ZIP (8 PNGs)...")) ExportVisualReview();
             }
@@ -620,23 +621,35 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         public OutfitReviewFile[] reviews;
     }
 
-    void ExportMotionBatch()
+    [Serializable]
+    sealed class IdleWalkReviewFile
+    {
+        public int version = 1;
+        public string reviewKind = "idle-walk-partial";
+        public string[] unreviewedSlots = { "Run" };
+        public OutfitReviewFile[] reviews;
+    }
+
+    void ExportMotionBatch(bool includeRun)
     {
         if (!loaded || !IsHeadVariants || !wardrobeReady) return;
-        if (!ProfileScenarioIntake.TryCompleteMotionSet(externalIdle, externalWalk, externalRun,
-            out var selected, out var error))
-        { status = error; return; }
+        AnimationClip[] selected;
+        string error;
+        bool valid = includeRun
+            ? ProfileScenarioIntake.TryCompleteMotionSet(externalIdle, externalWalk, externalRun, out selected, out error)
+            : ProfileScenarioIntake.TryIdleWalkMotionSet(externalIdle, externalWalk, out selected, out error);
+        if (!valid) { status = error; return; }
         if (!inspection.ValidHumanoid || animator == null ||
             selected.Any(c => Array.IndexOf(clips, c) < 0 || string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c))))
-        { status = "Apply all three imported external clips to the loaded Humanoid preview first."; return; }
-        var path = EditorUtility.SaveFilePanel("Export three-motion local review", "",
-            (female ? "F01-B3-v2" : "M03-3") + "-motion-batch-review", "json");
+        { status = "Apply the required imported external clips to the loaded Humanoid preview first."; return; }
+        var path = EditorUtility.SaveFilePanel(includeRun ? "Export three-motion local review" : "Export partial Idle / Walk review", "",
+            (female ? "F01-B3-v2" : "M03-3") + (includeRun ? "-motion-batch-review" : "-idle-walk-partial-review"), "json");
         if (string.IsNullOrEmpty(path)) return;
 
         int previousClip = selectedClip;
         float previousPhase = phase;
         bool previousRepeat = repeatMotion;
-        var labels = new[] { "Idle", "Walk", "Run" };
+        var labels = includeRun ? new[] { "Idle", "Walk", "Run" } : new[] { "Idle", "Walk" };
         var reviews = new List<OutfitReviewFile>();
         playing = false;
         try
@@ -662,8 +675,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     throw new InvalidOperationException("Model identity changed during batch; reload and repeat.");
                 reviews.Add(report);
             }
-            File.WriteAllText(path, JsonUtility.ToJson(new MotionBatchReviewFile { reviews = reviews.ToArray() }, true));
-            status = "Idle / Walk / Run review exported. Diagnostic flags still require visual review.";
+            string json = includeRun
+                ? JsonUtility.ToJson(new MotionBatchReviewFile { reviews = reviews.ToArray() }, true)
+                : JsonUtility.ToJson(new IdleWalkReviewFile { reviews = reviews.ToArray() }, true);
+            File.WriteAllText(path, json);
+            status = includeRun
+                ? "Idle / Walk / Run review exported. Diagnostic flags still require visual review."
+                : "Partial Idle / Walk review exported. Run remains unreviewed; visual acceptance is separate.";
         }
         catch (Exception ex) { status = "Motion batch failed: " + ex.Message; }
         finally
