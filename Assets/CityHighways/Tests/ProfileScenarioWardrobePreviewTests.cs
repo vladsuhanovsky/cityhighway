@@ -115,6 +115,15 @@ namespace CityHighways.Tests
             CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.CandidatePaths(female), expected);
         }
 
+        [Test]
+        public void ExplicitExpandedLoaderRejectsNonExpandedTrialBeforeAssetLookup()
+        {
+            Assert.IsFalse(ProfileScenarioWardrobePreview.TryLoadExpandedReview(false,
+                ProfileScenarioIntake.GlbTrial.WardrobeLOD2, out var model, out var error));
+            Assert.IsNull(model);
+            Assert.IsNotEmpty(error);
+        }
+
         [TestCase(false, "MH04_FitTrial", "Hair", "MH04")]
         [TestCase(true, "FH04_FitTrial", "Hair", "FH04")]
         [TestCase(false, "B04_FitTrial", "Beard", "B04")]
