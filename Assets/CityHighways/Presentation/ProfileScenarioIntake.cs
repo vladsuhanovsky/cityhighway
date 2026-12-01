@@ -57,7 +57,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2 }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -77,6 +77,8 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeLite: return Root + "FittedTrials/" + body + "_WardrobeLiteTrial.glb";
                 case GlbTrial.WardrobeLOD1: return Root + "FittedTrials/" + body + "_WardrobeLOD1Trial.glb";
                 case GlbTrial.WardrobeLOD2: return Root + "FittedTrials/" + body + "_WardrobeLOD2Trial.glb";
+                case GlbTrial.WardrobeFitReview: return Root + "FittedTrials/" + body + "_WardrobeFitReviewTrial.glb";
+                case GlbTrial.WardrobeLiteFitReview: return Root + "FittedTrials/" + body + "_WardrobeLiteFitReviewTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -178,7 +180,10 @@ namespace CityHighways.Presentation
 
         public static bool IsWardrobeTrial(GlbTrial trial) =>
             trial == GlbTrial.Wardrobe || trial == GlbTrial.WardrobeLite ||
-            trial == GlbTrial.WardrobeLOD1 || trial == GlbTrial.WardrobeLOD2;
+            trial == GlbTrial.WardrobeLOD1 || trial == GlbTrial.WardrobeLOD2 || IsFitReviewTrial(trial);
+
+        public static bool IsFitReviewTrial(GlbTrial trial) =>
+            trial == GlbTrial.WardrobeFitReview || trial == GlbTrial.WardrobeLiteFitReview;
 
         public static string WardrobeTrialLabel(GlbTrial trial)
         {
@@ -188,6 +193,8 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeLite: return "1K original geometry";
                 case GlbTrial.WardrobeLOD1: return "LOD1 diagnostic";
                 case GlbTrial.WardrobeLOD2: return "LOD2 diagnostic";
+                case GlbTrial.WardrobeFitReview: return "2K fit review";
+                case GlbTrial.WardrobeLiteFitReview: return "1K fit review";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
