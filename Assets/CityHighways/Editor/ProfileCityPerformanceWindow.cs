@@ -46,7 +46,8 @@ public sealed class ProfileCityPerformanceWindow : EditorWindow
             scene.ActiveProfilePerformanceWalker != walker || monitor == null ||
             Screen.width != pending.Width || Screen.height != pending.Height ||
             QualitySettings.vSyncCount != pending.VSync || Application.targetFrameRate != pending.TargetFps ||
-            scene.GraphicsQuality != pending.GraphicsQuality)
+            scene.GraphicsQuality != pending.GraphicsQuality || walker.HasScenarioBodyLod != pending.BodyLodBound ||
+            EditorApplication.isPaused)
         {
             capture.Invalidate();
             Stop(true);
