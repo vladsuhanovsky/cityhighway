@@ -679,10 +679,19 @@ namespace CityHighways.Presentation
                 if (walker == _profileRoute)
                 {
                     float distance = Mathf.Max(0f, time - _profileRouteStart) * ProfilePadRoute.Speed;
+                    bool posed;
                     if (_profilePadRoute != null && _profilePadRoute.TrySample(distance, out var loopPoint, out var loopHeading))
-                        _profileWalker?.SetPose(loopPoint, loopHeading, distance / .006f);
-                    else _profileWalker?.SetPose(p, rotation, time * 1.1f);
-                    _profileWalker?.UpdateDetail(_camera, _characterCloseupCamera != null && _characterCloseupCamera.enabled);
+                        posed = _profileWalker != null && _profileWalker.SetPose(loopPoint, loopHeading, distance / .006f);
+                    else posed = _profileWalker != null && _profileWalker.SetPose(p, rotation, time * 1.1f);
+                    if (!posed)
+                    {
+                        RestoreProfileRoute();
+                        _profileWalker?.Release();
+                        _profileWalker = null;
+                        _profileWalkerAttempted = true;
+                        CloseCharacterCloseup();
+                    }
+                    else _profileWalker.UpdateDetail(_camera, _characterCloseupCamera != null && _characterCloseupCamera.enabled);
                 }
             }
         }
