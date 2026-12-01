@@ -22,6 +22,53 @@ namespace CityHighways.Presentation
         ProfileAvatarDetail motionDetail;
         float requestedPhase;
         bool pendingMotion;
+        ProfileCityPerformanceCapture performanceCapture;
+        SkinnedMeshRenderer[] captureRenderers;
+        public bool HasScenarioBodyLod => scenarioLod != null && !lodFailed;
+
+        public bool TryBeginPerformanceCapture(ProfileCityPerformanceCapture capture)
+        {
+            if (capture == null || performanceCapture != null || released || Root == null ||
+                !Root.activeInHierarchy || scenarioMotion == null) return false;
+            captureRenderers = Root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            performanceCapture = capture;
+            return true;
+        }
+
+        public void EndPerformanceCapture(ProfileCityPerformanceCapture capture)
+        {
+            if (performanceCapture != capture) return;
+            performanceCapture = null;
+            captureRenderers = null;
+        }
+
+        void InvalidatePerformanceCapture()
+        {
+            performanceCapture?.Invalidate();
+            EndPerformanceCapture(performanceCapture);
+        }
+
+        public void RecordPerformanceRoute()
+        {
+            if (performanceCapture == null) return;
+            long triangles = 0;
+            int count = 0;
+            foreach (var renderer in captureRenderers)
+            {
+                if (renderer == null) { InvalidatePerformanceCapture(); return; }
+                if (!renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                var mesh = renderer.sharedMesh;
+                if (mesh == null) { InvalidatePerformanceCapture(); return; }
+                count++;
+                for (int i = 0; i < mesh.subMeshCount; i++)
+                {
+                    if (mesh.GetTopology(i) != MeshTopology.Triangles)
+                    { InvalidatePerformanceCapture(); return; }
+                    triangles += mesh.GetIndexCount(i) / 3;
+                }
+            }
+            performanceCapture.RecordRoute(motionDetail, scenarioLod?.Current ?? ProfileAvatarDetail.Full, count, triangles);
+        }
 #endif
 
         CityProfileWalker(GameObject root, ProfileAvatarMotion motion, ProfileAvatarLod lod)
@@ -214,11 +261,16 @@ namespace CityHighways.Presentation
         }
 
 #if UNITY_EDITOR
-        bool SampleRequestedMotion()
+        bool SampleRequestedMotion(bool portrait = false)
         {
             try
             {
+                var capture = performanceCapture;
+                long start = capture == null ? 0L : System.Diagnostics.Stopwatch.GetTimestamp();
                 scenarioMotion.Sample(ProfileAvatarMotionMode.Walk, requestedPhase);
+                if (capture != null)
+                    capture.RecordAnimation((System.Diagnostics.Stopwatch.GetTimestamp() - start) *
+                        (1000d / System.Diagnostics.Stopwatch.Frequency), portrait);
                 pendingMotion = false;
                 return true;
             }
@@ -244,7 +296,7 @@ namespace CityHighways.Presentation
                     motionDetail = ProfileAvatarDetail.Full;
                     motionBudget.Reset();
                 }
-                if (pendingMotion && !SampleRequestedMotion()) return false;
+                if (pendingMotion && !SampleRequestedMotion(true)) return false;
             }
 #endif
             return true;
@@ -283,6 +335,7 @@ namespace CityHighways.Presentation
         {
             if (released || Root == null || !Root.activeSelf) return;
 #if UNITY_EDITOR
+            InvalidatePerformanceCapture();
             scenarioMotion?.Sample(ProfileAvatarMotionMode.Still, 0f);
             motionBudget.Reset();
             pendingMotion = false;
@@ -296,6 +349,7 @@ namespace CityHighways.Presentation
             if (released) return;
             released = true;
 #if UNITY_EDITOR
+            InvalidatePerformanceCapture();
             scenarioMotion?.Dispose();
             scenarioMotion = null;
             scenarioLod = null;

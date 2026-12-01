@@ -565,6 +565,11 @@ namespace CityHighways.Presentation
         Renderer _replacedWalkerRenderer;
         bool _profileWalkerAttempted;
 
+#if UNITY_EDITOR
+        public CityProfileWalker ActiveProfilePerformanceWalker => _profileRoute != null &&
+            _profileWalker?.Root != null && _profileWalker.Root.activeInHierarchy ? _profileWalker : null;
+#endif
+
         public void SetProfilePedestrian(ProfileAppearance appearance)
         {
             RestoreProfileRoute();
@@ -692,7 +697,13 @@ namespace CityHighways.Presentation
                         _profileWalkerAttempted = true;
                         CloseCharacterCloseup();
                     }
-                    else _profileWalker.UpdateDetail(_camera, closeup);
+                    else
+                    {
+                        _profileWalker.UpdateDetail(_camera, closeup);
+#if UNITY_EDITOR
+                        _profileWalker.RecordPerformanceRoute();
+#endif
+                    }
                 }
             }
         }
