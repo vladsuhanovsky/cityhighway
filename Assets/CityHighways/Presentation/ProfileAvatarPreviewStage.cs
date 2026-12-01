@@ -417,7 +417,9 @@ namespace CityHighways.Presentation
                 if (scenarioRequested)
                 {
                     bool en = LocalizationService.Language == "en";
-                    scenarioNote.text = reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement ?
+                    scenarioNote.text = reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
+                        (en ? "Head fit review · not equipped" : "Коррекция каски · не экипировка") :
+                        reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement ?
                         (en ? "Vest refinement · not equipped" : "Коррекция жилета · не экипировка") :
                         reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview ?
                         (en ? "Glove fit review · not equipped" : "Коррекция перчаток · не экипировка") :
@@ -546,6 +548,7 @@ namespace CityHighways.Presentation
             ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, en ? "Compare: original bank" : "Сравнить: исходный комплект");
             ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, en ? "Compare: glove fit" : "Сравнить: коррекция перчаток");
             ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement, en ? "Compare: vest refinement" : "Сравнить: коррекция жилета");
+            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview, en ? "Compare: head fit" : "Сравнить: коррекция каски");
             var kitTitle = new Label(en ? "Road Worker review kits" : "Комплекты «Дорожный строитель»");
             kitTitle.style.whiteSpace = WhiteSpace.Normal;
             ScenarioControls.Add(kitTitle);
