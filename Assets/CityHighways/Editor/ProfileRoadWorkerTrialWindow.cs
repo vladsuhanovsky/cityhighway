@@ -718,7 +718,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         if (EditorUtility.DisplayCancelableProgressBar("Local visual review", name, names.Count / 8f))
                             throw new OperationCanceledException();
                         byte[] png = CaptureVisualReviewPng(view.Yaw, head);
-                        using (var entry = archive.CreateEntry(name, CompressionLevel.NoCompression).Open())
+                        using (var entry = archive.CreateEntry(name, System.IO.Compression.CompressionLevel.NoCompression).Open())
                             entry.Write(png, 0, png.Length);
                         names.Add(name);
                     }
