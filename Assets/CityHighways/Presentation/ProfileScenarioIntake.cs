@@ -57,7 +57,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview, WardrobeVestRefinement }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -83,13 +83,14 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeVestReview: return Root + "FittedTrials/" + body + "_WardrobeVestReviewTrial.glb";
                 case GlbTrial.WardrobeHeadVariants: return Root + "FittedTrials/" + body + "_WardrobeHeadVariantsTrial.glb";
                 case GlbTrial.WardrobeGloveFitReview: return Root + "FittedTrials/" + body + "_WardrobeGloveFitReviewTrial.glb";
+                case GlbTrial.WardrobeVestRefinement: return Root + "FittedTrials/" + body + "_WardrobeVestRefinementTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
 
         // Exact names of the authored workwear nodes; no substring matching on bones.
         public static bool HasExpandedHeadVariants(GlbTrial trial) =>
-            trial == GlbTrial.WardrobeHeadVariants || trial == GlbTrial.WardrobeGloveFitReview;
+            trial == GlbTrial.WardrobeHeadVariants || trial == GlbTrial.WardrobeGloveFitReview || trial == GlbTrial.WardrobeVestRefinement;
 
         public static string[] HeadVariantIds(string group, bool female)
         {
@@ -185,6 +186,25 @@ namespace CityHighways.Presentation
                 // restores it. The existing conservative coverage rule hides it.
                 case RoadWorkerReview.Vest: return starter | TrialWear.Gloves | TrialWear.Vest;
                 default: throw new ArgumentOutOfRangeException(nameof(preset));
+            }
+        }
+
+        // Only relevant clothing interfaces. Paired gloves/boots do not
+        // compare against their other half; covered modules are excluded by caller.
+        public static bool IsWorkwearInterface(string a, string b)
+        {
+            var x = TrialWearForGroup(a);
+            var y = TrialWearForGroup(b);
+            if (x == y || x == TrialWear.None || y == TrialWear.None) return false;
+            switch (x | y)
+            {
+                case TrialWear.Jacket | TrialWear.Trousers:
+                case TrialWear.Jacket | TrialWear.Gloves:
+                case TrialWear.Vest | TrialWear.Trousers:
+                case TrialWear.Vest | TrialWear.Gloves:
+                case TrialWear.Trousers | TrialWear.Boots:
+                    return true;
+                default: return false;
             }
         }
 
@@ -287,6 +307,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeVestReview: return "1K vest fit review";
                 case GlbTrial.WardrobeHeadVariants: return "1K head variants";
                 case GlbTrial.WardrobeGloveFitReview: return "1K glove fit review";
+                case GlbTrial.WardrobeVestRefinement: return "1K vest refinement";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }

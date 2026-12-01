@@ -28,7 +28,7 @@ namespace CityHighways.Presentation
         readonly Button trialButton, scenarioButton;
         readonly Label scenarioNote;
         bool trialRequested, scenarioRequested, scenarioExpanded, scenarioMapped;
-        bool gloveReviewRequested, gloveReviewLoaded;
+        ProfileScenarioIntake.GlbTrial reviewRequested = ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, reviewLoaded = ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants;
         GameObject scenarioModel;
         ProfileScenarioIntake.TrialWear scenarioWear;
         int scenarioTint;
@@ -115,7 +115,7 @@ namespace CityHighways.Presentation
             trialButton.style.display = DisplayStyle.None;
             StylePreviewButton(trialButton);
             Add(trialButton);
-            scenarioButton = new Button(() => { scenarioRequested = !scenarioRequested; gloveReviewRequested = false; trialRequested = false; Refresh(); })
+            scenarioButton = new Button(() => { scenarioRequested = !scenarioRequested; reviewRequested = ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants; trialRequested = false; Refresh(); })
                 { name = "profile-scenario-v2-demo" };
             scenarioButton.style.position = Position.Absolute;
             scenarioButton.style.top = 4f;
@@ -211,7 +211,7 @@ namespace CityHighways.Presentation
         {
 #if UNITY_EDITOR
             // Selecting a different actual outfit must exit the fixed-look demo.
-            if (appearance?.Serialized != look?.Serialized || force2D) { trialRequested = false; scenarioRequested = false; gloveReviewRequested = false; }
+            if (appearance?.Serialized != look?.Serialized || force2D) { trialRequested = false; scenarioRequested = false; reviewRequested = ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants; }
 #endif
             appearance = look;
             debugFallback = force2D;
@@ -261,14 +261,14 @@ namespace CityHighways.Presentation
                     if (UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(candidate) != null)
                     { scenarioAvailable = true; break; }
                 scenarioButton.style.display = scenarioAvailable ? DisplayStyle.Flex : DisplayStyle.None;
-                if (scenarioRequested && gloveReviewRequested)
+                if (scenarioRequested && reviewRequested != ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants)
                 {
-                    if (ProfileScenarioWardrobePreview.TryLoadGloveReview(female, out scenarioAsset, out var gloveError))
-                        scenarioExpanded = gloveReviewLoaded = true;
+                    if (ProfileScenarioWardrobePreview.TryLoadExpandedReview(female, reviewRequested, out scenarioAsset, out var reviewError))
+                    { scenarioExpanded = true; reviewLoaded = reviewRequested; }
                     else
                     {
-                        gloveReviewRequested = false;
-                        Debug.LogWarning("Scenario V2 glove review rejected; trying original bank: " + gloveError);
+                        reviewRequested = ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants;
+                        Debug.LogWarning("Scenario V2 review rejected; trying original bank: " + reviewError);
                     }
                 }
                 if (scenarioRequested && scenarioAsset == null && !ProfileScenarioWardrobePreview.TryLoadProfile(female, out scenarioAsset, out scenarioExpanded, out var scenarioError))
@@ -417,7 +417,9 @@ namespace CityHighways.Presentation
                 if (scenarioRequested)
                 {
                     bool en = LocalizationService.Language == "en";
-                    scenarioNote.text = gloveReviewLoaded ?
+                    scenarioNote.text = reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement ?
+                        (en ? "Vest refinement · not equipped" : "Коррекция жилета · не экипировка") :
+                        reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview ?
                         (en ? "Glove fit review · not equipped" : "Коррекция перчаток · не экипировка") :
                         scenarioExpanded ?
                         (en ? "Local V2 variants · not equipped" : "Варианты V2 · не экипировка") :
@@ -525,26 +527,25 @@ namespace CityHighways.Presentation
                 report.text = en ? "Mapped catalog outfit · diagnostic only" : "Комплект каталога по схеме привязок · только диагностика";
                 return;
             }
-            if (gloveReviewLoaded || UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
-                ProfileScenarioWardrobePreview.GloveReviewPath(female)) != null)
+            void ReviewButton(ProfileScenarioIntake.GlbTrial trial, string label)
             {
+                if (trial == reviewLoaded || UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                    ProfileScenarioIntake.GlbTrialPath(female, trial)) == null) return;
                 var compare = new Button(() =>
                 {
-                    if (!gloveReviewLoaded && !ProfileScenarioWardrobePreview.TryLoadGloveReview(female, out _, out var error))
+                    if (!ProfileScenarioWardrobePreview.TryLoadExpandedReview(female, trial, out _, out var error))
                     { report.text = error; return; }
-                    gloveReviewRequested = !gloveReviewLoaded;
+                    reviewRequested = trial;
                     Refresh();
-                })
-                {
-                    text = gloveReviewLoaded ?
-                        (en ? "Compare: original gloves" : "Сравнить: исходные перчатки") :
-                        (en ? "Compare: corrected gloves" : "Сравнить: исправленные перчатки")
-                };
+                }) { text = label };
                 StylePreviewButton(compare);
                 compare.tooltip = en ? "Reloads the local model in Still pose; keeps local outfit and tint." :
                     "Перезагружает локальную модель в статичной позе, сохраняя комплект и оттенок.";
                 ScenarioControls.Add(compare);
             }
+            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, en ? "Compare: original bank" : "Сравнить: исходный комплект");
+            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, en ? "Compare: glove fit" : "Сравнить: коррекция перчаток");
+            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement, en ? "Compare: vest refinement" : "Сравнить: коррекция жилета");
             var kitTitle = new Label(en ? "Road Worker review kits" : "Комплекты «Дорожный строитель»");
             kitTitle.style.whiteSpace = WhiteSpace.Normal;
             ScenarioControls.Add(kitTitle);
@@ -856,7 +857,7 @@ namespace CityHighways.Presentation
             ScenarioControls.style.display = DisplayStyle.None;
             scenarioModel = null;
             scenarioExpanded = false;
-            gloveReviewLoaded = false;
+            reviewLoaded = ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants;
             scenarioMapped = false;
             scenarioChoices.Clear();
 #endif
