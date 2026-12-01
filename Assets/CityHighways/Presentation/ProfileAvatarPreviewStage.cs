@@ -27,7 +27,12 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
         readonly Button trialButton, scenarioButton;
         readonly Label scenarioNote;
-        bool trialRequested, scenarioRequested;
+        bool trialRequested, scenarioRequested, scenarioExpanded;
+        GameObject scenarioModel;
+        ProfileScenarioIntake.TrialWear scenarioWear;
+        int scenarioTint;
+        Dictionary<string,string> scenarioChoices = new Dictionary<string,string>(StringComparer.Ordinal);
+        public VisualElement ScenarioControls { get; }
         ProfileRoadWorkerPreviewPlayer trialPlayer;
         ProfileScenarioMotionPreview scenarioPlayer;
         Transform trialFraming;
@@ -119,7 +124,7 @@ namespace CityHighways.Presentation
             Add(scenarioButton);
             scenarioNote = new Label { name = "profile-scenario-v2-note", pickingMode = PickingMode.Ignore };
             scenarioNote.style.position = Position.Absolute;
-            scenarioNote.style.left = 4f; scenarioNote.style.right = 4f; scenarioNote.style.bottom = 4f;
+            scenarioNote.style.left = 4f; scenarioNote.style.right = 96f; scenarioNote.style.bottom = 4f;
             scenarioNote.style.whiteSpace = WhiteSpace.Normal;
             scenarioNote.style.unityTextAlign = TextAnchor.MiddleCenter;
             scenarioNote.style.color = Color.white;
@@ -127,6 +132,10 @@ namespace CityHighways.Presentation
             scenarioNote.style.fontSize = 11f;
             scenarioNote.style.display = DisplayStyle.None;
             Add(scenarioNote);
+            ScenarioControls = new VisualElement { name = "profile-scenario-local-controls" };
+            ScenarioControls.style.alignSelf = Align.Stretch;
+            ScenarioControls.style.marginTop = 6f;
+            ScenarioControls.style.display = DisplayStyle.None;
 #endif
             UpdateMotionLabel();
             RegisterCallback<AttachToPanelEvent>(_ => { attached = true; Refresh(); });
@@ -246,12 +255,12 @@ namespace CityHighways.Presentation
                 }
                 bool female = appearance.Gender == CharacterCatalog.Female;
                 GameObject scenarioAsset = null;
-                bool scenarioAvailable = false;
+                bool scenarioAvailable = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(ProfileScenarioWardrobePreview.ExpandedPath(female)) != null;
                 foreach (var candidate in ProfileScenarioWardrobePreview.CandidatePaths(female))
                     if (UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(candidate) != null)
                     { scenarioAvailable = true; break; }
                 scenarioButton.style.display = scenarioAvailable ? DisplayStyle.Flex : DisplayStyle.None;
-                if (scenarioRequested && !ProfileScenarioWardrobePreview.TryLoad(female, out scenarioAsset, out var scenarioError))
+                if (scenarioRequested && !ProfileScenarioWardrobePreview.TryLoadProfile(female, out scenarioAsset, out scenarioExpanded, out var scenarioError))
                 {
                     scenarioRequested = false;
                     Debug.LogWarning("Scenario V2 local demo unavailable: " + scenarioError);
@@ -279,11 +288,17 @@ namespace CityHighways.Presentation
                     framing.SetParent(pivot.transform, false);
                     model = Object.Instantiate(scenarioAsset, framing, false);
                     string key = ProfileScenarioWardrobePreview.PreferenceKey(female);
-                    var wear = (ProfileScenarioIntake.TrialWear)UnityEditor.EditorPrefs.GetInt(key + ".wear",
-                        (int)ProfileScenarioIntake.DefaultTrialWear);
-                    int tint = UnityEditor.EditorPrefs.GetInt(key + ".tint", 0);
-                    if (!ProfileScenarioWardrobePreview.TryApply(model, female, wear, tint, out var error))
+                    scenarioWear = ProfileScenarioIntake.NormalizeTrialWear((ProfileScenarioIntake.TrialWear)
+                        UnityEditor.EditorPrefs.GetInt(key + ".wear", (int)ProfileScenarioIntake.DefaultTrialWear), female);
+                    scenarioTint = Mathf.Clamp(UnityEditor.EditorPrefs.GetInt(key + ".tint", 0), 0, 3);
+                    scenarioChoices.Clear();
+                    foreach (var group in new[] { "Hair", "Beard", "Moustache" })
+                        scenarioChoices[group] = ProfileScenarioIntake.NormalizeHeadVariant(group, female,
+                            UnityEditor.EditorPrefs.GetString(key + ".variant." + group, ""));
+                    if (!ProfileScenarioWardrobePreview.TryApply(model, female, scenarioWear, scenarioTint, out var error,
+                        scenarioExpanded, scenarioChoices))
                         throw new InvalidOperationException(error);
+                    scenarioModel = model;
                 }
                 else if (trialRequested)
                 {
@@ -390,8 +405,12 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
                 if (scenarioRequested)
                 {
-                    scenarioNote.text = LocalizationService.Language == "en" ? "Local V2 demo · not equipped" : "Локальное демо V2 · не экипировка";
+                    bool en = LocalizationService.Language == "en";
+                    scenarioNote.text = scenarioExpanded ?
+                        (en ? "Local V2 variants · not equipped" : "Варианты V2 · не экипировка") :
+                        (en ? "Local V2 demo · not equipped" : "Локальное демо V2 · не экипировка");
                     scenarioNote.style.display = DisplayStyle.Flex;
+                    BuildScenarioControls();
                 }
 #endif
                 motion = rig == null ? null : rig.GetComponent<ProfileAvatarMotion>();
@@ -431,6 +450,98 @@ namespace CityHighways.Presentation
         }
 
 #if UNITY_EDITOR
+        void BuildScenarioControls()
+        {
+            ScenarioControls.Clear();
+            ScenarioControls.style.display = DisplayStyle.None;
+            if (!scenarioRequested || !scenarioExpanded || scenarioModel == null) return;
+            bool female = appearance.Gender == CharacterCatalog.Female;
+            bool en = LocalizationService.Language == "en";
+            ScenarioControls.style.display = DisplayStyle.Flex;
+            var caption = new Label(en ? "Local V2 appearance (not inventory)" : "Локальная внешность V2 (не инвентарь)");
+            caption.style.whiteSpace = WhiteSpace.Normal;
+            caption.style.color = new Color(.93f,.74f,.38f);
+            ScenarioControls.Add(caption);
+            foreach (var group in new[] { "Hair", "Beard", "Moustache" })
+            {
+                var ids = ProfileScenarioIntake.HeadVariantIds(group, female);
+                if (ids.Length == 0) continue;
+                string groupKey = group;
+                var flag = ProfileScenarioIntake.TrialWearForGroup(group);
+                var options = new List<string> { en ? "None" : "Нет" };
+                options.AddRange(ids);
+                string selected = ProfileScenarioIntake.NormalizeHeadVariant(group, female, scenarioChoices[group]);
+                int index = (scenarioWear & flag) != 0 ? options.IndexOf(selected) : 0;
+                string label = en ? group : group == "Hair" ? "Причёска" : group == "Beard" ? "Борода" : "Усы";
+                var field = new DropdownField(label, options, Mathf.Max(0,index));
+                field.tooltip = en ? "Local preview only; not a purchased catalog item." : "Только локальная примерка, не покупка.";
+                field.RegisterValueChangedCallback(e =>
+                {
+                    if (scenarioModel == null || !scenarioExpanded) return;
+                    var choices = new Dictionary<string,string>(scenarioChoices, StringComparer.Ordinal);
+                    var next = scenarioWear;
+                    if (e.newValue == options[0]) next &= ~flag;
+                    else if (options.Contains(e.newValue)) { next |= flag; choices[groupKey] = e.newValue; }
+                    else { field.SetValueWithoutNotify(e.previousValue); return; }
+                    if (!ApplyScenarioSelection(next, scenarioTint, choices))
+                        field.SetValueWithoutNotify(e.previousValue);
+                });
+                ScenarioControls.Add(field);
+            }
+            var helmet = new Toggle(en ? "Hardhat (hides hair)" : "Каска (скрывает волосы)")
+            { value = (scenarioWear & ProfileScenarioIntake.TrialWear.Hardhat) != 0 };
+            helmet.RegisterValueChangedCallback(e =>
+            {
+                var next = e.newValue ? scenarioWear | ProfileScenarioIntake.TrialWear.Hardhat :
+                    scenarioWear & ~ProfileScenarioIntake.TrialWear.Hardhat;
+                if (!ApplyScenarioSelection(next, scenarioTint, scenarioChoices))
+                    helmet.SetValueWithoutNotify(e.previousValue);
+            });
+            ScenarioControls.Add(helmet);
+            var tints = new List<string>(en ? new[] { "Original", "Dark", "Warm brown", "Cool brown" } :
+                new[] { "Исходный", "Тёмный", "Тёплый каштан", "Холодный каштан" });
+            var tint = new DropdownField(en ? "Hair tint" : "Оттенок волос", tints, scenarioTint);
+            tint.RegisterValueChangedCallback(e =>
+            {
+                int next = tints.IndexOf(e.newValue);
+                if (next < 0 || !ApplyScenarioSelection(scenarioWear, next, scenarioChoices))
+                    tint.SetValueWithoutNotify(e.previousValue);
+            });
+            ScenarioControls.Add(tint);
+        }
+
+        bool ApplyScenarioSelection(ProfileScenarioIntake.TrialWear wear, int tint, Dictionary<string,string> choices)
+        {
+            if (!scenarioRequested || !scenarioExpanded || scenarioModel == null || appearance == null) return false;
+            bool female = appearance.Gender == CharacterCatalog.Female;
+            try
+            {
+                if (!ProfileScenarioWardrobePreview.TryApplySelection(scenarioModel, female, wear, tint,
+                    out var error, true, choices))
+                {
+                    Debug.LogWarning("Scenario V2 selection rejected: " + error);
+                    return false;
+                }
+                scenarioWear = ProfileScenarioIntake.NormalizeTrialWear(wear, female);
+                scenarioTint = tint;
+                scenarioChoices = new Dictionary<string,string>(choices, StringComparer.Ordinal);
+                string key = ProfileScenarioWardrobePreview.PreferenceKey(female);
+                UnityEditor.EditorPrefs.SetInt(key + ".wear", (int)scenarioWear);
+                UnityEditor.EditorPrefs.SetInt(key + ".tint", tint);
+                foreach (var choice in scenarioChoices)
+                    if (!string.IsNullOrEmpty(choice.Value))
+                        UnityEditor.EditorPrefs.SetString(key + ".variant." + choice.Key, choice.Value);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("Scenario V2 selection failed; restoring regular preview: " + ex.Message);
+                scenarioRequested = false;
+                Refresh();
+                return false;
+            }
+        }
+
         void UpdateTrialLabel()
         {
             bool en = LocalizationService.Language == "en";
@@ -620,6 +731,11 @@ namespace CityHighways.Presentation
             trialPlayer = null;
             trialFraming = null;
             scenarioNote.style.display = DisplayStyle.None;
+            ScenarioControls.Clear();
+            ScenarioControls.style.display = DisplayStyle.None;
+            scenarioModel = null;
+            scenarioExpanded = false;
+            scenarioChoices.Clear();
 #endif
             motion = null;
             motionMode = ProfileAvatarMotionMode.Still;
