@@ -6589,6 +6589,22 @@
       "value": "Solid primary"
     },
     {
+      "key": "profile.garage.color.inherit",
+      "value": "Inherit company color"
+    },
+    {
+      "key": "profile.garage.color.primary",
+      "value": "Base primary color"
+    },
+    {
+      "key": "profile.garage.color.secondary",
+      "value": "Base secondary color"
+    },
+    {
+      "key": "profile.garage.color.reset",
+      "value": "Reset to company colors"
+    },
+    {
       "key": "profile.garage.show_emblem",
       "value": "Show company emblem"
     },

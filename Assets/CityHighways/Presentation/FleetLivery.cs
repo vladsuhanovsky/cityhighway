@@ -9,6 +9,7 @@ namespace CityHighways.Presentation
     public sealed class FleetPaintRecord
     {
         public string vehicle, scheme;
+        public string primaryOverride, secondaryOverride;
         public bool hideEmblem;
     }
 
@@ -25,25 +26,35 @@ namespace CityHighways.Presentation
         public bool HideEmblem { get; }
         public string Emblem { get; }
         public string CompanyName { get; }
+        public string PrimaryOverride { get; }
+        public string SecondaryOverride { get; }
         public Color Primary { get; }
         public Color Secondary { get; }
 
-        FleetLivery(string vehicle, CompanyIdentity company, string scheme, bool hideEmblem)
+        static string NormalizeOverride(string id) => CompanyIdentity.ColorIds.Contains(id) ? id : "";
+
+        FleetLivery(string vehicle, CompanyIdentity company, string scheme, bool hideEmblem,
+            string primaryOverride, string secondaryOverride)
         {
             Vehicle = vehicle;
             Scheme = Schemes.Contains(scheme) ? scheme : "company";
             HideEmblem = hideEmblem;
             CompanyName = company.Name;
             Emblem = hideEmblem ? "" : company.Emblem;
-            Primary = CompanyIdentity.Paint(Scheme == "reverse" ? company.Secondary : company.Primary);
-            Secondary = CompanyIdentity.Paint(Scheme == "solid" ? company.Primary :
-                Scheme == "reverse" ? company.Primary : company.Secondary);
+            PrimaryOverride = NormalizeOverride(primaryOverride);
+            SecondaryOverride = NormalizeOverride(secondaryOverride);
+            string primary = PrimaryOverride.Length == 0 ? company.Primary : PrimaryOverride;
+            string secondary = SecondaryOverride.Length == 0 ? company.Secondary : SecondaryOverride;
+            Primary = CompanyIdentity.Paint(Scheme == "reverse" ? secondary : primary);
+            Secondary = CompanyIdentity.Paint(Scheme == "solid" ? primary :
+                Scheme == "reverse" ? primary : secondary);
         }
 
-        public static FleetLivery Preview(ProfileBook book, PlayerProfile profile, string vehicle, string scheme, bool hideEmblem)
+        public static FleetLivery Preview(ProfileBook book, PlayerProfile profile, string vehicle, string scheme, bool hideEmblem,
+            string primaryOverride = null, string secondaryOverride = null)
         {
             if (!Vehicles.Contains(vehicle)) return null;
-            return new FleetLivery(vehicle, CompanyIdentity.Read(book, profile), scheme, hideEmblem);
+            return new FleetLivery(vehicle, CompanyIdentity.Read(book, profile), scheme, hideEmblem, primaryOverride, secondaryOverride);
         }
 
         static CompanyIdentityRecord Record(ProfileBook book, PlayerProfile profile)
@@ -55,7 +66,7 @@ namespace CityHighways.Presentation
         public static FleetLivery Read(ProfileBook book, PlayerProfile profile, string vehicle)
         {
             var raw = Record(book, profile)?.fleet?.FirstOrDefault(r => r != null && r.vehicle == vehicle);
-            return Preview(book, profile, vehicle, raw?.scheme, raw?.hideEmblem ?? false);
+            return Preview(book, profile, vehicle, raw?.scheme, raw?.hideEmblem ?? false, raw?.primaryOverride, raw?.secondaryOverride);
         }
 
         /// <summary>Callers must establish the actual local action owner. Remote and bot
@@ -69,17 +80,24 @@ namespace CityHighways.Presentation
 
         // Writes a fresh bounded record and array, so callers can roll back a failed disk save
         // using a shallow copy of the previous company list. No mutation to PlayerProfile.
-        public static bool Store(ProfileBook book, PlayerProfile profile, string vehicle, string scheme, bool hideEmblem)
+        public static bool Store(ProfileBook book, PlayerProfile profile, string vehicle, string scheme, bool hideEmblem,
+            string primaryOverride = null, string secondaryOverride = null)
         {
             if (book == null || string.IsNullOrEmpty(CompanyIdentity.OwnerKey(profile)) || !Vehicles.Contains(vehicle)) return false;
-            var next = Preview(book, profile, vehicle, scheme, hideEmblem);
+            var prior = Read(book, profile, vehicle);
+            // Null means retain an existing override for callers editing only the scheme.
+            // Empty string explicitly restores inheritance.
+            var next = Preview(book, profile, vehicle, scheme, hideEmblem,
+                primaryOverride ?? prior.PrimaryOverride, secondaryOverride ?? prior.SecondaryOverride);
             var variants = new List<FleetPaintRecord>();
             foreach (string id in Vehicles)
             {
                 var value = id == vehicle ? next : Read(book, profile, id);
                 // Defaults need not occupy disk space.
-                if (value.Scheme != "company" || value.HideEmblem)
-                    variants.Add(new FleetPaintRecord { vehicle = id, scheme = value.Scheme, hideEmblem = value.HideEmblem });
+                if (value.Scheme != "company" || value.HideEmblem ||
+                    value.PrimaryOverride.Length != 0 || value.SecondaryOverride.Length != 0)
+                    variants.Add(new FleetPaintRecord { vehicle = id, scheme = value.Scheme, hideEmblem = value.HideEmblem,
+                        primaryOverride = value.PrimaryOverride, secondaryOverride = value.SecondaryOverride });
             }
             CompanyIdentity.Store(book, profile, CompanyIdentity.Read(book, profile));
             Record(book, profile).fleet = variants.ToArray();
