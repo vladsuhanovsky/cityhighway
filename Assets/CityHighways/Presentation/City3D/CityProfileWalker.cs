@@ -17,6 +17,7 @@ namespace CityHighways.Presentation
         bool lodFailed, released;
 #if UNITY_EDITOR
         ProfileScenarioMotionPreview scenarioMotion;
+        ProfileScenarioBodyLod scenarioLod;
         readonly ProfileCityMotionBudget motionBudget = new ProfileCityMotionBudget();
         ProfileAvatarDetail motionDetail;
         float requestedPhase;
@@ -137,6 +138,10 @@ namespace CityHighways.Presentation
                 if (!ProfileScenarioWardrobePreview.TryApply(model, female, selection.Wear, 0,
                     out error, true, selection.Choices))
                     throw new InvalidOperationException(error);
+                ProfileScenarioBodyLod bodyLod = null;
+                if (UnityEditor.EditorPrefs.GetBool(ProfileScenarioBodyLod.PreferenceKey, false) &&
+                    !ProfileScenarioBodyLod.TryLoad(model, female, out bodyLod, out var lodError))
+                    Debug.LogWarning("Scenario V2 body LOD unavailable; retaining full geometry: " + lodError);
                 long triangles = 0;
                 int count = 0;
                 foreach (var renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -169,7 +174,7 @@ namespace CityHighways.Presentation
                 player.Sample(ProfileAvatarMotionMode.Walk, 0f);
                 player.Sample(ProfileAvatarMotionMode.Still, 0f);
                 holder.SetActive(false);
-                return new CityProfileWalker(holder, null, null) { scenarioMotion = player };
+                return new CityProfileWalker(holder, null, null) { scenarioMotion = player, scenarioLod = bodyLod };
             }
             catch (Exception ex)
             {
@@ -249,7 +254,21 @@ namespace CityHighways.Presentation
         // an unchanged level. A close-up gets priority over the board camera.
         public void UpdateDetail(Camera camera, bool closeup)
         {
-            if (Root == null || lod == null || lodFailed) return;
+            if (Root == null || released || lodFailed) return;
+#if UNITY_EDITOR
+            if (scenarioLod != null)
+            {
+                var bodyDetail = ProfileAvatarLodPolicy.Select(ProfileAvatarLodPolicy.ScreenHeight(camera,
+                    Root.transform.position, Height), scenarioLod.Current, closeup);
+                if (bodyDetail != scenarioLod.Current && !scenarioLod.TryApply(bodyDetail, out var bodyError))
+                {
+                    lodFailed = true;
+                    Debug.LogWarning("Scenario V2 body LOD switching disabled: " + bodyError);
+                }
+                return;
+            }
+#endif
+            if (lod == null) return;
             var next = ProfileAvatarLodPolicy.Select(ProfileAvatarLodPolicy.ScreenHeight(camera,
                 Root.transform.position, Height), lod.Current, closeup);
             if (next == lod.Current) return;
@@ -279,6 +298,7 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
             scenarioMotion?.Dispose();
             scenarioMotion = null;
+            scenarioLod = null;
 #endif
             Remove(Root);
         }
