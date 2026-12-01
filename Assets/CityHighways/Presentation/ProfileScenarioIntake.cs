@@ -10,6 +10,25 @@ namespace CityHighways.Presentation
     public static class ProfileScenarioIntake
     {
         public const string Root = "Assets/CityHighwaysLicensedArt/ScenarioV2/";
+
+        // Stable camera directions and archive names shared by the preview UI,
+        // export and tests. Camera-facing directions are in preview world axes.
+        public readonly struct VisualReviewView
+        {
+            public readonly string Name;
+            public readonly float Yaw;
+            public VisualReviewView(string name, float yaw) { Name = name; Yaw = yaw; }
+            public string PngName(bool head) => (head ? "head-" : "full-") + Name + ".png";
+        }
+
+        public static IReadOnlyList<VisualReviewView> VisualReviewViews { get; } =
+            Array.AsReadOnly(new[]
+            {
+                new VisualReviewView("front", 180f),
+                new VisualReviewView("right", 270f),
+                new VisualReviewView("back", 0f),
+                new VisualReviewView("left", 90f)
+            });
         public enum Slot { Body, Hair, Beard, Moustache, Outer, Top, Bottom, Headwear, Footwear, Gloves, Glasses }
         public sealed class Entry
         {
