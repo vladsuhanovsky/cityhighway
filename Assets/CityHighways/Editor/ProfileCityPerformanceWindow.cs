@@ -133,6 +133,8 @@ public sealed class ProfileCityPerformanceWindow : EditorWindow
                 var a = baseline.Metrics; var b = candidate.Metrics;
                 EditorGUILayout.LabelField("Estimated FPS", (b.EstimatedFps - a.EstimatedFps).ToString("+0.00;-0.00;0"));
                 EditorGUILayout.LabelField("P95 frame ms", (b.P95FrameMs - a.P95FrameMs).ToString("+0.00;-0.00;0"));
+                EditorGUILayout.LabelField("Enabled triangles delta (min / max)",
+                    $"{b.MinEnabledTriangles - a.MinEnabledTriangles:+0;-0;0} / {b.MaxEnabledTriangles - a.MaxEnabledTriangles:+0;-0;0}");
                 EditorGUILayout.LabelField("Animation CPU ms / second",
                     (b.TotalAnimationMs / b.DurationSeconds - a.TotalAnimationMs / a.DurationSeconds).ToString("+0.000;-0.000;0"));
                 EditorGUILayout.HelpBox("Manual A/B comparison only. Match camera and workload; check the actual LOD distributions below each report. Repeat runs to distinguish noise from improvement.", MessageType.Info);
