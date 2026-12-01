@@ -32,6 +32,43 @@ namespace CityHighways.Tests
             Assert.AreEqual(8, names.Distinct(System.StringComparer.Ordinal).Count());
         }
 
+        [TestCase("RW07_Lens", true)]
+        [TestCase("RW07_Frame", false)]
+        [TestCase("rw07_lens", false)]
+        [TestCase("RW07_LensOther", false)]
+        [TestCase(null, false)]
+        public void ReviewLensMaterialNameIsExact(string name, bool expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.IsReviewLensMaterialName(name));
+        }
+
+        [Test]
+        public void ReviewLensUsesTransparentBlendWithoutDepthWrites()
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            Assert.IsNotNull(shader);
+            var material = new Material(shader);
+            try
+            {
+                Assert.IsTrue(ProfileScenarioIntake.TryConfigureReviewLens(material));
+                Assert.AreEqual(.2f, material.GetColor("_BaseColor").a, .0001f);
+                Assert.AreEqual(1f, material.GetFloat("_Surface"));
+                Assert.AreEqual(0f, material.GetFloat("_ZWrite"));
+                Assert.AreEqual((float)UnityEngine.Rendering.BlendMode.SrcAlpha, material.GetFloat("_SrcBlend"));
+                Assert.AreEqual((float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha, material.GetFloat("_DstBlend"));
+                Assert.AreEqual((int)UnityEngine.Rendering.RenderQueue.Transparent, material.renderQueue);
+                Assert.AreEqual("Transparent", material.GetTag("RenderType", false));
+                Assert.IsFalse(material.GetShaderPassEnabled("DepthOnly"));
+            }
+            finally { Object.DestroyImmediate(material); }
+        }
+
+        [Test]
+        public void ReviewLensRejectsNull()
+        {
+            Assert.IsFalse(ProfileScenarioIntake.TryConfigureReviewLens(null));
+        }
+
         [Test]
         public void ManifestContainsTwoBodiesAndAllTwentyThreeModules()
         {
@@ -178,6 +215,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, "FittedTrials/F01-B3-v2_WardrobeHairFitReviewTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, "FittedTrials/M03-3_WardrobeHeadDetailReviewTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, "FittedTrials/F01-B3-v2_WardrobeHeadDetailReviewTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview, "FittedTrials/M03-3_WardrobeSkinIndexReviewTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview, "FittedTrials/F01-B3-v2_WardrobeSkinIndexReviewTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -522,7 +561,7 @@ namespace CityHighways.Tests
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants ||
                     trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview,
                     ProfileScenarioIntake.HasExpandedHeadVariants(trial), trial.ToString());
         }
 
@@ -741,14 +780,14 @@ namespace CityHighways.Tests
                 ProfileScenarioIntake.GlbTrial.WardrobeLOD1, ProfileScenarioIntake.GlbTrial.WardrobeLOD2,
                 ProfileScenarioIntake.GlbTrial.WardrobeFitReview, ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview,
                 ProfileScenarioIntake.GlbTrial.WardrobePpeReview, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement, ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview,
-                ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview };
+                ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview };
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(combined.Contains(trial), ProfileScenarioIntake.IsWardrobeTrial(trial), trial.ToString());
             foreach (var trial in combined) Assert.IsNotEmpty(ProfileScenarioIntake.WardrobeTrialLabel(trial));
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeFitReview ||
                     trial == ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobePpeReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants || trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview,
                     ProfileScenarioIntake.IsFitReviewTrial(trial));
         }
 
