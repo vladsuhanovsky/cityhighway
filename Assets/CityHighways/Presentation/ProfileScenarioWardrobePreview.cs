@@ -38,10 +38,16 @@ namespace CityHighways.Presentation
         public static string GloveReviewPath(bool female) =>
             ProfileScenarioIntake.GlbTrialPath(female, Trial.WardrobeGloveFitReview);
 
-        public static bool TryLoadGloveReview(bool female, out GameObject model, out string error)
+        public static bool TryLoadGloveReview(bool female, out GameObject model, out string error) =>
+            TryLoadExpandedReview(female, Trial.WardrobeGloveFitReview, out model, out error);
+
+        public static bool TryLoadExpandedReview(bool female, Trial trial, out GameObject model, out string error)
         {
-            model = AssetDatabase.LoadAssetAtPath<GameObject>(GloveReviewPath(female));
-            if (model == null) { error = "Import the local GloveFitReview archive first."; return false; }
+            model = null;
+            if (!ProfileScenarioIntake.HasExpandedHeadVariants(trial))
+            { error = "Expected an expanded local review bank."; return false; }
+            model = AssetDatabase.LoadAssetAtPath<GameObject>(ProfileScenarioIntake.GlbTrialPath(female, trial));
+            if (model == null) { error = "Import the selected local review archive first."; return false; }
             if (TryValidate(model, female, out error, true)) return true;
             model = null;
             return false;
