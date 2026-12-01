@@ -13,6 +13,9 @@ public sealed class ProfileScenarioBindingPlanWindow : EditorWindow
     Vector2 scroll;
     string status = "";
     bool showMissing;
+    ProfileScenarioCatalogCoverage.Report coverage;
+    string auditedDraft;
+    bool showCandidates;
 
     [MenuItem("City Highways/Profile/Scenario V2 Catalog Binding Plan")]
     static void Open() => GetWindow<ProfileScenarioBindingPlanWindow>("V2 Binding Plan");
@@ -97,6 +100,8 @@ public sealed class ProfileScenarioBindingPlanWindow : EditorWindow
 
         EditorGUILayout.Space();
         EditorGUILayout.HelpBox("Save the draft, then open the local Scenario V2 profile demo and choose Preview catalog mapping to inspect the actual selected outfit. Missing or incompatible mappings are rejected. This is not a purchase or visual approval.", MessageType.Info);
+        DrawCoverage();
+        EditorGUILayout.Space();
         EditorGUILayout.LabelField("Existing authored rig preflight", EditorStyles.boldLabel);
         rig = (ProfileAvatarRig)EditorGUILayout.ObjectField("Rig prefab", rig, typeof(ProfileAvatarRig), false);
         if (GUILayout.Button("Audit rig (read-only)"))
@@ -117,4 +122,50 @@ public sealed class ProfileScenarioBindingPlanWindow : EditorWindow
         if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.Info);
         EditorGUILayout.EndScrollView();
     }
+
+    void DrawCoverage()
+    {
+        EditorGUILayout.LabelField("Catalog release coverage (structural only)", EditorStyles.boldLabel);
+        if (GUILayout.Button("Audit catalog coverage"))
+        {
+            coverage = ProfileScenarioCatalogCoverage.Inspect(plan);
+            auditedDraft = JsonUtility.ToJson(plan);
+        }
+        if (coverage == null) return;
+        bool stale = auditedDraft != JsonUtility.ToJson(plan);
+        if (stale) EditorGUILayout.HelpBox("Draft changed. Run the audit again.", MessageType.Warning);
+        if (!coverage.DraftValid) EditorGUILayout.HelpBox("Invalid draft. No draft mappings counted.", MessageType.Warning);
+        showCandidates = EditorGUILayout.ToggleLeft("Show item IDs and source candidates", showCandidates);
+        foreach (var body in coverage.Bodies)
+        {
+            EditorGUILayout.LabelField(body.Gender == CharacterCatalog.Female ? "Female" : "Male", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Catalog / capacity / minimum gap",
+                body.CatalogCount + " / " + body.MaximumMappings + " / " + body.MinimumGap);
+            EditorGUILayout.LabelField("Valid draft mappings", body.DraftMappings.ToString());
+            foreach (var slot in body.Slots)
+            {
+                if (slot.Items.Length == 0 && slot.Sources.Length == 0) continue;
+                EditorGUILayout.LabelField(slot.Name + ": " + slot.DraftMappings + " mapped / " +
+                    slot.MaximumMappings + " possible / " + slot.Items.Length + " items");
+                if (slot.SourcesWithoutCatalogCandidate.Length != 0)
+                    EditorGUILayout.LabelField("No catalog candidate: " +
+                        string.Join(", ", slot.SourcesWithoutCatalogCandidate), EditorStyles.wordWrappedLabel);
+                if (showCandidates)
+                    foreach (var item in slot.Items)
+                        EditorGUILayout.LabelField(item.CatalogId + " -> " +
+                            (item.MappedSource ?? "(unmapped)") + " | candidates: " +
+                            string.Join(", ", item.CompatibleSources), EditorStyles.wordWrappedLabel);
+            }
+            EditorGUILayout.HelpBox(body.DefaultOutfitResolves ?
+                "Default outfit passes structural projection. Visual review still required." :
+                "Default outfit blocked: " + string.Join("; ", body.DefaultOutfitIssues), MessageType.Info);
+        }
+        using (new EditorGUI.DisabledScope(stale))
+        {
+            if (GUILayout.Button("Copy catalog coverage JSON"))
+                EditorGUIUtility.systemCopyBuffer = JsonUtility.ToJson(coverage, true);
+        }
+        EditorGUILayout.HelpBox("Maximum mappings are an upper bound, not approved art. Missing catalog entries, exact visual matches, fallbacks and motion quality still need review.", MessageType.Info);
+    }
+
 }
