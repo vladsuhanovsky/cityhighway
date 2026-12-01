@@ -444,6 +444,21 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileScenarioIntake.IsHeadReviewInterface(b, a));
         }
 
+        [TestCase("Hair", "Jacket / RW02", true)]
+        [TestCase("Hair", "Vest / RW01", true)]
+        [TestCase("Beard", "Jacket / RW02", true)]
+        [TestCase("Beard", "Vest / RW01", true)]
+        [TestCase("Hair", "Gloves / RW06", false)]
+        [TestCase("Hair", "Hair", false)]
+        [TestCase("Hardhat / RW04", "Vest / RW01", false)]
+        [TestCase("Moustache", "Jacket / RW02", false)]
+        [TestCase(null, "Hair", false)]
+        public void HeadClothingInterfacesAreSymmetricAndLimitedToCollarPairs(string a, string b, bool expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioIntake.IsHeadClothingInterface(a, b));
+            Assert.AreEqual(expected, ProfileScenarioIntake.IsHeadClothingInterface(b, a));
+        }
+
         [Test]
         public void ExpandedHeadBankClassificationIsExact()
         {
@@ -451,6 +466,36 @@ namespace CityHighways.Tests
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants ||
                     trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview,
                     ProfileScenarioIntake.HasExpandedHeadVariants(trial), trial.ToString());
+        }
+
+        [Test]
+        public void CrossingCentroidBoundsCountEachAffectedTriangleOnceAndTransformFrame()
+        {
+            var a = CrossingBase();
+            var hit = CrossingProbe(0f, -.3f);
+            var far = CrossingProbe(10f, -.3f);
+            var source = new ProfileSurfaceCrossingAudit.Surface(new[] { a });
+            var target = new ProfileSurfaceCrossingAudit.Surface(new[] { hit, hit, far });
+            var offset = new Vector3(3f, -2f, 4f);
+            var frame = Matrix4x4.Translate(offset);
+            Assert.AreEqual(1, source.CountCrossingTriangles(target, frame, out var bounds));
+            Assert.AreEqual(source.CountCrossingTriangles(target), 1);
+            Assert.That(Vector3.Distance(bounds.center, (a.A + a.B + a.C) / 3f + offset), Is.LessThan(.00001f));
+            Assert.AreEqual(Vector3.zero, bounds.size);
+            Assert.AreEqual(2, target.CountCrossingTriangles(source, frame, out var reverse));
+            Assert.That(Vector3.Distance(reverse.center, (hit.A + hit.B + hit.C) / 3f + offset), Is.LessThan(.00001f));
+        }
+
+        [Test]
+        public void CrossingCentroidBoundsExcludeNoncrossingAndInvalidTriangles()
+        {
+            var a = CrossingBase();
+            var source = new ProfileSurfaceCrossingAudit.Surface(new[] { a });
+            var target = new ProfileSurfaceCrossingAudit.Surface(new[] { CrossingProbe(10f, -.3f),
+                new ProfileSurfaceCrossingAudit.Triangle(Vector3.zero, Vector3.zero, Vector3.zero) });
+            Assert.AreEqual(0, source.CountCrossingTriangles(target, Matrix4x4.identity, out var bounds));
+            Assert.AreEqual(Vector3.zero, bounds.size);
+            Assert.AreEqual(1, target.InvalidCount);
         }
 
         [Test]
