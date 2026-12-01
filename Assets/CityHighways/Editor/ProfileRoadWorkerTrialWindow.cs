@@ -382,6 +382,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         }
         if (!ProfileRoadWorkerTrial.TryInspect(asset, out inspection, out var error))
         { status = "Imported model failed validation: " + error; return; }
+        if (IsHeadVariants && !ProfileScenarioWardrobePreview.TryValidate(asset, female, out error, true))
+        { status = "Expanded wardrobe failed shared preflight: " + error; return; }
         try
         {
             clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
@@ -539,6 +541,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     {
         public int version = 3;
         public string character, assetPath, clipName, clipAssetPath;
+        public string sourceFileSha256, importedDependencyHash, clipGuid;
+        public long clipLocalId;
         public int requestedWear, visibleWear, tint;
         public string[] headVariants;
         public bool footIK, rootLock, feetMaskEnabled, feetActuallyHidden;
@@ -574,6 +578,14 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 hasInterfaceCsv = !string.IsNullOrEmpty(interfaceCsv), interfaceCrossingsCsv = interfaceCsv,
                 hasHeadCsv = !string.IsNullOrEmpty(headCsv), headCrossingsCsv = headCsv
             };
+            // Record the source file on disk and current AssetDatabase identity
+            // independently; neither is proof that visual quality was approved.
+            using (var stream = File.OpenRead(FullPath(report.assetPath)))
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                report.sourceFileSha256 = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            report.importedDependencyHash = AssetDatabase.GetAssetDependencyHash(report.assetPath).ToString();
+            if (clip != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(clip, out string clipGuid, out long clipLocalId))
+            { report.clipGuid = clipGuid; report.clipLocalId = clipLocalId; }
             File.WriteAllText(path, JsonUtility.ToJson(report, true));
             status = "Local outfit review exported. Visual approval remains separate.";
         }
