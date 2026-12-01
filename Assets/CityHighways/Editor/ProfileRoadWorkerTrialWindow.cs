@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.IO;
+using System.IO.Compression;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -334,6 +335,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
                 EditorGUILayout.HelpBox("Apply three distinct imported Humanoid clips to Idle / Walk / Run first. Batch export checks each slot with the same outfit and settings; cancellation or failure writes no batch file. Slot names do not verify motion content.", MessageType.Info);
                 if (GUILayout.Button("Audit Idle / Walk / Run and export JSON...")) ExportMotionBatch();
+                EditorGUILayout.HelpBox("Export the selected pose in four fixed directions, full outfit and head/collar crop, with local review metadata. Save outside the repository. This is visual evidence, not approval.", MessageType.Info);
+                if (GUILayout.Button("Export visual review ZIP (8 PNGs)...")) ExportVisualReview();
             }
         }
         using (new EditorGUILayout.HorizontalScope())
@@ -666,6 +669,100 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             repeatMotion = previousRepeat; ClearPoseAudits();
             Repaint();
         }
+    }
+
+    [Serializable]
+    sealed class VisualReviewFile
+    {
+        public int version = 1;
+        public float normalizedPhase;
+        public bool restPose;
+        public int width = 1024, height = 1024;
+        public float cameraElevation = 8f, cameraZoom = 1f;
+        public string[] pngFiles, visibleRendererPaths;
+        public OutfitReviewFile outfitReview;
+    }
+
+    void ExportVisualReview()
+    {
+        if (!loaded || !IsHeadVariants || !wardrobeReady || preview == null) return;
+        var path = EditorUtility.SaveFilePanel("Export local visual review", "",
+            (female ? "F01-B3-v2" : "M03-3") + "-visual-review", "zip");
+        if (string.IsNullOrEmpty(path)) return;
+        // Never overwrite an earlier review. Publish only after all images
+        // and metadata have been written and the archive has been closed.
+        if (File.Exists(path)) { status = "Choose a new ZIP filename; an existing review will not be overwritten."; return; }
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        playing = false;
+        try
+        {
+            var report = new VisualReviewFile
+            {
+                restPose = selectedClip == 0,
+                normalizedPhase = selectedClip == 0 ? 0f : Mathf.Clamp01(phase),
+                outfitReview = CreateOutfitReview(),
+                visibleRendererPaths = instance.GetComponentsInChildren<Renderer>(true)
+                    .Where(r => r.enabled && r.gameObject.activeInHierarchy)
+                    .Select(r => AnimationUtility.CalculateTransformPath(r.transform, instance.transform))
+                    .OrderBy(x => x, StringComparer.Ordinal).ToArray()
+            };
+            Sample();
+            var names = new List<string>();
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                foreach (bool head in new[] { false, true })
+                    foreach (var view in ProfileScenarioIntake.VisualReviewViews)
+                    {
+                        string name = view.PngName(head);
+                        if (EditorUtility.DisplayCancelableProgressBar("Local visual review", name, names.Count / 8f))
+                            throw new OperationCanceledException();
+                        byte[] png = CaptureVisualReviewPng(view.Yaw, head);
+                        using (var entry = archive.CreateEntry(name, CompressionLevel.NoCompression).Open())
+                            entry.Write(png, 0, png.Length);
+                        names.Add(name);
+                    }
+                report.pngFiles = names.ToArray();
+                byte[] json = Encoding.UTF8.GetBytes(JsonUtility.ToJson(report, true));
+                using (var entry = archive.CreateEntry("review.json").Open())
+                    entry.Write(json, 0, json.Length);
+            }
+            File.Move(temporary, path);
+            status = "Visual review exported: eight PNGs and review.json. Playback paused.";
+        }
+        catch (OperationCanceledException) { status = "Visual review canceled; no ZIP published."; }
+        catch (Exception ex) { status = "Visual review failed: " + ex.Message; }
+        finally
+        {
+            EditorUtility.ClearProgressBar();
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch (Exception ex) { status += " Temporary file cleanup failed: " + ex.Message; }
+            Repaint();
+        }
+    }
+
+    byte[] CaptureVisualReviewPng(float viewYaw, bool head)
+    {
+        var rect = new Rect(0f, 0f, 1024f, 1024f);
+        ConfigurePreviewCamera(rect, viewYaw, 1f, head);
+        Texture2D image = null;
+        try
+        {
+            preview.BeginStaticPreview(rect);
+            try
+            {
+                preview.camera.rect = new Rect(0f, 0f, 1f, 1f);
+                preview.Render(true, false);
+            }
+            finally { image = preview.EndStaticPreview(); }
+            if (image == null || image.width != 1024 || image.height != 1024)
+                throw new InvalidOperationException("Unexpected preview image dimensions.");
+            byte[] png = image.EncodeToPNG();
+            if (png == null || png.Length == 0)
+                throw new InvalidOperationException("PNG encoding failed.");
+            return png;
+        }
+        finally { if (image != null) DestroyImmediate(image); }
     }
 
     void MeasureBudget()
@@ -1407,12 +1504,12 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         instance.transform.localRotation = initialRootRotation;
     }
 
-    void Draw(Rect rect)
+    void ConfigurePreviewCamera(Rect rect, float viewYaw, float viewZoom, bool head)
     {
         var camera = preview.camera;
         float aspect = rect.width / rect.height;
         var view = bounds;
-        if (focusHead && IsHeadVariants)
+        if (head && IsHeadVariants)
         {
             // Fixed upper-body crop based on the loaded rest bounds; no
             // sampling, camera-follow or change to the actual model.
@@ -1422,17 +1519,22 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         }
         float radius = view.extents.magnitude;
         camera.orthographic = true;
-        camera.orthographicSize = Mathf.Max(view.extents.y * 1.25f, radius / Mathf.Max(.2f, aspect) * 1.12f) / zoom;
+        camera.orthographicSize = Mathf.Max(view.extents.y * 1.25f, radius / Mathf.Max(.2f, aspect) * 1.12f) / viewZoom;
         camera.nearClipPlane = .01f; camera.farClipPlane = Mathf.Max(10f, radius * 10f);
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = new Color(.09f, .12f, .17f);
-        camera.transform.position = view.center + Quaternion.Euler(8f, yaw, 0f) * Vector3.back * Mathf.Max(2f, radius * 3f);
+        camera.transform.position = view.center + Quaternion.Euler(8f, viewYaw, 0f) * Vector3.back * Mathf.Max(2f, radius * 3f);
         camera.transform.LookAt(view.center);
         preview.lights[0].intensity = 1.2f;
         preview.lights[0].transform.rotation = Quaternion.Euler(35f, 30f, 0f);
         preview.lights[1].intensity = .8f;
         preview.lights[1].transform.rotation = Quaternion.Euler(20f, 210f, 0f);
         preview.ambientColor = new Color(.45f, .45f, .45f);
+    }
+
+    void Draw(Rect rect)
+    {
+        ConfigurePreviewCamera(rect, yaw, zoom, focusHead);
         preview.BeginPreview(rect, GUIStyle.none);
         try { preview.Render(true, false); }
         finally { preview.EndAndDrawPreview(rect); }
