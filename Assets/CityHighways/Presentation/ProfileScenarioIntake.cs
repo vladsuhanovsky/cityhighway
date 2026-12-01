@@ -481,6 +481,17 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Idle and Walk are the two looping motions used by the local profile demo.
+        // Run is deliberately excluded from this explicit partial acceptance batch.
+        public static bool TryIdleWalkMotionSet(AnimationClip idle, AnimationClip walk,
+            out AnimationClip[] clips, out string error)
+        {
+            clips = Array.Empty<AnimationClip>();
+            if (idle == null || walk == null)
+            { error = "Assign both Idle and Walk slots."; return false; }
+            return TryMotionSet(idle, walk, null, out clips, out error);
+        }
+
         // Batch review requires all three explicit motion slots, unlike single-clip preview.
         public static bool TryCompleteMotionSet(AnimationClip idle, AnimationClip walk, AnimationClip run,
             out AnimationClip[] clips, out string error)
