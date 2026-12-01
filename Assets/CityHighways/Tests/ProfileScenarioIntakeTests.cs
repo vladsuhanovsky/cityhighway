@@ -141,6 +141,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview, "FittedTrials/F01-B3-v2_WardrobeLiteFitReviewTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobePpeReview, "FittedTrials/M03-3_WardrobePpeReviewTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobePpeReview, "FittedTrials/F01-B3-v2_WardrobePpeReviewTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, "FittedTrials/M03-3_WardrobeVestReviewTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, "FittedTrials/F01-B3-v2_WardrobeVestReviewTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -475,13 +477,13 @@ namespace CityHighways.Tests
             var combined = new[] { ProfileScenarioIntake.GlbTrial.Wardrobe, ProfileScenarioIntake.GlbTrial.WardrobeLite,
                 ProfileScenarioIntake.GlbTrial.WardrobeLOD1, ProfileScenarioIntake.GlbTrial.WardrobeLOD2,
                 ProfileScenarioIntake.GlbTrial.WardrobeFitReview, ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview,
-                ProfileScenarioIntake.GlbTrial.WardrobePpeReview };
+                ProfileScenarioIntake.GlbTrial.WardrobePpeReview, ProfileScenarioIntake.GlbTrial.WardrobeVestReview };
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(combined.Contains(trial), ProfileScenarioIntake.IsWardrobeTrial(trial), trial.ToString());
             foreach (var trial in combined) Assert.IsNotEmpty(ProfileScenarioIntake.WardrobeTrialLabel(trial));
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobePpeReview,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobePpeReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestReview,
                     ProfileScenarioIntake.IsFitReviewTrial(trial));
         }
 
