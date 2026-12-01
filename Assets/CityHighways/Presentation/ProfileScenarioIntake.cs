@@ -29,6 +29,43 @@ namespace CityHighways.Presentation
                 new VisualReviewView("back", 0f),
                 new VisualReviewView("left", 90f)
             });
+        // Exact authored lens material, scoped to the glasses renderer by the caller.
+        public static bool IsReviewLensMaterialName(string name) =>
+            string.Equals(name, "RW07_Lens", StringComparison.Ordinal);
+
+        // Configure a NEW, preview-owned URP Unlit material; never pass imported
+        // materials here. Unlit deliberately removes lighting/reflection variables.
+        public static bool TryConfigureReviewLens(Material material)
+        {
+            if (material == null || material.shader == null ||
+                material.shader.name != "Universal Render Pipeline/Unlit") return false;
+            var required = new[] { "_BaseColor", "_Surface", "_Blend", "_SrcBlend",
+                "_DstBlend", "_SrcBlendAlpha", "_DstBlendAlpha", "_ZWrite", "_Cull", "_AlphaClip" };
+            if (required.Any(property => !material.HasProperty(property))) return false;
+            material.SetColor("_BaseColor", new Color(.7f, .85f, .96f, .2f));
+            material.SetFloat("_Surface", 1f);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            material.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_ZWrite", 0f);
+            material.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Back);
+            material.SetFloat("_AlphaClip", 0f);
+            if (material.HasProperty("_AlphaToMask")) material.SetFloat("_AlphaToMask", 0f);
+            material.SetOverrideTag("RenderType", "Transparent");
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.DisableKeyword("_ALPHATEST_ON");
+            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            material.DisableKeyword("_ALPHAMODULATE_ON");
+            material.SetShaderPassEnabled("ShadowCaster", false);
+            material.SetShaderPassEnabled("DepthOnly", false);
+            material.SetShaderPassEnabled("DepthNormals", false);
+            material.SetShaderPassEnabled("DepthNormalsOnly", false);
+            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            return true;
+        }
+
         public enum Slot { Body, Hair, Beard, Moustache, Outer, Top, Bottom, Headwear, Footwear, Gloves, Glasses }
         public sealed class Entry
         {
@@ -76,7 +113,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview, WardrobeVestRefinement, WardrobeHeadFitReview, WardrobeHairFitReview, WardrobeHeadDetailReview }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview, WardrobeVestRefinement, WardrobeHeadFitReview, WardrobeHairFitReview, WardrobeHeadDetailReview, WardrobeSkinIndexReview }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -106,6 +143,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeHeadFitReview: return Root + "FittedTrials/" + body + "_WardrobeHeadFitReviewTrial.glb";
                 case GlbTrial.WardrobeHairFitReview: return Root + "FittedTrials/" + body + "_WardrobeHairFitReviewTrial.glb";
                 case GlbTrial.WardrobeHeadDetailReview: return Root + "FittedTrials/" + body + "_WardrobeHeadDetailReviewTrial.glb";
+                case GlbTrial.WardrobeSkinIndexReview: return Root + "FittedTrials/" + body + "_WardrobeSkinIndexReviewTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -113,7 +151,7 @@ namespace CityHighways.Presentation
         // Exact names of the authored workwear nodes; no substring matching on bones.
         public static bool HasExpandedHeadVariants(GlbTrial trial) =>
             trial == GlbTrial.WardrobeHeadVariants || trial == GlbTrial.WardrobeGloveFitReview || trial == GlbTrial.WardrobeVestRefinement || trial == GlbTrial.WardrobeHeadFitReview ||
-            trial == GlbTrial.WardrobeHairFitReview || trial == GlbTrial.WardrobeHeadDetailReview;
+            trial == GlbTrial.WardrobeHairFitReview || trial == GlbTrial.WardrobeHeadDetailReview || trial == GlbTrial.WardrobeSkinIndexReview;
 
         public static string[] HeadVariantIds(string group, bool female)
         {
@@ -364,6 +402,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeHeadFitReview: return "1K head fit review";
                 case GlbTrial.WardrobeHairFitReview: return "1K hair fit review";
                 case GlbTrial.WardrobeHeadDetailReview: return "1K head detail review";
+                case GlbTrial.WardrobeSkinIndexReview: return "1K skin index review";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
