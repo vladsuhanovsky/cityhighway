@@ -7,6 +7,19 @@ namespace CityHighways.Tests
 {
     public sealed class CityProfileWalkerTests
     {
+        [TestCase(1, 1, true)]
+        [TestCase(48, 80000, true)]
+        [TestCase(49, 80000, false)]
+        [TestCase(48, 80001, false)]
+        [TestCase(0, 100, false)]
+        [TestCase(1, 0, false)]
+        [TestCase(-1, 100, false)]
+        [TestCase(1, -1, false)]
+        public void LocalHumanoidTrialHasExplicitGeometryLimits(int renderers, long triangles, bool expected)
+        {
+            Assert.AreEqual(expected, ProfileScenarioCityTrial.WithinBudget(renderers, triangles));
+        }
+
         [TestCase("m")]
         [TestCase("f")]
         public void ProceduralAvatarFitsCityScaleAndPreservesSource(string gender)
@@ -48,6 +61,8 @@ namespace CityHighways.Tests
                 walker.SetPose(position, Quaternion.Euler(0,90,0), .5f);
                 Assert.IsTrue(walker.Root.activeSelf);
                 walker.Release();
+                walker.Release();
+                Assert.IsFalse(walker.SetPose(position, Quaternion.identity, .5f));
                 Assert.AreEqual(0, parent.transform.childCount);
                 Assert.IsTrue(prefab != null);
             }
