@@ -14,7 +14,10 @@ namespace CityHighways.Presentation
         public GameObject Root { get; }
         readonly ProfileAvatarMotion motion;
         readonly ProfileAvatarLod lod;
-        bool lodFailed;
+        bool lodFailed, released;
+#if UNITY_EDITOR
+        ProfileScenarioMotionPreview scenarioMotion;
+#endif
 
         CityProfileWalker(GameObject root, ProfileAvatarMotion motion, ProfileAvatarLod lod)
         { Root = root; this.motion = motion; this.lod = lod; }
@@ -23,6 +26,16 @@ namespace CityHighways.Presentation
             Func<string, ProfileAvatarRig> load = null)
         {
             if (appearance == null || parent == null) return null;
+            if (load == null)
+            {
+#if UNITY_EDITOR
+                if (Application.isPlaying && UnityEditor.EditorPrefs.GetBool(ProfileScenarioCityTrial.PreferenceKey, false))
+                {
+                    var local = TryCreateScenario(appearance, parent);
+                    if (local != null) return local;
+                }
+#endif
+            }
             GameObject holder = null;
             try
             {
@@ -92,6 +105,77 @@ namespace CityHighways.Presentation
             }
         }
 
+#if UNITY_EDITOR
+        static CityProfileWalker TryCreateScenario(ProfileAppearance appearance, Transform parent)
+        {
+            GameObject holder = null;
+            ProfileScenarioMotionPreview player = null;
+            try
+            {
+                bool female = appearance.Gender == CharacterCatalog.Female;
+                var plan = JsonUtility.FromJson<ProfileScenarioBindingPlan>(
+                    UnityEditor.EditorPrefs.GetString(ProfileScenarioBindingPlan.LocalPreferenceKey, "{}"));
+                if (!ProfileScenarioCatalogLook.TryResolve(appearance, plan, out var selection, out var issues))
+                    throw new InvalidOperationException(string.Join("; ", issues));
+                var asset = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                    ProfileScenarioWardrobePreview.ExpandedPath(female));
+                if (!ProfileScenarioWardrobePreview.TryValidate(asset, female, out var error, true))
+                    throw new InvalidOperationException(error);
+                if (asset.GetComponentsInChildren<Transform>(true).Length > MaxTransforms)
+                    throw new InvalidOperationException("City trial transform budget exceeded.");
+                if (!ProfileScenarioMotionPreferences.TryLoad(out var idle, out var walk))
+                    throw new InvalidOperationException("Save reviewed local Idle/Walk clips first.");
+
+                holder = new GameObject("Local Scenario V2 city trial") { layer = parent.gameObject.layer };
+                holder.SetActive(false);
+                holder.transform.SetParent(parent, false);
+                var model = Object.Instantiate(asset, holder.transform, false);
+                if (!ProfileScenarioWardrobePreview.TryApply(model, female, selection.Wear, 0,
+                    out error, true, selection.Choices))
+                    throw new InvalidOperationException(error);
+                long triangles = 0;
+                int count = 0;
+                foreach (var renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    renderer.shadowCastingMode = ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                    renderer.lightProbeUsage = LightProbeUsage.Off;
+                    if (!renderer.enabled) continue;
+                    count++;
+                    for (int i = 0; i < renderer.sharedMesh.subMeshCount; i++)
+                        triangles += renderer.sharedMesh.GetIndexCount(i) / 3;
+                }
+                if (!ProfileScenarioCityTrial.WithinBudget(count, triangles))
+                    throw new InvalidOperationException("Visible city trial geometry exceeds the review budget.");
+                foreach (var child in holder.GetComponentsInChildren<Transform>(true))
+                    child.gameObject.layer = parent.gameObject.layer;
+                holder.SetActive(true);
+                if (!ProfileScenarioWardrobePreview.TryGeometryBounds(model, holder.transform, out var bounds))
+                    throw new InvalidOperationException("Missing local rest geometry.");
+                float height = bounds.size.y;
+                if (!Finite(height) || height < .001f ||
+                    !Finite(bounds.size.x) || !Finite(bounds.size.z) ||
+                    bounds.size.x > height * 2f || bounds.size.z > height * 2f)
+                    throw new InvalidOperationException("Invalid local rest geometry bounds.");
+                model.transform.localPosition -= new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+                holder.transform.localScale = Vector3.one * (Height / height);
+                // Capture the framed root, so root locking cannot undo the offset.
+                if (!ProfileScenarioMotionPreview.TryCreate(model, idle, walk, out player, out error))
+                    throw new InvalidOperationException(error);
+                player.Sample(ProfileAvatarMotionMode.Walk, 0f);
+                player.Sample(ProfileAvatarMotionMode.Still, 0f);
+                holder.SetActive(false);
+                return new CityProfileWalker(holder, null, null) { scenarioMotion = player };
+            }
+            catch (Exception ex)
+            {
+                player?.Dispose();
+                Debug.LogWarning("Scenario V2 city trial unavailable; using existing pedestrian: " + ex.Message);
+                return Fail(holder);
+            }
+        }
+#endif
+
         static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
         static CityProfileWalker Fail(GameObject root)
@@ -100,12 +184,25 @@ namespace CityHighways.Presentation
             return null;
         }
 
-        public void SetPose(Vector3 position, Quaternion rotation, float phase)
+        public bool SetPose(Vector3 position, Quaternion rotation, float phase)
         {
-            if (Root == null) return;
+            if (released || Root == null) return false;
             Root.transform.SetPositionAndRotation(position, rotation);
-            if (motion != null && Finite(phase)) motion.SampleValidated(ProfileAvatarMotionMode.Walk, phase);
             if (!Root.activeSelf) Root.SetActive(true);
+#if UNITY_EDITOR
+            if (scenarioMotion != null)
+            {
+                try { scenarioMotion.Sample(ProfileAvatarMotionMode.Walk, phase); }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("Scenario V2 city trial motion failed: " + ex.Message);
+                    Release();
+                    return false;
+                }
+            }
+#endif
+            if (motion != null && Finite(phase)) motion.SampleValidated(ProfileAvatarMotionMode.Walk, phase);
+            return true;
         }
 
         // Only opt-in authored LODs are switched. Do not repeatedly revalidate
@@ -123,8 +220,25 @@ namespace CityHighways.Presentation
             }
         }
 
-        public void Hide() { if (Root != null) Root.SetActive(false); }
-        public void Release() => Remove(Root);
+        public void Hide()
+        {
+            if (released || Root == null || !Root.activeSelf) return;
+#if UNITY_EDITOR
+            scenarioMotion?.Sample(ProfileAvatarMotionMode.Still, 0f);
+#endif
+            Root.SetActive(false);
+        }
+
+        public void Release()
+        {
+            if (released) return;
+            released = true;
+#if UNITY_EDITOR
+            scenarioMotion?.Dispose();
+            scenarioMotion = null;
+#endif
+            Remove(Root);
+        }
 
         static void Remove(GameObject go)
         {
