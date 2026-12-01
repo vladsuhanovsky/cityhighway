@@ -325,11 +325,14 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
                     if (GUILayout.Button("Run outfit review checks"))
                     {
-                        ClearPoseAudits();
+                        ClearPoseAudits(); budgetReport = "";
                         if (selectedClip != 0) AuditSelectedMotion();
-                        // Crossing audit has its own cancelable progress dialog.
-                        AuditClothingCrossings();
-                        MeasureBudget();
+                        if (selectedClip == 0 || !string.IsNullOrEmpty(motionAuditCsv))
+                        {
+                            AuditClothingCrossings();
+                            if (!string.IsNullOrEmpty(crossingCsv) || !string.IsNullOrEmpty(headCsv))
+                                MeasureBudget();
+                        }
                     }
                 using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(crossingCsv) && string.IsNullOrEmpty(headCsv) &&
                     string.IsNullOrEmpty(motionAuditCsv) && string.IsNullOrEmpty(budgetReport)))
@@ -649,6 +652,11 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 return BuildOutfitReview();
             }
             var report = new MotionPairReviewFile { idle = Audit(idle), walk = Audit(walk) };
+            if (report.idle.sourceFileSha256 != report.walk.sourceFileSha256 ||
+                report.idle.importedDependencyHash != report.walk.importedDependencyHash ||
+                string.IsNullOrEmpty(report.idle.clipGuid) || string.IsNullOrEmpty(report.walk.clipGuid) ||
+                (report.idle.clipGuid == report.walk.clipGuid && report.idle.clipLocalId == report.walk.clipLocalId))
+                throw new InvalidOperationException("The model or saved clip identity changed during review.");
             File.WriteAllText(path, JsonUtility.ToJson(report, true));
             status = "Idle and Walk diagnostic reports exported; visual approval remains separate.";
         }
