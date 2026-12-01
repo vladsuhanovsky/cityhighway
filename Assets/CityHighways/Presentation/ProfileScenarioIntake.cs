@@ -189,6 +189,25 @@ namespace CityHighways.Presentation
             }
         }
 
+        // Only relevant clothing interfaces. Paired gloves/boots do not
+        // compare against their other half; covered modules are excluded by caller.
+        public static bool IsWorkwearInterface(string a, string b)
+        {
+            var x = TrialWearForGroup(a);
+            var y = TrialWearForGroup(b);
+            if (x == y || x == TrialWear.None || y == TrialWear.None) return false;
+            switch (x | y)
+            {
+                case TrialWear.Jacket | TrialWear.Trousers:
+                case TrialWear.Jacket | TrialWear.Gloves:
+                case TrialWear.Vest | TrialWear.Trousers:
+                case TrialWear.Vest | TrialWear.Gloves:
+                case TrialWear.Trousers | TrialWear.Boots:
+                    return true;
+                default: return false;
+            }
+        }
+
         public static TrialWear TrialWearForGroup(string group)
         {
             switch (group)
