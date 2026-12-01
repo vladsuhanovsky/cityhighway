@@ -116,7 +116,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)", "Scenario V2 / Hair motion candidate (1K)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -498,7 +498,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview ?
+            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate ?
+                "Experimental FH02/FH04 head-neck-chest weights. Male unchanged control. Synthetic poses only; compare with Skin index review using real clips." :
+                assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview ?
                 "Skin index review: zero-weight joint indices normalized. Active weights and geometry unchanged; deformation and material fit remain unapproved." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview ?
                 "Compare head details with Hair fit review using the same body, outfit, head variants and pose." :
@@ -898,6 +900,24 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.Vest);
         }
         EditorGUILayout.HelpBox("Review presets retain the chosen hair IDs/tint. Gloves and vest still require fit checks; vest hides the jacket.", MessageType.Info);
+        if (IsHeadVariants && female)
+        {
+            string reviewHair = null;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("FH02 / jacket review")) reviewHair = "FH02";
+                if (GUILayout.Button("FH04 / vest review")) reviewHair = "FH04";
+            }
+            if (reviewHair != null && ProfileScenarioIntake.TryHairMotionReviewWear(female, reviewHair, out var reviewWear))
+            {
+                headChoices["Hair"] = reviewHair;
+                EditorPrefs.SetString(WardrobePreferenceKey + ".variant.Hair", reviewHair);
+                next = reviewWear;
+                tint = 0;
+                variantChanged = true;
+            }
+            EditorGUILayout.HelpBox("Matches the audited wardrobe and original tint. Select the same clip, phase, root lock, Foot IK and imported lens mode separately.", MessageType.Info);
+        }
         if (next != wardrobeWear || tint != wardrobeTint || variantChanged)
         {
             wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear(next, female);
