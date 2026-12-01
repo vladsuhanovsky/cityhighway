@@ -252,6 +252,24 @@ namespace CityHighways.Presentation
             trial == GlbTrial.Wardrobe || trial == GlbTrial.WardrobeLite ||
             trial == GlbTrial.WardrobeLOD1 || trial == GlbTrial.WardrobeLOD2 || IsFitReviewTrial(trial);
 
+        // Unity Humanoid exposes three bones per finger (no fingertip end
+        // bone). Audit the two mapped inter-joint lengths, not fingertip reach.
+        public static (HumanBodyBones, HumanBodyBones)[] FingerDiagnosticPairs()
+        {
+            var pairs = new List<(HumanBodyBones, HumanBodyBones)>();
+            foreach (string side in new[] { "Left", "Right" })
+                foreach (string finger in new[] { "Thumb", "Index", "Middle", "Ring", "Little" })
+                {
+                    var prefix = side + finger;
+                    var proximal = (HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), prefix + "Proximal");
+                    var intermediate = (HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), prefix + "Intermediate");
+                    var distal = (HumanBodyBones)Enum.Parse(typeof(HumanBodyBones), prefix + "Distal");
+                    pairs.Add((proximal, intermediate));
+                    pairs.Add((intermediate, distal));
+                }
+            return pairs.ToArray();
+        }
+
         public static bool IsFitReviewTrial(GlbTrial trial) =>
             trial == GlbTrial.WardrobeFitReview || trial == GlbTrial.WardrobeLiteFitReview || trial == GlbTrial.WardrobePpeReview || trial == GlbTrial.WardrobeVestReview || HasExpandedHeadVariants(trial);
 
