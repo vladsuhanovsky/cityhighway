@@ -96,6 +96,96 @@ namespace CityHighways.Tests
             finally { Object.DestroyImmediate(root); Object.DestroyImmediate(mesh); }
         }
 
+        [TestCase(false, "M03-3")]
+        [TestCase(true, "F01-B3-v2")]
+        public void ExpandedPathRemainsExplicitAndSeparateFromFixedFallback(bool female, string name)
+        {
+            string expected = ProfileScenarioIntake.Root + "FittedTrials/" + name + "_WardrobeHeadVariantsTrial.glb";
+            Assert.AreEqual(expected, ProfileScenarioWardrobePreview.ExpandedPath(female));
+            CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.CandidatePaths(female), expected);
+        }
+
+        [TestCase(false, "MH04_FitTrial", "Hair", "MH04")]
+        [TestCase(true, "FH04_FitTrial", "Hair", "FH04")]
+        [TestCase(false, "B04_FitTrial", "Beard", "B04")]
+        [TestCase(true, "B04_FitTrial", null, "B04")]
+        [TestCase(true, "MH04_FitTrial", null, "MH04")]
+        public void ExpandedGroupingAcceptsOnlyBodyCompatibleVariants(bool female, string name, string expected, string id)
+        {
+            var root = new GameObject("Root");
+            try
+            {
+                var node = new GameObject(name);
+                node.transform.SetParent(root.transform, false);
+                var primitive = new GameObject("Primitive");
+                primitive.transform.SetParent(node.transform, false);
+                Assert.AreEqual(expected, ProfileScenarioWardrobePreview.Group(primitive.transform, root.transform, female, true));
+                Assert.AreEqual(id, ProfileScenarioWardrobePreview.VariantOf(primitive.transform, root.transform));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void ExpandedSelectionRequiresFullBankAndKeepsAnimatorAndMeshInstances()
+        {
+            var root = new GameObject("Local expanded demo");
+            var mesh = new Mesh();
+            mesh.vertices = new[] { Vector3.zero, Vector3.up, Vector3.right };
+            mesh.triangles = new[] { 0,1,2 };
+            mesh.bindposes = new[] { Matrix4x4.identity };
+            mesh.boneWeights = Enumerable.Range(0,3).Select(_ => new BoneWeight { weight0 = 1f }).ToArray();
+            try
+            {
+                var names = new[] { "Mesh_0", "Feet_CoverageTrial", "RW04_FitTrial",
+                    "RW01_VestExtractTrial", "RW07_FitTrial", "RW02_SkinnedTrial", "RW03_SkinnedTrial",
+                    "RW05_Left_BootTrial", "RW05_Right_BootTrial", "RW06_Left_GloveTrial", "RW06_Right_GloveTrial" }
+                    .Concat(new[] { "Hair", "Beard", "Moustache" }
+                        .SelectMany(group => ProfileScenarioIntake.HeadVariantIds(group, false))
+                        .Select(id => id + "_FitTrial"));
+                var skins = names.ToDictionary(n => n, n =>
+                {
+                    var child = new GameObject(n);
+                    child.transform.SetParent(root.transform, false);
+                    var skin = child.AddComponent<SkinnedMeshRenderer>();
+                    skin.sharedMesh = mesh;
+                    skin.rootBone = root.transform;
+                    skin.bones = new[] { root.transform };
+                    return skin;
+                });
+                var animator = root.AddComponent<Animator>();
+                animator.enabled = true;
+                var choices = new System.Collections.Generic.Dictionary<string,string> {
+                    ["Hair"] = "MH04", ["Beard"] = "B03", ["Moustache"] = "ST02" };
+                var wear = Wear.Hair | Wear.Beard | Wear.Moustache;
+                Assert.IsFalse(ProfileScenarioWardrobePreview.TryValidate(root, false, out _));
+                Assert.IsTrue(ProfileScenarioWardrobePreview.TryApplySelection(root, false, wear, 0,
+                    out var error, true, choices), error);
+                Assert.IsTrue(animator.enabled);
+                Assert.IsTrue(skins["MH04_FitTrial"].enabled);
+                Assert.IsTrue(skins["B03_FitTrial"].enabled);
+                Assert.IsTrue(skins["ST02_FitTrial"].enabled);
+                Assert.IsFalse(skins["MH02_FitTrial"].enabled);
+                Assert.IsFalse(skins["B01_FitTrial"].enabled);
+                Assert.IsFalse(skins["ST01_FitTrial"].enabled);
+                Assert.IsTrue(ProfileScenarioWardrobePreview.TryApplySelection(root, false, wear | Wear.Hardhat,
+                    0, out error, true, choices), error);
+                Assert.IsFalse(skins["MH04_FitTrial"].enabled);
+                Assert.IsTrue(skins["RW04_FitTrial"].enabled);
+                Assert.IsTrue(ProfileScenarioWardrobePreview.TryApplySelection(root, false, wear, 0,
+                    out error, true, choices), error);
+                Assert.IsTrue(skins["MH04_FitTrial"].enabled);
+                Assert.IsFalse(skins["RW04_FitTrial"].enabled);
+                Assert.IsTrue(animator.enabled);
+                Assert.IsTrue(skins.Values.All(s => s.sharedMesh == mesh && s.gameObject.activeSelf));
+                Object.DestroyImmediate(skins["MH05_FitTrial"].gameObject);
+                Assert.IsFalse(ProfileScenarioWardrobePreview.TryApplySelection(root, false, wear | Wear.Hardhat,
+                    0, out error, true, choices));
+                Assert.IsTrue(skins["MH04_FitTrial"].enabled);
+                Assert.IsFalse(skins["RW04_FitTrial"].enabled);
+            }
+            finally { Object.DestroyImmediate(root); Object.DestroyImmediate(mesh); }
+        }
+
         [Test]
         public void LocalMotionRejectsMissingAndGenericClipsWithoutAddingAnimator()
         {
