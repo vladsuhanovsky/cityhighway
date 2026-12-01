@@ -112,6 +112,27 @@ namespace CityHighways.Presentation
                 return count;
             }
 
+            // Bounds of affected triangle centroids in the requested coordinate frame.
+            // These are not intersection points, clearance, or penetration depth.
+            // Zero hits has no meaningful bounds; callers must check the count.
+            public int CountCrossingTriangles(Surface other, Matrix4x4 worldToFrame, out Bounds centroidBounds)
+            {
+                if (other == null) throw new ArgumentNullException(nameof(other));
+                centroidBounds = default;
+                int count = 0;
+                foreach (var triangle in triangles)
+                {
+                    if (!other.CrossesAny(triangle)) continue;
+                    var point = worldToFrame.MultiplyPoint3x4(triangle.A / 3f + triangle.B / 3f + triangle.C / 3f);
+                    if (!ProfileScenarioIntake.IsFiniteDiagnostic(point))
+                        throw new InvalidOperationException("Nonfinite crossing centroid in diagnostic frame.");
+                    if (count == 0) centroidBounds = new Bounds(point, Vector3.zero);
+                    else centroidBounds.Encapsulate(point);
+                    count++;
+                }
+                return count;
+            }
+
             public bool CrossesAny(Triangle query) => query.Valid && Search(root, query);
             bool Search(Node node, Triangle query)
             {

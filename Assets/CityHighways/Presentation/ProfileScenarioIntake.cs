@@ -211,6 +211,17 @@ namespace CityHighways.Presentation
             return x != y && (x | y) != (TrialWear.Hair | TrialWear.Hardhat);
         }
 
+        // Long hair and facial hair may reach the collar or upper torso.
+        // Visibility is enforced by the caller; never compare hidden garments.
+        public static bool IsHeadClothingInterface(string a, string b)
+        {
+            var pair = TrialWearForGroup(a) | TrialWearForGroup(b);
+            return pair == (TrialWear.Hair | TrialWear.Jacket) ||
+                pair == (TrialWear.Hair | TrialWear.Vest) ||
+                pair == (TrialWear.Beard | TrialWear.Jacket) ||
+                pair == (TrialWear.Beard | TrialWear.Vest);
+        }
+
         public static bool IsWorkwearInterface(string a, string b)
         {
             var x = TrialWearForGroup(a);

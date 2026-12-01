@@ -281,7 +281,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (assetSet >= 8)
         {
             EditorGUILayout.LabelField("Clothing and head surface crossings", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Visible skinned clothing and head accessories versus visible body, plus selected co-visible interfaces, counted in both directions per renderer. Checks rest pose and 9 animated poses if a Humanoid clip is selected. Does not detect full containment or coplanar contact.", MessageType.Info);
+            EditorGUILayout.HelpBox("Visible skinned clothing and head accessories versus visible body, including hair/beard against jacket/vest. Counts both directions per visible renderer pair. Head CSV includes root-local affected triangle centroid bounds. Checks rest and 9 animated poses for a Humanoid clip. Does not detect full containment or coplanar contact.", MessageType.Info);
             using (new EditorGUI.DisabledScope(selectedClip != 0 &&
                 (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
             {
@@ -544,9 +544,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     [Serializable]
     sealed class OutfitReviewFile
     {
-        public int version = 3;
+        public int version = 4;
         public string character, assetPath, clipName, clipAssetPath, motionSlot;
         public string sourceFileSha256, importedDependencyHash, clipGuid;
+        public string headLocationFrame = "preview-root-local";
         public long clipLocalId;
         public int requestedWear, visibleWear, tint;
         public string[] headVariants;
@@ -1255,8 +1256,16 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             string clipName = oldClip == 0 ? "Rest only" : clips[oldClip - 1].name;
             var csv = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,feet_mask,group,renderer,body_valid,body_invalid,garment_valid,garment_invalid,crossing_triangles,body_crossing_triangles\n");
             var interfaces = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,group_a,renderer_a,group_b,renderer_b,valid_a,invalid_a,valid_b,invalid_b,crossing_a,crossing_b\n");
-            var headReport = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,group_a,renderer_a,group_b,renderer_b,valid_a,invalid_a,valid_b,invalid_b,crossing_a,crossing_b\n");
+            var headReport = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,group_a,renderer_a,group_b,renderer_b,valid_a,invalid_a,valid_b,invalid_b,crossing_a,crossing_b,a_min_x,a_min_y,a_min_z,a_max_x,a_max_y,a_max_z,b_min_x,b_min_y,b_min_z,b_max_x,b_max_y,b_max_z\n");
             int headRows = 0, headPeak = 0, headFlaggedPoses = 0;
+            string headPeakPair = "", headPeakPose = "";
+            void AppendCentroidBounds(int hits, Bounds value)
+            {
+                if (hits == 0) { headReport.Append(",,,,,,"); return; }
+                var min = value.min; var max = value.max;
+                headReport.Append(',').Append(Num(min.x)).Append(',').Append(Num(min.y)).Append(',').Append(Num(min.z))
+                    .Append(',').Append(Num(max.x)).Append(',').Append(Num(max.y)).Append(',').Append(Num(max.z));
+            }
             int interfaceRows = 0, interfacePeak = 0;
             int flaggedPoses = 0, invalidPoses = 0, peak = 0, reversePeak = 0;
             string peakPose = "";
@@ -1316,8 +1325,17 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 void HeadRow(string aGroup, string aName, ProfileSurfaceCrossingAudit.Surface sa,
                     string bGroup, string bName, ProfileSurfaceCrossingAudit.Surface sb)
                 {
-                    int ab = sa.CountCrossingTriangles(sb), ba = sb.CountCrossingTriangles(sa);
-                    headPeak = Math.Max(headPeak, Math.Max(ab, ba));
+                    var frame = instance.transform.worldToLocalMatrix;
+                    int ab = sa.CountCrossingTriangles(sb, frame, out var aBounds);
+                    int ba = sb.CountCrossingTriangles(sa, frame, out var bBounds);
+                    int peakCount = Math.Max(ab, ba);
+                    if (peakCount > headPeak)
+                    {
+                        headPeak = peakCount;
+                        headPeakPair = aGroup + " / " + aName + " vs " + bGroup + " / " + bName +
+                            (ab >= ba ? " (A direction)" : " (B direction)");
+                        headPeakPose = i == 0 ? "rest" : Num(phase);
+                    }
                     headRows++;
                     headFlag |= ab > 0 || ba > 0;
                     invalid |= sa.InvalidCount > 0 || sb.InvalidCount > 0 || sa.ValidCount == 0 || sb.ValidCount == 0;
@@ -1329,7 +1347,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         .Append(Csv(bGroup)).Append(',').Append(Csv(bName)).Append(',')
                         .Append(sa.ValidCount).Append(',').Append(sa.InvalidCount).Append(',')
                         .Append(sb.ValidCount).Append(',').Append(sb.InvalidCount).Append(',')
-                        .Append(ab).Append(',').Append(ba).Append('\n');
+                        .Append(ab).Append(',').Append(ba);
+                    AppendCentroidBounds(ab, aBounds);
+                    AppendCentroidBounds(ba, bBounds);
+                    headReport.Append('\n');
                 }
                 for (int a = 0; a < head.Count; a++)
                 {
@@ -1339,6 +1360,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         if (ProfileScenarioIntake.IsHeadReviewInterface(head[a].Group, head[b].Group))
                             HeadRow(head[a].Group, head[a].Name, headSurfaces[a],
                                 head[b].Group, head[b].Name, headSurfaces[b]);
+                    for (int b = 0; b < garments.Count; b++)
+                        if (ProfileScenarioIntake.IsHeadClothingInterface(head[a].Group, garments[b].Group))
+                            HeadRow(head[a].Group, head[a].Name, headSurfaces[a],
+                                garments[b].Group, garments[b].Name, garmentSurfaces[b]);
                 }
                 if (headFlag) headFlaggedPoses++;
                 reversePeak = Math.Max(reversePeak, reverseTotal);
@@ -1357,7 +1382,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 " (a body triangle can be counted against multiple garments). Clothing interface rows: " + interfaceRows +
                 "; peak directional interface count: " + interfacePeak + "; head rows: " + headRows +
                 "; head poses with crossings: " + headFlaggedPoses + "/" + sampleCount +
-                "; peak directional head count: " + headPeak + ". Zero crossings is not a fit pass.";
+                "; peak directional head count: " + headPeak +
+                (headPeak > 0 ? " at " + headPeakPose + " (" + headPeakPair + ")" : "") +
+                ". Head CSV includes root-local affected triangle centroid bounds, not penetration depth. Zero crossings is not a fit pass.";
         }
         catch (Exception ex)
         {
