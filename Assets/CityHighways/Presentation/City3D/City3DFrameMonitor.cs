@@ -16,6 +16,9 @@ namespace CityHighways.Presentation
         int next, count;
         float warmupUntil;
 
+#if UNITY_EDITOR
+        public event Action<float> FrameRecorded;
+#endif
         public int SampleCount => count;
         public int SampleCapacity => Capacity;
         public bool IsWarmingUp => Time.realtimeSinceStartup < warmupUntil;
@@ -114,6 +117,9 @@ namespace CityHighways.Presentation
             frameMs[next] = milliseconds;
             next = (next + 1) % Capacity;
             if (count < Capacity) count++;
+#if UNITY_EDITOR
+            FrameRecorded?.Invoke(milliseconds);
+#endif
         }
 
         /// <summary>Computes percentiles only when requested, never during Update.</summary>
