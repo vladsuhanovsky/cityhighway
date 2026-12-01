@@ -225,6 +225,36 @@ namespace CityHighways.Tests
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(2)]
+        public void IdleWalkReviewRejectsMissingSlot(int missing)
+        {
+            var clip = new AnimationClip();
+            try
+            {
+                var idle = missing == 0 || missing == 2 ? null : clip;
+                var walk = missing == 1 || missing == 2 ? null : clip;
+                Assert.IsFalse(ProfileScenarioIntake.TryIdleWalkMotionSet(idle, walk, out var clips, out var error));
+                Assert.IsEmpty(clips);
+                StringAssert.Contains("both Idle and Walk", error);
+            }
+            finally { Object.DestroyImmediate(clip); }
+        }
+
+        [Test]
+        public void IdleWalkReviewRejectsGenericClips()
+        {
+            var clip = new AnimationClip();
+            try
+            {
+                Assert.IsFalse(ProfileScenarioIntake.TryIdleWalkMotionSet(clip, clip, out var clips, out var error));
+                Assert.IsEmpty(clips);
+                StringAssert.Contains("Idle", error);
+            }
+            finally { Object.DestroyImmediate(clip); }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
         public void CompleteMotionSetRejectsMissingSlot(int missing)
         {
             var clip = new AnimationClip();
