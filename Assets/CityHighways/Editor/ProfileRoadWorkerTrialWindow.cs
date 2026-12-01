@@ -321,14 +321,19 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     if (GUILayout.Button("Run outfit review checks"))
                     {
                         ClearPoseAudits();
+                        budgetReport = "";
                         if (selectedClip != 0) AuditSelectedMotion();
-                        // Crossing audit has its own cancelable progress dialog.
-                        AuditClothingCrossings();
-                        MeasureBudget();
+                        if (selectedClip == 0 || !string.IsNullOrEmpty(motionAuditCsv))
+                        {
+                            AuditClothingCrossings();
+                            if (HasCrossingReport()) MeasureBudget();
+                        }
                     }
                 using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(crossingCsv) && string.IsNullOrEmpty(headCsv) &&
                     string.IsNullOrEmpty(motionAuditCsv) && string.IsNullOrEmpty(budgetReport)))
                     if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
+                EditorGUILayout.HelpBox("Apply three distinct imported Humanoid clips to Idle / Walk / Run first. Batch export checks each slot with the same outfit and settings; cancellation or failure writes no batch file. Slot names do not verify motion content.", MessageType.Info);
+                if (GUILayout.Button("Audit Idle / Walk / Run and export JSON...")) ExportMotionBatch();
             }
         }
         using (new EditorGUILayout.HorizontalScope())
@@ -540,7 +545,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     sealed class OutfitReviewFile
     {
         public int version = 3;
-        public string character, assetPath, clipName, clipAssetPath;
+        public string character, assetPath, clipName, clipAssetPath, motionSlot;
         public string sourceFileSha256, importedDependencyHash, clipGuid;
         public long clipLocalId;
         public int requestedWear, visibleWear, tint;
@@ -550,13 +555,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         public string motionSummary, motionCsv, crossingSummary, crossingsCsv, interfaceCrossingsCsv, headCrossingsCsv, geometrySummary;
     }
 
-    void ExportOutfitReview()
+    bool HasCrossingReport() => !string.IsNullOrEmpty(crossingCsv) || !string.IsNullOrEmpty(headCsv);
+
+    OutfitReviewFile CreateOutfitReview(string motionSlot = null)
     {
-        var path = EditorUtility.SaveFilePanel("Export local outfit review", "",
-            (female ? "F01-B3-v2" : "M03-3") + "-outfit-review", "json");
-        if (string.IsNullOrEmpty(path)) return;
-        try
-        {
             var clip = selectedClip == 0 ? null : clips[selectedClip - 1];
             var report = new OutfitReviewFile
             {
@@ -564,6 +566,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 assetPath = ProfileScenarioIntake.GlbTrialPath(female, (ProfileScenarioIntake.GlbTrial)(assetSet - 5)),
                 clipName = clip == null ? "Rest only" : clip.name,
                 clipAssetPath = clip == null ? "" : AssetDatabase.GetAssetPath(clip),
+                motionSlot = motionSlot,
                 requestedWear = (int)wardrobeWear,
                 visibleWear = (int)ProfileScenarioIntake.VisibleTrialWear(wardrobeWear, female),
                 tint = wardrobeTint,
@@ -586,10 +589,82 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             report.importedDependencyHash = AssetDatabase.GetAssetDependencyHash(report.assetPath).ToString();
             if (clip != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(clip, out string clipGuid, out long clipLocalId))
             { report.clipGuid = clipGuid; report.clipLocalId = clipLocalId; }
-            File.WriteAllText(path, JsonUtility.ToJson(report, true));
+            return report;
+    }
+
+    void ExportOutfitReview()
+    {
+        var path = EditorUtility.SaveFilePanel("Export local outfit review", "",
+            (female ? "F01-B3-v2" : "M03-3") + "-outfit-review", "json");
+        if (string.IsNullOrEmpty(path)) return;
+        try
+        {
+            File.WriteAllText(path, JsonUtility.ToJson(CreateOutfitReview(), true));
             status = "Local outfit review exported. Visual approval remains separate.";
         }
         catch (Exception ex) { status = "Review export failed: " + ex.Message; }
+    }
+
+    [Serializable]
+    sealed class MotionBatchReviewFile
+    {
+        public int version = 1;
+        public OutfitReviewFile[] reviews;
+    }
+
+    void ExportMotionBatch()
+    {
+        if (!loaded || !IsHeadVariants || !wardrobeReady) return;
+        if (!ProfileScenarioIntake.TryCompleteMotionSet(externalIdle, externalWalk, externalRun,
+            out var selected, out var error))
+        { status = error; return; }
+        if (!inspection.ValidHumanoid || animator == null ||
+            selected.Any(c => Array.IndexOf(clips, c) < 0 || string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c))))
+        { status = "Apply all three imported external clips to the loaded Humanoid preview first."; return; }
+        var path = EditorUtility.SaveFilePanel("Export three-motion local review", "",
+            (female ? "F01-B3-v2" : "M03-3") + "-motion-batch-review", "json");
+        if (string.IsNullOrEmpty(path)) return;
+
+        int previousClip = selectedClip;
+        float previousPhase = phase;
+        bool previousRepeat = repeatMotion;
+        var labels = new[] { "Idle", "Walk", "Run" };
+        var reviews = new List<OutfitReviewFile>();
+        playing = false;
+        try
+        {
+            ClearPoseAudits();
+            MeasureBudget();
+            if (string.IsNullOrEmpty(budgetReport) || budgetReport.StartsWith("Budget measurement failed:", StringComparison.Ordinal))
+                throw new InvalidOperationException(budgetReport);
+            for (int i = 0; i < selected.Length; i++)
+            {
+                StopGraph(); ResetPose(); ClearPoseAudits();
+                selectedClip = Array.IndexOf(clips, selected[i]) + 1;
+                phase = 0f;
+                AuditSelectedMotion();
+                if (string.IsNullOrEmpty(motionAuditCsv))
+                { status = labels[i] + ": " + motionAuditSummary + " No batch file written."; return; }
+                AuditClothingCrossings();
+                if (!HasCrossingReport())
+                { status = labels[i] + ": " + crossingSummary + " No batch file written."; return; }
+                var report = CreateOutfitReview(labels[i]);
+                if (reviews.Count > 0 && (report.sourceFileSha256 != reviews[0].sourceFileSha256 ||
+                    report.importedDependencyHash != reviews[0].importedDependencyHash))
+                    throw new InvalidOperationException("Model identity changed during batch; reload and repeat.");
+                reviews.Add(report);
+            }
+            File.WriteAllText(path, JsonUtility.ToJson(new MotionBatchReviewFile { reviews = reviews.ToArray() }, true));
+            status = "Idle / Walk / Run review exported. Diagnostic flags still require visual review.";
+        }
+        catch (Exception ex) { status = "Motion batch failed: " + ex.Message; }
+        finally
+        {
+            // Do not display a completed clip's CSV under the restored selection.
+            StopGraph(); ResetPose(); selectedClip = previousClip; phase = previousPhase;
+            repeatMotion = previousRepeat; ClearPoseAudits();
+            Repaint();
+        }
     }
 
     void MeasureBudget()
@@ -1098,7 +1173,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 "; maximum measured finger length deviation: " + (maxFingerDeviation * 100f).ToString("F1", CultureInfo.InvariantCulture) +
                 "%. Flags: limb/finger change >5%, edge ratio outside 0.5–2.0. Not a clipping test.";
         }
-        catch (Exception ex) { motionAuditSummary = "Audit failed: " + ex.Message; }
+        catch (Exception ex) { motionAuditCsv = ""; motionAuditSummary = "Audit failed: " + ex.Message; }
         finally
         {
             EditorUtility.ClearProgressBar();
@@ -1284,7 +1359,11 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 "; head poses with crossings: " + headFlaggedPoses + "/" + sampleCount +
                 "; peak directional head count: " + headPeak + ". Zero crossings is not a fit pass.";
         }
-        catch (Exception ex) { crossingSummary = "Crossing audit failed: " + ex.Message; }
+        catch (Exception ex)
+        {
+            crossingCsv = ""; interfaceCsv = ""; headCsv = "";
+            crossingSummary = "Crossing audit failed: " + ex.Message;
+        }
         finally
         {
             EditorUtility.ClearProgressBar();
