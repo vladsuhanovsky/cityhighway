@@ -28,6 +28,8 @@ namespace CityHighways.Tests
                 ProfileScenarioWardrobePreview.PreferenceKey(female));
         }
 
+        [TestCase(false, "MH04_FitTrial", null)]
+        [TestCase(true, "FH04_FitTrial", null)]
         [TestCase(false, "MH02_FitTrial", "Hair")]
         [TestCase(true, "FH01_FitTrial", "Hair")]
         [TestCase(true, "MH02_FitTrial", null)]
