@@ -27,7 +27,7 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
         readonly Button trialButton, scenarioButton;
         readonly Label scenarioNote;
-        bool trialRequested, scenarioRequested, scenarioExpanded;
+        bool trialRequested, scenarioRequested, scenarioExpanded, scenarioMapped;
         GameObject scenarioModel;
         ProfileScenarioIntake.TrialWear scenarioWear;
         int scenarioTint;
@@ -462,6 +462,56 @@ namespace CityHighways.Presentation
             caption.style.whiteSpace = WhiteSpace.Normal;
             caption.style.color = new Color(.93f,.74f,.38f);
             ScenarioControls.Add(caption);
+            var report = new Label();
+            report.style.whiteSpace = WhiteSpace.Normal;
+            report.style.color = new Color(.93f,.74f,.38f);
+            var mappedButton = new Button(() =>
+            {
+                try
+                {
+                    bool ok;
+                    string error;
+                    if (scenarioMapped)
+                    {
+                        ok = ProfileScenarioWardrobePreview.TryApplySelection(scenarioModel, female, scenarioWear,
+                            scenarioTint, out error, true, scenarioChoices);
+                        if (ok) scenarioMapped = false;
+                    }
+                    else
+                    {
+                        var json = UnityEditor.EditorPrefs.GetString(ProfileScenarioBindingPlan.LocalPreferenceKey, "{}");
+                        var plan = JsonUtility.FromJson<ProfileScenarioBindingPlan>(json);
+                        if (!ProfileScenarioCatalogLook.TryResolve(appearance, plan, out var selection, out var issues))
+                        {
+                            report.text = string.Join("\n", issues);
+                            return;
+                        }
+                        ok = ProfileScenarioWardrobePreview.TryApplySelection(scenarioModel, female, selection.Wear,
+                            0, out error, true, selection.Choices);
+                        if (ok) scenarioMapped = true;
+                    }
+                    if (!ok) { report.text = error; return; }
+                    BuildScenarioControls();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("Catalog mapping preview failed: " + ex.Message);
+                    scenarioRequested = false;
+                    Refresh();
+                }
+            })
+            {
+                text = scenarioMapped ? (en ? "Return to local selection" : "Вернуться к локальной примерке") :
+                    (en ? "Preview catalog mapping" : "Примерить привязки каталога")
+            };
+            StylePreviewButton(mappedButton);
+            ScenarioControls.Add(mappedButton);
+            ScenarioControls.Add(report);
+            if (scenarioMapped)
+            {
+                report.text = en ? "Mapped catalog outfit · diagnostic only" : "Комплект каталога по схеме привязок · только диагностика";
+                return;
+            }
             foreach (var group in new[] { "Hair", "Beard", "Moustache" })
             {
                 var ids = ProfileScenarioIntake.HeadVariantIds(group, female);
@@ -735,6 +785,7 @@ namespace CityHighways.Presentation
             ScenarioControls.style.display = DisplayStyle.None;
             scenarioModel = null;
             scenarioExpanded = false;
+            scenarioMapped = false;
             scenarioChoices.Clear();
 #endif
             motion = null;
