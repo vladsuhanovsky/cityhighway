@@ -57,6 +57,76 @@ namespace CityHighways.Tests
             finally { Object.DestroyImmediate(parent); Object.DestroyImmediate(material); }
         }
 
+        [TestCase("paver", "Hopper conveyor")]
+        [TestCase("mixer", "Rear drum ring")]
+        [TestCase("grader", "Lift cylinder")]
+        [TestCase("crane", "Outrigger housing")]
+        public void GarageDetailAddsBoundedMechanicalPartsWithoutChangingCityModel(string id, string feature)
+        {
+            var parent = new GameObject("Fleet detail test") { layer = 12 };
+            var material = NewMaterial();
+            var cache = new FleetEmblemCache();
+            try
+            {
+                var value = FleetLivery.Read(null, null, id);
+                var city = FleetVehicleVisual.Build(value, material, parent.transform, cache);
+                var garage = FleetVehicleVisual.Build(value, material, parent.transform, cache, garageDetail: true);
+                Assert.IsNotNull(city);
+                Assert.IsNotNull(garage);
+                Assert.IsFalse(city.GarageDetail);
+                Assert.IsTrue(garage.GarageDetail);
+                Assert.IsNull(city.Root.transform.Find(feature));
+                Assert.IsNull(city.Root.transform.Find("Roof beacon"));
+                Assert.IsNotNull(garage.Root.transform.Find(feature));
+                Assert.IsNotNull(garage.Root.transform.Find("Roof beacon"));
+                Assert.IsNotNull(garage.Root.transform.Find("Company badge left"));
+                var simple = city.Root.GetComponentsInChildren<Renderer>(true);
+                var detailed = garage.Root.GetComponentsInChildren<Renderer>(true);
+                Assert.Greater(detailed.Length, simple.Length);
+                Assert.LessOrEqual(simple.Length, 64);
+                Assert.LessOrEqual(detailed.Length, 80);
+                Assert.IsEmpty(garage.Root.GetComponentsInChildren<Collider>(true));
+                Assert.IsEmpty(garage.Root.GetComponentsInChildren<Rigidbody>(true));
+                foreach (var renderer in detailed)
+                {
+                    Assert.AreSame(material, renderer.sharedMaterial);
+                    Assert.AreEqual(12, renderer.gameObject.layer);
+                    Assert.IsTrue(renderer.bounds.min.y >= -.01f, renderer.name);
+                }
+            }
+            finally { Object.DestroyImmediate(parent); cache.Clear(); Object.DestroyImmediate(material); }
+        }
+
+        [TestCase("mixer", "Rear drum ring")]
+        [TestCase("mixer", "Drum end cap")]
+        [TestCase("crane", "Boom stripe")]
+        [TestCase("crane", "Pulley housing")]
+        public void AddedMovingPartsFollowAbsoluteMotionAndReset(string id, string name)
+        {
+            var parent = new GameObject("Garage detail motion");
+            var material = NewMaterial();
+            try
+            {
+                var model = FleetVehicleVisual.Build(FleetLivery.Read(null, null, id), material,
+                    parent.transform, garageDetail: true);
+                var part = model.Root.transform.Find(name);
+                Assert.IsNotNull(part);
+                var restPosition = part.localPosition;
+                var restRotation = part.localRotation;
+                model.SampleMotion(.5f, .5f, true);
+                Assert.Greater(Quaternion.Angle(restRotation, part.localRotation), .1f);
+                var sampledPosition = part.localPosition;
+                var sampledRotation = part.localRotation;
+                model.SampleMotion(.5f, .5f, true);
+                Assert.That(Vector3.Distance(sampledPosition, part.localPosition), Is.LessThan(.0001f));
+                Assert.That(Quaternion.Angle(sampledRotation, part.localRotation), Is.LessThan(.1f));
+                model.ResetMotion();
+                Assert.That(Vector3.Distance(restPosition, part.localPosition), Is.LessThan(.0001f));
+                Assert.That(Quaternion.Angle(restRotation, part.localRotation), Is.LessThan(.1f));
+            }
+            finally { Object.DestroyImmediate(parent); Object.DestroyImmediate(material); }
+        }
+
         [Test]
         public void RepaintDoesNotChangeSharedMaterialOrOtherVehicleAndRejectsMismatchedType()
         {

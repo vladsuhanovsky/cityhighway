@@ -115,7 +115,7 @@ namespace CityHighways.Presentation
                 root.transform.position = new Vector3(-8000f,-8100f,-8000f);
                 pivot = new GameObject("Vehicle pivot") { layer = Layer };
                 pivot.transform.SetParent(root.transform, false);
-                model = FleetVehicleVisual.Build(current, material, pivot.transform, emblems);
+                model = FleetVehicleVisual.Build(current, material, pivot.transform, emblems, garageDetail: true);
                 if (model == null) { Release(); return; }
                 Bounds bounds = default;
                 bool first = true;

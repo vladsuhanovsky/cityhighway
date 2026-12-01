@@ -12,6 +12,7 @@ namespace CityHighways.Presentation
     {
         public GameObject Root { get; }
         public string Vehicle { get; }
+        public bool GarageDetail { get; }
         readonly List<Renderer> main = new List<Renderer>();
         readonly List<Renderer> accent = new List<Renderer>();
         readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
@@ -65,20 +66,20 @@ namespace CityHighways.Presentation
         {
             foreach (Transform part in Root.transform)
             {
-                if (part.name == "Tire" || part.name == "Hub" || part.name == "Track roller")
+                if (part.name == "Tire" || part.name == "Hub" || part.name == "Track roller" || part.name == "Hub cap")
                     wheels.Add((part, part.localRotation, Vector3.up, part.name == "Track roller" ? .115f : .24f));
                 else if (part.name == "Mixing drum") { drum = part; drumRest = part.localRotation; }
                 else if (part.name == "Grading blade") { blade = part; bladeRest = part.localRotation; }
                 else if (part.name == "Screed") { screed = part; screedRest = part.localPosition; }
             }
             if (Vehicle == "mixer")
-                foreach (string name in new[] { "Drum band", "Drum rib" })
+                foreach (string name in new[] { "Drum band", "Drum rib", "Rear drum ring", "Drum end cap" })
                 {
                     var part = Root.transform.Find(name);
                     if (part != null) drumDetails.Add((part, part.localPosition, part.localRotation));
                 }
             if (Vehicle == "crane")
-                foreach (string name in new[] { "Boom base", "Boom", "Boom extension", "Cable", "Hook" })
+                foreach (string name in new[] { "Boom base", "Boom", "Boom extension", "Cable", "Hook", "Boom stripe", "Pulley housing" })
                 {
                     var part = Root.transform.Find(name);
                     if (part != null) boomParts.Add((part, part.localPosition, part.localRotation));
@@ -126,7 +127,8 @@ namespace CityHighways.Presentation
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int ColorId = Shader.PropertyToID("_Color");
 
-        FleetVehicleVisual(GameObject root, string vehicle) { Root = root; Vehicle = vehicle; }
+        FleetVehicleVisual(GameObject root, string vehicle, bool garageDetail)
+        { Root = root; Vehicle = vehicle; GarageDetail = garageDetail; }
 
         public bool Apply(FleetLivery value)
         {
@@ -148,14 +150,14 @@ namespace CityHighways.Presentation
 
         /// <summary>Local +Z is forward, Y=0 is ground. Caller chooses scale, layer and lifetime.
         /// Material must support BaseColor or Color and use a neutral base texture.</summary>
-        public static FleetVehicleVisual Build(FleetLivery livery, Material sharedMaterial, Transform parent = null, FleetEmblemCache emblemCache = null)
+        public static FleetVehicleVisual Build(FleetLivery livery, Material sharedMaterial, Transform parent = null, FleetEmblemCache emblemCache = null, bool garageDetail = false)
         {
             if (livery == null || sharedMaterial == null ||
                 (!sharedMaterial.HasProperty(BaseColor) && !sharedMaterial.HasProperty(ColorId))) return null;
             var root = new GameObject("Fleet " + livery.Vehicle);
             root.transform.SetParent(parent, false);
             if (parent != null) root.layer = parent.gameObject.layer;
-            var visual = new FleetVehicleVisual(root, livery.Vehicle) { emblemCache = emblemCache };
+            var visual = new FleetVehicleVisual(root, livery.Vehicle, garageDetail) { emblemCache = emblemCache };
             try
             {
                 visual.BuildParts(sharedMaterial);
@@ -211,6 +213,7 @@ namespace CityHighways.Presentation
             {
                 Cylinder("Tire",x,radius,z,radius*2,.115f,radius*2,tire,0,new Vector3(0,0,90));
                 Cylinder("Hub",x+Mathf.Sign(x)*.12f,radius,z,radius*.92f,.025f,radius*.92f,metal,0,new Vector3(0,0,90));
+                if (GarageDetail) Cylinder("Hub cap",x+Mathf.Sign(x)*.15f,radius,z,radius*.43f,.018f,radius*.43f,black,0,new Vector3(0,0,90));
             }
             void Cab(float z, float y=.80f)
             {
@@ -228,6 +231,21 @@ namespace CityHighways.Presentation
                             Color.white, 3, new Vector3(0f,-side*90f,0f));
                 }
                 Box("Roof",0,y+.34f,z,.82f,.06f,.64f,black,2);
+                if (GarageDetail)
+                {
+                    Box("Rear window",0,y+.12f,z-.309f,.56f,.25f,.025f,glass);
+                    Box("Windshield divider",0,y+.12f,z+.328f,.028f,.29f,.015f,black);
+                    Box("Front grille",0,y-.12f,z+.324f,.27f,.13f,.025f,black);
+                    Box("Roof beacon",0,y+.405f,z-.15f,.13f,.075f,.13f,new Color(1f,.60f,.10f));
+                    foreach (int side in new[] {-1,1})
+                    {
+                        Box("Mirror arm",side*.455f,y+.08f,z+.21f,.14f,.035f,.04f,metal);
+                        Box("Mirror",side*.53f,y+.10f,z+.21f,.06f,.14f,.10f,black);
+                        Box("Mirror glass",side*.53f,y+.10f,z+.155f,.045f,.11f,.014f,glass);
+                        Box("Door handle",side*.414f,y-.035f,z-.11f,.025f,.035f,.12f,metal);
+                        Box("Cab step",side*.44f,y-.36f,z,.15f,.06f,.40f,metal);
+                    }
+                }
             }
             switch (Vehicle)
             {
@@ -246,6 +264,16 @@ namespace CityHighways.Presentation
                         Box("Hopper side",side*.49f,.65f,.60f,.13f,.43f,.72f,black,1,new Vector3(0,0,side*-16));
                     Box("Hopper edge",0,.77f,.90f,1.07f,.09f,.12f,black,2);
                     Box("Screed",0,.16f,-.91f,1.43f,.14f,.36f,metal);
+                    if (GarageDetail)
+                    {
+                        Box("Hopper conveyor",0,.522f,.58f,.39f,.025f,.54f,black);
+                        foreach (int side in new[] {-1,1})
+                        {
+                            Box("Track upper guard",side*.48f,.39f,0,.29f,.07f,1.29f,black,2);
+                            Box("Hopper reinforcement",side*.51f,.64f,.60f,.08f,.13f,.61f,metal);
+                            Box("Engine vent",side*.431f,.61f,-.31f,.02f,.23f,.32f,black);
+                        }
+                    }
                     break;
                 case "mixer":
                     Box("Chassis",0,.35f,0,.83f,.20f,2.06f,black);
@@ -256,6 +284,17 @@ namespace CityHighways.Presentation
                     Cylinder("Drum band",0,.95f,-.43f,.78f,.075f,.78f,black,2,new Vector3(74,0,0));
                     Box("Drum rib",.385f,.95f,-.43f,.035f,.80f,.065f,black,2,new Vector3(74,0,0));
                     Box("Discharge chute",0,.58f,-1.03f,.30f,.11f,.46f,metal,0,new Vector3(-25,0,0));
+                    if (GarageDetail)
+                    {
+                        // Same axis and radial motion as the drum; the ring/cap follow its absolute pose.
+                        var axis = Quaternion.Euler(74,0,0) * Vector3.up;
+                        var ring = new Vector3(0,.95f,-.43f) - axis * .48f;
+                        Cylinder("Rear drum ring",ring.x,ring.y,ring.z,.59f,.04f,.59f,metal,0,new Vector3(74,0,0));
+                        var cap = new Vector3(0,.95f,-.43f) - axis * .56f;
+                        Cylinder("Drum end cap",cap.x,cap.y,cap.z,.42f,.03f,.42f,black,2,new Vector3(74,0,0));
+                        Box("Water tank",.40f,.60f,-.03f,.22f,.30f,.34f,metal);
+                        Box("Access ladder",-.44f,.67f,-.65f,.06f,.40f,.18f,metal);
+                    }
                     break;
                 case "grader":
                     Box("Frame",0,.46f,.10f,.30f,.18f,2.25f,black,1);
@@ -265,6 +304,15 @@ namespace CityHighways.Presentation
                     Box("Front beam stripe",0,.56f,.58f,.33f,.08f,.77f,black,2);
                     Cylinder("Blade circle",0,.36f,.18f,.49f,.06f,.49f,metal);
                     Box("Grading blade",0,.17f,.18f,1.18f,.23f,.095f,metal,0,new Vector3(0,24,0));
+                    if (GarageDetail)
+                    {
+                        Box("Engine grille",0,.66f,-1.06f,.57f,.24f,.025f,black);
+                        foreach (int side in new[] {-1,1})
+                        {
+                            Box("Engine vent",side*.402f,.66f,-.71f,.025f,.24f,.42f,black);
+                            Cylinder("Lift cylinder",side*.20f,.43f,.15f,.075f,.19f,.075f,metal,0,new Vector3(0,0,side*18));
+                        }
+                    }
                     break;
                 case "crane":
                     Box("Chassis",0,.35f,0,.92f,.21f,2.10f,black);
@@ -277,6 +325,16 @@ namespace CityHighways.Presentation
                     Box("Boom extension",0,1.78f,.74f,.17f,.17f,.65f,black,2,new Vector3(-30,0,0));
                     Box("Cable",0,1.63f,1.01f,.025f,.48f,.025f,metal);
                     Box("Hook",0,1.36f,1.01f,.13f,.10f,.10f,metal);
+                    if (GarageDetail)
+                    {
+                        Box("Boom stripe",.128f,1.42f,.12f,.018f,.095f,1.22f,black,2,new Vector3(-30,0,0));
+                        Box("Pulley housing",0,1.86f,1.01f,.22f,.12f,.18f,metal);
+                        foreach (int side in new[] {-1,1})
+                        {
+                            Box("Outrigger housing",side*.49f,.31f,-.15f,.20f,.15f,.37f,black,2);
+                            Box("Outrigger foot",side*.54f,.22f,-.15f,.23f,.07f,.27f,metal);
+                        }
+                    }
                     break;
                 default: throw new InvalidOperationException("Unknown vehicle " + Vehicle);
             }
