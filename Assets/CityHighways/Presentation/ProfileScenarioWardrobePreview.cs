@@ -50,8 +50,10 @@ namespace CityHighways.Presentation
             {
                 if (t.name == ProfileScenarioIntake.FeetCoverageNode) return "Feet coverage";
                 if (t.name == "Mesh_0") body = true;
-                if ((female && (t.name == "MH02_FitTrial" || t.name == "B01_FitTrial" || t.name == "ST01_FitTrial")) ||
-                    (!female && t.name == "FH01_FitTrial")) return null;
+                string variant = ProfileScenarioIntake.HeadVariantId(t.name);
+                // The old fixed demo must never render an entire variant bank.
+                if (variant != null && (female ? variant != "FH01" :
+                    variant != "MH02" && variant != "B01" && variant != "ST01")) return null;
                 string group = ProfileScenarioIntake.WorkwearGroup(t.name);
                 if (group != null) return group;
                 if (t == root) break;
