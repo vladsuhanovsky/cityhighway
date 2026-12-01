@@ -417,7 +417,9 @@ namespace CityHighways.Presentation
                 if (scenarioRequested)
                 {
                     bool en = LocalizationService.Language == "en";
-                    scenarioNote.text = reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
+                    scenarioNote.text = reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview ?
+                        (en ? "Hair fit review · not equipped" : "Коррекция причёсок · не экипировка") :
+                        reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
                         (en ? "Head fit review · not equipped" : "Коррекция каски · не экипировка") :
                         reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement ?
                         (en ? "Vest refinement · not equipped" : "Коррекция жилета · не экипировка") :
@@ -549,6 +551,7 @@ namespace CityHighways.Presentation
             ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, en ? "Compare: glove fit" : "Сравнить: коррекция перчаток");
             ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement, en ? "Compare: vest refinement" : "Сравнить: коррекция жилета");
             ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview, en ? "Compare: head fit" : "Сравнить: коррекция каски");
+            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, en ? "Compare: hair fit" : "Сравнить: коррекция причёсок");
             var kitTitle = new Label(en ? "Road Worker review kits" : "Комплекты «Дорожный строитель»");
             kitTitle.style.whiteSpace = WhiteSpace.Normal;
             ScenarioControls.Add(kitTitle);
@@ -563,6 +566,7 @@ namespace CityHighways.Presentation
                 ScenarioControls.Add(button);
             }
             KitButton(en ? "Starter kit" : "Стартовый комплект", ProfileScenarioIntake.RoadWorkerReview.Starter);
+            KitButton(en ? "Hair + glasses (review)" : "Причёска + очки (проверка)", ProfileScenarioIntake.RoadWorkerReview.HairAndGlasses);
             KitButton(en ? "Kit + gloves (review)" : "Комплект + перчатки (проверка)", ProfileScenarioIntake.RoadWorkerReview.Gloves);
             KitButton(en ? "Vest + gloves (review)" : "Жилет + перчатки (проверка)", ProfileScenarioIntake.RoadWorkerReview.Vest);
             var kitNote = new Label(en ?
