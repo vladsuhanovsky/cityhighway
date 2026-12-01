@@ -42,6 +42,73 @@ namespace CityHighways.Tests
             Assert.AreEqual(scheme == "unknown" ? "company" : scheme, livery.Scheme);
         }
 
+        [TestCase("company", "red", "steel")]
+        [TestCase("reverse", "steel", "red")]
+        [TestCase("solid", "red", "red")]
+        public void IndividualPaintComposesWithExistingSchemes(string scheme, string main, string accent)
+        {
+            var value = FleetLivery.Preview(null, null, "grader", scheme, false, "red", "steel");
+            Assert.AreEqual("red", value.PrimaryOverride);
+            Assert.AreEqual("steel", value.SecondaryOverride);
+            Assert.AreEqual(CompanyIdentity.Paint(main), value.Primary);
+            Assert.AreEqual(CompanyIdentity.Paint(accent), value.Secondary);
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("#ff0000")]
+        [TestCase("../red")]
+        public void InvalidOverrideInheritsRatherThanIntroducingUnknownPaint(string invalid)
+        {
+            var value = FleetLivery.Preview(null, null, "paver", "company", false, invalid, "green");
+            Assert.AreEqual("", value.PrimaryOverride);
+            Assert.AreEqual(CompanyIdentity.Paint("navy"), value.Primary);
+            Assert.AreEqual(CompanyIdentity.Paint("green"), value.Secondary);
+        }
+
+        [Test]
+        public void OverridesRoundTripAndInheritedChannelsFollowCompanyChanges()
+        {
+            var book = new ProfileBook();
+            var a = new PlayerProfile { name = "Alpha", wallet = 25 };
+            var b = new PlayerProfile { name = "Beta" };
+            book.profiles.Add(a); book.profiles.Add(b);
+            string before = JsonUtility.ToJson(a);
+            Assert.IsTrue(FleetLivery.Store(book, a, "mixer", "company", false, "red", ""));
+            Assert.IsTrue(FleetLivery.Store(book, a, "grader", "reverse", true, "green", "white"));
+            Assert.IsTrue(FleetLivery.Store(book, b, "mixer", "company", false, "blue", ""));
+            CompanyIdentity.Store(book, a, CompanyIdentity.Create(a, "Roads", "", "steel", "graphite"));
+            var loaded = JsonUtility.FromJson<ProfileBook>(JsonUtility.ToJson(book));
+            var mixer = FleetLivery.ForActionOwner(loaded, loaded.profiles[0], "mixer");
+            Assert.AreEqual(CompanyIdentity.Paint("red"), mixer.Primary);
+            Assert.AreEqual(CompanyIdentity.Paint("graphite"), mixer.Secondary);
+            Assert.AreEqual("green", FleetLivery.Read(loaded, loaded.profiles[0], "grader").PrimaryOverride);
+            Assert.AreEqual("blue", FleetLivery.Read(loaded, loaded.profiles[1], "mixer").PrimaryOverride);
+            Assert.AreEqual("", FleetLivery.Read(loaded, loaded.profiles[0], "crane").PrimaryOverride);
+            Assert.AreEqual("", FleetLivery.ForActionOwner(loaded, null, "mixer").PrimaryOverride);
+            Assert.AreEqual(before, JsonUtility.ToJson(a));
+            Assert.AreEqual(before, JsonUtility.ToJson(loaded.profiles[0]));
+        }
+
+        [Test]
+        public void ResetAndLegacySchemeEditPreserveOtherRecords()
+        {
+            var book = new ProfileBook();
+            var owner = new PlayerProfile { name = "Alpha" };
+            FleetLivery.Store(book, owner, "mixer", "company", false, "red", "steel");
+            FleetLivery.Store(book, owner, "grader", "company", false, "blue", "");
+            var snapshot = book.companies[0];
+            FleetLivery.Store(book, owner, "mixer", "solid", false);
+            Assert.AreEqual("red", FleetLivery.Read(book, owner, "mixer").PrimaryOverride);
+            Assert.AreEqual("steel", FleetLivery.Read(book, owner, "mixer").SecondaryOverride);
+            FleetLivery.Store(book, owner, "mixer", "company", false, "", "");
+            Assert.AreEqual("", FleetLivery.Read(book, owner, "mixer").PrimaryOverride);
+            Assert.AreEqual("", FleetLivery.Read(book, owner, "mixer").SecondaryOverride);
+            Assert.AreEqual("blue", FleetLivery.Read(book, owner, "grader").PrimaryOverride);
+            Assert.AreEqual(1, book.companies[0].fleet.Length);
+            Assert.AreEqual(2, snapshot.fleet.Length);
+        }
+
         [Test]
         public void FleetRoundTripIsolatedByVehicleAndProfileAndDoesNotMutatePlayer()
         {
