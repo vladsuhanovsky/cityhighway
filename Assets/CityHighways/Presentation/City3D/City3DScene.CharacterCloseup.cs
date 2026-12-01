@@ -50,6 +50,15 @@ namespace CityHighways.Presentation
             { CloseCharacterCloseup(); return false; }
             try
             {
+                if (_profileWalker == null || !_profileWalker.RefreshMotionForCloseup())
+                {
+                    RestoreProfileRoute();
+                    _profileWalker?.Release();
+                    _profileWalker = null;
+                    _profileWalkerAttempted = true;
+                    CloseCharacterCloseup();
+                    return false;
+                }
                 if (_characterCloseupCamera == null || _characterCloseupTexture == null || !_characterCloseupTexture.IsCreated())
                 {
                     CloseCharacterCloseup();
