@@ -306,6 +306,24 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 EditorGUILayout.HelpBox(budgetReport, MessageType.Info);
                 if (GUILayout.Button("Copy budget report")) EditorGUIUtility.systemCopyBuffer = budgetReport;
             }
+            if (IsHeadVariants)
+            {
+                EditorGUILayout.LabelField("Combined outfit review", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("Save the current diagnostics together with the exact selected kit and clip. An absent report remains absent; this is not visual approval.", MessageType.Info);
+                using (new EditorGUI.DisabledScope(selectedClip != 0 &&
+                    (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
+                    if (GUILayout.Button("Run outfit review checks"))
+                    {
+                        ClearPoseAudits();
+                        if (selectedClip != 0) AuditSelectedMotion();
+                        // Crossing audit has its own cancelable progress dialog.
+                        AuditClothingCrossings();
+                        MeasureBudget();
+                    }
+                using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(crossingCsv) &&
+                    string.IsNullOrEmpty(motionAuditCsv) && string.IsNullOrEmpty(budgetReport)))
+                    if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
+            }
         }
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
@@ -495,6 +513,50 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (t == instance.transform) break;
         }
         return "Body / other";
+    }
+
+    [Serializable]
+    sealed class OutfitReviewFile
+    {
+        public int version = 1;
+        public string character, assetPath, clipName, clipAssetPath;
+        public int requestedWear, visibleWear, tint;
+        public string[] headVariants;
+        public bool footIK, rootLock, feetMaskEnabled, feetActuallyHidden;
+        public bool hasMotionCsv, hasCrossingCsv;
+        public string motionSummary, motionCsv, crossingSummary, crossingsCsv, geometrySummary;
+    }
+
+    void ExportOutfitReview()
+    {
+        var path = EditorUtility.SaveFilePanel("Export local outfit review", "",
+            (female ? "F01-B3-v2" : "M03-3") + "-outfit-review", "json");
+        if (string.IsNullOrEmpty(path)) return;
+        try
+        {
+            var clip = selectedClip == 0 ? null : clips[selectedClip - 1];
+            var report = new OutfitReviewFile
+            {
+                character = female ? "F01-B3-v2" : "M03-3",
+                assetPath = ProfileScenarioIntake.GlbTrialPath(female, (ProfileScenarioIntake.GlbTrial)(assetSet - 5)),
+                clipName = clip == null ? "Rest only" : clip.name,
+                clipAssetPath = clip == null ? "" : AssetDatabase.GetAssetPath(clip),
+                requestedWear = (int)wardrobeWear,
+                visibleWear = (int)ProfileScenarioIntake.VisibleTrialWear(wardrobeWear, female),
+                tint = wardrobeTint,
+                headVariants = headChoices.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Where(pair => !string.IsNullOrEmpty(pair.Value))
+                    .Select(pair => pair.Key + "=" + pair.Value).ToArray(),
+                footIK = applyFootIK, rootLock = lockPreviewRoot, feetMaskEnabled = maskFeet,
+                feetActuallyHidden = feetCoverage.Length > 0 && feetCoverage.All(r => !r.enabled),
+                hasMotionCsv = !string.IsNullOrEmpty(motionAuditCsv), hasCrossingCsv = !string.IsNullOrEmpty(crossingCsv),
+                motionSummary = motionAuditSummary, motionCsv = motionAuditCsv,
+                crossingSummary = crossingSummary, crossingsCsv = crossingCsv, geometrySummary = budgetReport
+            };
+            File.WriteAllText(path, JsonUtility.ToJson(report, true));
+            status = "Local outfit review exported. Visual approval remains separate.";
+        }
+        catch (Exception ex) { status = "Review export failed: " + ex.Message; }
     }
 
     void MeasureBudget()
