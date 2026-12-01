@@ -57,7 +57,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -81,19 +81,65 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeLiteFitReview: return Root + "FittedTrials/" + body + "_WardrobeLiteFitReviewTrial.glb";
                 case GlbTrial.WardrobePpeReview: return Root + "FittedTrials/" + body + "_WardrobePpeReviewTrial.glb";
                 case GlbTrial.WardrobeVestReview: return Root + "FittedTrials/" + body + "_WardrobeVestReviewTrial.glb";
+                case GlbTrial.WardrobeHeadVariants: return Root + "FittedTrials/" + body + "_WardrobeHeadVariantsTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
 
         // Exact names of the authored workwear nodes; no substring matching on bones.
+        public static string[] HeadVariantIds(string group, bool female)
+        {
+            switch (group)
+            {
+                case "Hair": return female ? new[] { "FH01", "FH02", "FH03", "FH04", "FH05" } :
+                    new[] { "MH02", "MH01", "MH03", "MH04", "MH05" };
+                case "Beard": return female ? Array.Empty<string>() : new[] { "B01", "B02", "B03", "B04" };
+                case "Moustache": return female ? Array.Empty<string>() : new[] { "ST01", "ST02" };
+                default: return Array.Empty<string>();
+            }
+        }
+
+        public static string HeadVariantId(string nodeName)
+        {
+            if (string.IsNullOrEmpty(nodeName) || !nodeName.EndsWith("_FitTrial", StringComparison.Ordinal)) return null;
+            string id = nodeName.Substring(0, nodeName.Length - "_FitTrial".Length);
+            foreach (var group in new[] { "Hair", "Beard", "Moustache" })
+                foreach (bool female in new[] { false, true })
+                    if (Array.IndexOf(HeadVariantIds(group, female), id) >= 0) return id;
+            return null;
+        }
+
+        public static string NormalizeHeadVariant(string group, bool female, string selected)
+        {
+            var ids = HeadVariantIds(group, female);
+            return Array.IndexOf(ids, selected) >= 0 ? selected : ids.Length > 0 ? ids[0] : null;
+        }
+
+        public static bool HeadVariantsComplete(IEnumerable<string> found, bool female)
+        {
+            if (found == null) return false;
+            var expected = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var group in new[] { "Hair", "Beard", "Moustache" })
+                foreach (var id in HeadVariantIds(group, female)) expected.Add(id);
+            return expected.SetEquals(found);
+        }
+
+        public static bool ShowHeadVariant(string group, bool female, string selected, string variant, TrialWear requested)
+        {
+            if (variant == null) return false;
+            var flag = TrialWearForGroup(group);
+            return flag != TrialWear.None && (VisibleTrialWear(requested, female) & flag) != 0 &&
+                variant == NormalizeHeadVariant(group, female, selected);
+        }
+
         public static string WorkwearGroup(string nodeName)
         {
             switch (nodeName)
             {
-                case "MH02_FitTrial":
-                case "FH01_FitTrial": return "Hair";
-                case "B01_FitTrial": return "Beard";
-                case "ST01_FitTrial": return "Moustache";
+                case "MH01_FitTrial": case "MH02_FitTrial": case "MH03_FitTrial": case "MH04_FitTrial": case "MH05_FitTrial":
+                case "FH01_FitTrial": case "FH02_FitTrial": case "FH03_FitTrial": case "FH04_FitTrial": case "FH05_FitTrial": return "Hair";
+                case "B01_FitTrial": case "B02_FitTrial": case "B03_FitTrial": case "B04_FitTrial": return "Beard";
+                case "ST01_FitTrial": case "ST02_FitTrial": return "Moustache";
                 case "RW04_FitTrial": return "Hardhat / RW04";
                 case "RW01_VestExtractTrial": return "Vest / RW01";
                 case "RW07_FitTrial": return "Glasses / RW07";
@@ -185,7 +231,7 @@ namespace CityHighways.Presentation
             trial == GlbTrial.WardrobeLOD1 || trial == GlbTrial.WardrobeLOD2 || IsFitReviewTrial(trial);
 
         public static bool IsFitReviewTrial(GlbTrial trial) =>
-            trial == GlbTrial.WardrobeFitReview || trial == GlbTrial.WardrobeLiteFitReview || trial == GlbTrial.WardrobePpeReview || trial == GlbTrial.WardrobeVestReview;
+            trial == GlbTrial.WardrobeFitReview || trial == GlbTrial.WardrobeLiteFitReview || trial == GlbTrial.WardrobePpeReview || trial == GlbTrial.WardrobeVestReview || trial == GlbTrial.WardrobeHeadVariants;
 
         public static string WardrobeTrialLabel(GlbTrial trial)
         {
@@ -199,6 +245,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeLiteFitReview: return "1K fit review";
                 case GlbTrial.WardrobePpeReview: return "1K PPE fit review";
                 case GlbTrial.WardrobeVestReview: return "1K vest fit review";
+                case GlbTrial.WardrobeHeadVariants: return "1K head variants";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }

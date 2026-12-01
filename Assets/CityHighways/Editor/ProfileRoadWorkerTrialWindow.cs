@@ -19,6 +19,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     bool hairHelmet, maskFeet;
     ProfileScenarioIntake.TrialWear wardrobeWear;
     int wardrobeTint;
+    bool IsHeadVariants => assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants;
+    readonly Dictionary<string,string> headChoices = new Dictionary<string,string>(StringComparer.Ordinal);
     bool wardrobeReady;
     const int WardrobeSet = 14;
     bool IsWardrobeSet => assetSet >= 5 && ProfileScenarioIntake.IsWardrobeTrial((ProfileScenarioIntake.GlbTrial)(assetSet - 5));
@@ -109,7 +111,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -418,6 +420,16 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         HasAncestorNamed(r, ProfileScenarioIntake.FeetCoverageNode) ||
                         ProfileScenarioIntake.TrialWearForGroup(GroupWardrobeRenderer(r)) != ProfileScenarioIntake.TrialWear.None))
                     throw new InvalidOperationException("Combined wardrobe has missing or unrecognized module nodes. Reimport the supplied GLB.");
+                headChoices.Clear();
+                if (IsHeadVariants)
+                {
+                    var found = renderers.Select(FindHeadVariant).Where(id => id != null).Distinct().ToArray();
+                    if (!ProfileScenarioIntake.HeadVariantsComplete(found, female))
+                        throw new InvalidOperationException("Incomplete or unexpected head variants. Import the correct body archive.");
+                    foreach (var group in new[] { "Hair", "Beard", "Moustache" })
+                        headChoices[group] = ProfileScenarioIntake.NormalizeHeadVariant(group, female,
+                            EditorPrefs.GetString(WardrobePreferenceKey + ".variant." + group, ""));
+                }
                 wardrobeReady = true;
                 wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear((ProfileScenarioIntake.TrialWear)
                     EditorPrefs.GetInt(WardrobePreferenceKey + ".wear", (int)ProfileScenarioIntake.DefaultTrialWear), female);
@@ -426,7 +438,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeVestReview ?
+            status = IsHeadVariants ?
+                "Head variants diagnostic: select one hair, beard and moustache. All added variants use the Head joint only; long hair is rigid. Static fit, intersections and animated quality require review." :
+                assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeVestReview ?
                 "Vest static fit review: tapered torso expansion and corrected zero-length vest normals. Previous jacket, trouser and PPE corrections retained. Open shell, remaining intersections and animation fit are unresolved. Enable Vest to compare with PPE fit review." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobePpeReview ?
                 "PPE static fit review: localized boot and glove corrections on top of jacket/trouser review. Glove intersections and finger fit remain; vest unchanged. Compare against 1K fit review. Animation not approved." :
@@ -514,6 +528,17 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         catch (Exception ex) { budgetReport = "Budget measurement failed: " + ex.Message; }
     }
 
+    string FindHeadVariant(Renderer renderer)
+    {
+        for (var t = renderer.transform; t != null; t = t.parent)
+        {
+            string id = ProfileScenarioIntake.HeadVariantId(t.name);
+            if (id != null) return id;
+            if (t == instance.transform) break;
+        }
+        return null;
+    }
+
     void DrawWardrobeControls()
     {
         EditorGUILayout.LabelField("Modular wardrobe (local prototype)", EditorStyles.boldLabel);
@@ -530,6 +555,22 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             bool enabled = EditorGUILayout.ToggleLeft(label, equipped);
             if (enabled) next |= flag; else next &= ~flag;
         }
+        bool variantChanged = false;
+        if (IsHeadVariants)
+        {
+            foreach (var group in new[] { "Hair", "Beard", "Moustache" })
+            {
+                var ids = ProfileScenarioIntake.HeadVariantIds(group, female);
+                if (ids.Length == 0) continue;
+                headChoices.TryGetValue(group, out var saved);
+                int oldIndex = Math.Max(0, Array.IndexOf(ids, saved));
+                int choice = EditorGUILayout.Popup(group + " variant", oldIndex, ids);
+                if (choice == oldIndex) continue;
+                headChoices[group] = ids[choice];
+                EditorPrefs.SetString(WardrobePreferenceKey + ".variant." + group, ids[choice]);
+                variantChanged = true;
+            }
+        }
         int tint = EditorGUILayout.Popup("Hair / facial hair tint", wardrobeTint, HairTintLabels);
         using (new EditorGUILayout.HorizontalScope())
         {
@@ -538,7 +579,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 next = ProfileScenarioIntake.DefaultTrialWear | ProfileScenarioIntake.TrialWear.Hardhat |
                     ProfileScenarioIntake.TrialWear.Glasses;
         }
-        if (next != wardrobeWear || tint != wardrobeTint)
+        if (next != wardrobeWear || tint != wardrobeTint || variantChanged)
         {
             wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear(next, female);
             wardrobeTint = tint;
@@ -561,6 +602,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             foreach (var renderer in moduleRenderers[i])
             {
                 renderer.enabled = flag == ProfileScenarioIntake.TrialWear.None || (visible & flag) != 0;
+                if (IsHeadVariants && (flag & (ProfileScenarioIntake.TrialWear.Hair |
+                    ProfileScenarioIntake.TrialWear.Beard | ProfileScenarioIntake.TrialWear.Moustache)) != 0)
+                {
+                    headChoices.TryGetValue(moduleNames[i], out var selected);
+                    renderer.enabled = ProfileScenarioIntake.ShowHeadVariant(moduleNames[i], female,
+                        selected, FindHeadVariant(renderer), wardrobeWear);
+                }
                 if ((flag & (ProfileScenarioIntake.TrialWear.Hair | ProfileScenarioIntake.TrialWear.Beard |
                     ProfileScenarioIntake.TrialWear.Moustache)) == 0) continue;
                 var materials = renderer.sharedMaterials;
