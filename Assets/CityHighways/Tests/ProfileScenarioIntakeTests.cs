@@ -195,6 +195,38 @@ namespace CityHighways.Tests
             StringAssert.Contains("at least one", error);
         }
 
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void CompleteMotionSetRejectsMissingSlot(int missing)
+        {
+            var clip = new AnimationClip();
+            try
+            {
+                var assigned = new[] { clip, clip, clip };
+                assigned[missing] = null;
+                Assert.IsFalse(ProfileScenarioIntake.TryCompleteMotionSet(assigned[0], assigned[1],
+                    assigned[2], out var clips, out var error));
+                Assert.IsEmpty(clips);
+                StringAssert.Contains("all three", error);
+            }
+            finally { Object.DestroyImmediate(clip); }
+        }
+
+        [Test]
+        public void CompleteMotionSetRejectsGenericClips()
+        {
+            var clip = new AnimationClip();
+            try
+            {
+                Assert.IsFalse(ProfileScenarioIntake.TryCompleteMotionSet(clip, clip, clip,
+                    out var clips, out var error));
+                Assert.IsEmpty(clips);
+                StringAssert.Contains("Idle", error);
+            }
+            finally { Object.DestroyImmediate(clip); }
+        }
+
         [TestCase(0, "Idle")]
         [TestCase(1, "Walk")]
         [TestCase(2, "Run")]

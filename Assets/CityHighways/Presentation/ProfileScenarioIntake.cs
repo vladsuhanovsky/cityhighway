@@ -446,6 +446,16 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Batch review requires all three explicit motion slots, unlike single-clip preview.
+        public static bool TryCompleteMotionSet(AnimationClip idle, AnimationClip walk, AnimationClip run,
+            out AnimationClip[] clips, out string error)
+        {
+            clips = Array.Empty<AnimationClip>();
+            if (idle == null || walk == null || run == null)
+            { error = "Assign all three Idle, Walk and Run slots."; return false; }
+            return TryMotionSet(idle, walk, run, out clips, out error);
+        }
+
         // Only align major limb directions; preserve authored bone lengths and use
         // shortest-arc rotations to avoid arbitrary axial twist. This is a trial
         // reference, not a substitute for a manually approved Avatar/T-pose.
