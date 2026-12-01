@@ -7,6 +7,55 @@ namespace CityHighways.Tests
 {
     public sealed class CityProfileWalkerTests
     {
+        [TestCase(ProfileAvatarDetail.Near, .05)]
+        [TestCase(ProfileAvatarDetail.Far, .125)]
+        public void MotionBudgetSkipsIntermediateSamplesAndNeverCatchesUp(ProfileAvatarDetail detail, double interval)
+        {
+            var budget = new ProfileCityMotionBudget();
+            Assert.IsTrue(budget.ShouldSample(0.0, detail));
+            Assert.IsFalse(budget.ShouldSample(interval * .5, detail));
+            Assert.IsTrue(budget.ShouldSample(interval, detail));
+            Assert.IsTrue(budget.ShouldSample(10.0, detail));
+            Assert.IsFalse(budget.ShouldSample(10.0, detail));
+            Assert.IsFalse(budget.ShouldSample(10.0 + interval * .5, detail));
+        }
+
+        [Test]
+        public void MotionBudgetFullDetailAndTransitionsAlwaysSample()
+        {
+            var budget = new ProfileCityMotionBudget();
+            Assert.IsTrue(budget.ShouldSample(1.0, ProfileAvatarDetail.Far));
+            Assert.IsFalse(budget.ShouldSample(1.001, ProfileAvatarDetail.Far));
+            Assert.IsTrue(budget.ShouldSample(1.001, ProfileAvatarDetail.Near));
+            Assert.IsFalse(budget.ShouldSample(1.002, ProfileAvatarDetail.Near));
+            Assert.IsTrue(budget.ShouldSample(1.002, ProfileAvatarDetail.Full));
+            Assert.IsTrue(budget.ShouldSample(1.002, ProfileAvatarDetail.Full));
+            Assert.IsTrue(budget.ShouldSample(1.003, ProfileAvatarDetail.Far));
+        }
+
+        [Test]
+        public void MotionBudgetResetAndClockRollbackForceFreshPose()
+        {
+            var budget = new ProfileCityMotionBudget();
+            Assert.IsTrue(budget.ShouldSample(5.0, ProfileAvatarDetail.Far));
+            Assert.IsFalse(budget.ShouldSample(5.001, ProfileAvatarDetail.Far));
+            budget.Reset();
+            Assert.IsTrue(budget.ShouldSample(5.001, ProfileAvatarDetail.Far));
+            Assert.IsTrue(budget.ShouldSample(2.0, ProfileAvatarDetail.Far));
+            Assert.IsFalse(budget.ShouldSample(2.001, ProfileAvatarDetail.Far));
+        }
+
+        [TestCase(double.NaN)]
+        [TestCase(double.PositiveInfinity)]
+        [TestCase(double.NegativeInfinity)]
+        public void NonfiniteClockDoesNotLeaveMotionThrottled(double invalid)
+        {
+            var budget = new ProfileCityMotionBudget();
+            Assert.IsTrue(budget.ShouldSample(1.0, ProfileAvatarDetail.Far));
+            Assert.IsTrue(budget.ShouldSample(invalid, ProfileAvatarDetail.Far));
+            Assert.IsTrue(budget.ShouldSample(1.001, ProfileAvatarDetail.Far));
+        }
+
         [TestCase(1, 1, true)]
         [TestCase(48, 80000, true)]
         [TestCase(49, 80000, false)]
