@@ -114,7 +114,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -495,7 +495,11 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
+            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview ?
+                "Compare head details with Hair fit review using the same body, outfit, head variants and pose." :
+                assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview ?
+                "Hair fit review is the source bank for the head detail comparison." :
+                assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
                 "Head fit review: bounded hardhat correction on the cumulative vest/glove bank. Hair and glasses remain unchanged; inspect their interfaces and helmet contact. No animated or visual approval." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement ?
                 "Vest refinement: cumulative glove correction plus tapered torso correction. Open shell and remaining static/animated intersections require review. Compare with Glove fit review using the same kit." :

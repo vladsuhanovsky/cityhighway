@@ -76,7 +76,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview, WardrobeVestRefinement, WardrobeHeadFitReview }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview, WardrobeVestRefinement, WardrobeHeadFitReview, WardrobeHairFitReview, WardrobeHeadDetailReview }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -104,13 +104,16 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeGloveFitReview: return Root + "FittedTrials/" + body + "_WardrobeGloveFitReviewTrial.glb";
                 case GlbTrial.WardrobeVestRefinement: return Root + "FittedTrials/" + body + "_WardrobeVestRefinementTrial.glb";
                 case GlbTrial.WardrobeHeadFitReview: return Root + "FittedTrials/" + body + "_WardrobeHeadFitReviewTrial.glb";
+                case GlbTrial.WardrobeHairFitReview: return Root + "FittedTrials/" + body + "_WardrobeHairFitReviewTrial.glb";
+                case GlbTrial.WardrobeHeadDetailReview: return Root + "FittedTrials/" + body + "_WardrobeHeadDetailReviewTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
 
         // Exact names of the authored workwear nodes; no substring matching on bones.
         public static bool HasExpandedHeadVariants(GlbTrial trial) =>
-            trial == GlbTrial.WardrobeHeadVariants || trial == GlbTrial.WardrobeGloveFitReview || trial == GlbTrial.WardrobeVestRefinement || trial == GlbTrial.WardrobeHeadFitReview;
+            trial == GlbTrial.WardrobeHeadVariants || trial == GlbTrial.WardrobeGloveFitReview || trial == GlbTrial.WardrobeVestRefinement || trial == GlbTrial.WardrobeHeadFitReview ||
+            trial == GlbTrial.WardrobeHairFitReview || trial == GlbTrial.WardrobeHeadDetailReview;
 
         public static string[] HeadVariantIds(string group, bool female)
         {
@@ -359,6 +362,8 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeGloveFitReview: return "1K glove fit review";
                 case GlbTrial.WardrobeVestRefinement: return "1K vest refinement";
                 case GlbTrial.WardrobeHeadFitReview: return "1K head fit review";
+                case GlbTrial.WardrobeHairFitReview: return "1K hair fit review";
+                case GlbTrial.WardrobeHeadDetailReview: return "1K head detail review";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
