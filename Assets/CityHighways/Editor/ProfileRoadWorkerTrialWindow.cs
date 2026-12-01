@@ -32,6 +32,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     Renderer[][] moduleRenderers = Array.Empty<Renderer[]>();
     float phase, yaw = 180f, zoom = 1f;
     bool focusHead;
+    Material lensPreviewMaterial;
+    readonly Dictionary<Renderer, Material[]> originalLensMaterials = new Dictionary<Renderer, Material[]>();
     double lastTick;
     int selectedClip;
     string status = "";
@@ -114,7 +116,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -496,7 +498,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview ?
+            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview ?
+                "Skin index review: zero-weight joint indices normalized. Active weights and geometry unchanged; deformation and material fit remain unapproved." :
+                assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview ?
                 "Compare head details with Hair fit review using the same body, outfit, head variants and pose." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview ?
                 "Hair fit review is the source bank for the head detail comparison." :
@@ -702,6 +706,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         public int width = 1024, height = 1024;
         public float cameraElevation = 8f, cameraZoom = 1f;
         public string[] pngFiles, visibleRendererPaths;
+        public string lensMaterialMode;
         public OutfitReviewFile outfitReview;
     }
 
@@ -720,6 +725,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         {
             var report = new VisualReviewFile
             {
+                lensMaterialMode = lensPreviewMaterial != null ? "transparent-unlit-review" : "imported",
                 restPose = selectedClip == 0,
                 normalizedPhase = selectedClip == 0 ? 0f : Mathf.Clamp01(phase),
                 outfitReview = CreateOutfitReview(),
@@ -904,6 +910,58 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             Repaint();
         }
         EditorGUILayout.HelpBox("Selections are saved in EditorPrefs for each body, not the player profile. Colors multiply the existing hair texture; no material asset is modified.", MessageType.Info);
+        if (IsHeadVariants)
+        {
+            EditorGUILayout.HelpBox("Lens comparison: enable glasses, compare imported material with a local transparent unlit replacement. Only exact RW07_Lens slots change; frame and asset remain unchanged.", MessageType.Info);
+            bool nextLens = EditorGUILayout.ToggleLeft("Use transparent unlit review lenses", lensPreviewMaterial != null);
+            if (nextLens != (lensPreviewMaterial != null))
+            {
+                if (nextLens) EnableReviewLenses(); else RestoreReviewLenses();
+                budgetReport = "";
+                Repaint();
+            }
+        }
+    }
+
+    void EnableReviewLenses()
+    {
+        if (instance == null || lensPreviewMaterial != null) return;
+        try
+        {
+            foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                if (GroupWardrobeRenderer(renderer) != "Glasses / RW07") continue;
+                var materials = renderer.sharedMaterials;
+                if (materials.Any(m => m != null && ProfileScenarioIntake.IsReviewLensMaterialName(m.name)))
+                    originalLensMaterials.Add(renderer, materials);
+            }
+            if (originalLensMaterials.Count == 0)
+                throw new InvalidOperationException("No exact RW07_Lens material slot found on RW07.");
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null || !shader.isSupported)
+                throw new InvalidOperationException("URP Unlit shader unavailable.");
+            lensPreviewMaterial = new Material(shader) { name = "Local RW07 transparent lens", hideFlags = HideFlags.HideAndDontSave };
+            if (!ProfileScenarioIntake.TryConfigureReviewLens(lensPreviewMaterial))
+                throw new InvalidOperationException("URP Unlit material lacks required blend properties.");
+            foreach (var pair in originalLensMaterials)
+                pair.Key.sharedMaterials = pair.Value.Select(m => m != null &&
+                    ProfileScenarioIntake.IsReviewLensMaterialName(m.name) ? lensPreviewMaterial : m).ToArray();
+            status = "Transparent unlit lens comparison enabled. Imported material retained.";
+        }
+        catch (Exception ex)
+        {
+            RestoreReviewLenses();
+            status = "Lens comparison unavailable: " + ex.Message;
+        }
+    }
+
+    void RestoreReviewLenses()
+    {
+        foreach (var pair in originalLensMaterials)
+            if (pair.Key != null) pair.Key.sharedMaterials = pair.Value;
+        originalLensMaterials.Clear();
+        if (lensPreviewMaterial != null) DestroyImmediate(lensPreviewMaterial);
+        lensPreviewMaterial = null;
     }
 
     void ApplyWardrobe()
@@ -1592,6 +1650,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     {
         playing = false; loaded = false;
         StopGraph();
+        RestoreReviewLenses();
         if (instance != null) DestroyImmediate(instance);
         instance = null; animator = null;
         if (temporaryAvatar != null) DestroyImmediate(temporaryAvatar);
