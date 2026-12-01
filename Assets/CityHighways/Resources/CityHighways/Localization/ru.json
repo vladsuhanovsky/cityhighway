@@ -6589,6 +6589,22 @@
       "value": "Однотонная окраска"
     },
     {
+      "key": "profile.garage.color.inherit",
+      "value": "Цвет компании"
+    },
+    {
+      "key": "profile.garage.color.primary",
+      "value": "Основной цвет"
+    },
+    {
+      "key": "profile.garage.color.secondary",
+      "value": "Дополнительный цвет"
+    },
+    {
+      "key": "profile.garage.color.reset",
+      "value": "Вернуть цвета компании"
+    },
+    {
       "key": "profile.garage.show_emblem",
       "value": "Показывать эмблему"
     },
