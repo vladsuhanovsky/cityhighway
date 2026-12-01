@@ -32,6 +32,21 @@ namespace CityHighways.Presentation
             ProfileScenarioIntake.GlbTrialPath(female, Trial.Wardrobe)
         };
 
+        public static string ExpandedPath(bool female) =>
+            ProfileScenarioIntake.GlbTrialPath(female, Trial.WardrobeHeadVariants);
+
+        public static string VariantOf(Transform node, Transform root)
+        {
+            if (node == null || root == null || (node != root && !node.IsChildOf(root))) return null;
+            for (var t = node; t != null; t = t.parent)
+            {
+                string id = ProfileScenarioIntake.HeadVariantId(t.name);
+                if (id != null) return id;
+                if (t == root) break;
+            }
+            return null;
+        }
+
         static bool HasAncestor(Transform node, Transform root, string name)
         {
             for (var t = node; t != null; t = t.parent)
@@ -42,7 +57,7 @@ namespace CityHighways.Presentation
             return false;
         }
 
-        public static string Group(Transform node, Transform root, bool female)
+        public static string Group(Transform node, Transform root, bool female, bool expanded = false)
         {
             if (node == null || root == null || (node != root && !node.IsChildOf(root))) return null;
             bool body = false;
@@ -51,24 +66,26 @@ namespace CityHighways.Presentation
                 if (t.name == ProfileScenarioIntake.FeetCoverageNode) return "Feet coverage";
                 if (t.name == "Mesh_0") body = true;
                 string variant = ProfileScenarioIntake.HeadVariantId(t.name);
-                // The old fixed demo must never render an entire variant bank.
-                if (variant != null && (female ? variant != "FH01" :
-                    variant != "MH02" && variant != "B01" && variant != "ST01")) return null;
                 string group = ProfileScenarioIntake.WorkwearGroup(t.name);
+                if (variant != null && (expanded ?
+                    Array.IndexOf(ProfileScenarioIntake.HeadVariantIds(group, female), variant) < 0 :
+                    (female ? variant != "FH01" : variant != "MH02" && variant != "B01" && variant != "ST01"))) return null;
                 if (group != null) return group;
                 if (t == root) break;
             }
             return body ? "Body / other" : null;
         }
 
-        public static bool TryValidate(GameObject model, bool female, out string error)
+        public static bool TryValidate(GameObject model, bool female, out string error, bool expanded = false)
         {
             if (!ProfileRoadWorkerTrial.TryInspect(model, out _, out error)) return false;
             var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             if (model.GetComponentsInChildren<Renderer>(true).Length != skins.Length ||
                 model.GetComponentsInChildren<Animation>(true).Length != 0)
             { error = "Expected skinned-only combined wardrobe without legacy animation."; return false; }
-            var groups = skins.Select(r => Group(r.transform, model.transform, female)).ToArray();
+            var groups = skins.Select(r => Group(r.transform, model.transform, female, expanded)).ToArray();
+            if (expanded && !ProfileScenarioIntake.HeadVariantsComplete(skins.Select(r => VariantOf(r.transform, model.transform)).Where(id => id != null), female))
+            { error = "Incomplete expanded head variant bank."; return false; }
             if (groups.Any(g => g == null) || !groups.Contains("Feet coverage") ||
                 !ProfileScenarioIntake.TrialWearIsComplete(groups, female))
             { error = "Missing or unexpected combined wardrobe module."; return false; }
@@ -96,24 +113,52 @@ namespace CityHighways.Presentation
             return false;
         }
 
-        public static bool TryApply(GameObject model, bool female, Wear requested, int tint, out string error)
+        // Only the explicit local demo may prefer the expanded bank. Older
+        // fixed variants remain the fallback and retain their original contract.
+        public static bool TryLoadProfile(bool female, out GameObject model, out bool expanded, out string error)
         {
-            if (model == null || EditorUtility.IsPersistent(model))
-            { error = "Only a disposable preview clone may be changed."; return false; }
-            if (!TryValidate(model, female, out error)) return false;
-            var visible = ProfileScenarioIntake.VisibleTrialWear(requested, female);
-            bool boots = (visible & Wear.Boots) != 0;
+            expanded = false;
+            var bank = AssetDatabase.LoadAssetAtPath<GameObject>(ExpandedPath(female));
+            if (bank != null && TryValidate(bank, female, out _, true))
+            { model = bank; expanded = true; error = null; return true; }
+            return TryLoad(female, out model, out error);
+        }
+
+        public static bool TryApply(GameObject model, bool female, Wear requested, int tint, out string error,
+            bool expanded = false, IReadOnlyDictionary<string,string> choices = null)
+        {
+            if (!TryApplySelection(model, female, requested, tint, out error, expanded, choices)) return false;
             foreach (var animator in model.GetComponentsInChildren<Animator>(true))
             {
                 animator.enabled = false; animator.runtimeAnimatorController = null;
                 animator.applyRootMotion = false; animator.fireEvents = false;
             }
+            return true;
+        }
+
+        // Selection changes only renderer visibility/tint, not the Animator
+        // or transforms. A running local preview graph can keep its phase.
+        public static bool TryApplySelection(GameObject model, bool female, Wear requested, int tint, out string error,
+            bool expanded, IReadOnlyDictionary<string,string> choices)
+        {
+            if (model == null || EditorUtility.IsPersistent(model))
+            { error = "Only a disposable preview clone may be changed."; return false; }
+            if (!TryValidate(model, female, out error, expanded)) return false;
+            var visible = ProfileScenarioIntake.VisibleTrialWear(requested, female);
+            bool boots = (visible & Wear.Boots) != 0;
             foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                string group = Group(skin.transform, model.transform, female);
+                string group = Group(skin.transform, model.transform, female, expanded);
                 var flag = ProfileScenarioIntake.TrialWearForGroup(group);
                 skin.enabled = group == "Body / other" || (group == "Feet coverage" ?
                     ProfileScenarioIntake.ShowFeetCoverage(true, boots, boots, true) : (visible & flag) != 0);
+                if (expanded && (flag & (Wear.Hair | Wear.Beard | Wear.Moustache)) != 0)
+                {
+                    string selected = null;
+                    choices?.TryGetValue(group, out selected);
+                    skin.enabled = ProfileScenarioIntake.ShowHeadVariant(group, female, selected,
+                        VariantOf(skin.transform, model.transform), requested);
+                }
                 skin.updateWhenOffscreen = true;
                 if ((flag & (Wear.Hair | Wear.Beard | Wear.Moustache)) == 0) continue;
                 var materials = skin.sharedMaterials;
