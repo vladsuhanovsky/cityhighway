@@ -306,6 +306,10 @@ namespace CityHighways.Presentation
             ViewButton("⌂", "reset", _avatarStage.ResetView);
             var fallbackNote = Ui.Text(LocalizationService.Get("profile.wardrobe.view.2d"), 11f, Theme.TextDim);
             left.Add(viewControls); left.Add(fallbackNote);
+#if UNITY_EDITOR
+            _avatarStage.ScenarioControls.RemoveFromHierarchy();
+            left.Add(_avatarStage.ScenarioControls);
+#endif
             void UpdateViewControls()
             {
                 bool threeD = _avatarStage.IsShowing3D;
