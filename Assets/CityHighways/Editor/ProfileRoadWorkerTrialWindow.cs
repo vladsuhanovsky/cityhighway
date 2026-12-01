@@ -328,6 +328,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
             }
         }
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button("Front (+Z)")) yaw = 180f;
+            if (GUILayout.Button("Side (+X)")) yaw = 270f;
+            if (GUILayout.Button("Back (-Z)")) yaw = 0f;
+            if (GUILayout.Button("Side (-X)")) yaw = 90f;
+        }
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
         Rect rect = GUILayoutUtility.GetRect(100f, Mathf.Clamp(position.height - (assetSet == 0 ? 330f : 370f), 180f, 900f), GUILayout.ExpandWidth(true));
@@ -1005,6 +1012,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             for (int i = 0; i < count; i++)
             {
+                if (EditorUtility.DisplayCancelableProgressBar("Motion audit",
+                    "Sampling pose " + (i + 1) + "/" + count, (float)i / count))
+                { motionAuditSummary = "Audit canceled; no partial report retained."; return; }
                 // Start each sample from identical rest transforms. This
                 // deliberately tests isolated poses, not accumulated RM.
                 StopGraph(); ResetPose();
@@ -1071,6 +1081,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         catch (Exception ex) { motionAuditSummary = "Audit failed: " + ex.Message; }
         finally
         {
+            EditorUtility.ClearProgressBar();
             StopGraph(); ResetPose(); phase = oldPhase;
             foreach (var mesh in allocated) DestroyImmediate(mesh);
             Repaint();
