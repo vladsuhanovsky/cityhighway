@@ -145,6 +145,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, "FittedTrials/F01-B3-v2_WardrobeVestReviewTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, "FittedTrials/M03-3_WardrobeHeadVariantsTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, "FittedTrials/F01-B3-v2_WardrobeHeadVariantsTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, "FittedTrials/M03-3_WardrobeGloveFitReviewTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, "FittedTrials/F01-B3-v2_WardrobeGloveFitReviewTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -331,6 +333,48 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void DirectionalCountsMeasureEachSurfaceWithoutCountingPairs()
+        {
+            var a = new ProfileSurfaceCrossingAudit.Surface(new[] { CrossingBase() });
+            var b = new ProfileSurfaceCrossingAudit.Surface(new[] {
+                CrossingProbe(0f,-.3f), CrossingProbe(.1f,-.3f), CrossingProbe(2f,-.3f),
+                new ProfileSurfaceCrossingAudit.Triangle(Vector3.zero,Vector3.zero,Vector3.zero)
+            });
+            Assert.AreEqual(1, a.CountCrossingTriangles(b));
+            Assert.AreEqual(2, b.CountCrossingTriangles(a));
+            Assert.AreEqual(1, b.InvalidCount);
+            var empty = new ProfileSurfaceCrossingAudit.Surface(new ProfileSurfaceCrossingAudit.Triangle[0]);
+            Assert.AreEqual(0, empty.CountCrossingTriangles(a));
+            Assert.AreEqual(0, a.CountCrossingTriangles(empty));
+        }
+
+        [Test]
+        public void FingerAuditCoversBothSegmentsOfAllTenFingers()
+        {
+            var pairs = ProfileScenarioIntake.FingerDiagnosticPairs();
+            Assert.AreEqual(20, pairs.Length);
+            Assert.AreEqual(20, pairs.Distinct().Count());
+            foreach (string side in new[] { "Left", "Right" })
+                foreach (string finger in new[] { "Thumb", "Index", "Middle", "Ring", "Little" })
+                {
+                    var prefix = side + finger;
+                    Assert.IsTrue(pairs.Any(p => p.Item1.ToString() == prefix + "Proximal" &&
+                        p.Item2.ToString() == prefix + "Intermediate"));
+                    Assert.IsTrue(pairs.Any(p => p.Item1.ToString() == prefix + "Intermediate" &&
+                        p.Item2.ToString() == prefix + "Distal"));
+                }
+        }
+
+        [Test]
+        public void ExpandedHeadBankClassificationIsExact()
+        {
+            foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
+                Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants ||
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview,
+                    ProfileScenarioIntake.HasExpandedHeadVariants(trial), trial.ToString());
+        }
+
+        [Test]
         public void CrossingRejectsOverlappingBoundsWithoutSurfaceIntersection()
         {
             var a = CrossingBase();
@@ -514,13 +558,13 @@ namespace CityHighways.Tests
             var combined = new[] { ProfileScenarioIntake.GlbTrial.Wardrobe, ProfileScenarioIntake.GlbTrial.WardrobeLite,
                 ProfileScenarioIntake.GlbTrial.WardrobeLOD1, ProfileScenarioIntake.GlbTrial.WardrobeLOD2,
                 ProfileScenarioIntake.GlbTrial.WardrobeFitReview, ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview,
-                ProfileScenarioIntake.GlbTrial.WardrobePpeReview, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants };
+                ProfileScenarioIntake.GlbTrial.WardrobePpeReview, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview };
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(combined.Contains(trial), ProfileScenarioIntake.IsWardrobeTrial(trial), trial.ToString());
             foreach (var trial in combined) Assert.IsNotEmpty(ProfileScenarioIntake.WardrobeTrialLabel(trial));
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobePpeReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobePpeReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants || trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview,
                     ProfileScenarioIntake.IsFitReviewTrial(trial));
         }
 

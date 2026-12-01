@@ -35,6 +35,18 @@ namespace CityHighways.Presentation
         public static string ExpandedPath(bool female) =>
             ProfileScenarioIntake.GlbTrialPath(female, Trial.WardrobeHeadVariants);
 
+        public static string GloveReviewPath(bool female) =>
+            ProfileScenarioIntake.GlbTrialPath(female, Trial.WardrobeGloveFitReview);
+
+        public static bool TryLoadGloveReview(bool female, out GameObject model, out string error)
+        {
+            model = AssetDatabase.LoadAssetAtPath<GameObject>(GloveReviewPath(female));
+            if (model == null) { error = "Import the local GloveFitReview archive first."; return false; }
+            if (TryValidate(model, female, out error, true)) return true;
+            model = null;
+            return false;
+        }
+
         public static string VariantOf(Transform node, Transform root)
         {
             if (node == null || root == null || (node != root && !node.IsChildOf(root))) return null;

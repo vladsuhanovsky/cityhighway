@@ -101,6 +101,17 @@ namespace CityHighways.Presentation
                 return node;
             }
 
+            // Count distinct triangles of this surface, not intersection pairs.
+            // Reversing the call counts the affected triangles of the other surface.
+            public int CountCrossingTriangles(Surface other)
+            {
+                if (other == null) throw new ArgumentNullException(nameof(other));
+                int count = 0;
+                foreach (var triangle in triangles)
+                    if (other.CrossesAny(triangle)) count++;
+                return count;
+            }
+
             public bool CrossesAny(Triangle query) => query.Valid && Search(root, query);
             bool Search(Node node, Triangle query)
             {

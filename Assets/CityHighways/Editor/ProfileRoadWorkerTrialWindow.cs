@@ -19,7 +19,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     bool hairHelmet, maskFeet;
     ProfileScenarioIntake.TrialWear wardrobeWear;
     int wardrobeTint;
-    bool IsHeadVariants => assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants;
+    bool IsHeadVariants => assetSet >= 5 && ProfileScenarioIntake.HasExpandedHeadVariants((ProfileScenarioIntake.GlbTrial)(assetSet - 5));
     readonly Dictionary<string,string> headChoices = new Dictionary<string,string>(StringComparer.Ordinal);
     bool wardrobeReady;
     const int WardrobeSet = 14;
@@ -111,7 +111,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -174,7 +174,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (next != selectedClip)
         {
             StopGraph(); selectedClip = next; phase = 0f; playing = false;
-            motionAuditSummary = ""; motionAuditCsv = "";
+            ClearPoseAudits();
             if (assetSet >= 5 && next > 0) repeatMotion = AnimationUtility.GetAnimationClipSettings(clips[next - 1]).loopTime;
         }
         using (new EditorGUI.DisabledScope(selectedClip == 0))
@@ -182,9 +182,13 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (assetSet >= 5)
             {
                 repeatMotion = EditorGUILayout.Toggle("Repeat clip", repeatMotion);
-                lockPreviewRoot = EditorGUILayout.Toggle("Lock preview root (in-place)", lockPreviewRoot);
+                bool rootLock = EditorGUILayout.Toggle("Lock preview root (in-place)", lockPreviewRoot);
                 bool footIK = EditorGUILayout.Toggle("Foot IK (diagnostic)", applyFootIK);
-                if (footIK != applyFootIK) { applyFootIK = footIK; StopGraph(); }
+                if (rootLock != lockPreviewRoot || footIK != applyFootIK)
+                {
+                    lockPreviewRoot = rootLock; applyFootIK = footIK;
+                    StopGraph(); ResetPose(); ClearPoseAudits();
+                }
             }
             bool play = GUILayout.Toggle(playing, assetSet >= 5 && !repeatMotion ? "Play once" : "Play loop", "Button");
             if (play != playing)
@@ -222,7 +226,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (assetSet >= 5)
         {
             EditorGUILayout.LabelField("Motion diagnostics", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Samples 17 poses, including the endpoints. Checks mapped limb lengths and visible skinned mesh edge deformation. Flags are diagnostic, not collision or fit approval.", MessageType.Info);
+            EditorGUILayout.HelpBox("Samples 17 poses, including the endpoints. Checks mapped limb and finger lengths and visible skinned mesh edge deformation. Flags are diagnostic, not collision or fit approval.", MessageType.Info);
             using (new EditorGUI.DisabledScope(selectedClip == 0 || !clips[selectedClip - 1].humanMotion || !inspection.ValidHumanoid))
             {
                 if (GUILayout.Button("Audit selected motion (17 poses)")) AuditSelectedMotion();
@@ -243,13 +247,22 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 var chosen = moduleRenderers[selectedModule];
                 bool visible = chosen.All(r => r.enabled);
                 if (GUILayout.Button(visible ? "Hide selected" : "Show selected"))
+                {
                     foreach (var r in chosen) r.enabled = !visible;
+                    ClearPoseAudits();
+                }
                 if (GUILayout.Button("Isolate"))
+                {
                     for (int i = 0; i < moduleRenderers.Length; i++)
                         foreach (var r in moduleRenderers[i]) r.enabled = i == selectedModule;
+                    ClearPoseAudits();
+                }
                 if (GUILayout.Button("Show all"))
+                {
                     foreach (var group in moduleRenderers)
                         foreach (var r in group) r.enabled = true;
+                    ClearPoseAudits();
+                }
             }
         }
         if ((assetSet == 10 || IsWardrobeSet) && feetCoverage.Length != 0)
@@ -266,7 +279,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (assetSet >= 8)
         {
             EditorGUILayout.LabelField("Clothing surface crossings", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Visible skinned clothing versus visible body. Checks rest pose and 9 animated poses if a Humanoid clip is selected. Does not detect full containment or coplanar contact.", MessageType.Info);
+            EditorGUILayout.HelpBox("Visible skinned clothing versus visible body, counted in both directions per renderer. Checks rest pose and 9 animated poses if a Humanoid clip is selected. Does not detect full containment or coplanar contact.", MessageType.Info);
             using (new EditorGUI.DisabledScope(selectedClip != 0 &&
                 (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
             {
@@ -293,6 +306,24 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 EditorGUILayout.HelpBox(budgetReport, MessageType.Info);
                 if (GUILayout.Button("Copy budget report")) EditorGUIUtility.systemCopyBuffer = budgetReport;
             }
+            if (IsHeadVariants)
+            {
+                EditorGUILayout.LabelField("Combined outfit review", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("Save the current diagnostics together with the exact selected kit and clip. An absent report remains absent; this is not visual approval.", MessageType.Info);
+                using (new EditorGUI.DisabledScope(selectedClip != 0 &&
+                    (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
+                    if (GUILayout.Button("Run outfit review checks"))
+                    {
+                        ClearPoseAudits();
+                        if (selectedClip != 0) AuditSelectedMotion();
+                        // Crossing audit has its own cancelable progress dialog.
+                        AuditClothingCrossings();
+                        MeasureBudget();
+                    }
+                using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(crossingCsv) &&
+                    string.IsNullOrEmpty(motionAuditCsv) && string.IsNullOrEmpty(budgetReport)))
+                    if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
+            }
         }
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
@@ -302,6 +333,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         catch (Exception ex)
         {
             StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+            ClearPoseAudits();
             status = "Motion sampling failed: " + ex.Message + ". Rest pose restored.";
             Repaint();
         }
@@ -438,7 +470,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = IsHeadVariants ?
+            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview ?
+                "Glove fit review: tapered hand-space correction, unchanged skin weights and clothing. Reduced static crossings on both hands; finger fit and animated quality are not approved. Compare with Head variants using the same kit." :
+                IsHeadVariants ?
                 "Head variants diagnostic: select one hair, beard and moustache. All added variants use the Head joint only; long hair is rigid. Static fit, intersections and animated quality require review." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeVestReview ?
                 "Vest static fit review: tapered torso expansion and corrected zero-length vest normals. Previous jacket, trouser and PPE corrections retained. Open shell, remaining intersections and animation fit are unresolved. Enable Vest to compare with PPE fit review." :
@@ -479,6 +513,50 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (t == instance.transform) break;
         }
         return "Body / other";
+    }
+
+    [Serializable]
+    sealed class OutfitReviewFile
+    {
+        public int version = 1;
+        public string character, assetPath, clipName, clipAssetPath;
+        public int requestedWear, visibleWear, tint;
+        public string[] headVariants;
+        public bool footIK, rootLock, feetMaskEnabled, feetActuallyHidden;
+        public bool hasMotionCsv, hasCrossingCsv;
+        public string motionSummary, motionCsv, crossingSummary, crossingsCsv, geometrySummary;
+    }
+
+    void ExportOutfitReview()
+    {
+        var path = EditorUtility.SaveFilePanel("Export local outfit review", "",
+            (female ? "F01-B3-v2" : "M03-3") + "-outfit-review", "json");
+        if (string.IsNullOrEmpty(path)) return;
+        try
+        {
+            var clip = selectedClip == 0 ? null : clips[selectedClip - 1];
+            var report = new OutfitReviewFile
+            {
+                character = female ? "F01-B3-v2" : "M03-3",
+                assetPath = ProfileScenarioIntake.GlbTrialPath(female, (ProfileScenarioIntake.GlbTrial)(assetSet - 5)),
+                clipName = clip == null ? "Rest only" : clip.name,
+                clipAssetPath = clip == null ? "" : AssetDatabase.GetAssetPath(clip),
+                requestedWear = (int)wardrobeWear,
+                visibleWear = (int)ProfileScenarioIntake.VisibleTrialWear(wardrobeWear, female),
+                tint = wardrobeTint,
+                headVariants = headChoices.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Where(pair => !string.IsNullOrEmpty(pair.Value))
+                    .Select(pair => pair.Key + "=" + pair.Value).ToArray(),
+                footIK = applyFootIK, rootLock = lockPreviewRoot, feetMaskEnabled = maskFeet,
+                feetActuallyHidden = feetCoverage.Length > 0 && feetCoverage.All(r => !r.enabled),
+                hasMotionCsv = !string.IsNullOrEmpty(motionAuditCsv), hasCrossingCsv = !string.IsNullOrEmpty(crossingCsv),
+                motionSummary = motionAuditSummary, motionCsv = motionAuditCsv,
+                crossingSummary = crossingSummary, crossingsCsv = crossingCsv, geometrySummary = budgetReport
+            };
+            File.WriteAllText(path, JsonUtility.ToJson(report, true));
+            status = "Local outfit review exported. Visual approval remains separate.";
+        }
+        catch (Exception ex) { status = "Review export failed: " + ex.Message; }
     }
 
     void MeasureBudget()
@@ -712,6 +790,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (selected.Any(c => string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c))))
         { status = "External clips must be imported project assets."; return; }
         StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+        ClearPoseAudits();
         try
         {
             if (!EnsurePreviewHumanoid(out var report))
@@ -751,7 +830,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     {
         StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
         clips = embeddedClips;
-        motionAuditSummary = ""; motionAuditCsv = "";
+        ClearPoseAudits();
         externalIdle = externalWalk = externalRun = null;
         status = "External motions cleared; rest pose restored.";
         Repaint();
@@ -856,6 +935,12 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         return new AuditMesh { Renderer = renderer, Baked = baked, A = a.ToArray(), B = b.ToArray(), Rest = rest.ToArray() };
     }
 
+    void ClearPoseAudits()
+    {
+        motionAuditSummary = ""; motionAuditCsv = "";
+        crossingSummary = ""; crossingCsv = "";
+    }
+
     void AuditSelectedMotion()
     {
         if (!loaded || selectedClip == 0 || animator == null || !inspection.ValidHumanoid ||
@@ -886,6 +971,12 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             var lengths = bones.Select(p => Vector3.Distance(p.a.position, p.b.position)).ToArray();
             if (lengths.Any(l => !ProfileScenarioIntake.TryDiagnosticRatio(l, l, out _)))
                 throw new InvalidOperationException("Invalid rest limb length.");
+            var fingerPairs = ProfileScenarioIntake.FingerDiagnosticPairs();
+            var fingerBones = fingerPairs.Select(p => (a: animator.GetBoneTransform(p.Item1),
+                b: animator.GetBoneTransform(p.Item2))).ToArray();
+            var fingerLengths = fingerBones.Select(p => p.a == null || p.b == null ? 0f :
+                Vector3.Distance(p.a.position, p.b.position)).ToArray();
+            int measuredFingerPairs = fingerLengths.Count(l => ProfileScenarioIntake.TryDiagnosticRatio(l, l, out _));
             foreach (var renderer in instance.GetComponentsInChildren<SkinnedMeshRenderer>(false).Where(r => r.enabled))
             {
                 var baked = new Mesh();
@@ -895,7 +986,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (meshes.Count == 0) throw new InvalidOperationException("No visible skinned meshes to audit.");
             var csv = new StringBuilder("character,asset_set,clip,phase,foot_ik,root_lock,kind,name,checked,invalid,flagged,min_ratio,max_ratio\n");
             int flaggedFrames = 0, invalidFrames = 0;
-            float maxLimbDeviation = 0f;
+            float maxLimbDeviation = 0f, maxFingerDeviation = 0f;
             void Row(string kind, string name, int checkedCount, int invalid, int flagged, float min, float max)
             {
                 csv.Append(Csv(female ? "F01-B3 v2" : "M03-3")).Append(',').Append(assetSet - 5)
@@ -922,6 +1013,19 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     if (ok) maxLimbDeviation = Mathf.Max(maxLimbDeviation, Mathf.Abs(ratio - 1f));
                     frameFlag |= flag; frameInvalid |= !ok;
                     Row("limb", pairs[j].Item1 + "-" + pairs[j].Item2, ok ? 1 : 0, ok ? 0 : 1, flag ? 1 : 0, ratio, ratio);
+                }
+                for (int j = 0; j < fingerBones.Length; j++)
+                {
+                    var pair = fingerBones[j];
+                    float ratio = 0f;
+                    bool ok = pair.a != null && pair.b != null &&
+                        ProfileScenarioIntake.TryDiagnosticRatio(fingerLengths[j],
+                            Vector3.Distance(pair.a.position, pair.b.position), out ratio);
+                    bool flag = ok && Mathf.Abs(ratio - 1f) > .05f;
+                    if (ok) maxFingerDeviation = Mathf.Max(maxFingerDeviation, Mathf.Abs(ratio - 1f));
+                    frameFlag |= flag; frameInvalid |= !ok;
+                    Row("finger", fingerPairs[j].Item1 + "-" + fingerPairs[j].Item2,
+                        ok ? 1 : 0, ok ? 0 : 1, flag ? 1 : 0, ratio, ratio);
                 }
                 foreach (var mesh in meshes)
                 {
@@ -954,7 +1058,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 " visible skinned renderers. Flagged poses: " + flaggedFrames + "/" + count +
                 "; invalid/unmeasurable poses: " + invalidFrames + "/" + count +
                 "; maximum limb length deviation: " + (maxLimbDeviation * 100f).ToString("F1", CultureInfo.InvariantCulture) +
-                "%. Flags: limb change >5%, edge ratio outside 0.5–2.0. Not a clipping test.";
+                "%; measurable rest finger pairs: " + measuredFingerPairs + "/" + fingerPairs.Length +
+                "; maximum measured finger length deviation: " + (maxFingerDeviation * 100f).ToString("F1", CultureInfo.InvariantCulture) +
+                "%. Flags: limb/finger change >5%, edge ratio outside 0.5–2.0. Not a clipping test.";
         }
         catch (Exception ex) { motionAuditSummary = "Audit failed: " + ex.Message; }
         finally
@@ -1033,8 +1139,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (garments.Count == 0) throw new InvalidOperationException("Show at least one skinned clothing module.");
             int sampleCount = oldClip == 0 ? 1 : 10;
             string clipName = oldClip == 0 ? "Rest only" : clips[oldClip - 1].name;
-            var csv = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,feet_mask,group,renderer,body_valid,body_invalid,garment_valid,garment_invalid,crossing_triangles\n");
-            int flaggedPoses = 0, invalidPoses = 0, peak = 0;
+            var csv = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,feet_mask,group,renderer,body_valid,body_invalid,garment_valid,garment_invalid,crossing_triangles,body_crossing_triangles\n");
+            int flaggedPoses = 0, invalidPoses = 0, peak = 0, reversePeak = 0;
             string peakPose = "";
             for (int i = 0; i < sampleCount; i++)
             {
@@ -1048,18 +1154,15 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 var surface = new ProfileSurfaceCrossingAudit.Surface(body.SelectMany(BakeCrossingMesh));
                 if (surface.ValidCount == 0) throw new InvalidOperationException("No usable body triangles.");
                 bool invalid = surface.InvalidCount > 0;
-                int total = 0;
+                int total = 0, reverseTotal = 0;
                 foreach (var garment in garments)
                 {
-                    var triangles = BakeCrossingMesh(garment);
-                    int valid = 0, invalidTriangles = 0, hits = 0;
-                    foreach (var triangle in triangles)
-                    {
-                        if (!triangle.Valid) { invalidTriangles++; continue; }
-                        valid++;
-                        if (surface.CrossesAny(triangle)) hits++;
-                    }
+                    var garmentSurface = new ProfileSurfaceCrossingAudit.Surface(BakeCrossingMesh(garment));
+                    int valid = garmentSurface.ValidCount, invalidTriangles = garmentSurface.InvalidCount;
+                    int hits = garmentSurface.CountCrossingTriangles(surface);
+                    int reverseHits = surface.CountCrossingTriangles(garmentSurface);
                     total += hits;
+                    reverseTotal += reverseHits;
                     invalid |= invalidTriangles > 0 || valid == 0;
                     csv.Append(Csv(female ? "F01-B3 v2" : "M03-3")).Append(',').Append(assetSet - 5)
                         .Append(',').Append(Csv(clipName)).Append(',').Append(i == 0 ? "rest" : "animation")
@@ -1068,9 +1171,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         .Append(',').Append(feetCoverage.Length > 0 && feetCoverage.All(r => !r.enabled) ? "1" : "0")
                         .Append(',').Append(Csv(garment.Group)).Append(',').Append(Csv(garment.Name)).Append(',')
                         .Append(surface.ValidCount).Append(',').Append(surface.InvalidCount).Append(',')
-                        .Append(valid).Append(',').Append(invalidTriangles).Append(',').Append(hits).Append('\n');
+                        .Append(valid).Append(',').Append(invalidTriangles).Append(',').Append(hits).Append(',').Append(reverseHits).Append('\n');
                 }
-                if (total > 0) flaggedPoses++;
+                reversePeak = Math.Max(reversePeak, reverseTotal);
+                if (total > 0 || reverseTotal > 0) flaggedPoses++;
                 if (invalid) invalidPoses++;
                 if (total > peak) { peak = total; peakPose = i == 0 ? "rest" : Num(phase); }
             }
@@ -1079,7 +1183,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 garments.Count + " clothing renderers. Poses with crossings: " + flaggedPoses + "/" + sampleCount +
                 "; poses with invalid/degenerate triangles: " + invalidPoses + "/" + sampleCount +
                 "; peak crossing garment triangles: " + peak + (peak > 0 ? " at " + peakPose : "") +
-                ". Zero crossings is not a fit pass.";
+                "; peak body crossing sum per renderer: " + reversePeak +
+                " (a body triangle can be counted against multiple garments). Zero crossings is not a fit pass.";
         }
         catch (Exception ex) { crossingSummary = "Crossing audit failed: " + ex.Message; }
         finally
