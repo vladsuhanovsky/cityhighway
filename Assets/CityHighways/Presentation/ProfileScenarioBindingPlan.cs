@@ -8,6 +8,7 @@ namespace CityHighways.Presentation
     [Serializable]
     public sealed class ProfileScenarioBindingPlan
     {
+        public const string LocalPreferenceKey = "CityHighways.ScenarioV2.BindingPlan.v1";
         [Serializable]
         public sealed class Row
         {
