@@ -26,6 +26,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+      - name: Validate tracked Unity metadata
+        run: |
+          python3 Tools/unity_meta_audit.py --self-test
+          python3 Tools/unity_meta_audit.py
       - name: Check Unity license configuration
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
