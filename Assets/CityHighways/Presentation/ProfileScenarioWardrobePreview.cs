@@ -119,8 +119,12 @@ namespace CityHighways.Presentation
         {
             expanded = false;
             var bank = AssetDatabase.LoadAssetAtPath<GameObject>(ExpandedPath(female));
-            if (bank != null && TryValidate(bank, female, out _, true))
-            { model = bank; expanded = true; error = null; return true; }
+            if (bank != null)
+            {
+                if (TryValidate(bank, female, out var bankError, true))
+                { model = bank; expanded = true; error = null; return true; }
+                Debug.LogWarning("Scenario V2 expanded bank rejected; trying fixed preview: " + bankError);
+            }
             return TryLoad(female, out model, out error);
         }
 
