@@ -9,6 +9,29 @@ namespace CityHighways.Tests
 {
     public sealed class ProfileScenarioIntakeTests
     {
+        [TestCase(0, "front", 180f)]
+        [TestCase(1, "right", 270f)]
+        [TestCase(2, "back", 0f)]
+        [TestCase(3, "left", 90f)]
+        public void VisualReviewUsesStableCameraDirectionsAndNames(int index, string name, float yaw)
+        {
+            var view = ProfileScenarioIntake.VisualReviewViews[index];
+            Assert.AreEqual(name, view.Name);
+            Assert.AreEqual(yaw, view.Yaw);
+            Assert.AreEqual("full-" + name + ".png", view.PngName(false));
+            Assert.AreEqual("head-" + name + ".png", view.PngName(true));
+        }
+
+        [Test]
+        public void VisualReviewPlanHasEightUniqueArchiveEntries()
+        {
+            var views = ProfileScenarioIntake.VisualReviewViews;
+            Assert.AreEqual(4, views.Count);
+            var names = views.SelectMany(v => new[] { v.PngName(false), v.PngName(true) }).ToArray();
+            Assert.AreEqual(8, names.Length);
+            Assert.AreEqual(8, names.Distinct(System.StringComparer.Ordinal).Count());
+        }
+
         [Test]
         public void ManifestContainsTwoBodiesAndAllTwentyThreeModules()
         {
