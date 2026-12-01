@@ -576,9 +576,16 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         {
             if (GUILayout.Button("Base appearance")) next = ProfileScenarioIntake.TrialWear.Hair;
             if (GUILayout.Button("Road Worker preset"))
-                next = ProfileScenarioIntake.DefaultTrialWear | ProfileScenarioIntake.TrialWear.Hardhat |
-                    ProfileScenarioIntake.TrialWear.Glasses;
+                next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.Starter);
         }
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button("Gloves review"))
+                next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.Gloves);
+            if (GUILayout.Button("Vest + gloves review"))
+                next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.Vest);
+        }
+        EditorGUILayout.HelpBox("Review presets retain the chosen hair IDs/tint. Gloves and vest still require fit checks; vest hides the jacket.", MessageType.Info);
         if (next != wardrobeWear || tint != wardrobeTint || variantChanged)
         {
             wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear(next, female);
