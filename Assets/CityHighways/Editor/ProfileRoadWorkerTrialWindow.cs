@@ -30,6 +30,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     string[] moduleNames = Array.Empty<string>();
     Renderer[][] moduleRenderers = Array.Empty<Renderer[]>();
     float phase, yaw = 180f, zoom = 1f;
+    bool focusHead;
     double lastTick;
     int selectedClip;
     string status = "";
@@ -279,7 +280,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         }
         if (assetSet >= 8)
         {
-            EditorGUILayout.LabelField("Clothing surface crossings", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Clothing and head surface crossings", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox("Visible skinned clothing and head accessories versus visible body, plus selected co-visible interfaces, counted in both directions per renderer. Checks rest pose and 9 animated poses if a Humanoid clip is selected. Does not detect full containment or coplanar contact.", MessageType.Info);
             using (new EditorGUI.DisabledScope(selectedClip != 0 &&
                 (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
@@ -337,6 +338,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (GUILayout.Button("Back (-Z)")) yaw = 0f;
             if (GUILayout.Button("Side (-X)")) yaw = 90f;
         }
+        if (IsHeadVariants)
+            focusHead = EditorGUILayout.ToggleLeft("Head close-up (rest bounds)", focusHead);
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
         Rect rect = GUILayoutUtility.GetRect(100f, Mathf.Clamp(position.height - (assetSet == 0 ? 330f : 370f), 180f, 900f), GUILayout.ExpandWidth(true));
@@ -1290,14 +1293,23 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     {
         var camera = preview.camera;
         float aspect = rect.width / rect.height;
-        float radius = bounds.extents.magnitude;
+        var view = bounds;
+        if (focusHead && IsHeadVariants)
+        {
+            // Fixed upper-body crop based on the loaded rest bounds; no
+            // sampling, camera-follow or change to the actual model.
+            float h = bounds.size.y;
+            view = new Bounds(new Vector3(bounds.center.x, bounds.max.y - .15f * h, bounds.center.z),
+                new Vector3(.30f * h, .34f * h, .30f * h));
+        }
+        float radius = view.extents.magnitude;
         camera.orthographic = true;
-        camera.orthographicSize = Mathf.Max(bounds.extents.y * 1.25f, radius / Mathf.Max(.2f, aspect) * 1.12f) / zoom;
+        camera.orthographicSize = Mathf.Max(view.extents.y * 1.25f, radius / Mathf.Max(.2f, aspect) * 1.12f) / zoom;
         camera.nearClipPlane = .01f; camera.farClipPlane = Mathf.Max(10f, radius * 10f);
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = new Color(.09f, .12f, .17f);
-        camera.transform.position = bounds.center + Quaternion.Euler(8f, yaw, 0f) * Vector3.back * Mathf.Max(2f, radius * 3f);
-        camera.transform.LookAt(bounds.center);
+        camera.transform.position = view.center + Quaternion.Euler(8f, yaw, 0f) * Vector3.back * Mathf.Max(2f, radius * 3f);
+        camera.transform.LookAt(view.center);
         preview.lights[0].intensity = 1.2f;
         preview.lights[0].transform.rotation = Quaternion.Euler(35f, 30f, 0f);
         preview.lights[1].intensity = .8f;
@@ -1352,6 +1364,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         motionAuditCsv = ""; motionAuditSummary = "";
         crossingCsv = ""; crossingSummary = ""; interfaceCsv = ""; headCsv = "";
         wardrobeReady = false;
+        focusHead = false;
         budgetReport = "";
     }
 }
