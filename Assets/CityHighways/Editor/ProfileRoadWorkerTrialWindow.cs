@@ -266,7 +266,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (assetSet >= 8)
         {
             EditorGUILayout.LabelField("Clothing surface crossings", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Visible skinned clothing versus visible body. Checks rest pose and 9 animated poses if a Humanoid clip is selected. Does not detect full containment or coplanar contact.", MessageType.Info);
+            EditorGUILayout.HelpBox("Visible skinned clothing versus visible body, counted in both directions per renderer. Checks rest pose and 9 animated poses if a Humanoid clip is selected. Does not detect full containment or coplanar contact.", MessageType.Info);
             using (new EditorGUI.DisabledScope(selectedClip != 0 &&
                 (!inspection.ValidHumanoid || !clips[selectedClip - 1].humanMotion)))
             {
@@ -1035,8 +1035,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (garments.Count == 0) throw new InvalidOperationException("Show at least one skinned clothing module.");
             int sampleCount = oldClip == 0 ? 1 : 10;
             string clipName = oldClip == 0 ? "Rest only" : clips[oldClip - 1].name;
-            var csv = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,feet_mask,group,renderer,body_valid,body_invalid,garment_valid,garment_invalid,crossing_triangles\n");
-            int flaggedPoses = 0, invalidPoses = 0, peak = 0;
+            var csv = new StringBuilder("character,asset_set,clip,pose,phase,foot_ik,root_lock,feet_mask,group,renderer,body_valid,body_invalid,garment_valid,garment_invalid,crossing_triangles,body_crossing_triangles\n");
+            int flaggedPoses = 0, invalidPoses = 0, peak = 0, reversePeak = 0;
             string peakPose = "";
             for (int i = 0; i < sampleCount; i++)
             {
@@ -1050,18 +1050,15 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 var surface = new ProfileSurfaceCrossingAudit.Surface(body.SelectMany(BakeCrossingMesh));
                 if (surface.ValidCount == 0) throw new InvalidOperationException("No usable body triangles.");
                 bool invalid = surface.InvalidCount > 0;
-                int total = 0;
+                int total = 0, reverseTotal = 0;
                 foreach (var garment in garments)
                 {
-                    var triangles = BakeCrossingMesh(garment);
-                    int valid = 0, invalidTriangles = 0, hits = 0;
-                    foreach (var triangle in triangles)
-                    {
-                        if (!triangle.Valid) { invalidTriangles++; continue; }
-                        valid++;
-                        if (surface.CrossesAny(triangle)) hits++;
-                    }
+                    var garmentSurface = new ProfileSurfaceCrossingAudit.Surface(BakeCrossingMesh(garment));
+                    int valid = garmentSurface.ValidCount, invalidTriangles = garmentSurface.InvalidCount;
+                    int hits = garmentSurface.CountCrossingTriangles(surface);
+                    int reverseHits = surface.CountCrossingTriangles(garmentSurface);
                     total += hits;
+                    reverseTotal += reverseHits;
                     invalid |= invalidTriangles > 0 || valid == 0;
                     csv.Append(Csv(female ? "F01-B3 v2" : "M03-3")).Append(',').Append(assetSet - 5)
                         .Append(',').Append(Csv(clipName)).Append(',').Append(i == 0 ? "rest" : "animation")
@@ -1070,9 +1067,10 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                         .Append(',').Append(feetCoverage.Length > 0 && feetCoverage.All(r => !r.enabled) ? "1" : "0")
                         .Append(',').Append(Csv(garment.Group)).Append(',').Append(Csv(garment.Name)).Append(',')
                         .Append(surface.ValidCount).Append(',').Append(surface.InvalidCount).Append(',')
-                        .Append(valid).Append(',').Append(invalidTriangles).Append(',').Append(hits).Append('\n');
+                        .Append(valid).Append(',').Append(invalidTriangles).Append(',').Append(hits).Append(',').Append(reverseHits).Append('\n');
                 }
-                if (total > 0) flaggedPoses++;
+                reversePeak = Math.Max(reversePeak, reverseTotal);
+                if (total > 0 || reverseTotal > 0) flaggedPoses++;
                 if (invalid) invalidPoses++;
                 if (total > peak) { peak = total; peakPose = i == 0 ? "rest" : Num(phase); }
             }
@@ -1081,7 +1079,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 garments.Count + " clothing renderers. Poses with crossings: " + flaggedPoses + "/" + sampleCount +
                 "; poses with invalid/degenerate triangles: " + invalidPoses + "/" + sampleCount +
                 "; peak crossing garment triangles: " + peak + (peak > 0 ? " at " + peakPose : "") +
-                ". Zero crossings is not a fit pass.";
+                "; peak body crossing sum per renderer: " + reversePeak +
+                " (a body triangle can be counted against multiple garments). Zero crossings is not a fit pass.";
         }
         catch (Exception ex) { crossingSummary = "Crossing audit failed: " + ex.Message; }
         finally
