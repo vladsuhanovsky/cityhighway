@@ -76,6 +76,8 @@ namespace CityHighways.Presentation
         public static bool TryLoadExpandedReview(bool female, Trial trial, out GameObject model, out string error)
         {
             model = null;
+            if (ProfileScenarioIntake.IsStaticOnlyTrial(trial))
+            { error = "Static-only bank: use the modular wardrobe editor, not the animated profile demo."; return false; }
             if (!ProfileScenarioIntake.HasExpandedHeadVariants(trial))
             { error = "Expected an expanded local review bank."; return false; }
             model = AssetDatabase.LoadAssetAtPath<GameObject>(ProfileScenarioIntake.GlbTrialPath(female, trial));
