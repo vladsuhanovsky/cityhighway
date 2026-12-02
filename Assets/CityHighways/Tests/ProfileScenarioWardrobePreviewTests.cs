@@ -116,6 +116,47 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ReviewBankListContainsAllExpandedBanksOnceInOrder()
+        {
+            var banks = ProfileScenarioWardrobePreview.ReviewBanks;
+            var expected = System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial))
+                .Cast<ProfileScenarioIntake.GlbTrial>().Where(ProfileScenarioIntake.HasExpandedHeadVariants).ToArray();
+            CollectionAssert.AreEqual(expected, banks);
+            Assert.AreEqual(ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, banks[0]);
+            Assert.AreEqual(ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate, banks[banks.Count - 1]);
+            foreach (bool english in new[] { false, true })
+            {
+                var labels = banks.Select(b => ProfileScenarioWardrobePreview.ReviewBankLabel(b, english)).ToArray();
+                Assert.IsTrue(labels.All(s => !string.IsNullOrWhiteSpace(s)));
+                Assert.AreEqual(labels.Length, labels.Distinct().Count());
+            }
+        }
+
+        [TestCase(true, "REJECTED")]
+        [TestCase(false, "ОТКЛОНЕНО")]
+        public void RejectedWorkwearCandidateIsExplicitlyLabeled(bool english, string warning)
+        {
+            StringAssert.Contains(warning, ProfileScenarioWardrobePreview.ReviewBankLabel(
+                ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate, english));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InstalledReviewBanksAreFilteredByExactBodyPathAndRemainSeparateFromFallback(bool female)
+        {
+            var original = ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants;
+            var latest = ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate;
+            var installed = new[] { ProfileScenarioIntake.GlbTrialPath(female, original),
+                ProfileScenarioIntake.GlbTrialPath(female, latest),
+                ProfileScenarioIntake.GlbTrialPath(!female, ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate) };
+            CollectionAssert.AreEqual(new[] { original, latest },
+                ProfileScenarioWardrobePreview.AvailableReviewBanks(female, path => installed.Contains(path)));
+            CollectionAssert.IsEmpty(ProfileScenarioWardrobePreview.AvailableReviewBanks(female, null));
+            Assert.AreEqual(installed[0], ProfileScenarioWardrobePreview.ExpandedPath(female));
+            CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.CandidatePaths(female), installed[1]);
+        }
+
+        [Test]
         public void ExplicitExpandedLoaderRejectsNonExpandedTrialBeforeAssetLookup()
         {
             Assert.IsFalse(ProfileScenarioWardrobePreview.TryLoadExpandedReview(false,

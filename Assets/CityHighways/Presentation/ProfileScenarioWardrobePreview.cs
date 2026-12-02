@@ -32,6 +32,38 @@ namespace CityHighways.Presentation
             ProfileScenarioIntake.GlbTrialPath(female, Trial.Wardrobe)
         };
 
+        // Explicit editor-only comparison order. Do not use this as a fallback
+        // or runtime asset priority: the original bank remains the default.
+        public static IReadOnlyList<Trial> ReviewBanks { get; } = Array.AsReadOnly(new[]
+        {
+            Trial.WardrobeHeadVariants, Trial.WardrobeGloveFitReview, Trial.WardrobeVestRefinement,
+            Trial.WardrobeHeadFitReview, Trial.WardrobeHairFitReview, Trial.WardrobeHeadDetailReview,
+            Trial.WardrobeSkinIndexReview, Trial.WardrobeHairMotionCandidate, Trial.WardrobeWorkwearMotionCandidate
+        });
+
+        public static Trial[] AvailableReviewBanks(bool female, Func<string, bool> exists)
+        {
+            if (exists == null) return Array.Empty<Trial>();
+            return ReviewBanks.Where(t => exists(ProfileScenarioIntake.GlbTrialPath(female, t))).ToArray();
+        }
+
+        public static string ReviewBankLabel(Trial trial, bool english)
+        {
+            switch (trial)
+            {
+                case Trial.WardrobeHeadVariants: return english ? "Original bank" : "Исходный комплект";
+                case Trial.WardrobeGloveFitReview: return english ? "Glove fit" : "Посадка перчаток";
+                case Trial.WardrobeVestRefinement: return english ? "Vest refinement" : "Посадка жилета";
+                case Trial.WardrobeHeadFitReview: return english ? "Head fit" : "Посадка каски";
+                case Trial.WardrobeHairFitReview: return english ? "Hair fit" : "Посадка волос";
+                case Trial.WardrobeHeadDetailReview: return english ? "Head detail" : "Детали головы";
+                case Trial.WardrobeSkinIndexReview: return english ? "Skin index" : "Индексы скиннинга";
+                case Trial.WardrobeHairMotionCandidate: return english ? "Hair motion (experimental)" : "Волосы в движении (эксп.)";
+                case Trial.WardrobeWorkwearMotionCandidate: return english ? "Workwear motion (REJECTED)" : "Одежда в движении (ОТКЛОНЕНО)";
+                default: throw new ArgumentOutOfRangeException(nameof(trial));
+            }
+        }
+
         public static string ExpandedPath(bool female) =>
             ProfileScenarioIntake.GlbTrialPath(female, Trial.WardrobeHeadVariants);
 
