@@ -417,14 +417,9 @@ namespace CityHighways.Presentation
                 if (scenarioRequested)
                 {
                     bool en = LocalizationService.Language == "en";
-                    scenarioNote.text = reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ?
-                        (en ? "Head fit review · not equipped" : "Коррекция каски · не экипировка") :
-                        reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement ?
-                        (en ? "Vest refinement · not equipped" : "Коррекция жилета · не экипировка") :
-                        reviewLoaded == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview ?
-                        (en ? "Glove fit review · not equipped" : "Коррекция перчаток · не экипировка") :
-                        scenarioExpanded ?
-                        (en ? "Local V2 variants · not equipped" : "Варианты V2 · не экипировка") :
+                    scenarioNote.text = scenarioExpanded ?
+                        ProfileScenarioWardrobePreview.ReviewBankLabel(reviewLoaded, en) +
+                            (en ? " · not equipped" : " · не экипировка") :
                         (en ? "Local V2 demo · not equipped" : "Локальное демо V2 · не экипировка");
                     scenarioNote.style.display = DisplayStyle.Flex;
                     BuildScenarioControls();
@@ -529,26 +524,39 @@ namespace CityHighways.Presentation
                 report.text = en ? "Mapped catalog outfit · diagnostic only" : "Комплект каталога по схеме привязок · только диагностика";
                 return;
             }
-            void ReviewButton(ProfileScenarioIntake.GlbTrial trial, string label)
+            var banks = new List<ProfileScenarioIntake.GlbTrial>(
+                ProfileScenarioWardrobePreview.AvailableReviewBanks(female, path =>
+                    UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path) != null));
+            // An already cloned model can remain available even if its file
+            // was removed; still show the true current bank.
+            if (!banks.Contains(reviewLoaded)) banks.Insert(0, reviewLoaded);
+            var bankLabels = banks.ConvertAll(b => ProfileScenarioWardrobePreview.ReviewBankLabel(b, en));
+            var bankField = new DropdownField(en ? "Comparison model" : "Модель для сравнения",
+                bankLabels, banks.IndexOf(reviewLoaded));
+            bankField.tooltip = en ? "Local installed banks only. Reloads in Still pose; retains local outfit and tint." :
+                "Только установленные локальные модели. Перезагрузка в статичной позе с сохранением комплекта и оттенка.";
+            bankField.RegisterValueChangedCallback(change =>
             {
-                if (trial == reviewLoaded || UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
-                    ProfileScenarioIntake.GlbTrialPath(female, trial)) == null) return;
-                var compare = new Button(() =>
+                int index = bankLabels.IndexOf(change.newValue);
+                if (index < 0)
                 {
-                    if (!ProfileScenarioWardrobePreview.TryLoadExpandedReview(female, trial, out _, out var error))
-                    { report.text = error; return; }
-                    reviewRequested = trial;
-                    Refresh();
-                }) { text = label };
-                StylePreviewButton(compare);
-                compare.tooltip = en ? "Reloads the local model in Still pose; keeps local outfit and tint." :
-                    "Перезагружает локальную модель в статичной позе, сохраняя комплект и оттенок.";
-                ScenarioControls.Add(compare);
-            }
-            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, en ? "Compare: original bank" : "Сравнить: исходный комплект");
-            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, en ? "Compare: glove fit" : "Сравнить: коррекция перчаток");
-            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement, en ? "Compare: vest refinement" : "Сравнить: коррекция жилета");
-            ReviewButton(ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview, en ? "Compare: head fit" : "Сравнить: коррекция каски");
+                    bankField.SetValueWithoutNotify(change.previousValue);
+                    return;
+                }
+                if (!ProfileScenarioWardrobePreview.TryLoadExpandedReview(female, banks[index], out _, out var error))
+                {
+                    bankField.SetValueWithoutNotify(change.previousValue);
+                    report.text = error;
+                    return;
+                }
+                reviewRequested = banks[index];
+                Refresh();
+            });
+            ScenarioControls.Add(bankField);
+            var bankNote = new Label(en ? "Experimental comparison only. The original model remains the default." :
+                "Экспериментальная примерка. Исходная модель остаётся основной.");
+            bankNote.style.whiteSpace = WhiteSpace.Normal;
+            ScenarioControls.Add(bankNote);
             var kitTitle = new Label(en ? "Road Worker review kits" : "Комплекты «Дорожный строитель»");
             kitTitle.style.whiteSpace = WhiteSpace.Normal;
             ScenarioControls.Add(kitTitle);
@@ -570,6 +578,35 @@ namespace CityHighways.Presentation
                 "Только примерка. Перчатки и жилет требуют проверки посадки; жилет скрывает куртку.");
             kitNote.style.whiteSpace = WhiteSpace.Normal;
             ScenarioControls.Add(kitNote);
+            if (female)
+            {
+                foreach (string hair in new[] { "FH02", "FH04" })
+                {
+                    string selectedHair = hair;
+                    var presetButton = new Button(() =>
+                    {
+                        if (!ProfileScenarioIntake.TryHairMotionReviewWear(female, selectedHair, out var wear)) return;
+                        var choices = new Dictionary<string,string>(scenarioChoices, StringComparer.Ordinal);
+                        choices["Hair"] = selectedHair;
+                        if (ApplyScenarioSelection(wear, 0, choices)) BuildScenarioControls();
+                    }) { text = selectedHair == "FH02" ?
+                        (en ? "FH02 / jacket review" : "FH02 / проверка куртки") :
+                        (en ? "FH04 / vest review" : "FH04 / проверка жилета") };
+                    StylePreviewButton(presetButton);
+                    ScenarioControls.Add(presetButton);
+                }
+            }
+            // Report coverage from the same pure visibility policy used by the
+            // actual selection, not from stale requested flags in UI controls.
+            var visible = ProfileScenarioIntake.VisibleTrialWear(scenarioWear, female);
+            if ((scenarioWear & ~visible & (ProfileScenarioIntake.TrialWear.Hair | ProfileScenarioIntake.TrialWear.Jacket)) != 0)
+            {
+                var covered = new Label(en ?
+                    "Covered items stay selected: helmet hides hair; vest hides jacket." :
+                    "Скрытые предметы остаются выбранными: каска скрывает волосы, жилет — куртку.");
+                covered.style.whiteSpace = WhiteSpace.Normal;
+                ScenarioControls.Add(covered);
+            }
             foreach (var group in new[] { "Hair", "Beard", "Moustache" })
             {
                 var ids = ProfileScenarioIntake.HeadVariantIds(group, female);
@@ -593,6 +630,7 @@ namespace CityHighways.Presentation
                     else { field.SetValueWithoutNotify(e.previousValue); return; }
                     if (!ApplyScenarioSelection(next, scenarioTint, choices))
                         field.SetValueWithoutNotify(e.previousValue);
+                    else BuildScenarioControls();
                 });
                 ScenarioControls.Add(field);
             }
@@ -604,6 +642,7 @@ namespace CityHighways.Presentation
                     scenarioWear & ~ProfileScenarioIntake.TrialWear.Hardhat;
                 if (!ApplyScenarioSelection(next, scenarioTint, scenarioChoices))
                     helmet.SetValueWithoutNotify(e.previousValue);
+                else BuildScenarioControls();
             });
             ScenarioControls.Add(helmet);
             void WearToggle(string label, ProfileScenarioIntake.TrialWear flag)
@@ -614,6 +653,7 @@ namespace CityHighways.Presentation
                     var next = e.newValue ? scenarioWear | flag : scenarioWear & ~flag;
                     if (!ApplyScenarioSelection(next, scenarioTint, scenarioChoices))
                         toggle.SetValueWithoutNotify(e.previousValue);
+                    else BuildScenarioControls();
                 });
                 ScenarioControls.Add(toggle);
             }
