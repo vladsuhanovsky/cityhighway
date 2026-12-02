@@ -132,6 +132,14 @@ namespace CityHighways.Tests
             }
         }
 
+        [TestCase(true, "REJECTED")]
+        [TestCase(false, "ОТКЛОНЕНО")]
+        public void RejectedWorkwearCandidateIsExplicitlyLabeled(bool english, string warning)
+        {
+            StringAssert.Contains(warning, ProfileScenarioWardrobePreview.ReviewBankLabel(
+                ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate, english));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void InstalledReviewBanksAreFilteredByExactBodyPathAndRemainSeparateFromFallback(bool female)
