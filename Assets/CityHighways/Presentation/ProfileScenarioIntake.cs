@@ -113,7 +113,7 @@ namespace CityHighways.Presentation
         });
 
         // GLB fitting archive: original rigged source plus separately calibrated local trials.
-        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview, WardrobeVestRefinement, WardrobeHeadFitReview, WardrobeHairFitReview, WardrobeHeadDetailReview, WardrobeSkinIndexReview, WardrobeHairMotionCandidate, WardrobeWorkwearMotionCandidate, WardrobeVestRebuildStatic }
+        public enum GlbTrial { Base, Hair, Hardhat, Trousers, Workwear, Boots, Gloves, Vest, Glasses, Wardrobe, WardrobeLite, WardrobeLOD1, WardrobeLOD2, WardrobeFitReview, WardrobeLiteFitReview, WardrobePpeReview, WardrobeVestReview, WardrobeHeadVariants, WardrobeGloveFitReview, WardrobeVestRefinement, WardrobeHeadFitReview, WardrobeHairFitReview, WardrobeHeadDetailReview, WardrobeSkinIndexReview, WardrobeHairMotionCandidate, WardrobeWorkwearMotionCandidate, WardrobeVestRebuildStatic, WardrobeAccessoryRebuildStatic }
 
         public static string GlbTrialPath(bool female, GlbTrial trial)
         {
@@ -147,6 +147,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeHairMotionCandidate: return Root + "FittedTrials/" + body + "_WardrobeHairMotionCandidateTrial.glb";
                 case GlbTrial.WardrobeWorkwearMotionCandidate: return Root + "FittedTrials/" + body + "_WardrobeWorkwearMotionCandidateTrial.glb";
                 case GlbTrial.WardrobeVestRebuildStatic: return Root + "FittedTrials/" + body + "_WardrobeVestRebuildStaticTrial.glb";
+                case GlbTrial.WardrobeAccessoryRebuildStatic: return Root + "FittedTrials/" + body + "_WardrobeAccessoryRebuildStaticTrial.glb";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
@@ -154,10 +155,10 @@ namespace CityHighways.Presentation
         // Exact names of the authored workwear nodes; no substring matching on bones.
         public static bool HasExpandedHeadVariants(GlbTrial trial) =>
             trial == GlbTrial.WardrobeHeadVariants || trial == GlbTrial.WardrobeGloveFitReview || trial == GlbTrial.WardrobeVestRefinement || trial == GlbTrial.WardrobeHeadFitReview ||
-            trial == GlbTrial.WardrobeHairFitReview || trial == GlbTrial.WardrobeHeadDetailReview || trial == GlbTrial.WardrobeSkinIndexReview || trial == GlbTrial.WardrobeHairMotionCandidate || trial == GlbTrial.WardrobeWorkwearMotionCandidate || trial == GlbTrial.WardrobeVestRebuildStatic;
+            trial == GlbTrial.WardrobeHairFitReview || trial == GlbTrial.WardrobeHeadDetailReview || trial == GlbTrial.WardrobeSkinIndexReview || trial == GlbTrial.WardrobeHairMotionCandidate || trial == GlbTrial.WardrobeWorkwearMotionCandidate || trial == GlbTrial.WardrobeVestRebuildStatic || trial == GlbTrial.WardrobeAccessoryRebuildStatic;
 
         // The rebuilt vest has a temporary rigid Chest binding. Never expose it in motion review or profile demo.
-        public static bool IsStaticOnlyTrial(GlbTrial trial) => trial == GlbTrial.WardrobeVestRebuildStatic;
+        public static bool IsStaticOnlyTrial(GlbTrial trial) => trial == GlbTrial.WardrobeVestRebuildStatic || trial == GlbTrial.WardrobeAccessoryRebuildStatic;
 
         public static string[] HeadVariantIds(string group, bool female)
         {
@@ -423,6 +424,7 @@ namespace CityHighways.Presentation
                 case GlbTrial.WardrobeHairMotionCandidate: return "1K hair motion candidate";
                 case GlbTrial.WardrobeWorkwearMotionCandidate: return "1K workwear motion candidate";
                 case GlbTrial.WardrobeVestRebuildStatic: return "Vest rebuild (2K vest / static only)";
+                case GlbTrial.WardrobeAccessoryRebuildStatic: return "Accessory rebuild (static only)";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }

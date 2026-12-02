@@ -88,10 +88,10 @@ namespace CityHighways.Tests
         }
 
         [Test]
-        public void OnlyRebuiltVestTrialIsStaticOnly()
+        public void OnlyRebuiltVestAndAccessoryTrialsAreStaticOnly()
         {
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
-                Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic,
+                Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic || trial == ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic,
                     ProfileScenarioIntake.IsStaticOnlyTrial(trial), trial.ToString());
         }
 
@@ -249,6 +249,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate, "FittedTrials/F01-B3-v2_WardrobeWorkwearMotionCandidateTrial.glb")]
         [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic, "FittedTrials/M03-3_WardrobeVestRebuildStaticTrial.glb")]
         [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic, "FittedTrials/F01-B3-v2_WardrobeVestRebuildStaticTrial.glb")]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic, "FittedTrials/M03-3_WardrobeAccessoryRebuildStaticTrial.glb")]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic, "FittedTrials/F01-B3-v2_WardrobeAccessoryRebuildStaticTrial.glb")]
         public void GlbTrialPathsMatchLocalArchive(bool female, ProfileScenarioIntake.GlbTrial trial, string suffix)
         {
             Assert.AreEqual(ProfileScenarioIntake.Root + suffix, ProfileScenarioIntake.GlbTrialPath(female, trial));
@@ -593,7 +595,7 @@ namespace CityHighways.Tests
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants ||
                     trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic || trial == ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic,
                     ProfileScenarioIntake.HasExpandedHeadVariants(trial), trial.ToString());
         }
 
@@ -812,14 +814,14 @@ namespace CityHighways.Tests
                 ProfileScenarioIntake.GlbTrial.WardrobeLOD1, ProfileScenarioIntake.GlbTrial.WardrobeLOD2,
                 ProfileScenarioIntake.GlbTrial.WardrobeFitReview, ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview,
                 ProfileScenarioIntake.GlbTrial.WardrobePpeReview, ProfileScenarioIntake.GlbTrial.WardrobeVestReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview, ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement, ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview,
-                ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview, ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate, ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate, ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic };
+                ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview, ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview, ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview, ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate, ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate, ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic, ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic };
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(combined.Contains(trial), ProfileScenarioIntake.IsWardrobeTrial(trial), trial.ToString());
             foreach (var trial in combined) Assert.IsNotEmpty(ProfileScenarioIntake.WardrobeTrialLabel(trial));
             foreach (ProfileScenarioIntake.GlbTrial trial in System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial)))
                 Assert.AreEqual(trial == ProfileScenarioIntake.GlbTrial.WardrobeFitReview ||
                     trial == ProfileScenarioIntake.GlbTrial.WardrobeLiteFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobePpeReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants || trial == ProfileScenarioIntake.GlbTrial.WardrobeGloveFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRefinement || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadFitReview ||
-                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic,
+                    trial == ProfileScenarioIntake.GlbTrial.WardrobeHairFitReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHeadDetailReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeSkinIndexReview || trial == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate || trial == ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic || trial == ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic,
                     ProfileScenarioIntake.IsFitReviewTrial(trial));
         }
 

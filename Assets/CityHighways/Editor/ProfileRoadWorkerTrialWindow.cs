@@ -20,6 +20,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     bool hairHelmet, maskFeet;
     ProfileScenarioIntake.TrialWear wardrobeWear;
     int wardrobeTint;
+    bool IsAccessoryRebuild => assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic;
     bool IsStaticOnly => assetSet >= 5 && ProfileScenarioIntake.IsStaticOnlyTrial((ProfileScenarioIntake.GlbTrial)(assetSet - 5));
     bool IsHeadVariants => assetSet >= 5 && ProfileScenarioIntake.HasExpandedHeadVariants((ProfileScenarioIntake.GlbTrial)(assetSet - 5));
     readonly Dictionary<string,string> headChoices = new Dictionary<string,string>(StringComparer.Ordinal);
@@ -117,7 +118,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)", "Scenario V2 / Hair motion candidate (1K)", "Scenario V2 / Workwear motion candidate (REJECTED)", "Scenario V2 / Vest rebuild (STATIC ONLY)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)", "Scenario V2 / Hair motion candidate (1K)", "Scenario V2 / Workwear motion candidate (REJECTED)", "Scenario V2 / Vest rebuild (STATIC ONLY)", "Scenario V2 / Accessory rebuild (STATIC ONLY)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -502,12 +503,19 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                     EditorPrefs.GetInt(WardrobePreferenceKey + ".wear", (int)ProfileScenarioIntake.DefaultTrialWear), female);
                 if (IsStaticOnly)
                     wardrobeWear = ProfileScenarioIntake.TrialWear.Vest | ProfileScenarioIntake.TrialWear.Trousers | ProfileScenarioIntake.TrialWear.Boots;
+                if (IsAccessoryRebuild)
+                {
+                    wardrobeWear |= ProfileScenarioIntake.TrialWear.Gloves | ProfileScenarioIntake.TrialWear.Hair;
+                    if (!female) wardrobeWear |= ProfileScenarioIntake.TrialWear.Beard;
+                }
                 wardrobeTint = Mathf.Clamp(EditorPrefs.GetInt(WardrobePreferenceKey + ".tint", 0), 0, HairTintLabels.Length - 1);
                 ApplyWardrobe();
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = IsStaticOnly ?
+            status = IsAccessoryRebuild ?
+                "Static candidate: rebuilt thin gloves from body hand surfaces, simplified colors, local beard fit. Remaining female intersections/self-crossings and minor B01/B02 corrections. Vest retained. Not visually approved; no animation." :
+                IsStaticOnly ?
                 "Rebuilt vest: original RW01 triangles, UV and 2K texture. Temporary rigid Chest binding. Static candidate only; inspect armholes, collar, hem and waist. Not approved." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate ?
                 "REJECTED by visual review: displaced gloves and holes in clothing. Comparison evidence only. Return to Hair motion candidate or Head detail review for diagnosis; earlier banks are not approved either." :
