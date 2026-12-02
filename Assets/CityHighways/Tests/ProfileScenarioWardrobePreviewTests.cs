@@ -157,11 +157,12 @@ namespace CityHighways.Tests
             CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.CandidatePaths(female), installed[1]);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void StaticVestCannotBeLoadedInAnimatedProfile(bool female)
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic)]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic)]
+        [TestCase(false, ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic)]
+        [TestCase(true, ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic)]
+        public void StaticBankCannotBeLoadedInAnimatedProfile(bool female, ProfileScenarioIntake.GlbTrial trial)
         {
-            var trial = ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic;
             CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.ReviewBanks, trial);
             Assert.IsFalse(ProfileScenarioWardrobePreview.TryLoadExpandedReview(female, trial, out var model, out var error));
             Assert.IsNull(model);
