@@ -120,7 +120,8 @@ namespace CityHighways.Tests
         {
             var banks = ProfileScenarioWardrobePreview.ReviewBanks;
             var expected = System.Enum.GetValues(typeof(ProfileScenarioIntake.GlbTrial))
-                .Cast<ProfileScenarioIntake.GlbTrial>().Where(ProfileScenarioIntake.HasExpandedHeadVariants).ToArray();
+                .Cast<ProfileScenarioIntake.GlbTrial>().Where(b => ProfileScenarioIntake.HasExpandedHeadVariants(b) &&
+                    !ProfileScenarioIntake.IsStaticOnlyTrial(b)).ToArray();
             CollectionAssert.AreEqual(expected, banks);
             Assert.AreEqual(ProfileScenarioIntake.GlbTrial.WardrobeHeadVariants, banks[0]);
             Assert.AreEqual(ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate, banks[banks.Count - 1]);
@@ -154,6 +155,17 @@ namespace CityHighways.Tests
             CollectionAssert.IsEmpty(ProfileScenarioWardrobePreview.AvailableReviewBanks(female, null));
             Assert.AreEqual(installed[0], ProfileScenarioWardrobePreview.ExpandedPath(female));
             CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.CandidatePaths(female), installed[1]);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StaticVestCannotBeLoadedInAnimatedProfile(bool female)
+        {
+            var trial = ProfileScenarioIntake.GlbTrial.WardrobeVestRebuildStatic;
+            CollectionAssert.DoesNotContain(ProfileScenarioWardrobePreview.ReviewBanks, trial);
+            Assert.IsFalse(ProfileScenarioWardrobePreview.TryLoadExpandedReview(female, trial, out var model, out var error));
+            Assert.IsNull(model);
+            StringAssert.Contains("Static-only", error);
         }
 
         [Test]
