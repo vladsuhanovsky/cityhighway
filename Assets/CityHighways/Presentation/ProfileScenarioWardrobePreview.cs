@@ -59,7 +59,7 @@ namespace CityHighways.Presentation
                 case Trial.WardrobeHeadDetailReview: return english ? "Head detail" : "Детали головы";
                 case Trial.WardrobeSkinIndexReview: return english ? "Skin index" : "Индексы скиннинга";
                 case Trial.WardrobeHairMotionCandidate: return english ? "Hair motion (experimental)" : "Волосы в движении (эксп.)";
-                case Trial.WardrobeWorkwearMotionCandidate: return english ? "Workwear motion (experimental)" : "Одежда в движении (эксп.)";
+                case Trial.WardrobeWorkwearMotionCandidate: return english ? "Workwear motion (REJECTED)" : "Одежда в движении (ОТКЛОНЕНО)";
                 default: throw new ArgumentOutOfRangeException(nameof(trial));
             }
         }
