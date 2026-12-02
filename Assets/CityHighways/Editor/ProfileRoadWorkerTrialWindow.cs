@@ -20,6 +20,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
     bool hairHelmet, maskFeet;
     ProfileScenarioIntake.TrialWear wardrobeWear;
     int wardrobeTint;
+    bool IsStaticOnly => assetSet >= 5 && ProfileScenarioIntake.IsStaticOnlyTrial((ProfileScenarioIntake.GlbTrial)(assetSet - 5));
     bool IsHeadVariants => assetSet >= 5 && ProfileScenarioIntake.HasExpandedHeadVariants((ProfileScenarioIntake.GlbTrial)(assetSet - 5));
     readonly Dictionary<string,string> headChoices = new Dictionary<string,string>(StringComparer.Ordinal);
     bool wardrobeReady;
@@ -116,7 +117,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             return;
         }
         EditorGUI.BeginChangeCheck();
-        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)", "Scenario V2 / Hair motion candidate (1K)", "Scenario V2 / Workwear motion candidate (REJECTED)"});
+        assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)", "Scenario V2 / Hair motion candidate (1K)", "Scenario V2 / Workwear motion candidate (REJECTED)", "Scenario V2 / Vest rebuild (STATIC ONLY)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
@@ -151,7 +152,9 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (!loaded) return;
         EditorGUILayout.LabelField($"Skins: {inspection.Skins}  |  bones: {inspection.Bones}  |  triangles: {inspection.Triangles:N0}");
         EditorGUILayout.LabelField("Valid Humanoid Avatar: " + (inspection.ValidHumanoid ? "yes" : "no / not verified"));
-        if (assetSet >= 5)
+        if (IsStaticOnly)
+            EditorGUILayout.HelpBox("Static review only. The rebuilt vest has temporary rigid Chest weights. Motion playback, profile motion saving and motion batches are unavailable.", MessageType.Warning);
+        if (assetSet >= 5 && !IsStaticOnly)
         {
             EditorGUILayout.LabelField("External Humanoid motions (local preview)", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox("Slots are labels only: a Turn, Jump or Sprint is not an Idle or Walk. Compare with straight Idle / Walk / Run first; root-motion clips are previewed in place.", MessageType.Info);
@@ -228,7 +231,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (assetSet == 4)
                 EditorGUILayout.LabelField("Active mesh", hairHelmet ? "Hardhat fitted" : "Normal");
         }
-        if (assetSet >= 5)
+        if (assetSet >= 5 && !IsStaticOnly)
         {
             EditorGUILayout.LabelField("Motion diagnostics", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox("Samples 17 poses, including the endpoints. Checks mapped limb and finger lengths and visible skinned mesh edge deformation. Flags are diagnostic, not collision or fit approval.", MessageType.Info);
@@ -335,9 +338,12 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(crossingCsv) && string.IsNullOrEmpty(headCsv) &&
                     string.IsNullOrEmpty(motionAuditCsv) && string.IsNullOrEmpty(budgetReport)))
                     if (GUILayout.Button("Export outfit review JSON...")) ExportOutfitReview();
-                EditorGUILayout.HelpBox("Apply distinct imported Humanoid clips first. Idle / Walk is a partial profile-motion review; Run remains unverified. The full batch also requires Run. Both use the same outfit and settings; cancellation or failure writes no batch file.", MessageType.Info);
-                if (GUILayout.Button("Audit Idle / Walk and export partial JSON...")) ExportMotionBatch(false);
-                if (GUILayout.Button("Audit Idle / Walk / Run and export JSON...")) ExportMotionBatch(true);
+                if (!IsStaticOnly)
+                {
+                    EditorGUILayout.HelpBox("Apply distinct imported Humanoid clips first. Idle / Walk is a partial profile-motion review; Run remains unverified. The full batch also requires Run. Both use the same outfit and settings; cancellation or failure writes no batch file.", MessageType.Info);
+                    if (GUILayout.Button("Audit Idle / Walk and export partial JSON...")) ExportMotionBatch(false);
+                    if (GUILayout.Button("Audit Idle / Walk / Run and export JSON...")) ExportMotionBatch(true);
+                }
                 EditorGUILayout.HelpBox("Export the selected pose in four fixed directions, full outfit and head/collar crop, with local review metadata. Save outside the repository. This is visual evidence, not approval.", MessageType.Info);
                 if (GUILayout.Button("Export visual review ZIP (8 PNGs)...")) ExportVisualReview();
             }
@@ -400,6 +406,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>()
                 .Where(c => c.length > .001f && !c.name.StartsWith("__preview__", StringComparison.Ordinal))
                 .OrderBy(c => c.name, StringComparer.Ordinal).ToArray();
+            if (IsStaticOnly) clips = Array.Empty<AnimationClip>();
             embeddedClips = clips;
             preview = new PreviewRenderUtility();
             instance = preview.InstantiatePrefabInScene(asset);
@@ -493,12 +500,16 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 wardrobeReady = true;
                 wardrobeWear = ProfileScenarioIntake.NormalizeTrialWear((ProfileScenarioIntake.TrialWear)
                     EditorPrefs.GetInt(WardrobePreferenceKey + ".wear", (int)ProfileScenarioIntake.DefaultTrialWear), female);
+                if (IsStaticOnly)
+                    wardrobeWear = ProfileScenarioIntake.TrialWear.Vest | ProfileScenarioIntake.TrialWear.Trousers | ProfileScenarioIntake.TrialWear.Boots;
                 wardrobeTint = Mathf.Clamp(EditorPrefs.GetInt(WardrobePreferenceKey + ".tint", 0), 0, HairTintLabels.Length - 1);
                 ApplyWardrobe();
             }
             ApplyFeetCoverage();
             selectedClip = 0; phase = 0f; playing = false; loaded = true;
-            status = assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate ?
+            status = IsStaticOnly ?
+                "Rebuilt vest: original RW01 triangles, UV and 2K texture. Temporary rigid Chest binding. Static candidate only; inspect armholes, collar, hem and waist. Not approved." :
+                assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeWorkwearMotionCandidate ?
                 "REJECTED by visual review: displaced gloves and holes in clothing. Comparison evidence only. Return to Hair motion candidate or Head detail review for diagnosis; earlier banks are not approved either." :
                 assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeHairMotionCandidate ?
                 "Experimental FH02/FH04 head-neck-chest weights. Male unchanged control. Synthetic poses only; compare with Skin index review using real clips." :
@@ -640,7 +651,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 
     void ExportMotionBatch(bool includeRun)
     {
-        if (!loaded || !IsHeadVariants || !wardrobeReady) return;
+        if (!loaded || !IsHeadVariants || !wardrobeReady || IsStaticOnly) return;
         AnimationClip[] selected;
         string error;
         bool valid = includeRun
@@ -1092,7 +1103,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 
     void ApplyExternalClips()
     {
-        if (!loaded || assetSet < 5) return;
+        if (!loaded || assetSet < 5 || IsStaticOnly) return;
         if (!ProfileScenarioIntake.TryMotionSet(externalIdle, externalWalk, externalRun, out var selected, out var error))
         { status = error; return; }
         if (selected.Any(c => string.IsNullOrEmpty(AssetDatabase.GetAssetPath(c))))
@@ -1156,7 +1167,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 
     void Sample()
     {
-        if (selectedClip == 0) { StopGraph(); ResetPose(); return; }
+        if (IsStaticOnly || selectedClip == 0) { StopGraph(); ResetPose(); return; }
         var clip = clips[selectedClip - 1];
         float t = Mathf.Clamp01(phase) * clip.length;
         if (clip.humanMotion)
