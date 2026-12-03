@@ -564,6 +564,7 @@ namespace CityHighways.Presentation
         readonly CityWalkPlayback _walkPlayback = new CityWalkPlayback();
         int _profileWalkerSeat = -1;
         long _inspectionId;
+        readonly CityInspectionSchedule _inspectionSchedule = new CityInspectionSchedule();
         bool _inspectionApproaching, _inspectionPriorReverse;
         float _inspectionApproachStart, _inspectionPoseStart, _lastPeopleTime;
         Renderer _replacedWalkerRenderer;
@@ -629,18 +630,44 @@ namespace CityHighways.Presentation
         public bool CanInspectConstruction => !IsInspectingConstruction && !WalkPaused && WalkObservationTarget != null &&
             TryGetProfilePedestrianPosition(out var feet) && TryPlanInspection(feet, out _, out _, out _);
 
+        public bool AutomaticInspectionEnabled => _inspectionSchedule.Enabled;
+
+        public bool CanEnableAutomaticInspection => _profileWalkerSeat >= 0 && ShowTraffic &&
+            !WalkPaused && !IsInspectingConstruction && WalkObservationTarget != null &&
+            TryGetProfilePedestrianPosition(out _);
+
+        public bool SetAutomaticInspection(bool enabled)
+        {
+            if (!enabled)
+            {
+                bool wasEnabled = _inspectionSchedule.Enabled;
+                _inspectionSchedule.Disable();
+                if (wasEnabled) EndConstructionInspection();
+                return true;
+            }
+            return CanEnableAutomaticInspection && _inspectionSchedule.Enable(_lastPeopleTime);
+        }
+
         public bool TryBeginConstructionInspection()
         {
+            // An explicit command supersedes autonomy, even if the target
+            // has become unavailable since the button was displayed.
+            SetAutomaticInspection(false);
             if (IsInspectingConstruction || WalkPaused || WalkObservationTarget == null ||
                 !TryGetProfilePedestrianPosition(out var feet) ||
                 !TryPlanInspection(feet, out var id, out var approaching, out var reversed)) return false;
+            BeginInspection(id, approaching, reversed);
+            return true;
+        }
+
+        void BeginInspection(long id, bool approaching, bool reversed)
+        {
             _inspectionId = id;
             _inspectionApproaching = approaching;
             _inspectionPriorReverse = _walkPlayback.Reversed;
             _inspectionApproachStart = _inspectionPoseStart = _lastPeopleTime;
             _walkPlayback.Reversed = reversed;
             _walkPlayback.Paused = !approaching;
-            return true;
         }
 
         public void EndConstructionInspection()
@@ -650,25 +677,34 @@ namespace CityHighways.Presentation
             _inspectionApproaching = false;
             _walkPlayback.Reversed = _inspectionPriorReverse;
             _walkPlayback.Paused = false;
+            _inspectionSchedule.Finished(_lastPeopleTime);
+        }
+
+        public void CancelConstructionInspection()
+        {
+            SetAutomaticInspection(false);
+            EndConstructionInspection();
         }
 
         public void ToggleWalkPause()
         {
             if (WalkObservationTarget == null) return;
-            if (IsInspectingConstruction) EndConstructionInspection();
+            bool wasInspecting = IsInspectingConstruction;
+            SetAutomaticInspection(false);
+            if (wasInspecting) EndConstructionInspection();
             else _walkPlayback.Paused = !_walkPlayback.Paused;
         }
 
         public void ReverseWalk()
         {
             if (WalkObservationTarget == null) return;
-            EndConstructionInspection();
+            CancelConstructionInspection();
             _walkPlayback.Reversed = !_walkPlayback.Reversed;
         }
 
         public void ResumeAutomaticWalk()
         {
-            EndConstructionInspection();
+            CancelConstructionInspection();
             _walkPlayback.ResumeForward();
         }
 
@@ -699,6 +735,7 @@ namespace CityHighways.Presentation
         {
             if (_root == null || game == null || float.IsNaN(time) || float.IsInfinity(time)) return;
             _lastPeopleTime = time;
+            if (!ShowTraffic || Ui.ReducedMotion) SetAutomaticInspection(false);
             if (_peopleRoot == null)
             {
                 _peopleRoot = new GameObject("People");
@@ -775,6 +812,18 @@ namespace CityHighways.Presentation
                 {
                     walker.Go.transform.SetPositionAndRotation(position, rotation);
                     continue;
+                }
+
+                // Opt-in auto mode scans at bounded cadence while walking.
+                // Begin at this frame's sampled position, not the previous
+                // transform; reuse the same validation as manual inspection.
+                if (AutomaticInspectionEnabled && !IsInspectingConstruction && !WalkPaused &&
+                    _inspectionSchedule.ShouldScan(time) &&
+                    TryPlanInspection(position, out var autoId, out var autoApproach, out var autoReverse) &&
+                    _inspectionSchedule.TryAccept(autoId, time))
+                {
+                    BeginInspection(autoId, autoApproach, autoReverse);
+                    SampleWalk(walker, true, _walkPlayback.Elapsed, _walkPlayback.Reversed, out position, out rotation);
                 }
 
                 // Keep the sampled route position. Face the exact active
