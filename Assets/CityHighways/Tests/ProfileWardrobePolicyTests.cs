@@ -93,6 +93,53 @@ namespace CityHighways.Tests
             Assert.IsEmpty(profile.owned);
         }
 
+        [TestCase("m")]
+        [TestCase("f")]
+        public void SlotProgressCountsOnlyCompatibleCatalogItemsAndOwnedOrFree(string gender)
+        {
+            var profile = new PlayerProfile();
+            var items = CharacterCatalog.ItemsIn("hat", gender).ToArray();
+            var paid = items.First(i => i.price > 0);
+            int free = items.Count(i => i.price <= 0);
+            Assert.AreEqual((free, items.Length), ProfileWardrobePolicy.SlotProgress(profile, "hat", gender));
+            profile.owned.Add(paid.id);
+            Assert.AreEqual((free + 1, items.Length), ProfileWardrobePolicy.SlotProgress(profile, "hat", gender));
+            Assert.AreEqual((0, 0), ProfileWardrobePolicy.SlotProgress(profile, "unknown", gender));
+            Assert.AreEqual((0, 0), ProfileWardrobePolicy.SlotProgress(profile, "hat", "unknown"));
+            Assert.AreEqual((0, 0), ProfileWardrobePolicy.SlotProgress(null, "hat", gender));
+        }
+
+        [Test]
+        public void PreviewPredictsHiddenTieAndRevealWithoutMutatingSource()
+        {
+            var original = Outfit.DefaultFor("m").With("top", "top_shirt").With("accessory", "acc_tie");
+            string before = original.Serialize();
+            Assert.IsTrue(ProfileWardrobePolicy.TryPreviewSlot(original, "top", "top_sweater", out var covered));
+            Assert.AreEqual("acc_tie", covered.Get("accessory"));
+            CollectionAssert.Contains(ProfileWardrobePolicy.CoverageChangedSlots(original, covered, true), "accessory");
+            CollectionAssert.DoesNotContain(ProfileWardrobePolicy.CoverageChangedSlots(original, covered, true), "top");
+            Assert.IsTrue(ProfileWardrobePolicy.TryPreviewSlot(covered, "top", "top_shirt", out var revealed));
+            CollectionAssert.Contains(ProfileWardrobePolicy.CoverageChangedSlots(covered, revealed, false), "accessory");
+            Assert.AreEqual(before, original.Serialize());
+            Assert.AreEqual(before, revealed.Serialize());
+        }
+
+        [Test]
+        public void PreviewCanRemoveOptionalSlotAndRejectsRequiredOrForeignChoice()
+        {
+            var original = Outfit.DefaultFor("m").With("accessory", "acc_tie");
+            Assert.IsTrue(ProfileWardrobePolicy.TryPreviewSlot(original, "accessory", "", out var cleared));
+            Assert.IsEmpty(cleared.Get("accessory"));
+            Assert.IsEmpty(ProfileWardrobePolicy.CoverageChangedSlots(original, cleared, false));
+            Assert.IsFalse(ProfileWardrobePolicy.TryPreviewSlot(original, "body", "", out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryPreviewSlot(original, "hat", "acc_tie", out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryPreviewSlot(original, "hat", "unknown", out _));
+            var femaleBody = CharacterCatalog.ItemsIn("body", "f").First();
+            Assert.IsFalse(ProfileWardrobePolicy.TryPreviewSlot(original, "body", femaleBody.id, out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryPreviewSlot(null, "hat", "", out _));
+            Assert.IsEmpty(ProfileWardrobePolicy.CoverageChangedSlots(original, Outfit.DefaultFor("f"), true));
+        }
+
         static Outfit PaidOutfit(Outfit original, out CharacterItem[] items)
         {
             items = new[] { "hat", "accessory" }.Select(slot =>

@@ -74,6 +74,49 @@ namespace CityHighways.Presentation
             return ordered.ThenBy(i => i.id ?? "", StringComparer.Ordinal).ToArray();
         }
 
+        // Count compatible catalog items, not the optional unequipped tile.
+        public static (int owned, int total) SlotProgress(PlayerProfile profile, string slot, string gender)
+        {
+            if (profile?.owned == null || !CharacterCatalog.IsKnownSlot(slot) ||
+                (gender != CharacterCatalog.Male && gender != CharacterCatalog.Female)) return (0, 0);
+            var items = CharacterCatalog.ItemsIn(slot, gender).ToArray();
+            return (items.Count(profile.HasClothing), items.Length);
+        }
+
+        // Preview a single compatible catalog choice without modifying ownership
+        // or silently resetting the rest of the outfit.
+        public static bool TryPreviewSlot(Outfit current, string slot, string id, out Outfit candidate)
+        {
+            candidate = null;
+            if (current == null || !CharacterCatalog.IsKnownSlot(slot)) return false;
+            id = id ?? "";
+            if (id.Length == 0)
+            {
+                if (CharacterCatalog.IsRequired(slot)) return false;
+            }
+            else
+            {
+                var item = CharacterCatalog.Item(id);
+                if (item == null || item.slot != slot || !item.Fits(current.Gender)) return false;
+            }
+            var next = current.With(slot, id);
+            if (next.Gender != current.Gender || next.Get(slot) != id ||
+                CharacterCatalog.Slots.Any(s => s != slot && next.Get(s) != current.Get(s))) return false;
+            candidate = next;
+            return true;
+        }
+
+        // Coverage changes only for the same still-selected item, not for items
+        // replaced by the user. Uses the existing catalog visibility policy.
+        public static string[] CoverageChangedSlots(Outfit before, Outfit after, bool nowHidden)
+        {
+            if (before == null || after == null || before.Gender != after.Gender) return Array.Empty<string>();
+            return CharacterCatalog.Slots.Where(slot => !string.IsNullOrEmpty(before.Get(slot)) &&
+                before.Get(slot) == after.Get(slot) &&
+                (before.HiddenBy(slot) != null) != (after.HiddenBy(slot) != null) &&
+                (after.HiddenBy(slot) != null) == nowHidden).ToArray();
+        }
+
         public static string[] ChangedSlots(Outfit worn, Outfit desired) =>
             worn == null || desired == null ? Array.Empty<string>() :
             CharacterCatalog.Slots.Where(s => worn.Get(s) != desired.Get(s)).ToArray();
