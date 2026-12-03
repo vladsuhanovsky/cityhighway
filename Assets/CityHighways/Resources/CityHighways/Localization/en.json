@@ -6801,6 +6801,22 @@
       "value": "Character close-up"
     },
     {
+      "key": "character.photo.frame.full",
+      "value": "Full body"
+    },
+    {
+      "key": "character.photo.frame.upper",
+      "value": "Upper body"
+    },
+    {
+      "key": "character.photo.frame.head",
+      "value": "Face"
+    },
+    {
+      "key": "character.photo.reset",
+      "value": "Reset view"
+    },
+    {
       "key": "character.observation.close_closeup",
       "value": "Close close-up"
     },
