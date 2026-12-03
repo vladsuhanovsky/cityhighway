@@ -5189,6 +5189,10 @@
       "value": "Изменено слотов: {0}"
     },
     {
+      "key": "profile.wardrobe.layout.catalog",
+      "value": "Гардероб"
+    },
+    {
       "key": "profile.wardrobe.slot.progress",
       "value": "{0} · {1}/{2}"
     },
