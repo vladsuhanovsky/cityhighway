@@ -20,6 +20,7 @@ namespace CityHighways.Presentation
         CharacterCloseupFraming portraitFraming = CharacterCloseupFraming.Full;
         readonly VisualElement walkCommands;
         readonly Button pauseWalk, reverseWalk, inspectConstruction;
+        readonly Label inspectionStatus;
         GameObject target;
         int routeVersion;
         bool dressed, lastDressed, lastPaused, lastCanInspect, lastInspecting, lastApproaching;
@@ -64,6 +65,11 @@ namespace CityHighways.Presentation
             inspectConstruction.style.whiteSpace = WhiteSpace.Normal;
             Add(inspectConstruction);
             Ui.Show(inspectConstruction, false);
+            inspectionStatus = Ui.Text("", 11f, Theme.TextDim);
+            inspectionStatus.name = "character-walk-inspection-status";
+            inspectionStatus.style.whiteSpace = WhiteSpace.Normal;
+            Add(inspectionStatus);
+            Ui.Show(inspectionStatus, false);
             portraitButton = Ui.Button(LocalizationService.Get("character.observation.closeup"), TogglePortrait, ButtonKind.Secondary, 13f);
             portraitButton.name = "character-closeup-toggle";
             Add(portraitButton);
@@ -261,6 +267,9 @@ namespace CityHighways.Presentation
             lastInspecting = inspecting;
             lastApproaching = approaching;
             Ui.Show(inspectConstruction, canInspect || inspecting);
+            Ui.Show(inspectionStatus, inspecting);
+            inspectionStatus.text = inspecting ? LocalizationService.Get(approaching ?
+                "character.walk.inspect.approaching" : "character.walk.inspect.observing") : "";
             inspectConstruction.text = LocalizationService.Get(inspecting ?
                 (approaching ? "character.walk.inspect.cancel_approach" : "character.walk.inspect.stop") :
                 "character.walk.inspect.start");
