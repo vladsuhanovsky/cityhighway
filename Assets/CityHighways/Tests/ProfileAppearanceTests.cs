@@ -11,6 +11,27 @@ namespace CityHighways.Tests
 {
     public sealed class ProfileAppearanceTests
     {
+        [TestCase(0f, 0f)]
+        [TestCase(90f, 90f)]
+        [TestCase(180f, 180f)]
+        [TestCase(270f, 270f)]
+        [TestCase(360f, 0f)]
+        [TestCase(-90f, 270f)]
+        [TestCase(810f, 90f)]
+        public void AbsolutePreviewAngleIsBounded(float input, float expected)
+        {
+            Assert.IsTrue(ProfileAvatarPreviewStage.TryNormalizeViewAngle(input, out float angle));
+            Assert.AreEqual(expected, angle);
+        }
+
+        [Test]
+        public void PreviewAngleRejectsNonFiniteInput()
+        {
+            Assert.IsFalse(ProfileAvatarPreviewStage.TryNormalizeViewAngle(float.NaN, out _));
+            Assert.IsFalse(ProfileAvatarPreviewStage.TryNormalizeViewAngle(float.PositiveInfinity, out _));
+            Assert.IsFalse(ProfileAvatarPreviewStage.TryNormalizeViewAngle(float.NegativeInfinity, out _));
+        }
+
         [TestCase("m")]
         [TestCase("f")]
         public void AllCatalogItemsRoundTripThroughCosmeticSnapshot(string gender)
