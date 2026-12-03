@@ -411,6 +411,7 @@ namespace CityHighways.Presentation
             right.style.flexShrink = 1f;
             string gender = shown.Gender;
             right.Add(GenderSwitch(profile, gender));
+            right.Add(WardrobePresets(profile, shown));
             var availableSlots = CharacterCatalog.AvailableSlots(gender).ToArray();
             if (!availableSlots.Contains(_slot)) _slot = "body";
             foreach (var group in availableSlots.GroupBy(ProfileWardrobePolicy.Group).OrderBy(g => Array.IndexOf(new[] { "appearance", "head", "clothing", "accessories" }, g.Key)))
@@ -446,10 +447,11 @@ namespace CityHighways.Presentation
             grid.style.alignItems = Align.FlexStart;
             grid.style.marginTop = 6f;
             if (!CharacterCatalog.IsRequired(_slot) && (_wardrobeFilter == WardrobeFilter.All || _wardrobeFilter == WardrobeFilter.Owned))
-                grid.Add(ClothingTile(profile, null, worn));
+                grid.Add(ClothingTile(profile, null, worn, shown));
             var matching = CharacterCatalog.ItemsIn(_slot, gender).Where(i => ProfileWardrobePolicy.Matches(i, profile, _wardrobeFilter))
-                .OrderBy(i => i.Level).ThenBy(i => i.price).ToArray();
-            foreach (var item in matching) grid.Add(ClothingTile(profile, item, worn));
+                .OrderBy(i => i.id == shown.Get(_slot) ? 0 : i.id == worn.Get(_slot) ? 1 : 2)
+                .ThenBy(i => i.Level).ThenBy(i => i.price).ThenBy(i => i.id, StringComparer.Ordinal).ToArray();
+            foreach (var item in matching) grid.Add(ClothingTile(profile, item, worn, shown));
             if (grid.childCount == 0) grid.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.empty"), 13f, Theme.TextDim));
             right.Add(grid);
             // Описание вещи: по умолчанию — надетой (или примеряемой) в этом слоте, при наведении — той, что под курсором.
@@ -485,6 +487,74 @@ namespace CityHighways.Presentation
         /// Переключатель «Мужчина / Женщина»: у каждого пола своя фигура и свой гардероб. Наряд другого пола
         /// запоминается и возвращается при обратном переключении; купленные вещи остаются за профилем.
         /// </summary>
+        VisualElement WardrobePresets(PlayerProfile profile, Outfit shown)
+        {
+            var box = Card(8f);
+            box.style.marginBottom = 8f;
+            box.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.preset.title"), 15f, Theme.Text, true));
+            var hint = Ui.Text(LocalizationService.Get("profile.wardrobe.preset.hint"), 11f, Theme.TextDim);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            box.Add(hint);
+            string owner = CampaignStorage.Owner(profile);
+            string gender = shown.Gender;
+            for (int i = 0; i < ProfileWardrobePolicy.PresetCount; i++)
+            {
+                int index = i;
+                bool available = ProfileWardrobePolicy.TryReadPreset(owner, gender, index, out var saved);
+                var row = Ui.Row();
+                row.style.flexWrap = Wrap.Wrap;
+                row.style.alignItems = Align.Center;
+                row.style.marginTop = 4f;
+                var label = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.preset.slot"), index + 1,
+                    available ? LocalizationService.Get("profile.wardrobe.preset.saved") :
+                        LocalizationService.Get("profile.wardrobe.preset.empty")), 12f, Theme.TextDim);
+                label.style.flexGrow = 1f;
+                label.style.whiteSpace = WhiteSpace.Normal;
+                row.Add(label);
+                if (available)
+                {
+                    var top = CharacterCatalog.Item(saved.Get("top"))?.DisplayName;
+                    var bottom = CharacterCatalog.Item(saved.Get("bottom"))?.DisplayName;
+                    label.tooltip = string.Join(" / ", new[] { top, bottom }.Where(s => !string.IsNullOrEmpty(s)));
+                }
+                var preview = Btn(LocalizationService.Get("profile.wardrobe.preset.preview"), () =>
+                {
+                    if (!ProfileWardrobePolicy.TryReadPreset(CampaignStorage.Owner(profile), profile.Outfit.Gender, index, out var look))
+                    {
+                        _status = LocalizationService.Get("profile.wardrobe.preset.failed"); Rebuild(); return;
+                    }
+                    _tryOn = ProfileWardrobePolicy.ChangedSlots(profile.Outfit, look).Length == 0 ? null : look;
+                    _compareWorn = false;
+                    _animateSlot = null;
+                    _status = LocalizationService.Get("profile.wardrobe.preset.loaded");
+                    Rebuild();
+                }, ButtonKind.Secondary, 12f);
+                Ui.SetEnabled(preview, available);
+                preview.style.marginRight = 4f;
+                row.Add(preview);
+                var save = Btn(LocalizationService.Get(available ? "profile.wardrobe.preset.replace" : "profile.wardrobe.preset.save"), () =>
+                {
+                    var current = _tryOn ?? profile.Outfit;
+                    string identity = CampaignStorage.Owner(profile, true);
+                    bool ok = ProfileWardrobePolicy.TryStorePreset(identity, current.Gender, index, current);
+                    _status = LocalizationService.Get(ok ? "profile.wardrobe.preset.stored" : "profile.wardrobe.preset.failed");
+                    Rebuild();
+                }, ButtonKind.Secondary, 12f);
+                save.style.marginRight = 4f;
+                row.Add(save);
+                var clear = Btn(LocalizationService.Get("profile.wardrobe.preset.clear"), () =>
+                {
+                    bool ok = ProfileWardrobePolicy.TryClearPreset(CampaignStorage.Owner(profile), gender, index);
+                    _status = LocalizationService.Get(ok ? "profile.wardrobe.preset.cleared" : "profile.wardrobe.preset.failed");
+                    Rebuild();
+                }, ButtonKind.Ghost, 12f);
+                Ui.SetEnabled(clear, available);
+                row.Add(clear);
+                box.Add(row);
+            }
+            return box;
+        }
+
         VisualElement GenderSwitch(PlayerProfile profile, string gender)
         {
             var row = Ui.Row();
@@ -518,7 +588,7 @@ namespace CityHighways.Presentation
         /// Клик — примерить, перетащить на персонажа — надеть (или примерить, если ещё не куплено).
         /// item == null — «ничего» для необязательного слота.
         /// </summary>
-        VisualElement ClothingTile(PlayerProfile profile, CharacterItem item, Outfit worn)
+        VisualElement ClothingTile(PlayerProfile profile, CharacterItem item, Outfit worn, Outfit shown)
         {
             string id = item?.id ?? "";
             string slot = _slot;
@@ -541,8 +611,8 @@ namespace CityHighways.Presentation
             tile.style.borderTopColor = rarity;
             Ui.Transitions(tile, "translate", "background-color");
 
-            tile.Add(new WardrobeItemPreview(item, worn.Tone));
-            var name = Ui.Text(item?.DisplayName ?? LocalizationService.Get("menu.profile.021") + (slot == "hat" ? LocalizationService.Get("menu.profile.022") : LocalizationService.Get("menu.profile.023")), 12f, Theme.Text, true);
+            tile.Add(new WardrobeItemPreview(item, shown.Tone));
+            var name = Ui.Text(item?.DisplayName ?? LocalizationService.Get("profile.wardrobe.item.none"), 12f, Theme.Text, true);
             name.style.unityTextAlign = TextAnchor.MiddleCenter;
             name.style.marginTop = 4f;
             name.style.height = 34f;
@@ -648,7 +718,7 @@ namespace CityHighways.Presentation
             _itemInfo.Clear();
             var head = Ui.Row();
             head.style.alignItems = Align.Center;
-            string title = item?.DisplayName ?? LocalizationService.Get("menu.profile.021") + (slot == "hat" ? LocalizationService.Get("menu.profile.022") : LocalizationService.Get("menu.profile.023"));
+            string title = item?.DisplayName ?? LocalizationService.Get("profile.wardrobe.item.none");
             var name = Ui.Text(title, 14f, Theme.Text, true);
             name.style.marginRight = 8f;
             head.Add(name);
