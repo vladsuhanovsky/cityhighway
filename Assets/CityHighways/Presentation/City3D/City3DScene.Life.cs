@@ -921,6 +921,44 @@ namespace CityHighways.Presentation
             rotation = heading.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
         }
 
+        // Diagnostic snapshot, built only on demand. Existing station lanes
+        // remain disconnected; approved hub-pad loops get explicit end links.
+        public bool TryBuildPedestrianGraph(Game game, out CityPedestrianGraph graph)
+        {
+            graph = null;
+            if (game == null || _peopleRoot == null || !ShowPeople) return false;
+            var next = new CityPedestrianGraph();
+            var laneNodes = new Dictionary<Walker, (int a, int b)>();
+            foreach (var walker in _walkers)
+            {
+                if (walker.Go == null || !game.IsLocationOpen(walker.Location)) continue;
+                var a = walker.A; var b = walker.B;
+                if (!walker.OnPad)
+                {
+                    a.y = Relief.At(a.x, a.z);
+                    b.y = Relief.At(b.x, b.z);
+                }
+                if (!next.TryAddLane(walker.Location, a, b, out var start, out var end)) return false;
+                laneNodes.Add(walker, (start, end));
+            }
+            foreach (var pair in laneNodes)
+            {
+                var lane = pair.Key;
+                if (!lane.OnPad) continue;
+                foreach (var other in laneNodes)
+                {
+                    if (other.Value.a <= pair.Value.a || !other.Key.OnPad ||
+                        other.Key.Location != lane.Location) continue;
+                    if (ProfilePadRoute.TryCreate(lane.A, lane.B, other.Key.A, other.Key.B) == null) continue;
+                    if (!next.TryConnect(pair.Value.a, other.Value.a) ||
+                        !next.TryConnect(pair.Value.b, other.Value.b)) return false;
+                }
+            }
+            if (next.NodeCount == 0) return false;
+            graph = next;
+            return true;
+        }
+
         void BuildWalkers()
         {
             EnsurePersonMeshes();
