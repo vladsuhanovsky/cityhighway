@@ -5189,6 +5189,34 @@
       "value": "Изменено слотов: {0}"
     },
     {
+      "key": "profile.wardrobe.slot.progress",
+      "value": "{0} · {1}/{2}"
+    },
+    {
+      "key": "profile.wardrobe.filters.reset",
+      "value": "Сбросить поиск и фильтры"
+    },
+    {
+      "key": "profile.wardrobe.item.preview",
+      "value": "Примерить"
+    },
+    {
+      "key": "profile.wardrobe.item.price",
+      "value": "Влияние: {0}"
+    },
+    {
+      "key": "profile.wardrobe.item.hiddenby",
+      "value": "Предмет будет скрыт под: {0}"
+    },
+    {
+      "key": "profile.wardrobe.item.willhide",
+      "value": "Будут скрыты: {0}"
+    },
+    {
+      "key": "profile.wardrobe.item.willreveal",
+      "value": "Станут видны: {0}"
+    },
+    {
       "key": "profile.wardrobe.search",
       "value": "Поиск"
     },
