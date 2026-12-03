@@ -1,11 +1,31 @@
 using System;
 using CityHighways.Core;
+using UnityEngine;
 
 namespace CityHighways.Presentation
 {
     /// <summary>Local match cosmetic mapping. Unknown or ambiguous seat/profile identity fails closed.</summary>
     public static class ConstructionFleetPolicy
     {
+        // Cosmetic inspection keeps the pedestrian on the existing lane.
+        // Match verified seat identity, reject too close/far or elevated machines.
+        public static bool TryInspectionHeading(int walkerSeat, int constructionSeat,
+            Vector3 feet, Vector3 machine, out Quaternion heading, out float distanceSquared)
+        {
+            heading = Quaternion.identity;
+            distanceSquared = float.PositiveInfinity;
+            if (walkerSeat < 0 || walkerSeat != constructionSeat ||
+                !CharacterObservation.IsFinite(feet) || !CharacterObservation.IsFinite(machine)) return false;
+            var delta = machine - feet;
+            if (Mathf.Abs(delta.y) > .025f) return false;
+            delta.y = 0f;
+            float squared = delta.sqrMagnitude;
+            if (squared < .04f * .04f || squared > .15f * .15f) return false;
+            distanceSquared = squared;
+            heading = Quaternion.LookRotation(delta, Vector3.up);
+            return true;
+        }
+
         public static string VehicleFor(Resource? resource)
         {
             switch (resource)
