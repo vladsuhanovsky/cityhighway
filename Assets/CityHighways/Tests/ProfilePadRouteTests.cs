@@ -150,7 +150,7 @@ namespace CityHighways.Tests
         {
             var graph = new CityPedestrianGraph();
             Assert.IsTrue(graph.TryAddLane("start", Vector3.zero, Vector3.right, out int a, out int b));
-            Assert.IsTrue(graph.TryAddLane("middle", Vector3.right * 2f, Vector3.right * 3f, out int c, out int d));
+            Assert.IsTrue(graph.TryAddLane("middle", Vector3.right * 2f + Vector3.forward, Vector3.right * 3f + Vector3.forward, out int c, out int d));
             Assert.IsTrue(graph.TryAddLane("end", Vector3.right * 4f, Vector3.right * 5f, out int e, out int f));
             Assert.IsTrue(graph.TryConnect(b, c));
             Assert.IsTrue(graph.TryConnect(d, e));
