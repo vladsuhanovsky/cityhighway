@@ -88,6 +88,63 @@ namespace CityHighways.Tests
             Assert.IsEmpty(ProfileWardrobePolicy.ChangedSlots(profile.Outfit, desired));
         }
 
+        [TestCase("m")]
+        [TestCase("f")]
+        public void RestoreOnlyOnePendingSlotWithoutMutatingProfileOrOtherChanges(string gender)
+        {
+            var original = Outfit.DefaultFor(gender);
+            var desired = PaidOutfit(original, out var items);
+            var profile = new PlayerProfile { outfit = original.Serialize(), wallet = items.Sum(i => i.price) };
+            string before = desired.Serialize();
+            Assert.IsTrue(ProfileWardrobePolicy.TryRestoreSlot(profile.Outfit, desired, items[0].slot, out var restored));
+            Assert.AreEqual(original.Get(items[0].slot), restored.Get(items[0].slot));
+            Assert.AreEqual(items[1].id, restored.Get(items[1].slot));
+            CollectionAssert.AreEqual(new[] { items[1].slot }, ProfileWardrobePolicy.ChangedSlots(original, restored));
+            Assert.AreEqual(before, desired.Serialize());
+            Assert.AreEqual(original.Serialize(), profile.outfit);
+            Assert.AreEqual(items.Sum(i => i.price), profile.wallet);
+            Assert.IsEmpty(profile.owned);
+            Assert.IsEmpty(profile.history);
+            Assert.IsTrue(ProfileWardrobePolicy.TryPlan(profile, restored, out var missing, out long total, out var error), error);
+            CollectionAssert.AreEqual(new[] { items[1] }, missing);
+            Assert.AreEqual(items[1].price, total);
+            Assert.IsTrue(ProfileWardrobePolicy.TryRestoreSlot(profile.Outfit, restored, items[1].slot, out var final));
+            Assert.AreEqual(original.Serialize(), final.Serialize());
+        }
+
+        [Test]
+        public void RestoreOptionalSlotCanReturnToUnequipped()
+        {
+            var original = Outfit.DefaultFor("m").With("accessory", "");
+            var item = CharacterCatalog.ItemsIn("accessory", "m").First();
+            var desired = original.With("accessory", item.id);
+            Assert.IsTrue(ProfileWardrobePolicy.TryRestoreSlot(original, desired, "accessory", out var restored));
+            Assert.AreEqual("", restored.Get("accessory"));
+            Assert.AreEqual(original.Serialize(), restored.Serialize());
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("unknown")]
+        [TestCase("body")]
+        public void RestoreRejectsUnknownOrUnchangedSlot(string slot)
+        {
+            var original = Outfit.DefaultFor("m");
+            var desired = PaidOutfit(original, out _);
+            Assert.IsFalse(ProfileWardrobePolicy.TryRestoreSlot(original, desired, slot, out var restored));
+            Assert.IsNull(restored);
+        }
+
+        [Test]
+        public void RestoreRejectsNullAndCrossGenderOutfits()
+        {
+            var male = Outfit.DefaultFor("m");
+            var female = Outfit.DefaultFor("f");
+            Assert.IsFalse(ProfileWardrobePolicy.TryRestoreSlot(male, female, "body", out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryRestoreSlot(null, female, "body", out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryRestoreSlot(male, null, "body", out _));
+        }
+
         [Test]
         public void CrossGenderOutfitRequiresExplicitGenderSwitch()
         {
