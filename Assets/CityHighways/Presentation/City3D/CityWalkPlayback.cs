@@ -31,4 +31,57 @@ namespace CityHighways.Presentation
             Reversed = false;
         }
     }
+
+    // Local, explicit opt-in scheduling. No game clock mutation, RNG,
+    // persistence or coroutine; a scene owns one scheduler.
+    internal sealed class CityInspectionSchedule
+    {
+        public const float ScanInterval = .5f, Cooldown = 3f;
+        public bool Enabled { get; private set; }
+        float lastTime, nextScan;
+        long lastSite;
+
+        static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+        public bool Enable(float time)
+        {
+            if (!Finite(time)) return false;
+            if (Enabled) return true;
+            Enabled = true;
+            lastTime = nextScan = time;
+            lastSite = 0;
+            return true;
+        }
+
+        public void Disable()
+        {
+            Enabled = false;
+            lastSite = 0;
+        }
+
+        public bool ShouldScan(float time)
+        {
+            if (!Enabled || !Finite(time)) return false;
+            // Do not trigger an immediate inspection on clock rollback.
+            if (time < lastTime) { lastTime = time; nextScan = time + Cooldown; return false; }
+            lastTime = time;
+            if (time < nextScan) return false;
+            nextScan = time + ScanInterval;
+            return true;
+        }
+
+        public bool TryAccept(long site, float time)
+        {
+            if (!Enabled || !Finite(time) || site <= 0 || site == lastSite) return false;
+            lastSite = site;
+            return true;
+        }
+
+        public void Finished(float time)
+        {
+            if (!Enabled || !Finite(time)) return;
+            lastTime = time;
+            nextScan = time + Cooldown;
+        }
+    }
 }
