@@ -164,11 +164,13 @@ namespace CityHighways.Presentation
             surface.RegisterCallback<PointerCaptureOutEvent>(_ => pointer = -1);
             surface.RegisterCallback<WheelEvent>(e =>
             {
+                if (!IsShowing3D) return;
                 SetZoom(zoom - e.delta.y * .04f);
                 e.StopPropagation();
             });
             surface.RegisterCallback<KeyDownEvent>(e =>
             {
+                if (!IsShowing3D) return;
                 switch (e.keyCode)
                 {
                     case KeyCode.LeftArrow: Rotate(-15f); break;
@@ -851,6 +853,26 @@ namespace CityHighways.Presentation
             if (IsShowing3D) SetZoom(zoom + delta);
         }
 
+        // Absolute model rotation, not a claim about an imported model's forward axis.
+        public void SetViewAngle(float degrees)
+        {
+            if (IsShowing3D && TryNormalizeViewAngle(degrees, out var angle))
+            {
+                yaw = angle;
+                UpdateCamera();
+            }
+        }
+
+        public static bool TryNormalizeViewAngle(float degrees, out float angle)
+        {
+            angle = 0f;
+            if (float.IsNaN(degrees) || float.IsInfinity(degrees)) return false;
+            angle = degrees % 360f;
+            if (angle < 0f) angle += 360f;
+            if (angle >= 360f) angle = 0f;
+            return true;
+        }
+
         public void ResetView()
         {
             yaw = 25f; zoom = 1f; UpdateCamera();
@@ -858,12 +880,15 @@ namespace CityHighways.Presentation
 
         void Rotate(float delta)
         {
-            yaw = Mathf.Repeat(yaw + delta, 360f);
+            if (!TryNormalizeViewAngle(delta, out var angle) ||
+                !TryNormalizeViewAngle(yaw + angle, out var next)) return;
+            yaw = next;
             UpdateCamera();
         }
 
         void SetZoom(float value)
         {
+            if (float.IsNaN(value) || float.IsInfinity(value)) return;
             zoom = Mathf.Clamp(value, .75f, 1.5f);
             UpdateCamera();
         }
