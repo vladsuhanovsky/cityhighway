@@ -11,6 +11,101 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
+        public IEnumerator LocalCityWalkCanPauseReverseAndReleaseWithoutChangingTheMatch()
+        {
+            var map = CityHighwaysApp.LoadMap("CityHighways/Maps/paris");
+            var game = new Game(map, new[] { "A", "B" }, new GameConfig(), 42);
+            string before = JsonUtility.ToJson(game.CreateSave());
+            bool reducedMotion = Ui.ReducedMotion;
+            var city = City3DScene.TryCreate(map, 1);
+            Assert.IsNotNull(city);
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Walk observation HUD");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            owner.SetActive(true);
+            try
+            {
+                Ui.ReducedMotion = false;
+                var view = new MapView { Use3D = true };
+                view.style.width = 800;
+                view.style.height = 600;
+                document.rootVisualElement.Add(view);
+                view.SetGame(game);
+                var control = new CharacterObservationControl(view);
+                document.rootVisualElement.Add(control);
+                yield return null;
+                view.RefreshLayout();
+                void Submit(string name)
+                {
+                    var button = control.Q<Button>(name);
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = button;
+                    button.SendEvent(submit);
+                }
+
+                city.SyncPeople(game, 1f);
+                Assert.IsNull(city.WalkObservationTarget);
+                city.SetProfilePedestrian(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")));
+                city.SyncPeople(game, 1f);
+                var target = city.WalkObservationTarget;
+                Assert.IsNotNull(target);
+                Assert.AreEqual(city.HasProfileWalker, city.TryGetProfilePedestrianPosition(out _));
+                control.Sync(city);
+                Assert.AreEqual(DisplayStyle.Flex, control.style.display.value);
+                Assert.AreEqual(city.HasProfileWalker ? DisplayStyle.Flex : DisplayStyle.None,
+                    control.Q<Button>("character-closeup-toggle").style.display.value);
+                Submit("character-observation-toggle");
+                Assert.IsTrue(view.IsObservingCharacter);
+                var first = target.transform.position;
+                city.SyncPeople(game, 1.5f);
+                var second = target.transform.position;
+                Assert.That(Vector3.Distance(first, second), Is.GreaterThan(.00001f));
+                Submit("character-walk-pause");
+                city.SyncPeople(game, 5f);
+                Assert.AreEqual(second, target.transform.position);
+                Submit("character-walk-reverse");
+                Submit("character-walk-pause");
+                city.SyncPeople(game, 5.5f);
+                Assert.That(Vector3.Distance(first, target.transform.position), Is.LessThan(.00001f));
+                yield return null;
+                Submit("character-observation-toggle");
+                Assert.IsFalse(view.IsObservingCharacter);
+                city.SyncPeople(game, 6f);
+                Assert.That(Vector3.Distance(second, target.transform.position), Is.LessThan(.00001f));
+                Submit("character-observation-toggle");
+                Submit("character-walk-pause");
+                Assert.IsTrue(city.WalkPaused);
+                city.ShowPeople = false;
+                city.SyncPeople(game, 7f);
+                control.Sync(city);
+                Assert.IsFalse(view.IsObservingCharacter);
+                Assert.AreEqual(DisplayStyle.None, control.style.display.value);
+                Assert.IsNull(city.WalkObservationTarget);
+                Assert.IsFalse(city.WalkPaused);
+                city.ShowPeople = true;
+                city.SyncPeople(game, 8f);
+                Assert.IsNotNull(city.WalkObservationTarget);
+                Ui.ReducedMotion = true;
+                city.SyncPeople(game, 9f);
+                Assert.IsNull(city.WalkObservationTarget);
+                Assert.IsTrue(game.SameGameState(Game.Load(map, JsonUtility.FromJson<GameSaveData>(before))));
+            }
+            finally
+            {
+                city.Dispose();
+                Ui.ReducedMotion = reducedMotion;
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator ClassicTurnSequenceSurvivesFramesAndSerialization()
         {
             var map = CityHighwaysApp.LoadMap("CityHighways/Maps/paris");
