@@ -9,8 +9,13 @@ namespace CityHighways.Presentation
     {
         // Cosmetic inspection keeps the pedestrian on the existing lane.
         // Match verified seat identity, reject too close/far or elevated machines.
+        public const float InspectionRange = .15f;
+        public const float ApproachRange = .18f;
+        public const float ApproachSeconds = 3f;
+
         public static bool TryInspectionHeading(int walkerSeat, int constructionSeat,
-            Vector3 feet, Vector3 machine, out Quaternion heading, out float distanceSquared)
+            Vector3 feet, Vector3 machine, out Quaternion heading, out float distanceSquared,
+            bool allowApproach = false)
         {
             heading = Quaternion.identity;
             distanceSquared = float.PositiveInfinity;
@@ -20,9 +25,30 @@ namespace CityHighways.Presentation
             if (Mathf.Abs(delta.y) > .025f) return false;
             delta.y = 0f;
             float squared = delta.sqrMagnitude;
-            if (squared < .04f * .04f || squared > .15f * .15f) return false;
+            float maximum = allowApproach ? ApproachRange : InspectionRange;
+            if (squared < .04f * .04f || squared > maximum * maximum) return false;
             distanceSquared = squared;
             heading = Quaternion.LookRotation(delta, Vector3.up);
+            return true;
+        }
+
+        // Look ahead only along existing route samples; never generate a path
+        // or move directly toward the machine. Preserve direction on ties.
+        public static bool TryApproachDirection(Vector3 feet, Vector3 forward, Vector3 backward,
+            Vector3 machine, bool currentReversed, out bool reversed)
+        {
+            reversed = currentReversed;
+            if (!CharacterObservation.IsFinite(feet) || !CharacterObservation.IsFinite(forward) ||
+                !CharacterObservation.IsFinite(backward) || !CharacterObservation.IsFinite(machine)) return false;
+            float Distance(Vector3 point)
+            {
+                var delta = machine - point;
+                delta.y = 0f;
+                return delta.sqrMagnitude;
+            }
+            float now = Distance(feet), ahead = Distance(forward), behind = Distance(backward);
+            if (Mathf.Min(ahead, behind) >= now - .0000001f) return false;
+            if (Mathf.Abs(ahead - behind) > .0000001f) reversed = behind < ahead;
             return true;
         }
 

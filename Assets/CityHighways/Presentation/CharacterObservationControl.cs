@@ -22,7 +22,7 @@ namespace CityHighways.Presentation
         readonly Button pauseWalk, reverseWalk, inspectConstruction;
         GameObject target;
         int routeVersion;
-        bool dressed, lastDressed, lastPaused, lastCanInspect, lastInspecting;
+        bool dressed, lastDressed, lastPaused, lastCanInspect, lastInspecting, lastApproaching;
         string language;
         bool lastActive;
 
@@ -254,19 +254,22 @@ namespace CityHighways.Presentation
             bool paused = active && currentCity != null && currentCity.WalkPaused;
             bool inspecting = active && dressed && currentCity != null && currentCity.IsInspectingConstruction;
             bool canInspect = active && dressed && currentCity != null && currentCity.CanInspectConstruction;
+            bool approaching = inspecting && currentCity.IsApproachingConstruction;
             if (language == current && lastActive == active && lastDressed == dressed && lastPaused == paused &&
-                lastCanInspect == canInspect && lastInspecting == inspecting) return;
+                lastCanInspect == canInspect && lastInspecting == inspecting && lastApproaching == approaching) return;
             lastCanInspect = canInspect;
             lastInspecting = inspecting;
+            lastApproaching = approaching;
             Ui.Show(inspectConstruction, canInspect || inspecting);
             inspectConstruction.text = LocalizationService.Get(inspecting ?
-                "character.walk.inspect.stop" : "character.walk.inspect.start");
+                (approaching ? "character.walk.inspect.cancel_approach" : "character.walk.inspect.stop") :
+                "character.walk.inspect.start");
             inspectConstruction.tooltip = LocalizationService.Get("character.walk.inspect.hint");
             lastDressed = dressed;
             lastPaused = paused;
             Ui.Show(walkCommands, active);
             Ui.Show(portraitButton, dressed);
-            pauseWalk.text = LocalizationService.Get(paused ? "character.walk.resume" : "character.walk.pause");
+            pauseWalk.text = LocalizationService.Get(paused || approaching ? "character.walk.resume" : "character.walk.pause");
             reverseWalk.text = LocalizationService.Get("character.walk.reverse");
             language = current;
             lastActive = active;

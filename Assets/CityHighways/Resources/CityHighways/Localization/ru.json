@@ -6810,7 +6810,11 @@
     },
     {
       "key": "character.walk.inspect.hint",
-      "value": "Остановиться на текущем маршруте и смотреть на ближайшую технику своего игрока."
+      "value": "Приблизиться по текущему маршруту и осмотреть ближайшую технику своего игрока."
+    },
+    {
+      "key": "character.walk.inspect.cancel_approach",
+      "value": "Отменить подход"
     },
     {
       "key": "character.photo.frame.full",

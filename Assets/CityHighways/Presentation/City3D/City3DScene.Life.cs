@@ -564,6 +564,8 @@ namespace CityHighways.Presentation
         readonly CityWalkPlayback _walkPlayback = new CityWalkPlayback();
         int _profileWalkerSeat = -1;
         long _inspectionId;
+        bool _inspectionApproaching, _inspectionPriorReverse;
+        float _inspectionApproachStart, _lastPeopleTime;
         Renderer _replacedWalkerRenderer;
         bool _profileWalkerAttempted;
 
@@ -599,23 +601,45 @@ namespace CityHighways.Presentation
         public bool HasProfileWalker => _profileWalker?.Root != null;
 
         public bool IsInspectingConstruction => _inspectionId != 0;
+        public bool IsApproachingConstruction => IsInspectingConstruction && _inspectionApproaching;
 
-        bool TryInspection(long requiredId, Vector3 feet, out long id, out Quaternion heading)
+        bool TryInspection(long requiredId, Vector3 feet, out long id, out Quaternion heading,
+            bool allowApproach, out Vector3 machine)
         {
-            id = 0; heading = Quaternion.identity;
+            id = 0; heading = Quaternion.identity; machine = default;
             return ShowTraffic && ShowPeople && !Ui.ReducedMotion && _construction != null &&
-                _construction.TryInspectionTarget(_profileWalkerSeat, feet, requiredId, out id, out heading);
+                _construction.TryInspectionTarget(_profileWalkerSeat, feet, requiredId, allowApproach,
+                    out id, out heading, out machine);
         }
 
-        public bool CanInspectConstruction => !WalkPaused && WalkObservationTarget != null &&
-            TryGetProfilePedestrianPosition(out var feet) && TryInspection(0, feet, out _, out _);
+        bool TryPlanInspection(Vector3 feet, out long id, out bool approaching, out bool reversed)
+        {
+            approaching = false; reversed = _walkPlayback.Reversed;
+            if (TryInspection(0, feet, out id, out _, false, out _)) return true;
+            if (_profileRoute == null || !TryInspection(0, feet, out id, out _, true, out var machine)) return false;
+            // Sample half a second along both directions of the current lane.
+            float elapsed = _walkPlayback.Elapsed;
+            SampleWalk(_profileRoute, true, elapsed + .5f, false, out var forward, out _);
+            SampleWalk(_profileRoute, true, elapsed - .5f, true, out var backward, out _);
+            approaching = ConstructionFleetPolicy.TryApproachDirection(feet, forward, backward,
+                machine, reversed, out reversed);
+            return approaching;
+        }
+
+        public bool CanInspectConstruction => !IsInspectingConstruction && !WalkPaused && WalkObservationTarget != null &&
+            TryGetProfilePedestrianPosition(out var feet) && TryPlanInspection(feet, out _, out _, out _);
 
         public bool TryBeginConstructionInspection()
         {
-            if (WalkPaused || WalkObservationTarget == null || !TryGetProfilePedestrianPosition(out var feet) ||
-                !TryInspection(0, feet, out var id, out _)) return false;
+            if (IsInspectingConstruction || WalkPaused || WalkObservationTarget == null ||
+                !TryGetProfilePedestrianPosition(out var feet) ||
+                !TryPlanInspection(feet, out var id, out var approaching, out var reversed)) return false;
             _inspectionId = id;
-            _walkPlayback.Paused = true;
+            _inspectionApproaching = approaching;
+            _inspectionPriorReverse = _walkPlayback.Reversed;
+            _inspectionApproachStart = _lastPeopleTime;
+            _walkPlayback.Reversed = reversed;
+            _walkPlayback.Paused = !approaching;
             return true;
         }
 
@@ -623,6 +647,8 @@ namespace CityHighways.Presentation
         {
             if (_inspectionId == 0) return;
             _inspectionId = 0;
+            _inspectionApproaching = false;
+            _walkPlayback.Reversed = _inspectionPriorReverse;
             _walkPlayback.Paused = false;
         }
 
@@ -672,6 +698,7 @@ namespace CityHighways.Presentation
         public void SyncPeople(Game game, float time)
         {
             if (_root == null || game == null || float.IsNaN(time) || float.IsInfinity(time)) return;
+            _lastPeopleTime = time;
             if (_peopleRoot == null)
             {
                 _peopleRoot = new GameObject("People");
@@ -742,22 +769,8 @@ namespace CityHighways.Presentation
                 if (!open) continue;
                 bool selected = walker == _profileRoute;
                 if (selected) _walkPlayback.Advance(time);
-                bool reversed = selected && _walkPlayback.Reversed;
-                float routeTime = selected ? _walkPlayback.StartTime + _walkPlayback.Elapsed : time;
-                Vector3 position;
-                Quaternion rotation;
-                if (!selected || _profilePadRoute == null ||
-                    !_profilePadRoute.TrySample(_walkPlayback.Elapsed * ProfilePadRoute.Speed, out position, out rotation, reversed))
-                {
-                    float run = routeTime * walker.Speed + walker.Phase;
-                    position = Vector3.Lerp(walker.A, walker.B, Mathf.PingPong(run, 1f));
-                    if (!walker.OnPad) position.y = Relief.At(position.x, position.z);
-                    float cycle = Mathf.Repeat(run, 2f);
-                    bool towardB = reversed ? cycle == 0f || cycle > 1f : cycle < 1f;
-                    var heading = towardB ? walker.B - walker.A : walker.A - walker.B;
-                    heading.y = 0f;
-                    rotation = heading.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
-                }
+                SampleWalk(walker, selected, selected ? _walkPlayback.Elapsed : time,
+                    selected && _walkPlayback.Reversed, out var position, out var rotation);
                 if (!selected || _profileWalker == null)
                 {
                     walker.Go.transform.SetPositionAndRotation(position, rotation);
@@ -768,8 +781,19 @@ namespace CityHighways.Presentation
                 // construction only while it remains eligible; never teleport.
                 if (IsInspectingConstruction)
                 {
-                    if (TryInspection(_inspectionId, position, out _, out var look)) rotation = look;
-                    else EndConstructionInspection();
+                    if (TryInspection(_inspectionId, position, out _, out var look, false, out _))
+                    {
+                        _inspectionApproaching = false;
+                        _walkPlayback.Paused = true;
+                        rotation = look;
+                    }
+                    else if (!_inspectionApproaching ||
+                        time < _inspectionApproachStart || time - _inspectionApproachStart >= ConstructionFleetPolicy.ApproachSeconds ||
+                        !TryInspection(_inspectionId, position, out _, out _, true, out _))
+                    {
+                        EndConstructionInspection();
+                        SampleWalk(walker, true, _walkPlayback.Elapsed, _walkPlayback.Reversed, out position, out rotation);
+                    }
                 }
                 bool closeup = _characterCloseupCamera != null && _characterCloseupCamera.enabled;
                 var mode = WalkPaused ? ProfileAvatarMotionMode.Idle : ProfileAvatarMotionMode.Walk;
@@ -787,6 +811,22 @@ namespace CityHighways.Presentation
                 else _profileWalker.RecordPerformanceRoute();
 #endif
             }
+        }
+
+        void SampleWalk(Walker walker, bool selected, float elapsedOrTime, bool reversed,
+            out Vector3 position, out Quaternion rotation)
+        {
+            if (selected && _profilePadRoute != null &&
+                _profilePadRoute.TrySample(elapsedOrTime * ProfilePadRoute.Speed, out position, out rotation, reversed)) return;
+            float routeTime = selected ? _walkPlayback.StartTime + elapsedOrTime : elapsedOrTime;
+            float run = routeTime * walker.Speed + walker.Phase;
+            position = Vector3.Lerp(walker.A, walker.B, Mathf.PingPong(run, 1f));
+            if (!walker.OnPad) position.y = Relief.At(position.x, position.z);
+            float cycle = Mathf.Repeat(run, 2f);
+            bool towardB = reversed ? cycle == 0f || cycle > 1f : cycle < 1f;
+            var heading = towardB ? walker.B - walker.A : walker.A - walker.B;
+            heading.y = 0f;
+            rotation = heading.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
         }
 
         void BuildWalkers()

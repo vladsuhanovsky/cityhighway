@@ -6810,7 +6810,11 @@
     },
     {
       "key": "character.walk.inspect.hint",
-      "value": "Stay on the current lane and face a nearby vehicle belonging to your player."
+      "value": "Approach along the current lane and inspect a nearby vehicle belonging to your player."
+    },
+    {
+      "key": "character.walk.inspect.cancel_approach",
+      "value": "Cancel approach"
     },
     {
       "key": "character.photo.frame.full",

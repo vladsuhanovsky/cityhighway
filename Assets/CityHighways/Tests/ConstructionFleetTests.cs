@@ -29,6 +29,39 @@ namespace CityHighways.Tests
             else Assert.IsTrue(float.IsPositiveInfinity(squared));
         }
 
+        [TestCase(.16f, true)]
+        [TestCase(.19f, false)]
+        [TestCase(.01f, false)]
+        public void ApproachExtendsRangeButNotMinimumDistance(float distance, bool expected)
+        {
+            var machine = Vector3.right * distance;
+            Assert.IsFalse(ConstructionFleetPolicy.TryInspectionHeading(0, 0, Vector3.zero, machine, out _, out _));
+            Assert.AreEqual(expected, ConstructionFleetPolicy.TryInspectionHeading(0, 0, Vector3.zero,
+                machine, out _, out _, true));
+            Assert.IsFalse(ConstructionFleetPolicy.TryInspectionHeading(0, 1, Vector3.zero, machine, out _, out _, true));
+        }
+
+        [TestCase(.17f, false)]
+        [TestCase(-.17f, true)]
+        public void ApproachChoosesCloserLaneDirection(float machineX, bool expectedReversed)
+        {
+            Assert.IsTrue(ConstructionFleetPolicy.TryApproachDirection(Vector3.zero, Vector3.right * .003f,
+                Vector3.left * .003f, Vector3.right * machineX, !expectedReversed, out var reversed));
+            Assert.AreEqual(expectedReversed, reversed);
+        }
+
+        [Test]
+        public void ApproachRejectsNonImprovingAndInvalidSamplesAndKeepsDirectionOnTie()
+        {
+            Assert.IsFalse(ConstructionFleetPolicy.TryApproachDirection(Vector3.zero, Vector3.forward * .003f,
+                Vector3.back * .003f, Vector3.right * .17f, false, out _));
+            Assert.IsFalse(ConstructionFleetPolicy.TryApproachDirection(Vector3.zero, new Vector3(float.NaN, 0, 0),
+                Vector3.back, Vector3.right * .17f, false, out _));
+            Assert.IsTrue(ConstructionFleetPolicy.TryApproachDirection(Vector3.zero, Vector3.right * .003f,
+                Vector3.right * .003f, Vector3.right * .17f, true, out var reversed));
+            Assert.IsTrue(reversed);
+        }
+
         [Test]
         public void InspectionRejectsInvalidCoordinates()
         {
