@@ -221,6 +221,7 @@ namespace CityHighways.Presentation
             _statusLabel.text = _status;
             Ui.Show(_statusLabel, !string.IsNullOrEmpty(_status));
             StyleTabs();
+            CancelWardrobeDrag();
             _content.Clear();
             _frames.Clear();
             _pulsing.Clear();
@@ -431,7 +432,9 @@ namespace CityHighways.Presentation
                 foreach (var slot in group)
                 {
                     string s = slot;
-                    var tab = Btn(CharacterCatalog.SlotTitle(slot), () => { _slot = s; Rebuild(); },
+                    var progress = ProfileWardrobePolicy.SlotProgress(profile, slot, gender);
+                    var tab = Btn(string.Format(LocalizationService.Get("profile.wardrobe.slot.progress"),
+                        CharacterCatalog.SlotTitle(slot), progress.owned, progress.total), () => { _slot = s; Rebuild(); },
                         slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
                     tab.style.marginRight = 6f;
                     tab.style.marginBottom = 6f;
@@ -450,6 +453,14 @@ namespace CityHighways.Presentation
                 filters.Add(button);
             }
             right.Add(filters);
+            var resetFilters = Btn(LocalizationService.Get("profile.wardrobe.filters.reset"), () =>
+            {
+                _wardrobeFilter = WardrobeFilter.All;
+                _wardrobeSort = WardrobeSort.Recommended;
+                _wardrobeSearch = "";
+                Rebuild();
+            }, ButtonKind.Secondary, 12f);
+            right.Add(resetFilters);
 
             var searchRow = Ui.Row();
             searchRow.style.alignItems = Align.Center;
@@ -477,6 +488,7 @@ namespace CityHighways.Presentation
             // Refresh just the tiles, not the avatar stage or search field.
             void RefreshItemGrid()
             {
+                CancelWardrobeDrag();
                 grid.Clear();
                 var matching = ProfileWardrobePolicy.SortItems(
                     CharacterCatalog.ItemsIn(_slot, gender).Where(i =>
@@ -708,6 +720,12 @@ namespace CityHighways.Presentation
             button.style.marginTop = 4f;
             button.style.width = Length.Percent(100f);
             tile.Add(button);
+            var tryButton = Btn(LocalizationService.Get("profile.wardrobe.item.preview"),
+                () => Apply(profile, item, slot, false), ButtonKind.Secondary, 12f);
+            tryButton.style.width = Length.Percent(100f);
+            tryButton.style.marginTop = 3f;
+            Ui.SetEnabled(tryButton, shown.Get(slot) != id);
+            tile.Add(tryButton);
 
             tile.RegisterCallback<PointerEnterEvent>(_ =>
             {
@@ -728,12 +746,13 @@ namespace CityHighways.Presentation
                     _justDragged = false;
                     return;
                 }
-                if (e.target is UnityEngine.UIElements.Button) return; // кнопка сама всё сделала
+                if (IsWardrobeButtonTarget(e.target as VisualElement, tile)) return;
                 Apply(profile, item, slot, false);
             });
             tile.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.button != 0 || e.target is UnityEngine.UIElements.Button) return;
+                if (e.button != 0 || IsWardrobeButtonTarget(e.target as VisualElement, tile)) return;
+                CancelWardrobeDrag();
                 _pressTile = tile;
                 _pressPosition = e.position;
                 _pressPointer = e.pointerId;
@@ -749,7 +768,10 @@ namespace CityHighways.Presentation
             {
                 if (_pressTile != tile || e.pointerId != _pressPointer) return;
                 _pressTile = null;
-                if (!_dragging) return;
+                _pressPointer = -1;
+                if (!_dragging) { _dragItem = null; return; }
+                var droppedItem = _dragItem;
+                _dragItem = null;
                 _dragging = false;
                 _justDragged = true;
                 Root.schedule.Execute(() => _justDragged = false).StartingIn(120);
@@ -757,8 +779,11 @@ namespace CityHighways.Presentation
                 _ghost?.RemoveFromHierarchy();
                 _ghost = null;
                 Ui.Border(_avatarStage, 0f, Color.clear);
-                if (_avatarStage.worldBound.Contains(e.position)) Apply(profile, _dragItem, slot, true);
+                if (_avatarStage.worldBound.Contains(e.position)) Apply(profile, droppedItem, slot, true);
             });
+            tile.RegisterCallback<PointerCaptureOutEvent>(_ => { if (_pressTile == tile) CancelWardrobeDrag(); });
+            tile.RegisterCallback<PointerCancelEvent>(_ => { if (_pressTile == tile) CancelWardrobeDrag(); });
+            tile.RegisterCallback<DetachFromPanelEvent>(_ => { if (_pressTile == tile) CancelWardrobeDrag(); });
             return tile;
         }
 
@@ -782,7 +807,8 @@ namespace CityHighways.Presentation
                 tag.style.marginRight = 8f;
                 head.Add(tag);
                 bool has = profile.HasClothing(item);
-                head.Add(Ui.Text(has ? (shown.Get(slot) == item.id ? LocalizationService.Get("menu.profile.026") : LocalizationService.Get("menu.profile.027")) : $"{item.price} влияния", 12f,
+                head.Add(Ui.Text(has ? (shown.Get(slot) == item.id ? LocalizationService.Get("menu.profile.026") : LocalizationService.Get("menu.profile.027")) :
+                    string.Format(LocalizationService.Get("profile.wardrobe.item.price"), item.price), 12f,
                     has ? Theme.TextDim : GameColors.Accent, !has));
             }
             _itemInfo.Add(head);
@@ -803,12 +829,50 @@ namespace CityHighways.Presentation
                 line.style.marginTop = 4f;
                 _itemInfo.Add(line);
             }
-            if (item != null && shown.Get(slot) == item.id && shown.HiddenBy(slot) is CharacterItem cover)
+            if (ProfileWardrobePolicy.TryPreviewSlot(shown, slot, item?.id, out var candidate))
             {
-                var line = Ui.Text($"Сейчас не видно — под «{cover.DisplayName}».", 12f, GameColors.Warning);
-                line.style.marginTop = 4f;
-                _itemInfo.Add(line);
+                void AddCoverageLine(string key, string value, Color color)
+                {
+                    var line = Ui.Text(string.Format(LocalizationService.Get(key), value), 12f, color);
+                    line.style.marginTop = 4f;
+                    line.style.whiteSpace = WhiteSpace.Normal;
+                    _itemInfo.Add(line);
+                }
+                if (item != null && candidate.HiddenBy(slot) is CharacterItem cover)
+                    AddCoverageLine("profile.wardrobe.item.hiddenby", cover.DisplayName, GameColors.Warning);
+                foreach (bool hidden in new[] { true, false })
+                {
+                    var changed = ProfileWardrobePolicy.CoverageChangedSlots(shown, candidate, hidden);
+                    if (changed.Length == 0) continue;
+                    string names = string.Join(", ", changed.Select(s =>
+                        CharacterCatalog.Item(candidate.Get(s))?.DisplayName ?? CharacterCatalog.SlotTitle(s)));
+                    AddCoverageLine(hidden ? "profile.wardrobe.item.willhide" : "profile.wardrobe.item.willreveal",
+                        names, hidden ? GameColors.Warning : Theme.TextDim);
+                }
             }
+        }
+
+        static bool IsWardrobeButtonTarget(VisualElement target, VisualElement tile)
+        {
+            for (var element = target; element != null && element != tile; element = element.parent)
+                if (element is Button) return true;
+            return false;
+        }
+
+        void CancelWardrobeDrag()
+        {
+            var pressed = _pressTile;
+            int pointer = _pressPointer;
+            bool hadGhost = _dragging || _ghost != null;
+            _pressTile = null;
+            _pressPointer = -1;
+            _dragItem = null;
+            _dragging = false;
+            if (pressed != null && pointer >= 0 && pressed.HasPointerCapture(pointer))
+                pressed.ReleasePointer(pointer);
+            _ghost?.RemoveFromHierarchy();
+            _ghost = null;
+            if (hadGhost && _avatarStage != null) Ui.Border(_avatarStage, 0f, Color.clear);
         }
 
         const float GhostSize = 96f;
@@ -874,8 +938,8 @@ namespace CityHighways.Presentation
             else
             {
                 if (worn.Get(slot) == id && _tryOn == null) return;
-                _tryOn = (_tryOn ?? worn).With(slot, id);
-                if (_tryOn.Serialize() == worn.Serialize()) _tryOn = null;
+                if (!ProfileWardrobePolicy.TryPreviewSlot(_tryOn ?? worn, slot, id, out var preview)) return;
+                _tryOn = preview.Serialize() == worn.Serialize() ? null : preview;
                 _status = item == null ? "" : has ? $"Примерка: {item.DisplayName}" : $"Примерка: {item.DisplayName} — купить за {item.price}";
             }
             _compareWorn = false;
