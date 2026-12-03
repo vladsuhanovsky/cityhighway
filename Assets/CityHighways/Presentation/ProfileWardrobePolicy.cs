@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 
 namespace CityHighways.Presentation
 {
@@ -50,6 +51,74 @@ namespace CityHighways.Presentation
                 CharacterCatalog.Slots.Any(s => s != slot && candidate.Get(s) != desired.Get(s))) return false;
             restored = candidate;
             return true;
+        }
+
+        public const int PresetCount = 3;
+
+        // Local preference keys use the existing stable owner identity, not
+        // display names. An explicit save may initialize that identity.
+        public static bool TryPresetKey(string owner, string gender, int index, out string key)
+        {
+            key = null;
+            if (!CampaignStorage.ValidOwner(owner) ||
+                (gender != CharacterCatalog.Male && gender != CharacterCatalog.Female) ||
+                index < 0 || index >= PresetCount) return false;
+            key = "CityHighways.WardrobePreset.v1." + owner + "." + gender + "." + index;
+            return true;
+        }
+
+        // Outfit.Parse repairs missing and unknown items; a saved preset must
+        // instead be rejected if its exact catalog snapshot is no longer valid.
+        public static bool TryDecodePreset(string serialized, string gender, out Outfit outfit)
+        {
+            outfit = null;
+            if (string.IsNullOrEmpty(serialized) || serialized.Length > 8192 ||
+                (gender != CharacterCatalog.Male && gender != CharacterCatalog.Female)) return false;
+            var parsed = Outfit.Parse(serialized);
+            if (parsed.Gender != gender || parsed.Serialize() != serialized) return false;
+            foreach (string slot in CharacterCatalog.Slots)
+            {
+                string id = parsed.Get(slot);
+                if (string.IsNullOrEmpty(id) && !CharacterCatalog.IsRequired(slot)) continue;
+                var item = CharacterCatalog.Item(id);
+                if (item == null || item.slot != slot || !item.Fits(gender) || item.price < 0) return false;
+            }
+            outfit = parsed;
+            return true;
+        }
+
+        public static bool TryReadPreset(string owner, string gender, int index, out Outfit outfit)
+        {
+            outfit = null;
+            return TryPresetKey(owner, gender, index, out var key) &&
+                TryDecodePreset(PlayerPrefs.GetString(key, ""), gender, out outfit);
+        }
+
+        // Stores cosmetic intent only. Ownership, wallet and equipped outfit
+        // are never touched here. Loading also never applies the saved outfit.
+        public static bool TryStorePreset(string owner, string gender, int index, Outfit outfit)
+        {
+            if (outfit == null || !TryPresetKey(owner, gender, index, out var key) ||
+                !TryDecodePreset(outfit.Serialize(), gender, out _)) return false;
+            try
+            {
+                PlayerPrefs.SetString(key, outfit.Serialize());
+                PlayerPrefs.Save();
+                return true;
+            }
+            catch (Exception ex) { Debug.LogWarning("Wardrobe preset save: " + ex.Message); return false; }
+        }
+
+        public static bool TryClearPreset(string owner, string gender, int index)
+        {
+            if (!TryPresetKey(owner, gender, index, out var key)) return false;
+            try
+            {
+                PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
+                return true;
+            }
+            catch (Exception ex) { Debug.LogWarning("Wardrobe preset clear: " + ex.Message); return false; }
         }
 
         // Preflight against the current profile (not the wallet at UI build time).
