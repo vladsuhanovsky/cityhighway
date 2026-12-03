@@ -47,6 +47,54 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void AutomaticInspectionIsOptInAndScansAtBoundedCadence()
+        {
+            var schedule = new CityInspectionSchedule();
+            Assert.IsFalse(schedule.ShouldScan(0f));
+            Assert.IsFalse(schedule.TryAccept(1, 0f));
+            Assert.IsTrue(schedule.Enable(10f));
+            Assert.IsTrue(schedule.ShouldScan(10f));
+            Assert.IsFalse(schedule.ShouldScan(10.49f));
+            Assert.IsTrue(schedule.ShouldScan(10.5f));
+            Assert.IsTrue(schedule.ShouldScan(20f));
+            Assert.IsFalse(schedule.ShouldScan(20f));
+            schedule.Disable();
+            Assert.IsFalse(schedule.ShouldScan(30f));
+        }
+
+        [Test]
+        public void AutomaticInspectionRejectsRepeatedSiteAndWaitsAfterCompletion()
+        {
+            var schedule = new CityInspectionSchedule();
+            Assert.IsTrue(schedule.Enable(1f));
+            Assert.IsTrue(schedule.ShouldScan(1f));
+            Assert.IsFalse(schedule.TryAccept(0, 1f));
+            Assert.IsTrue(schedule.TryAccept(4, 1f));
+            schedule.Finished(2f);
+            Assert.IsFalse(schedule.ShouldScan(4.99f));
+            Assert.IsTrue(schedule.ShouldScan(5f));
+            Assert.IsFalse(schedule.TryAccept(4, 5f));
+            Assert.IsTrue(schedule.TryAccept(5, 5f));
+            schedule.Disable();
+            Assert.IsTrue(schedule.Enable(6f));
+            Assert.IsTrue(schedule.TryAccept(5, 6f));
+        }
+
+        [Test]
+        public void AutomaticInspectionHandlesClockRollbackAndInvalidTimes()
+        {
+            var schedule = new CityInspectionSchedule();
+            Assert.IsFalse(schedule.Enable(float.NaN));
+            Assert.IsTrue(schedule.Enable(20f));
+            Assert.IsTrue(schedule.ShouldScan(20f));
+            Assert.IsFalse(schedule.ShouldScan(float.PositiveInfinity));
+            Assert.IsFalse(schedule.TryAccept(1, float.NaN));
+            Assert.IsFalse(schedule.ShouldScan(1f));
+            Assert.IsFalse(schedule.ShouldScan(3.99f));
+            Assert.IsTrue(schedule.ShouldScan(4f));
+        }
+
+        [Test]
         public void WalkClockSurvivesInvalidTimesAndRebasesOnClockRollback()
         {
             var walk = new CityWalkPlayback();
