@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace CityHighways.Presentation
 {
-    public enum ProfileAvatarMotionMode { Still, Idle, Walk }
+    public enum ProfileAvatarMotionMode { Still, Idle, Walk, Inspect }
     public enum ProfileAvatarJoint { Head, LeftArm, RightArm, LeftLeg, RightLeg }
 
     /// <summary>Optional rigid-part articulation for procedural test avatars.
@@ -61,6 +61,21 @@ namespace CityHighways.Presentation
                     if (joint.kind == ProfileAvatarJoint.Head) yaw = wave * 4f;
                     else if (joint.kind == ProfileAvatarJoint.LeftArm || joint.kind == ProfileAvatarJoint.RightArm)
                         pitch = wave * 3f;
+                }
+                else if (mode == ProfileAvatarMotionMode.Inspect)
+                {
+                    // A small periodic scan/nod from the authored rest pose.
+                    // Legs stay planted; modular body/clothing share the same
+                    // joint-kind angles. No accumulated rotation or root motion.
+                    switch (joint.kind)
+                    {
+                        case ProfileAvatarJoint.Head:
+                            pitch = 5f * (1f - Mathf.Cos(Mathf.Repeat(phase, 1f) * Mathf.PI * 2f));
+                            yaw = wave * 6f;
+                            break;
+                        case ProfileAvatarJoint.LeftArm: pitch = wave * 3f; break;
+                        case ProfileAvatarJoint.RightArm: pitch = -wave * 3f; break;
+                    }
                 }
                 else if (mode == ProfileAvatarMotionMode.Walk)
                 {
