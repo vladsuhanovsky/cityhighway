@@ -6817,6 +6817,22 @@
       "value": "Отменить подход"
     },
     {
+      "key": "character.walk.auto.enable",
+      "value": "Автоосмотр: включить"
+    },
+    {
+      "key": "character.walk.auto.disable",
+      "value": "Автоосмотр: выключить"
+    },
+    {
+      "key": "character.walk.auto.hint",
+      "value": "Автоматически осматривать технику своего игрока во время наблюдения. Ручное управление отключает режим."
+    },
+    {
+      "key": "character.walk.auto.waiting",
+      "value": "Автоосмотр: прогулка и поиск стройки"
+    },
+    {
       "key": "character.walk.inspect.approaching",
       "value": "Персонаж подходит к стройке"
     },

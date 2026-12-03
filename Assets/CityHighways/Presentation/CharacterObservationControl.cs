@@ -19,11 +19,12 @@ namespace CityHighways.Presentation
         float portraitYaw = 35f, portraitZoom = 1f;
         CharacterCloseupFraming portraitFraming = CharacterCloseupFraming.Full;
         readonly VisualElement walkCommands;
-        readonly Button pauseWalk, reverseWalk, inspectConstruction;
+        readonly Button pauseWalk, reverseWalk, inspectConstruction, automaticInspection;
         readonly Label inspectionStatus;
         GameObject target;
         int routeVersion;
         bool dressed, lastDressed, lastPaused, lastCanInspect, lastInspecting, lastApproaching;
+        bool lastAutomatic, lastCanEnableAutomatic;
         string language;
         bool lastActive;
 
@@ -56,7 +57,7 @@ namespace CityHighways.Presentation
             inspectConstruction = Ui.Button("", () =>
             {
                 if (!CanControlWalk) return;
-                if (currentCity.IsInspectingConstruction) currentCity.EndConstructionInspection();
+                if (currentCity.IsInspectingConstruction) currentCity.CancelConstructionInspection();
                 else currentCity.TryBeginConstructionInspection();
                 UpdateLabel();
             }, ButtonKind.Secondary, 12f);
@@ -65,6 +66,17 @@ namespace CityHighways.Presentation
             inspectConstruction.style.whiteSpace = WhiteSpace.Normal;
             Add(inspectConstruction);
             Ui.Show(inspectConstruction, false);
+            automaticInspection = Ui.Button("", () =>
+            {
+                if (!CanControlWalk || !dressed) return;
+                currentCity.SetAutomaticInspection(!currentCity.AutomaticInspectionEnabled);
+                UpdateLabel();
+            }, ButtonKind.Secondary, 12f);
+            automaticInspection.name = "character-walk-auto-inspection";
+            automaticInspection.style.minHeight = 32f;
+            automaticInspection.style.whiteSpace = WhiteSpace.Normal;
+            Add(automaticInspection);
+            Ui.Show(automaticInspection, false);
             inspectionStatus = Ui.Text("", 11f, Theme.TextDim);
             inspectionStatus.name = "character-walk-inspection-status";
             inspectionStatus.style.whiteSpace = WhiteSpace.Normal;
@@ -261,15 +273,26 @@ namespace CityHighways.Presentation
             bool inspecting = active && dressed && currentCity != null && currentCity.IsInspectingConstruction;
             bool canInspect = active && dressed && currentCity != null && currentCity.CanInspectConstruction;
             bool approaching = inspecting && currentCity.IsApproachingConstruction;
+            bool automatic = active && dressed && currentCity != null && currentCity.AutomaticInspectionEnabled;
+            bool canEnableAutomatic = active && dressed && currentCity != null && currentCity.CanEnableAutomaticInspection;
             if (language == current && lastActive == active && lastDressed == dressed && lastPaused == paused &&
-                lastCanInspect == canInspect && lastInspecting == inspecting && lastApproaching == approaching) return;
+                lastCanInspect == canInspect && lastInspecting == inspecting && lastApproaching == approaching &&
+                lastAutomatic == automatic && lastCanEnableAutomatic == canEnableAutomatic) return;
+            lastAutomatic = automatic;
+            lastCanEnableAutomatic = canEnableAutomatic;
+            Ui.Show(automaticInspection, active && dressed);
+            automaticInspection.SetEnabled(automatic || canEnableAutomatic);
+            automaticInspection.text = LocalizationService.Get(automatic ?
+                "character.walk.auto.disable" : "character.walk.auto.enable");
+            automaticInspection.tooltip = LocalizationService.Get("character.walk.auto.hint");
             lastCanInspect = canInspect;
             lastInspecting = inspecting;
             lastApproaching = approaching;
             Ui.Show(inspectConstruction, canInspect || inspecting);
-            Ui.Show(inspectionStatus, inspecting);
+            Ui.Show(inspectionStatus, inspecting || automatic);
             inspectionStatus.text = inspecting ? LocalizationService.Get(approaching ?
-                "character.walk.inspect.approaching" : "character.walk.inspect.observing") : "";
+                "character.walk.inspect.approaching" : "character.walk.inspect.observing") :
+                automatic ? LocalizationService.Get("character.walk.auto.waiting") : "";
             inspectConstruction.text = LocalizationService.Get(inspecting ?
                 (approaching ? "character.walk.inspect.cancel_approach" : "character.walk.inspect.stop") :
                 "character.walk.inspect.start");
