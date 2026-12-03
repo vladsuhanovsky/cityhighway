@@ -6817,6 +6817,22 @@
       "value": "Cancel approach"
     },
     {
+      "key": "character.walk.auto.enable",
+      "value": "Auto inspection: enable"
+    },
+    {
+      "key": "character.walk.auto.disable",
+      "value": "Auto inspection: disable"
+    },
+    {
+      "key": "character.walk.auto.hint",
+      "value": "Automatically inspect your player's vehicles while following. Manual walk commands disable this mode."
+    },
+    {
+      "key": "character.walk.auto.waiting",
+      "value": "Auto inspection: walking and looking for construction"
+    },
+    {
       "key": "character.walk.inspect.approaching",
       "value": "Character is approaching construction"
     },
