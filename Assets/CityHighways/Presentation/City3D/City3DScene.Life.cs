@@ -699,7 +699,6 @@ namespace CityHighways.Presentation
                     }
                     else
                     {
-                        _profileWalker.UpdateDetail(_camera, closeup);
 #if UNITY_EDITOR
                         _profileWalker.RecordPerformanceRoute();
 #endif

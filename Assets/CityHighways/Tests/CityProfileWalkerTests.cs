@@ -118,6 +118,48 @@ namespace CityHighways.Tests
             finally { Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
         }
 
+        [TestCase("m")]
+        [TestCase("f")]
+        public void DistantRigidWalkerMovesEveryTickAndRefreshesPendingPoseForPortrait(string gender)
+        {
+            var parent = new GameObject("Walker budget test");
+            var camera = parent.AddComponent<Camera>();
+            camera.orthographic = true;
+            camera.orthographicSize = 2f;
+            var prefab = ProfileAvatarPrototype.Build(gender, _ => null);
+            try
+            {
+                var walker = CityProfileWalker.TryCreate(ProfileAppearance.FromOutfit(Outfit.DefaultFor(gender)),
+                    parent.transform, _ => prefab.GetComponent<ProfileAvatarRig>());
+                Assert.IsNotNull(walker);
+                var first = Vector3.forward * 2f;
+                var next = first + Vector3.right * .1f;
+                void Pose(Vector3 p, float phase, double seconds, ProfileAvatarMotionMode mode)
+                {
+                    Assert.IsTrue(walker.SetPoseAt(p, Quaternion.identity, phase, camera, false, mode, seconds));
+                }
+                Pose(first, 0f, 1.0, ProfileAvatarMotionMode.Walk);
+                var leg = System.Array.Find(walker.Root.GetComponentsInChildren<Transform>(),
+                    node => node.name == "Joint_LeftLeg");
+                Assert.IsNotNull(leg);
+                var rest = leg.localRotation;
+                Pose(next, .25f, 1.01, ProfileAvatarMotionMode.Walk);
+                Assert.AreEqual(next, walker.Root.transform.position);
+                Assert.That(Quaternion.Angle(rest, leg.localRotation), Is.LessThan(.01f));
+                Assert.IsTrue(walker.RefreshMotionForCloseup());
+                Assert.That(Quaternion.Angle(rest, leg.localRotation), Is.GreaterThan(20f));
+                Pose(next, .25f, 1.02, ProfileAvatarMotionMode.Walk);
+                Pose(next, .25f, 1.03, ProfileAvatarMotionMode.Idle);
+                Assert.That(Quaternion.Angle(rest, leg.localRotation), Is.LessThan(.01f));
+                Pose(next, .25f, 1.04, ProfileAvatarMotionMode.Walk);
+                walker.Hide();
+                Pose(first, 0f, 1.05, ProfileAvatarMotionMode.Walk);
+                Assert.That(Quaternion.Angle(rest, leg.localRotation), Is.LessThan(.01f));
+                walker.Release();
+            }
+            finally { Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+
         [Test]
         public void MissingOrUnsafePrefabKeepsOrdinaryPedestrianFallback()
         {
