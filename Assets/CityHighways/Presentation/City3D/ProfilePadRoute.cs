@@ -37,18 +37,20 @@ namespace CityHighways.Presentation
             return new ProfilePadRoute(new[] { a,b,d,c });
         }
 
-        public bool TrySample(float distance, out Vector3 position, out Quaternion heading)
+        public bool TrySample(float distance, out Vector3 position, out Quaternion heading, bool reversed = false)
         {
             position = default; heading = Quaternion.identity;
             if (float.IsNaN(distance) || float.IsInfinity(distance)) return false;
             float remaining = Mathf.Repeat(distance, Length);
+            if (reversed && remaining == 0f) remaining = Length;
             for (int i = 0; i < points.Length; i++)
             {
-                if (remaining >= lengths[i] && i != points.Length-1)
+                bool pastEdge = reversed ? remaining > lengths[i] : remaining >= lengths[i];
+                if (pastEdge && i != points.Length-1)
                 { remaining -= lengths[i]; continue; }
                 Vector3 next = points[(i+1)%points.Length];
                 position = Vector3.Lerp(points[i], next, remaining / lengths[i]);
-                heading = Quaternion.LookRotation(next-points[i], Vector3.up);
+                heading = Quaternion.LookRotation(reversed ? points[i]-next : next-points[i], Vector3.up);
                 return true;
             }
             return false;

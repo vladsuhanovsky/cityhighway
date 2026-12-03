@@ -4,7 +4,7 @@ using UnityEngine.UIElements;
 namespace CityHighways.Presentation
 {
     /// <summary>Shared Classic/Magnate control. Only present when an actual local city avatar
-    /// is visible; no action dispatch, modal or independent camera.</summary>
+    /// or its local route pedestrian is visible; no action dispatch or modal.</summary>
     public sealed class CharacterObservationControl : VisualElement
     {
         readonly MapView map;
@@ -15,8 +15,11 @@ namespace CityHighways.Presentation
         RenderTexture shownTexture;
         bool portraitOpen;
         float portraitYaw = 35f, portraitZoom = 1f;
-        bool available;
-        Vector3 position;
+        readonly VisualElement walkCommands;
+        readonly Button pauseWalk, reverseWalk;
+        GameObject target;
+        int routeVersion;
+        bool dressed, lastDressed, lastPaused;
         string language;
         bool lastActive;
 
@@ -29,6 +32,23 @@ namespace CityHighways.Presentation
             toggle.name = "character-observation-toggle";
             toggle.style.minHeight = 32f;
             Add(toggle);
+            walkCommands = Ui.Row();
+            pauseWalk = Ui.Button("", () =>
+            {
+                if (CanControlWalk) currentCity.ToggleWalkPause();
+                UpdateLabel();
+            }, ButtonKind.Secondary, 12f);
+            reverseWalk = Ui.Button("", () =>
+            {
+                if (CanControlWalk) currentCity.ReverseWalk();
+            }, ButtonKind.Secondary, 12f);
+            pauseWalk.name = "character-walk-pause";
+            reverseWalk.name = "character-walk-reverse";
+            pauseWalk.style.flexGrow = reverseWalk.style.flexGrow = 1f;
+            walkCommands.Add(pauseWalk);
+            walkCommands.Add(reverseWalk);
+            Add(walkCommands);
+            Ui.Show(walkCommands, false);
             portraitButton = Ui.Button(LocalizationService.Get("character.observation.closeup"), TogglePortrait, ButtonKind.Secondary, 13f);
             portraitButton.name = "character-closeup-toggle";
             Add(portraitButton);
@@ -66,17 +86,25 @@ namespace CityHighways.Presentation
             Ui.Show(this, false);
         }
 
+        bool CanControlWalk => map.IsObservingCharacter && map.CanObserveCharacter && target != null &&
+            currentCity?.WalkObservationTarget == target && currentCity.WalkRouteVersion == routeVersion;
+
         void Toggle()
         {
-            if (map.IsObservingCharacter) map.EndCharacterObservation(true);
-            else if (available) map.BeginCharacterObservation(position);
+            if (map.IsObservingCharacter)
+            {
+                map.EndCharacterObservation(true);
+                currentCity?.ResumeAutomaticWalk();
+            }
+            else if (target != null && currentCity?.WalkObservationTarget == target && currentCity.WalkRouteVersion == routeVersion)
+                map.BeginCharacterObservation(target.transform.position);
             UpdateLabel();
         }
 
         void TogglePortrait()
         {
             if (portraitOpen) { ClosePortrait(); return; }
-            if (!available || currentCity == null) return;
+            if (!dressed || currentCity == null) return;
             portraitOpen = true;
             SyncPortrait();
         }
@@ -93,7 +121,7 @@ namespace CityHighways.Presentation
         void SyncPortrait()
         {
             if (!portraitOpen) return;
-            if (currentCity == null || !available ||
+            if (currentCity == null || !dressed ||
                 !currentCity.TryShowCharacterCloseup(portraitYaw, portraitZoom, out var texture))
             { ClosePortrait(); return; }
             if (shownTexture != texture)
@@ -124,17 +152,30 @@ namespace CityHighways.Presentation
         {
             if (!ReferenceEquals(currentCity, city))
             {
+                map.EndCharacterObservation(true);
+                currentCity?.ResumeAutomaticWalk();
                 ClosePortrait();
                 currentCity = city;
+                target = null;
             }
-            available = city != null && ProfileRenderVisibility.IsParentVisible(this) && map.CanObserveCharacter &&
-                city.TryGetProfilePedestrianPosition(out position);
-            if (!available) map.EndCharacterObservation(true);
-            else if (map.IsObservingCharacter) map.UpdateCharacterObservation(position);
-            if ((style.display == DisplayStyle.None) == available) Ui.Show(this, available);
-            if (!available && portraitOpen) ClosePortrait();
-            else if (portraitOpen) SyncPortrait();
-            else portraitButton.text = LocalizationService.Get("character.observation.closeup");
+            var next = city != null && ProfileRenderVisibility.IsParentVisible(this) && map.CanObserveCharacter
+                ? city.WalkObservationTarget : null;
+            int version = city?.WalkRouteVersion ?? 0;
+            if (next == null || next != target || version != routeVersion)
+            {
+                map.EndCharacterObservation(true);
+                if (target != null || lastActive) city?.ResumeAutomaticWalk();
+                if (portraitOpen) ClosePortrait();
+            }
+            routeVersion = version;
+            target = next;
+            dressed = target != null && city.HasProfileWalker;
+            if (map.IsObservingCharacter) map.UpdateCharacterObservation(target.transform.position);
+            else if (lastActive) city?.ResumeAutomaticWalk();
+            if ((style.display == DisplayStyle.None) == (target != null)) Ui.Show(this, target != null);
+            if (portraitOpen) SyncPortrait();
+            else if (language != LocalizationService.Language || lastDressed != dressed)
+                portraitButton.text = LocalizationService.Get("character.observation.closeup");
             UpdateLabel();
         }
 
@@ -142,11 +183,20 @@ namespace CityHighways.Presentation
         {
             string current = LocalizationService.Language;
             bool active = map.IsObservingCharacter;
-            if (language == current && lastActive == active) return;
+            bool paused = active && currentCity != null && currentCity.WalkPaused;
+            if (language == current && lastActive == active && lastDressed == dressed && lastPaused == paused) return;
+            lastDressed = dressed;
+            lastPaused = paused;
+            Ui.Show(walkCommands, active);
+            Ui.Show(portraitButton, dressed);
+            pauseWalk.text = LocalizationService.Get(paused ? "character.walk.resume" : "character.walk.pause");
+            reverseWalk.text = LocalizationService.Get("character.walk.reverse");
             language = current;
             lastActive = active;
-            toggle.text = LocalizationService.Get(active ? "character.observation.return" : "character.observation.find");
-            toggle.tooltip = LocalizationService.Get(active ? "character.observation.return_hint" : "character.observation.find_hint");
+            toggle.text = LocalizationService.Get(active ? "character.observation.return" :
+                dressed ? "character.observation.find" : "character.walk.follow");
+            toggle.tooltip = LocalizationService.Get(active ? "character.observation.return_hint" :
+                dressed ? "character.observation.find_hint" : "character.walk.follow_hint");
         }
     }
 }

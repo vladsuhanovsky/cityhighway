@@ -11,6 +11,55 @@ namespace CityHighways.Tests
         static readonly Vector3 C = A + Vector3.forward * .008f;
         static readonly Vector3 D = B + Vector3.forward * .008f;
 
+        [TestCase(0f, 0f, 1f)]
+        [TestCase(.09f, -1f, 0f)]
+        [TestCase(-.004f, 0f, 1f)]
+        public void ReversedPadWalkFacesTheOutgoingEdge(float distance, float x, float z)
+        {
+            var route = ProfilePadRoute.TryCreate(A, B, C, D);
+            Assert.IsTrue(route.TrySample(distance, out var forwardPoint, out _));
+            Assert.IsTrue(route.TrySample(distance, out var reversedPoint, out var heading, true));
+            Assert.That(Vector3.Distance(forwardPoint, reversedPoint), Is.LessThan(.00001f));
+            Assert.That(Vector3.Dot(heading * Vector3.forward, new Vector3(x, 0f, z)), Is.GreaterThan(.999f));
+        }
+
+        [Test]
+        public void WalkCommandsPreservePositionThroughPauseReverseAndAutomaticReturn()
+        {
+            var walk = new CityWalkPlayback();
+            walk.Start(10f);
+            walk.Advance(13f);
+            walk.Paused = true;
+            walk.Advance(19f);
+            walk.Reversed = true;
+            walk.Advance(22f);
+            Assert.AreEqual(3f, walk.Elapsed);
+            walk.Paused = false;
+            walk.Advance(27f);
+            Assert.AreEqual(-2f, walk.Elapsed);
+            walk.ResumeForward();
+            walk.Advance(28f);
+            Assert.AreEqual(-1f, walk.Elapsed);
+            walk.Start(40f);
+            Assert.AreEqual(0f, walk.Elapsed);
+            Assert.IsFalse(walk.Reversed);
+            Assert.IsFalse(walk.Paused);
+        }
+
+        [Test]
+        public void WalkClockSurvivesInvalidTimesAndRebasesOnClockRollback()
+        {
+            var walk = new CityWalkPlayback();
+            walk.Start(20f);
+            walk.Advance(float.NaN);
+            walk.Advance(float.PositiveInfinity);
+            walk.Advance(21f);
+            walk.Advance(1f);
+            Assert.AreEqual(1f, walk.Elapsed);
+            walk.Advance(2f);
+            Assert.AreEqual(2f, walk.Elapsed);
+        }
+
         [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {
