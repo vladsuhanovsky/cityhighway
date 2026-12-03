@@ -6817,6 +6817,14 @@
       "value": "Cancel approach"
     },
     {
+      "key": "character.walk.inspect.approaching",
+      "value": "Character is approaching construction"
+    },
+    {
+      "key": "character.walk.inspect.observing",
+      "value": "Character is observing the vehicle"
+    },
+    {
       "key": "character.photo.frame.full",
       "value": "Full body"
     },
