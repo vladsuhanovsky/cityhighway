@@ -6753,6 +6753,26 @@
       "value": "Расцветка техники сохранена локально."
     },
     {
+      "key": "character.walk.follow",
+      "value": "Следить за пешеходом"
+    },
+    {
+      "key": "character.walk.follow_hint",
+      "value": "Следовать за городским пешеходом по маршруту. Ручное управление картой завершает наблюдение."
+    },
+    {
+      "key": "character.walk.pause",
+      "value": "Остановиться"
+    },
+    {
+      "key": "character.walk.resume",
+      "value": "Продолжить путь"
+    },
+    {
+      "key": "character.walk.reverse",
+      "value": "Развернуться"
+    },
+    {
       "key": "character.observation.find",
       "value": "Найти персонажа"
     },

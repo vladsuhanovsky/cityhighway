@@ -2,7 +2,7 @@ using System;
 
 namespace CityHighways.Presentation
 {
-    // One instance per experimental city walker. No accumulated time debt:
+    // One instance per animated city walker. No accumulated time debt:
     // the caller always samples the current route phase, never missed poses.
     public sealed class ProfileCityMotionBudget
     {

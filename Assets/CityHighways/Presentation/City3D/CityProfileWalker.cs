@@ -15,13 +15,16 @@ namespace CityHighways.Presentation
         readonly ProfileAvatarMotion motion;
         readonly ProfileAvatarLod lod;
         bool lodFailed, released;
-#if UNITY_EDITOR
-        ProfileScenarioMotionPreview scenarioMotion;
-        ProfileScenarioBodyLod scenarioLod;
         readonly ProfileCityMotionBudget motionBudget = new ProfileCityMotionBudget();
         ProfileAvatarDetail motionDetail;
         float requestedPhase;
         bool pendingMotion;
+        ProfileAvatarMotionMode requestedMode;
+        bool hasMotion;
+
+#if UNITY_EDITOR
+        ProfileScenarioMotionPreview scenarioMotion;
+        ProfileScenarioBodyLod scenarioLod;
         ProfileCityPerformanceCapture performanceCapture;
         SkinnedMeshRenderer[] captureRenderers;
         public bool HasScenarioBodyLod => scenarioLod != null && !lodFailed;
@@ -72,7 +75,7 @@ namespace CityHighways.Presentation
 #endif
 
         CityProfileWalker(GameObject root, ProfileAvatarMotion motion, ProfileAvatarLod lod)
-        { Root = root; this.motion = motion; this.lod = lod; }
+        { Root = root; this.motion = motion; this.lod = lod; hasMotion = motion != null; }
 
         public static CityProfileWalker TryCreate(ProfileAppearance appearance, Transform parent,
             Func<string, ProfileAvatarRig> load = null)
@@ -221,7 +224,7 @@ namespace CityHighways.Presentation
                 player.Sample(ProfileAvatarMotionMode.Walk, 0f);
                 player.Sample(ProfileAvatarMotionMode.Still, 0f);
                 holder.SetActive(false);
-                return new CityProfileWalker(holder, null, null) { scenarioMotion = player, scenarioLod = bodyLod };
+                return new CityProfileWalker(holder, null, null) { scenarioMotion = player, scenarioLod = bodyLod, hasMotion = true };
             }
             catch (Exception ex)
             {
@@ -240,34 +243,45 @@ namespace CityHighways.Presentation
             return null;
         }
 
-        public bool SetPose(Vector3 position, Quaternion rotation, float phase, Camera camera = null, bool closeup = false)
+        public bool SetPose(Vector3 position, Quaternion rotation, float phase, Camera camera = null,
+            bool closeup = false, ProfileAvatarMotionMode mode = ProfileAvatarMotionMode.Walk) =>
+            SetPoseAt(position, rotation, phase, camera, closeup, mode, Time.realtimeSinceStartupAsDouble);
+
+        internal bool SetPoseAt(Vector3 position, Quaternion rotation, float phase, Camera camera,
+            bool closeup, ProfileAvatarMotionMode mode, double now)
         {
             if (released || Root == null) return false;
             Root.transform.SetPositionAndRotation(position, rotation);
             if (!Root.activeSelf) Root.SetActive(true);
-#if UNITY_EDITOR
-            if (scenarioMotion != null)
+            float height = !closeup && (hasMotion || lod != null)
+                ? ProfileAvatarLodPolicy.ScreenHeight(camera, position, Height) : -1f;
+            if (hasMotion && Finite(phase))
             {
+                if (mode != requestedMode) motionBudget.Reset();
+                requestedMode = mode;
                 requestedPhase = phase;
                 pendingMotion = true;
-                motionDetail = ProfileAvatarLodPolicy.Select(
-                    ProfileAvatarLodPolicy.ScreenHeight(camera, position, Height), motionDetail, closeup);
-                if (motionBudget.ShouldSample(Time.realtimeSinceStartupAsDouble, motionDetail) &&
-                    !SampleRequestedMotion()) return false;
+                motionDetail = ProfileAvatarLodPolicy.Select(height, motionDetail, closeup);
+                if (motionBudget.ShouldSample(now, motionDetail) && !SampleRequestedMotion()) return false;
             }
-#endif
-            if (motion != null && Finite(phase)) motion.SampleValidated(ProfileAvatarMotionMode.Walk, phase);
+            ApplyDetail(height, closeup);
             return true;
         }
 
-#if UNITY_EDITOR
         bool SampleRequestedMotion(bool portrait = false)
         {
+            if (motion != null)
+            {
+                motion.SampleValidated(requestedMode, requestedPhase);
+                pendingMotion = false;
+                return true;
+            }
+#if UNITY_EDITOR
             try
             {
                 var capture = performanceCapture;
                 long start = capture == null ? 0L : System.Diagnostics.Stopwatch.GetTimestamp();
-                scenarioMotion.Sample(ProfileAvatarMotionMode.Walk, requestedPhase);
+                scenarioMotion.Sample(requestedMode, requestedPhase);
                 if (capture != null)
                     capture.RecordAnimation((System.Diagnostics.Stopwatch.GetTimestamp() - start) *
                         (1000d / System.Diagnostics.Stopwatch.Frequency), portrait);
@@ -280,16 +294,17 @@ namespace CityHighways.Presentation
                 Release();
                 return false;
             }
-        }
+#else
+            return false;
 #endif
+        }
 
         // The portrait camera can open between city updates. Do not expose a
         // stale throttled pose, or sample twice when the pose is already current.
         public bool RefreshMotionForCloseup()
         {
             if (released || Root == null) return false;
-#if UNITY_EDITOR
-            if (scenarioMotion != null)
+            if (hasMotion)
             {
                 if (motionDetail != ProfileAvatarDetail.Full)
                 {
@@ -298,7 +313,6 @@ namespace CityHighways.Presentation
                 }
                 if (pendingMotion && !SampleRequestedMotion(true)) return false;
             }
-#endif
             return true;
         }
 
@@ -307,11 +321,16 @@ namespace CityHighways.Presentation
         public void UpdateDetail(Camera camera, bool closeup)
         {
             if (Root == null || released || lodFailed) return;
+            ApplyDetail(closeup ? -1f : ProfileAvatarLodPolicy.ScreenHeight(camera, Root.transform.position, Height), closeup);
+        }
+
+        void ApplyDetail(float height, bool closeup)
+        {
+            if (lodFailed) return;
 #if UNITY_EDITOR
             if (scenarioLod != null)
             {
-                var bodyDetail = ProfileAvatarLodPolicy.Select(ProfileAvatarLodPolicy.ScreenHeight(camera,
-                    Root.transform.position, Height), scenarioLod.Current, closeup);
+                var bodyDetail = ProfileAvatarLodPolicy.Select(height, scenarioLod.Current, closeup);
                 if (bodyDetail != scenarioLod.Current && !scenarioLod.TryApply(bodyDetail, out var bodyError))
                 {
                     lodFailed = true;
@@ -321,8 +340,7 @@ namespace CityHighways.Presentation
             }
 #endif
             if (lod == null) return;
-            var next = ProfileAvatarLodPolicy.Select(ProfileAvatarLodPolicy.ScreenHeight(camera,
-                Root.transform.position, Height), lod.Current, closeup);
+            var next = ProfileAvatarLodPolicy.Select(height, lod.Current, closeup);
             if (next == lod.Current) return;
             if (!lod.TryApply(next, out var error))
             {
@@ -337,10 +355,10 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
             InvalidatePerformanceCapture();
             scenarioMotion?.Sample(ProfileAvatarMotionMode.Still, 0f);
+#endif
             motionBudget.Reset();
             pendingMotion = false;
             motionDetail = ProfileAvatarDetail.Full;
-#endif
             Root.SetActive(false);
         }
 

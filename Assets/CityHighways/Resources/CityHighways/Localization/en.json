@@ -6753,6 +6753,26 @@
       "value": "Vehicle livery saved locally."
     },
     {
+      "key": "character.walk.follow",
+      "value": "Follow a pedestrian"
+    },
+    {
+      "key": "character.walk.follow_hint",
+      "value": "Follow a city pedestrian along the route. Manual map input ends the follow."
+    },
+    {
+      "key": "character.walk.pause",
+      "value": "Pause walk"
+    },
+    {
+      "key": "character.walk.resume",
+      "value": "Resume walk"
+    },
+    {
+      "key": "character.walk.reverse",
+      "value": "Turn around"
+    },
+    {
       "key": "character.observation.find",
       "value": "Find my character"
     },

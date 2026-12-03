@@ -561,7 +561,7 @@ namespace CityHighways.Presentation
         CityProfileWalker _profileWalker;
         Walker _profileRoute;
         ProfilePadRoute _profilePadRoute;
-        float _profileRouteStart;
+        readonly CityWalkPlayback _walkPlayback = new CityWalkPlayback();
         Renderer _replacedWalkerRenderer;
         bool _profileWalkerAttempted;
 
@@ -579,7 +579,34 @@ namespace CityHighways.Presentation
             _walkerAppearance = appearance;
         }
 
-        // Read-only observation anchor for a later camera/UI feature. No focus changes.
+        // Portraits require an actual dressed profile model. Board follow can also
+        // target the ordinary pedestrian on this verified local seat's route.
+        public GameObject WalkObservationTarget
+        {
+            get
+            {
+                if (_profileRoute == null || !ShowPeople || Ui.ReducedMotion) return null;
+                var target = _profileWalker != null ? _profileWalker.Root : _profileRoute.Go;
+                return target != null && target.activeInHierarchy ? target : null;
+            }
+        }
+
+        public int WalkRouteVersion { get; private set; }
+        public bool WalkPaused => _walkPlayback.Paused;
+        public bool HasProfileWalker => _profileWalker?.Root != null;
+
+        public void ToggleWalkPause()
+        {
+            if (WalkObservationTarget != null) _walkPlayback.Paused = !_walkPlayback.Paused;
+        }
+
+        public void ReverseWalk()
+        {
+            if (WalkObservationTarget != null) _walkPlayback.Reversed = !_walkPlayback.Reversed;
+        }
+
+        public void ResumeAutomaticWalk() => _walkPlayback.ResumeForward();
+
         public bool TryGetProfilePedestrianPosition(out Vector3 position)
         {
             position = default;
@@ -595,6 +622,7 @@ namespace CityHighways.Presentation
             _replacedWalkerRenderer = null;
             _profileRoute = null;
             _profilePadRoute = null;
+            ResumeAutomaticWalk();
             _profileWalker?.Hide();
         }
 
@@ -604,7 +632,7 @@ namespace CityHighways.Presentation
         /// </summary>
         public void SyncPeople(Game game, float time)
         {
-            if (_root == null || game == null) return;
+            if (_root == null || game == null || float.IsNaN(time) || float.IsInfinity(time)) return;
             if (_peopleRoot == null)
             {
                 _peopleRoot = new GameObject("People");
@@ -622,7 +650,8 @@ namespace CityHighways.Presentation
             }
             if (_walkerAppearance != null && !Ui.ReducedMotion)
             {
-                if (_profileRoute != null && (_profileRoute.Go == null || _profileWalker?.Root == null ||
+                if (_profileRoute != null && (_profileRoute.Go == null ||
+                    (_profileWalker != null && _profileWalker.Root == null) ||
                     !game.IsLocationOpen(_profileRoute.Location))) RestoreProfileRoute();
                 if (_profileWalker != null && _profileWalker.Root == null)
                 {
@@ -647,11 +676,11 @@ namespace CityHighways.Presentation
                             _profileWalkerAttempted = true;
                             _profileWalker = CityProfileWalker.TryCreate(_walkerAppearance, _peopleRoot.transform);
                         }
-                        if (_profileWalker != null && _profileWalker.Root != null)
+                        WalkRouteVersion++;
+                        _profileRoute = candidate;
+                        _walkPlayback.Start(time);
+                        if (_profileWalker != null)
                         {
-                            _profileRoute = candidate;
-                            _profileRouteStart = time;
-                            _profilePadRoute = null;
                             if (candidate.OnPad)
                                 foreach (var other in _walkers)
                                 {
@@ -672,39 +701,45 @@ namespace CityHighways.Presentation
                 bool open = game.IsLocationOpen(walker.Location);
                 if (walker.Go.activeSelf != open) walker.Go.SetActive(open);
                 if (!open) continue;
-                float run = time * walker.Speed + walker.Phase;
-                float t = Mathf.PingPong(run, 1f);
-                bool there = Mathf.Repeat(run, 2f) < 1f;
-                var p = Vector3.Lerp(walker.A, walker.B, t);
-                if (!walker.OnPad) p.y = Relief.At(p.x, p.z);
-                var heading = there ? walker.B - walker.A : walker.A - walker.B;
-                heading.y = 0f;
-                var rotation = heading.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
-                walker.Go.transform.SetPositionAndRotation(p, rotation);
-                if (walker == _profileRoute)
+                bool selected = walker == _profileRoute;
+                if (selected) _walkPlayback.Advance(time);
+                bool reversed = selected && _walkPlayback.Reversed;
+                float routeTime = selected ? _walkPlayback.StartTime + _walkPlayback.Elapsed : time;
+                Vector3 position;
+                Quaternion rotation;
+                if (!selected || _profilePadRoute == null ||
+                    !_profilePadRoute.TrySample(_walkPlayback.Elapsed * ProfilePadRoute.Speed, out position, out rotation, reversed))
                 {
-                    float distance = Mathf.Max(0f, time - _profileRouteStart) * ProfilePadRoute.Speed;
-                    bool posed;
-                    bool closeup = _characterCloseupCamera != null && _characterCloseupCamera.enabled;
-                    if (_profilePadRoute != null && _profilePadRoute.TrySample(distance, out var loopPoint, out var loopHeading))
-                        posed = _profileWalker != null && _profileWalker.SetPose(loopPoint, loopHeading, distance / .006f, _camera, closeup);
-                    else posed = _profileWalker != null && _profileWalker.SetPose(p, rotation, time * 1.1f, _camera, closeup);
-                    if (!posed)
-                    {
-                        RestoreProfileRoute();
-                        _profileWalker?.Release();
-                        _profileWalker = null;
-                        _profileWalkerAttempted = true;
-                        CloseCharacterCloseup();
-                    }
-                    else
-                    {
-                        _profileWalker.UpdateDetail(_camera, closeup);
-#if UNITY_EDITOR
-                        _profileWalker.RecordPerformanceRoute();
-#endif
-                    }
+                    float run = routeTime * walker.Speed + walker.Phase;
+                    position = Vector3.Lerp(walker.A, walker.B, Mathf.PingPong(run, 1f));
+                    if (!walker.OnPad) position.y = Relief.At(position.x, position.z);
+                    float cycle = Mathf.Repeat(run, 2f);
+                    bool towardB = reversed ? cycle == 0f || cycle > 1f : cycle < 1f;
+                    var heading = towardB ? walker.B - walker.A : walker.A - walker.B;
+                    heading.y = 0f;
+                    rotation = heading.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
                 }
+                if (!selected || _profileWalker == null)
+                {
+                    walker.Go.transform.SetPositionAndRotation(position, rotation);
+                    continue;
+                }
+
+                bool closeup = _characterCloseupCamera != null && _characterCloseupCamera.enabled;
+                var mode = WalkPaused ? ProfileAvatarMotionMode.Idle : ProfileAvatarMotionMode.Walk;
+                float phase = _profilePadRoute != null ? time - _walkPlayback.StartTime : time * 1.1f;
+                if (!_profileWalker.SetPose(position, rotation, phase, _camera, closeup, mode))
+                {
+                    walker.Go.transform.SetPositionAndRotation(position, rotation);
+                    RestoreProfileRoute();
+                    _profileWalker.Release();
+                    _profileWalker = null;
+                    _profileWalkerAttempted = true;
+                    CloseCharacterCloseup();
+                }
+#if UNITY_EDITOR
+                else _profileWalker.RecordPerformanceRoute();
+#endif
             }
         }
 
