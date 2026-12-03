@@ -37,6 +37,21 @@ namespace CityHighways.Presentation
             worn == null || desired == null ? Array.Empty<string>() :
             CharacterCatalog.Slots.Where(s => worn.Get(s) != desired.Get(s)).ToArray();
 
+        // Undo exactly one pending slot using the currently committed look.
+        // Never mutate either outfit or the profile, and never cross genders.
+        public static bool TryRestoreSlot(Outfit worn, Outfit desired, string slot, out Outfit restored)
+        {
+            restored = null;
+            if (worn == null || desired == null || string.IsNullOrEmpty(slot) ||
+                !CharacterCatalog.IsKnownSlot(slot) || worn.Gender != desired.Gender ||
+                worn.Get(slot) == desired.Get(slot)) return false;
+            var candidate = desired.With(slot, worn.Get(slot));
+            if (candidate.Gender != worn.Gender || candidate.Get(slot) != worn.Get(slot) ||
+                CharacterCatalog.Slots.Any(s => s != slot && candidate.Get(s) != desired.Get(s))) return false;
+            restored = candidate;
+            return true;
+        }
+
         // Preflight against the current profile (not the wallet at UI build time).
         // Gender changes remain in the existing explicit gender-switch workflow.
         public static bool TryPlan(PlayerProfile profile, Outfit desired, out CharacterItem[] purchases,

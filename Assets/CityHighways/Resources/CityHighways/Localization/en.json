@@ -5189,6 +5189,22 @@
       "value": "Changed slots: {0}"
     },
     {
+      "key": "profile.wardrobe.item.none",
+      "value": "Not equipped"
+    },
+    {
+      "key": "profile.wardrobe.change.detail",
+      "value": "{0}: {1} → {2}"
+    },
+    {
+      "key": "profile.wardrobe.change.restore",
+      "value": "Restore"
+    },
+    {
+      "key": "profile.wardrobe.item.covered",
+      "value": "{0} is hidden under {1}"
+    },
+    {
       "key": "profile.wardrobe.buy.outfit",
       "value": "Buy and apply · {0}"
     },

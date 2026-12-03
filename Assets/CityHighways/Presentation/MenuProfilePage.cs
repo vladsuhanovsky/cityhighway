@@ -331,6 +331,38 @@ namespace CityHighways.Presentation
                 var summary = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.changes"), changes.Length), 12f, Theme.TextDim);
                 summary.style.whiteSpace = WhiteSpace.Normal;
                 left.Add(summary);
+                // Review and undo each pending slot without buying, equipping or
+                // discarding the rest of the draft.
+                string ItemName(Outfit look, string slot) =>
+                    CharacterCatalog.Item(look.Get(slot))?.DisplayName ??
+                    LocalizationService.Get("profile.wardrobe.item.none");
+                foreach (string changed in changes)
+                {
+                    string slot = changed;
+                    var changeRow = Ui.Row();
+                    changeRow.style.alignItems = Align.Center;
+                    changeRow.style.marginTop = 4f;
+                    changeRow.style.flexWrap = Wrap.Wrap;
+                    var description = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.change.detail"),
+                        CharacterCatalog.SlotTitle(slot), ItemName(worn, slot), ItemName(shown, slot)), 12f, Theme.Text);
+                    description.style.whiteSpace = WhiteSpace.Normal;
+                    description.style.flexGrow = 1f;
+                    description.style.flexShrink = 1f;
+                    changeRow.Add(description);
+                    var restore = Btn(LocalizationService.Get("profile.wardrobe.change.restore"), () =>
+                    {
+                        if (!ProfileWardrobePolicy.TryRestoreSlot(profile.Outfit, _tryOn, slot, out var restored)) return;
+                        _tryOn = ProfileWardrobePolicy.ChangedSlots(profile.Outfit, restored).Length == 0 ? null : restored;
+                        _compareWorn = false;
+                        _animateSlot = slot;
+                        _status = "";
+                        Rebuild();
+                    }, ButtonKind.Secondary, 12f);
+                    restore.tooltip = CharacterCatalog.SlotTitle(slot);
+                    restore.style.flexShrink = 0f;
+                    changeRow.Add(restore);
+                    left.Add(changeRow);
+                }
                 bool allowed = ProfileWardrobePolicy.TryPlan(profile, shown, out var toBuy, out long total, out var planError);
                 var apply = Btn(toBuy.Length > 0
                     ? string.Format(LocalizationService.Get("profile.wardrobe.buy.outfit"), total)
@@ -352,6 +384,8 @@ namespace CityHighways.Presentation
                 var cancel = Btn(LocalizationService.Get("menu.profile.018"), () =>
                 {
                     _tryOn = null;
+                    _compareWorn = false;
+                    _status = "";
                     Rebuild();
                 }, ButtonKind.Ghost, 13f);
                 cancel.style.marginTop = 6f;
@@ -360,9 +394,11 @@ namespace CityHighways.Presentation
             // Что надето, но не видно (под свитером не видно галстука и т. п.).
             foreach (var slot in CharacterCatalog.Slots)
             {
-                var cover = shown.HiddenBy(slot);
+                var cover = previewLook.HiddenBy(slot);
                 if (cover == null) continue;
-                var hidden = Ui.Text($"«{CharacterCatalog.Item(shown.Get(slot))?.DisplayName}» не видно под «{cover.DisplayName}»", 12f, Theme.TextDim);
+                var hidden = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.item.covered"),
+                    CharacterCatalog.Item(previewLook.Get(slot))?.DisplayName ?? CharacterCatalog.SlotTitle(slot),
+                    cover.DisplayName), 12f, Theme.TextDim);
                 hidden.style.unityTextAlign = TextAnchor.MiddleCenter;
                 hidden.style.marginTop = 6f;
                 hidden.style.whiteSpace = WhiteSpace.Normal;
