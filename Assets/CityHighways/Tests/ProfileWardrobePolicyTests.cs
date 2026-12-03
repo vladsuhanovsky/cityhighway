@@ -146,6 +146,83 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PresetKeysAreBoundedAndIsolateOwnersGendersAndSlots()
+        {
+            string owner = "local:" + System.Guid.NewGuid().ToString("N");
+            string other = "local:" + System.Guid.NewGuid().ToString("N");
+            Assert.IsTrue(ProfileWardrobePolicy.TryPresetKey(owner, "m", 0, out var first));
+            Assert.IsTrue(ProfileWardrobePolicy.TryPresetKey(owner, "m", 1, out var second));
+            Assert.IsTrue(ProfileWardrobePolicy.TryPresetKey(owner, "f", 0, out var female));
+            Assert.IsTrue(ProfileWardrobePolicy.TryPresetKey(other, "m", 0, out var another));
+            Assert.AreEqual(4, new[] { first, second, female, another }.Distinct().Count());
+            Assert.IsFalse(ProfileWardrobePolicy.TryPresetKey(owner, "m", -1, out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryPresetKey(owner, "m", ProfileWardrobePolicy.PresetCount, out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryPresetKey("display name", "m", 0, out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryPresetKey(owner, "unknown", 0, out _));
+        }
+
+        [TestCase("m")]
+        [TestCase("f")]
+        public void PresetRoundTripPreservesUnownedChoicesWithoutPurchasing(string gender)
+        {
+            var original = Outfit.DefaultFor(gender);
+            var desired = PaidOutfit(original, out var items);
+            var profile = new PlayerProfile { outfit = original.Serialize(), wallet = 0 };
+            Assert.IsTrue(ProfileWardrobePolicy.TryDecodePreset(desired.Serialize(), gender, out var result));
+            Assert.AreEqual(desired.Serialize(), result.Serialize());
+            Assert.IsFalse(ProfileWardrobePolicy.TryPlan(profile, result, out var missing, out long total, out var error));
+            Assert.AreEqual("profile.wardrobe.plan.funds", error);
+            CollectionAssert.AreEquivalent(items, missing);
+            Assert.AreEqual(items.Sum(i => i.price), total);
+            Assert.AreEqual(original.Serialize(), profile.outfit);
+            Assert.IsEmpty(profile.owned);
+            Assert.IsEmpty(profile.history);
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("body=missing")]
+        [TestCase("unknown=missing")]
+        public void InvalidPresetIsRejectedRatherThanDefaulted(string serialized)
+        {
+            Assert.IsFalse(ProfileWardrobePolicy.TryDecodePreset(serialized, "m", out var result));
+            Assert.IsNull(result);
+        }
+
+        [Test]
+        public void PresetRejectsOtherGenderAndExtraInvalidSlot()
+        {
+            var male = Outfit.DefaultFor("m");
+            Assert.IsFalse(ProfileWardrobePolicy.TryDecodePreset(male.Serialize(), "f", out _));
+            Assert.IsFalse(ProfileWardrobePolicy.TryDecodePreset(male.Serialize() + ";unknown=bad", "m", out _));
+        }
+
+        [Test]
+        public void LocalPresetStorageRoundTripAndClearAreIsolated()
+        {
+            string owner = "local:" + System.Guid.NewGuid().ToString("N");
+            var male = PaidOutfit(Outfit.DefaultFor("m"), out _);
+            var female = Outfit.DefaultFor("f");
+            try
+            {
+                Assert.IsTrue(ProfileWardrobePolicy.TryStorePreset(owner, "m", 0, male));
+                Assert.IsTrue(ProfileWardrobePolicy.TryStorePreset(owner, "f", 0, female));
+                Assert.IsTrue(ProfileWardrobePolicy.TryReadPreset(owner, "m", 0, out var saved));
+                Assert.AreEqual(male.Serialize(), saved.Serialize());
+                Assert.IsFalse(ProfileWardrobePolicy.TryReadPreset(owner, "m", 1, out _));
+                Assert.IsTrue(ProfileWardrobePolicy.TryClearPreset(owner, "m", 0));
+                Assert.IsFalse(ProfileWardrobePolicy.TryReadPreset(owner, "m", 0, out _));
+                Assert.IsTrue(ProfileWardrobePolicy.TryReadPreset(owner, "f", 0, out saved));
+                Assert.AreEqual(female.Serialize(), saved.Serialize());
+            }
+            finally
+            {
+                ProfileWardrobePolicy.TryClearPreset(owner, "m", 0);
+                ProfileWardrobePolicy.TryClearPreset(owner, "f", 0);
+            }
+        }
+
+        [Test]
         public void CrossGenderOutfitRequiresExplicitGenderSwitch()
         {
             var original = Outfit.DefaultFor("m");

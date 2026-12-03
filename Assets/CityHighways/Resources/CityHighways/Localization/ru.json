@@ -5201,6 +5201,58 @@
       "value": "Вернуть"
     },
     {
+      "key": "profile.wardrobe.preset.title",
+      "value": "Сохранённые комплекты"
+    },
+    {
+      "key": "profile.wardrobe.preset.hint",
+      "value": "Локально, по три слота на персонажа. Сохраняется примеряемый комплект; загрузка только примеряет."
+    },
+    {
+      "key": "profile.wardrobe.preset.slot",
+      "value": "Комплект {0} · {1}"
+    },
+    {
+      "key": "profile.wardrobe.preset.saved",
+      "value": "сохранён"
+    },
+    {
+      "key": "profile.wardrobe.preset.empty",
+      "value": "пустой / недоступен"
+    },
+    {
+      "key": "profile.wardrobe.preset.preview",
+      "value": "Примерить"
+    },
+    {
+      "key": "profile.wardrobe.preset.save",
+      "value": "Сохранить"
+    },
+    {
+      "key": "profile.wardrobe.preset.replace",
+      "value": "Заменить"
+    },
+    {
+      "key": "profile.wardrobe.preset.clear",
+      "value": "Удалить"
+    },
+    {
+      "key": "profile.wardrobe.preset.loaded",
+      "value": "Комплект загружен для примерки."
+    },
+    {
+      "key": "profile.wardrobe.preset.stored",
+      "value": "Комплект сохранён локально."
+    },
+    {
+      "key": "profile.wardrobe.preset.cleared",
+      "value": "Комплект удалён."
+    },
+    {
+      "key": "profile.wardrobe.preset.failed",
+      "value": "Не удалось открыть или изменить комплект."
+    },
+    {
       "key": "profile.wardrobe.item.covered",
       "value": "«{0}» скрыто под «{1}»"
     },
