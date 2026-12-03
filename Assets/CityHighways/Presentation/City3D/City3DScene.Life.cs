@@ -565,7 +565,7 @@ namespace CityHighways.Presentation
         int _profileWalkerSeat = -1;
         long _inspectionId;
         bool _inspectionApproaching, _inspectionPriorReverse;
-        float _inspectionApproachStart, _lastPeopleTime;
+        float _inspectionApproachStart, _inspectionPoseStart, _lastPeopleTime;
         Renderer _replacedWalkerRenderer;
         bool _profileWalkerAttempted;
 
@@ -637,7 +637,7 @@ namespace CityHighways.Presentation
             _inspectionId = id;
             _inspectionApproaching = approaching;
             _inspectionPriorReverse = _walkPlayback.Reversed;
-            _inspectionApproachStart = _lastPeopleTime;
+            _inspectionApproachStart = _inspectionPoseStart = _lastPeopleTime;
             _walkPlayback.Reversed = reversed;
             _walkPlayback.Paused = !approaching;
             return true;
@@ -783,6 +783,7 @@ namespace CityHighways.Presentation
                 {
                     if (TryInspection(_inspectionId, position, out _, out var look, false, out _))
                     {
+                        if (_inspectionApproaching || time < _inspectionPoseStart) _inspectionPoseStart = time;
                         _inspectionApproaching = false;
                         _walkPlayback.Paused = true;
                         rotation = look;
@@ -796,8 +797,11 @@ namespace CityHighways.Presentation
                     }
                 }
                 bool closeup = _characterCloseupCamera != null && _characterCloseupCamera.enabled;
-                var mode = WalkPaused ? ProfileAvatarMotionMode.Idle : ProfileAvatarMotionMode.Walk;
-                float phase = _profilePadRoute != null ? time - _walkPlayback.StartTime : time * 1.1f;
+                bool inspecting = IsInspectingConstruction && !IsApproachingConstruction && WalkPaused;
+                var mode = inspecting ? ProfileAvatarMotionMode.Inspect :
+                    WalkPaused ? ProfileAvatarMotionMode.Idle : ProfileAvatarMotionMode.Walk;
+                float phase = inspecting ? (time - _inspectionPoseStart) * .65f :
+                    _profilePadRoute != null ? time - _walkPlayback.StartTime : time * 1.1f;
                 if (!_profileWalker.SetPose(position, rotation, phase, _camera, closeup, mode))
                 {
                     walker.Go.transform.SetPositionAndRotation(position, rotation);
