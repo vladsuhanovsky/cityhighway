@@ -268,6 +268,11 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Only the rigid-part articulation has a reviewed code-level Inspect
+        // pose. Never apply arbitrary joint offsets to the local Humanoid bank.
+        public static ProfileAvatarMotionMode MotionForRig(ProfileAvatarMotionMode mode, bool rigidArticulation) =>
+            mode == ProfileAvatarMotionMode.Inspect && !rigidArticulation ? ProfileAvatarMotionMode.Idle : mode;
+
         bool SampleRequestedMotion(bool portrait = false)
         {
             if (motion != null)
@@ -281,7 +286,7 @@ namespace CityHighways.Presentation
             {
                 var capture = performanceCapture;
                 long start = capture == null ? 0L : System.Diagnostics.Stopwatch.GetTimestamp();
-                scenarioMotion.Sample(requestedMode, requestedPhase);
+                scenarioMotion.Sample(MotionForRig(requestedMode, false), requestedPhase);
                 if (capture != null)
                     capture.RecordAnimation((System.Diagnostics.Stopwatch.GetTimestamp() - start) *
                         (1000d / System.Diagnostics.Stopwatch.Frequency), portrait);
