@@ -6801,6 +6801,18 @@
       "value": "Character close-up"
     },
     {
+      "key": "character.walk.inspect.start",
+      "value": "Inspect construction"
+    },
+    {
+      "key": "character.walk.inspect.stop",
+      "value": "Continue walk"
+    },
+    {
+      "key": "character.walk.inspect.hint",
+      "value": "Stay on the current lane and face a nearby vehicle belonging to your player."
+    },
+    {
       "key": "character.photo.frame.full",
       "value": "Full body"
     },
