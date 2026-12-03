@@ -19,6 +19,45 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void NavigationGroupsAreOrderedAndExcludeUnavailableOrUnknownSlots()
+        {
+            CollectionAssert.AreEqual(new[] { "appearance", "clothing" },
+                ProfileWardrobePolicy.AvailableGroups(new[] { "top", "unknown", "hair", "bottom", "top" }));
+            Assert.IsEmpty(ProfileWardrobePolicy.AvailableGroups(null));
+        }
+
+        [Test]
+        public void GroupNavigationKeepsValidSelectionOrUsesFirstAvailableSlot()
+        {
+            var slots = new[] { "body", "hat", "glasses", "top", "shoes" };
+            Assert.AreEqual("glasses", ProfileWardrobePolicy.ResolveGroupSlot(slots, "head", "glasses"));
+            Assert.AreEqual("hat", ProfileWardrobePolicy.ResolveGroupSlot(slots, "head", "top"));
+            Assert.AreEqual("body", ProfileWardrobePolicy.ResolveGroupSlot(slots, null, "unknown"));
+            Assert.IsNull(ProfileWardrobePolicy.ResolveGroupSlot(slots, "accessories", "hat"));
+            Assert.IsNull(ProfileWardrobePolicy.ResolveGroupSlot(null, null, "hat"));
+        }
+
+        [TestCase(640f, 280f, false)]
+        [TestCase(639f, 280f, true)]
+        [TestCase(700f, 380f, true)]
+        [TestCase(740f, 380f, false)]
+        [TestCase(617f, 200f, true)]
+        [TestCase(618f, 200f, false)]
+        [TestCase(0f, 280f, false)]
+        public void CompactLayoutRespectsConfigurableSidebarWidth(float width, float sidebar, bool stacked)
+        {
+            Assert.AreEqual(stacked, ProfileWardrobePolicy.UseStackedLayout(width, sidebar));
+        }
+
+        [Test]
+        public void CompactLayoutRejectsNonFiniteGeometry()
+        {
+            Assert.IsFalse(ProfileWardrobePolicy.UseStackedLayout(float.NaN, 280f));
+            Assert.IsFalse(ProfileWardrobePolicy.UseStackedLayout(float.PositiveInfinity, 280f));
+            Assert.IsFalse(ProfileWardrobePolicy.UseStackedLayout(640f, float.NaN));
+        }
+
+        [Test]
         public void FiltersDistinguishOwnedFreeAndAffordableItems()
         {
             var profile = new PlayerProfile { wallet = 10 };

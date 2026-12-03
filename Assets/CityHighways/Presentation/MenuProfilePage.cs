@@ -38,6 +38,7 @@ namespace CityHighways.Presentation
         WardrobeFilter _wardrobeFilter;
         WardrobeSort _wardrobeSort;
         string _wardrobeSearch = "";
+        bool _wardrobePresetsOpen, _wardrobeChangesOpen;
         bool _compareWorn;
         Outfit _tryOn;
         TurntableCharacter _turntable;
@@ -206,6 +207,7 @@ namespace CityHighways.Presentation
                 _wardrobeFilter = WardrobeFilter.All;
                 _wardrobeSort = WardrobeSort.Recommended;
                 _wardrobeSearch = "";
+                _wardrobePresetsOpen = _wardrobeChangesOpen = false;
                 _preview = null;
                 _animateSlot = null;
                 _spinActive = false;
@@ -271,6 +273,9 @@ namespace CityHighways.Presentation
             // Карточки персонажа и гардероба — на всю высоту вкладки (она у всех вкладок одна).
             row.style.alignItems = Align.Stretch;
             row.style.minHeight = ContentHeight - 4f;
+            row.style.width = Length.Percent(100f);
+            row.style.minWidth = 0f;
+            row.name = "profile-wardrobe-layout";
             _content.Add(row);
 
             var worn = profile.Outfit;
@@ -282,7 +287,10 @@ namespace CityHighways.Presentation
             left.style.alignItems = Align.Center;
             left.style.marginRight = 14f;
             left.style.width = InterfaceLayout.ProfileSidebarWidth;
-            left.style.justifyContent = Justify.Center;
+            left.style.minWidth = 258f;
+            left.style.flexShrink = 0f;
+            left.style.justifyContent = Justify.FlexStart;
+            left.name = "profile-wardrobe-preview";
             left.Add(Ui.Text(LocalizationService.Get("menu.profile.005"), 18f, Theme.Text, true));
             var hint = Ui.Text(LocalizationService.Get("menu.profile.013"), 12f, Theme.TextDim);
             hint.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -340,7 +348,10 @@ namespace CityHighways.Presentation
                 left.Add(compare);
                 var summary = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.changes"), changes.Length), 12f, Theme.TextDim);
                 summary.style.whiteSpace = WhiteSpace.Normal;
-                left.Add(summary);
+                var changeDetails = Ui.Column();
+                changeDetails.name = "profile-wardrobe-change-details";
+                left.Add(CollapsibleWardrobePanel(summary.text, changeDetails, _wardrobeChangesOpen,
+                    open => _wardrobeChangesOpen = open));
                 // Review and undo each pending slot without buying, equipping or
                 // discarding the rest of the draft.
                 string ItemName(Outfit look, string slot) =>
@@ -371,7 +382,7 @@ namespace CityHighways.Presentation
                     restore.tooltip = CharacterCatalog.SlotTitle(slot);
                     restore.style.flexShrink = 0f;
                     changeRow.Add(restore);
-                    left.Add(changeRow);
+                    changeDetails.Add(changeRow);
                 }
                 bool allowed = ProfileWardrobePolicy.TryPlan(profile, shown, out var toBuy, out long total, out var planError);
                 var apply = Btn(toBuy.Length > 0
@@ -389,8 +400,15 @@ namespace CityHighways.Presentation
                 }, ButtonKind.Primary, 14f);
                 apply.style.marginTop = 6f;
                 Ui.SetEnabled(apply, allowed);
+                apply.style.width = Length.Percent(100f);
                 left.Add(apply);
-                if (!allowed) left.Add(Ui.Text(LocalizationService.Get(planError), 12f, GameColors.Warning));
+                if (!allowed)
+                {
+                    var errorLabel = Ui.Text(LocalizationService.Get(planError), 12f, GameColors.Warning);
+                    errorLabel.style.whiteSpace = WhiteSpace.Normal;
+                    errorLabel.style.width = Length.Percent(100f);
+                    left.Add(errorLabel);
+                }
                 var cancel = Btn(LocalizationService.Get("menu.profile.018"), () =>
                 {
                     _tryOn = null;
@@ -419,29 +437,47 @@ namespace CityHighways.Presentation
             var right = Card(14f);
             right.style.flexGrow = 1f;
             right.style.flexShrink = 1f;
+            right.style.minWidth = 0f;
+            right.name = "profile-wardrobe-catalog";
             string gender = shown.Gender;
+            right.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.layout.catalog"), 18f, Theme.Text, true));
             right.Add(GenderSwitch(profile, gender));
-            right.Add(WardrobePresets(profile, shown));
             var availableSlots = CharacterCatalog.AvailableSlots(gender).ToArray();
-            if (!availableSlots.Contains(_slot)) _slot = "body";
-            foreach (var group in availableSlots.GroupBy(ProfileWardrobePolicy.Group).OrderBy(g => Array.IndexOf(new[] { "appearance", "head", "clothing", "accessories" }, g.Key)))
+            _slot = ProfileWardrobePolicy.ResolveGroupSlot(availableSlots, null, _slot) ?? "body";
+            string selectedGroup = ProfileWardrobePolicy.Group(_slot);
+            var groups = Ui.Row();
+            groups.style.flexWrap = Wrap.Wrap;
+            groups.name = "profile-wardrobe-groups";
+            foreach (string group in ProfileWardrobePolicy.AvailableGroups(availableSlots))
             {
-                right.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.group." + group.Key), 12f, Theme.TextDim, true));
-                var slots = Ui.Row();
-                slots.style.flexWrap = Wrap.Wrap;
-                foreach (var slot in group)
+                string chosen = group;
+                var groupButton = Btn(LocalizationService.Get("profile.wardrobe.group." + chosen), () =>
                 {
-                    string s = slot;
-                    var progress = ProfileWardrobePolicy.SlotProgress(profile, slot, gender);
-                    var tab = Btn(string.Format(LocalizationService.Get("profile.wardrobe.slot.progress"),
-                        CharacterCatalog.SlotTitle(slot), progress.owned, progress.total), () => { _slot = s; Rebuild(); },
-                        slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
-                    tab.style.marginRight = 6f;
-                    tab.style.marginBottom = 6f;
-                    slots.Add(tab);
-                }
-                right.Add(slots);
+                    string next = ProfileWardrobePolicy.ResolveGroupSlot(availableSlots, chosen, _slot);
+                    if (next != null && next != _slot) { _slot = next; Rebuild(); }
+                }, chosen == selectedGroup ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
+                groupButton.style.marginRight = 6f;
+                groupButton.style.marginBottom = 6f;
+                groupButton.style.minHeight = 32f;
+                groups.Add(groupButton);
             }
+            right.Add(groups);
+            var slots = Ui.Row();
+            slots.name = "profile-wardrobe-slots";
+            slots.style.flexWrap = Wrap.Wrap;
+            foreach (string slot in availableSlots.Where(s => ProfileWardrobePolicy.Group(s) == selectedGroup))
+            {
+                string chosen = slot;
+                var progress = ProfileWardrobePolicy.SlotProgress(profile, slot, gender);
+                var tab = Btn(string.Format(LocalizationService.Get("profile.wardrobe.slot.progress"),
+                    CharacterCatalog.SlotTitle(slot), progress.owned, progress.total), () => { _slot = chosen; Rebuild(); },
+                    slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
+                tab.style.marginRight = 6f;
+                tab.style.marginBottom = 6f;
+                tab.style.minHeight = 32f;
+                slots.Add(tab);
+            }
+            right.Add(slots);
             var filters = Ui.Row();
             filters.style.flexWrap = Wrap.Wrap;
             foreach (WardrobeFilter filter in Enum.GetValues(typeof(WardrobeFilter)))
@@ -546,7 +582,55 @@ namespace CityHighways.Presentation
                 legend.Add(label);
             }
             right.Add(legend);
+            right.Add(CollapsibleWardrobePanel(LocalizationService.Get("profile.wardrobe.preset.title"),
+                WardrobePresets(profile, shown), _wardrobePresetsOpen, open => _wardrobePresetsOpen = open));
             row.Add(right);
+
+            // A vertical page already owns scrolling; stack panels rather than
+            // introducing an inner scroll view or clipping the catalog.
+            bool stacked = false;
+            row.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                if (evt.target != row) return;
+                float width = evt.newRect.width;
+                if (float.IsNaN(width) || float.IsInfinity(width) || width <= 0f) return;
+                bool next = ProfileWardrobePolicy.UseStackedLayout(width, InterfaceLayout.ProfileSidebarWidth);
+                if (next == stacked) return;
+                stacked = next;
+                row.style.flexDirection = stacked ? FlexDirection.Column : FlexDirection.Row;
+                left.style.marginRight = stacked ? 0f : 14f;
+                left.style.marginBottom = stacked ? 10f : 0f;
+                left.style.minWidth = stacked ? 0f : 258f;
+                if (stacked) left.style.width = Length.Percent(100f);
+                else left.style.width = InterfaceLayout.ProfileSidebarWidth;
+                right.style.flexGrow = stacked ? 0f : 1f;
+                right.style.flexShrink = stacked ? 0f : 1f;
+            });
+        }
+
+        static VisualElement CollapsibleWardrobePanel(string caption, VisualElement content, bool expanded, Action<bool> changed)
+        {
+            var panel = Ui.Column();
+            panel.style.width = Length.Percent(100f);
+            panel.style.marginTop = 8f;
+            Button header = null;
+            void Update()
+            {
+                header.text = (expanded ? "▾ " : "▸ ") + caption;
+                content.style.display = expanded ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            header = Btn("", () =>
+            {
+                expanded = !expanded;
+                changed?.Invoke(expanded);
+                Update();
+            }, ButtonKind.Secondary, 13f);
+            header.style.minHeight = 34f;
+            header.style.whiteSpace = WhiteSpace.Normal;
+            panel.Add(header);
+            panel.Add(content);
+            Update();
+            return panel;
         }
 
         /// <summary>
@@ -557,7 +641,6 @@ namespace CityHighways.Presentation
         {
             var box = Card(8f);
             box.style.marginBottom = 8f;
-            box.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.preset.title"), 15f, Theme.Text, true));
             var hint = Ui.Text(LocalizationService.Get("profile.wardrobe.preset.hint"), 11f, Theme.TextDim);
             hint.style.whiteSpace = WhiteSpace.Normal;
             box.Add(hint);

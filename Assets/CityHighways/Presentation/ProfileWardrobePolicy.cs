@@ -21,6 +21,31 @@ namespace CityHighways.Presentation
             }
         }
 
+        static readonly string[] GroupOrder = { "appearance", "head", "clothing", "accessories" };
+
+        public static string[] AvailableGroups(IEnumerable<string> slots)
+        {
+            var known = (slots ?? Enumerable.Empty<string>()).Where(CharacterCatalog.IsKnownSlot)
+                .Select(Group).ToArray();
+            return GroupOrder.Where(known.Contains).ToArray();
+        }
+
+        public static string ResolveGroupSlot(IEnumerable<string> slots, string group, string current)
+        {
+            var choices = (slots ?? Enumerable.Empty<string>()).Where(CharacterCatalog.IsKnownSlot)
+                .Where(slot => group == null || Group(slot) == group).ToArray();
+            return choices.Contains(current) ? current : choices.FirstOrDefault();
+        }
+
+        // Threshold uses the configurable sidebar size, plus a two-tile
+        // catalog and breathing room. Unknown geometry retains wide layout.
+        public static bool UseStackedLayout(float width, float sidebar)
+        {
+            if (float.IsNaN(width) || float.IsInfinity(width) || width <= 0f ||
+                float.IsNaN(sidebar) || float.IsInfinity(sidebar)) return false;
+            return width < Mathf.Max(258f, sidebar) + 360f;
+        }
+
         public static bool Matches(CharacterItem item, PlayerProfile profile, WardrobeFilter filter)
         {
             if (item == null || profile == null) return false;

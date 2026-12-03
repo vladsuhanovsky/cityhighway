@@ -5189,6 +5189,10 @@
       "value": "Changed slots: {0}"
     },
     {
+      "key": "profile.wardrobe.layout.catalog",
+      "value": "Wardrobe"
+    },
+    {
       "key": "profile.wardrobe.slot.progress",
       "value": "{0} · {1}/{2}"
     },
