@@ -36,6 +36,8 @@ namespace CityHighways.Presentation
         // Персонаж
         string _slot = "hat";
         WardrobeFilter _wardrobeFilter;
+        WardrobeSort _wardrobeSort;
+        string _wardrobeSearch = "";
         bool _compareWorn;
         Outfit _tryOn;
         TurntableCharacter _turntable;
@@ -202,6 +204,8 @@ namespace CityHighways.Presentation
                 _tryOn = null;
                 _compareWorn = false;
                 _wardrobeFilter = WardrobeFilter.All;
+                _wardrobeSort = WardrobeSort.Recommended;
+                _wardrobeSearch = "";
                 _preview = null;
                 _animateSlot = null;
                 _spinActive = false;
@@ -304,6 +308,11 @@ namespace CityHighways.Presentation
             ViewButton("−", "out", () => _avatarStage.ZoomView(-.1f));
             ViewButton("+", "in", () => _avatarStage.ZoomView(.1f));
             ViewButton("⌂", "reset", _avatarStage.ResetView);
+            foreach (int angle in new[] { 0, 90, 180, 270 })
+            {
+                int fixedAngle = angle;
+                ViewButton(fixedAngle + "°", "angle", () => _avatarStage.SetViewAngle(fixedAngle));
+            }
             var fallbackNote = Ui.Text(LocalizationService.Get("profile.wardrobe.view.2d"), 11f, Theme.TextDim);
             left.Add(viewControls); left.Add(fallbackNote);
 #if UNITY_EDITOR
@@ -442,18 +451,63 @@ namespace CityHighways.Presentation
             }
             right.Add(filters);
 
+            var searchRow = Ui.Row();
+            searchRow.style.alignItems = Align.Center;
+            searchRow.style.flexWrap = Wrap.Wrap;
+            var search = Field(_wardrobeSearch, ProfileWardrobePolicy.SearchLimit);
+            search.label = LocalizationService.Get("profile.wardrobe.search");
+            search.style.flexGrow = 1f;
+            searchRow.Add(search);
+            var clearSearch = Btn(LocalizationService.Get("profile.wardrobe.search.clear"), () => search.value = "",
+                ButtonKind.Secondary, 12f);
+            searchRow.Add(clearSearch);
+            right.Add(searchRow);
+            var sorts = (WardrobeSort[])Enum.GetValues(typeof(WardrobeSort));
+            var sortLabels = sorts.Select(s => LocalizationService.Get("profile.wardrobe.sort." + s.ToString().ToLowerInvariant())).ToList();
+            var sortField = new DropdownField(LocalizationService.Get("profile.wardrobe.sort"), sortLabels,
+                Mathf.Max(0, Array.IndexOf(sorts, _wardrobeSort)));
+            right.Add(sortField);
+            var countLabel = Ui.Text("", 12f, Theme.TextDim);
+            right.Add(countLabel);
             var grid = Ui.Row();
             grid.style.flexWrap = Wrap.Wrap;
             grid.style.alignItems = Align.FlexStart;
             grid.style.marginTop = 6f;
-            if (!CharacterCatalog.IsRequired(_slot) && (_wardrobeFilter == WardrobeFilter.All || _wardrobeFilter == WardrobeFilter.Owned))
-                grid.Add(ClothingTile(profile, null, worn, shown));
-            var matching = CharacterCatalog.ItemsIn(_slot, gender).Where(i => ProfileWardrobePolicy.Matches(i, profile, _wardrobeFilter))
-                .OrderBy(i => i.id == shown.Get(_slot) ? 0 : i.id == worn.Get(_slot) ? 1 : 2)
-                .ThenBy(i => i.Level).ThenBy(i => i.price).ThenBy(i => i.id, StringComparer.Ordinal).ToArray();
-            foreach (var item in matching) grid.Add(ClothingTile(profile, item, worn, shown));
-            if (grid.childCount == 0) grid.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.empty"), 13f, Theme.TextDim));
             right.Add(grid);
+            // Refresh just the tiles, not the avatar stage or search field.
+            void RefreshItemGrid()
+            {
+                grid.Clear();
+                var matching = ProfileWardrobePolicy.SortItems(
+                    CharacterCatalog.ItemsIn(_slot, gender).Where(i =>
+                        ProfileWardrobePolicy.Matches(i, profile, _wardrobeFilter) &&
+                        ProfileWardrobePolicy.MatchesSearch(i, _wardrobeSearch)),
+                    _wardrobeSort, shown.Get(_slot), worn.Get(_slot));
+                if (ProfileWardrobePolicy.NormalizeSearch(_wardrobeSearch).Length == 0 &&
+                    !CharacterCatalog.IsRequired(_slot) &&
+                    (_wardrobeFilter == WardrobeFilter.All || _wardrobeFilter == WardrobeFilter.Owned))
+                    grid.Add(ClothingTile(profile, null, worn, shown));
+                foreach (var item in matching) grid.Add(ClothingTile(profile, item, worn, shown));
+                countLabel.text = string.Format(LocalizationService.Get("profile.wardrobe.search.count"), matching.Length);
+                if (grid.childCount == 0)
+                    grid.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.empty"), 13f, Theme.TextDim));
+                Ui.SetEnabled(clearSearch, !string.IsNullOrEmpty(_wardrobeSearch));
+            }
+            search.RegisterValueChangedCallback(change =>
+            {
+                _wardrobeSearch = change.newValue ?? "";
+                RefreshItemGrid();
+                ShowItemInfo(profile, CharacterCatalog.Item(shown.Get(_slot)), _slot, shown);
+            });
+            sortField.RegisterValueChangedCallback(change =>
+            {
+                int index = sortLabels.IndexOf(change.newValue);
+                if (index < 0) return;
+                _wardrobeSort = sorts[index];
+                RefreshItemGrid();
+                ShowItemInfo(profile, CharacterCatalog.Item(shown.Get(_slot)), _slot, shown);
+            });
+            RefreshItemGrid();
             // Описание вещи: по умолчанию — надетой (или примеряемой) в этом слоте, при наведении — той, что под курсором.
             _itemInfo = Ui.Column();
             _itemInfo.style.marginTop = 6f;

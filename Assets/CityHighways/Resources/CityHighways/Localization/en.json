@@ -5189,6 +5189,42 @@
       "value": "Changed slots: {0}"
     },
     {
+      "key": "profile.wardrobe.search",
+      "value": "Search"
+    },
+    {
+      "key": "profile.wardrobe.search.clear",
+      "value": "Clear"
+    },
+    {
+      "key": "profile.wardrobe.search.count",
+      "value": "Items found: {0}"
+    },
+    {
+      "key": "profile.wardrobe.sort",
+      "value": "Sort"
+    },
+    {
+      "key": "profile.wardrobe.sort.recommended",
+      "value": "Selected and equipped first"
+    },
+    {
+      "key": "profile.wardrobe.sort.priceascending",
+      "value": "Price: low to high"
+    },
+    {
+      "key": "profile.wardrobe.sort.pricedescending",
+      "value": "Price: high to low"
+    },
+    {
+      "key": "profile.wardrobe.sort.name",
+      "value": "Name"
+    },
+    {
+      "key": "profile.wardrobe.view.angle",
+      "value": "Set absolute model rotation angle"
+    },
+    {
       "key": "profile.wardrobe.item.none",
       "value": "Not equipped"
     },

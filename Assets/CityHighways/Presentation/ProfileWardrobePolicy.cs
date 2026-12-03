@@ -6,6 +6,7 @@ using UnityEngine;
 namespace CityHighways.Presentation
 {
     public enum WardrobeFilter { All, Owned, Affordable, Unowned }
+    public enum WardrobeSort { Recommended, PriceAscending, PriceDescending, Name }
 
     public static class ProfileWardrobePolicy
     {
@@ -32,6 +33,45 @@ namespace CityHighways.Presentation
                 case WardrobeFilter.Unowned: return !owned;
                 default: return false;
             }
+        }
+
+        public const int SearchLimit = 64;
+
+        public static string NormalizeSearch(string value)
+        {
+            value = value ?? "";
+            return value.Substring(0, Math.Min(value.Length, SearchLimit)).Trim();
+        }
+
+        public static bool MatchesSearch(CharacterItem item, string query)
+        {
+            if (item == null) return false;
+            query = NormalizeSearch(query);
+            if (query.Length == 0) return true;
+            var tokens = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            string id = item.id ?? "", source = item.name ?? "", localized = item.DisplayName ?? "";
+            return tokens.All(token => id.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                source.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                localized.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        // Sorting is independent of ownership filtering and has a stable ID tie-break.
+        public static CharacterItem[] SortItems(IEnumerable<CharacterItem> items, WardrobeSort sort,
+            string selectedId, string equippedId)
+        {
+            var valid = (items ?? Enumerable.Empty<CharacterItem>()).Where(i => i != null);
+            IOrderedEnumerable<CharacterItem> ordered;
+            switch (sort)
+            {
+                case WardrobeSort.PriceAscending: ordered = valid.OrderBy(i => i.price); break;
+                case WardrobeSort.PriceDescending: ordered = valid.OrderByDescending(i => i.price); break;
+                case WardrobeSort.Name: ordered = valid.OrderBy(i => i.DisplayName ?? "", StringComparer.OrdinalIgnoreCase); break;
+                default:
+                    ordered = valid.OrderBy(i => i.id == selectedId ? 0 : i.id == equippedId ? 1 : 2)
+                        .ThenBy(i => i.Level).ThenBy(i => i.price);
+                    break;
+            }
+            return ordered.ThenBy(i => i.id ?? "", StringComparer.Ordinal).ToArray();
         }
 
         public static string[] ChangedSlots(Outfit worn, Outfit desired) =>

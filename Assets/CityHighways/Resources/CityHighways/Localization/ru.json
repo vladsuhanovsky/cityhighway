@@ -5189,6 +5189,42 @@
       "value": "Изменено слотов: {0}"
     },
     {
+      "key": "profile.wardrobe.search",
+      "value": "Поиск"
+    },
+    {
+      "key": "profile.wardrobe.search.clear",
+      "value": "Очистить"
+    },
+    {
+      "key": "profile.wardrobe.search.count",
+      "value": "Найдено предметов: {0}"
+    },
+    {
+      "key": "profile.wardrobe.sort",
+      "value": "Сортировка"
+    },
+    {
+      "key": "profile.wardrobe.sort.recommended",
+      "value": "Выбранные и надетые сначала"
+    },
+    {
+      "key": "profile.wardrobe.sort.priceascending",
+      "value": "Сначала дешевле"
+    },
+    {
+      "key": "profile.wardrobe.sort.pricedescending",
+      "value": "Сначала дороже"
+    },
+    {
+      "key": "profile.wardrobe.sort.name",
+      "value": "По названию"
+    },
+    {
+      "key": "profile.wardrobe.view.angle",
+      "value": "Поворот модели на заданный угол"
+    },
+    {
       "key": "profile.wardrobe.item.none",
       "value": "Не надето"
     },
