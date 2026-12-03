@@ -160,6 +160,64 @@ namespace CityHighways.Tests
             finally { Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
         }
 
+        [TestCase("m")]
+        [TestCase("f")]
+        public void InspectionPoseKeepsFeetPlantedAndResetsWhenWalkingResumes(string gender)
+        {
+            var parent = new GameObject("Inspection pose test");
+            var prefab = ProfileAvatarPrototype.Build(gender, _ => null);
+            try
+            {
+                var walker = CityProfileWalker.TryCreate(ProfileAppearance.FromOutfit(Outfit.DefaultFor(gender)),
+                    parent.transform, _ => prefab.GetComponent<ProfileAvatarRig>());
+                Assert.IsNotNull(walker);
+                var feet = new Vector3(.1f, .01f, .2f);
+                var facing = Quaternion.Euler(0f, 60f, 0f);
+                void Pose(ProfileAvatarMotionMode mode, float phase, double time)
+                {
+                    Assert.IsTrue(walker.SetPoseAt(feet, facing, phase, null, false, mode, time));
+                    Assert.AreEqual(feet, walker.Root.transform.position);
+                    Assert.That(Quaternion.Angle(facing, walker.Root.transform.rotation), Is.LessThan(.01f));
+                }
+                Pose(ProfileAvatarMotionMode.Still, 0f, 1d);
+                var nodes = walker.Root.GetComponentsInChildren<Transform>();
+                Transform head = System.Array.Find(nodes, node => node.name == "Joint_Head");
+                Transform leg = System.Array.Find(nodes, node => node.name == "Joint_LeftLeg");
+                Transform arm = System.Array.Find(nodes, node => node.name == "Joint_LeftArm");
+                Assert.IsNotNull(head); Assert.IsNotNull(leg); Assert.IsNotNull(arm);
+                var headRest = head.localRotation;
+                var legRest = leg.localRotation;
+                var armRest = arm.localRotation;
+                Pose(ProfileAvatarMotionMode.Walk, .25f, 1.1d);
+                Assert.That(Quaternion.Angle(legRest, leg.localRotation), Is.GreaterThan(20f));
+                Pose(ProfileAvatarMotionMode.Inspect, .25f, 1.2d);
+                Assert.That(Quaternion.Angle(legRest, leg.localRotation), Is.LessThan(.01f));
+                Assert.That(Quaternion.Angle(headRest, head.localRotation), Is.GreaterThan(5f));
+                Assert.That(Quaternion.Angle(armRest, arm.localRotation), Is.InRange(2.9f, 3.1f));
+                var inspected = head.localRotation;
+                Pose(ProfileAvatarMotionMode.Inspect, .25f, 1.3d);
+                Assert.That(Quaternion.Angle(inspected, head.localRotation), Is.LessThan(.01f));
+                Pose(ProfileAvatarMotionMode.Walk, .25f, 1.4d);
+                Assert.That(Quaternion.Angle(legRest, leg.localRotation), Is.GreaterThan(20f));
+                Pose(ProfileAvatarMotionMode.Still, 0f, 1.5d);
+                Assert.That(Quaternion.Angle(headRest, head.localRotation), Is.LessThan(.01f));
+                Assert.That(Quaternion.Angle(armRest, arm.localRotation), Is.LessThan(.01f));
+                walker.Release();
+            }
+            finally { Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+
+        [TestCase(ProfileAvatarMotionMode.Inspect, false, ProfileAvatarMotionMode.Idle)]
+        [TestCase(ProfileAvatarMotionMode.Inspect, true, ProfileAvatarMotionMode.Inspect)]
+        [TestCase(ProfileAvatarMotionMode.Walk, false, ProfileAvatarMotionMode.Walk)]
+        [TestCase(ProfileAvatarMotionMode.Still, false, ProfileAvatarMotionMode.Still)]
+        [TestCase(ProfileAvatarMotionMode.Idle, false, ProfileAvatarMotionMode.Idle)]
+        public void InspectionMotionFallsBackForNonRigidRigs(ProfileAvatarMotionMode requested,
+            bool rigid, ProfileAvatarMotionMode expected)
+        {
+            Assert.AreEqual(expected, CityProfileWalker.MotionForRig(requested, rigid));
+        }
+
         [Test]
         public void MissingOrUnsafePrefabKeepsOrdinaryPedestrianFallback()
         {
