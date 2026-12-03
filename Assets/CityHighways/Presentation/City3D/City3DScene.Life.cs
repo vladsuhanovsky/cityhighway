@@ -562,6 +562,8 @@ namespace CityHighways.Presentation
         Walker _profileRoute;
         ProfilePadRoute _profilePadRoute;
         readonly CityWalkPlayback _walkPlayback = new CityWalkPlayback();
+        int _profileWalkerSeat = -1;
+        long _inspectionId;
         Renderer _replacedWalkerRenderer;
         bool _profileWalkerAttempted;
 
@@ -570,13 +572,14 @@ namespace CityHighways.Presentation
             _profileWalker?.Root != null && _profileWalker.Root.activeInHierarchy ? _profileWalker : null;
 #endif
 
-        public void SetProfilePedestrian(ProfileAppearance appearance)
+        public void SetProfilePedestrian(ProfileAppearance appearance, int verifiedSeat = -1)
         {
             RestoreProfileRoute();
             _profileWalker?.Release();
             _profileWalker = null;
             _profileWalkerAttempted = false;
             _walkerAppearance = appearance;
+            _profileWalkerSeat = appearance == null ? -1 : verifiedSeat;
         }
 
         // Portraits require an actual dressed profile model. Board follow can also
@@ -595,17 +598,53 @@ namespace CityHighways.Presentation
         public bool WalkPaused => _walkPlayback.Paused;
         public bool HasProfileWalker => _profileWalker?.Root != null;
 
+        public bool IsInspectingConstruction => _inspectionId != 0;
+
+        bool TryInspection(long requiredId, Vector3 feet, out long id, out Quaternion heading)
+        {
+            id = 0; heading = Quaternion.identity;
+            return ShowTraffic && ShowPeople && !Ui.ReducedMotion && _construction != null &&
+                _construction.TryInspectionTarget(_profileWalkerSeat, feet, requiredId, out id, out heading);
+        }
+
+        public bool CanInspectConstruction => !WalkPaused && WalkObservationTarget != null &&
+            TryGetProfilePedestrianPosition(out var feet) && TryInspection(0, feet, out _, out _);
+
+        public bool TryBeginConstructionInspection()
+        {
+            if (WalkPaused || WalkObservationTarget == null || !TryGetProfilePedestrianPosition(out var feet) ||
+                !TryInspection(0, feet, out var id, out _)) return false;
+            _inspectionId = id;
+            _walkPlayback.Paused = true;
+            return true;
+        }
+
+        public void EndConstructionInspection()
+        {
+            if (_inspectionId == 0) return;
+            _inspectionId = 0;
+            _walkPlayback.Paused = false;
+        }
+
         public void ToggleWalkPause()
         {
-            if (WalkObservationTarget != null) _walkPlayback.Paused = !_walkPlayback.Paused;
+            if (WalkObservationTarget == null) return;
+            if (IsInspectingConstruction) EndConstructionInspection();
+            else _walkPlayback.Paused = !_walkPlayback.Paused;
         }
 
         public void ReverseWalk()
         {
-            if (WalkObservationTarget != null) _walkPlayback.Reversed = !_walkPlayback.Reversed;
+            if (WalkObservationTarget == null) return;
+            EndConstructionInspection();
+            _walkPlayback.Reversed = !_walkPlayback.Reversed;
         }
 
-        public void ResumeAutomaticWalk() => _walkPlayback.ResumeForward();
+        public void ResumeAutomaticWalk()
+        {
+            EndConstructionInspection();
+            _walkPlayback.ResumeForward();
+        }
 
         public bool TryGetProfilePedestrianPosition(out Vector3 position)
         {
@@ -725,6 +764,13 @@ namespace CityHighways.Presentation
                     continue;
                 }
 
+                // Keep the sampled route position. Face the exact active
+                // construction only while it remains eligible; never teleport.
+                if (IsInspectingConstruction)
+                {
+                    if (TryInspection(_inspectionId, position, out _, out var look)) rotation = look;
+                    else EndConstructionInspection();
+                }
                 bool closeup = _characterCloseupCamera != null && _characterCloseupCamera.enabled;
                 var mode = WalkPaused ? ProfileAvatarMotionMode.Idle : ProfileAvatarMotionMode.Walk;
                 float phase = _profilePadRoute != null ? time - _walkPlayback.StartTime : time * 1.1f;
