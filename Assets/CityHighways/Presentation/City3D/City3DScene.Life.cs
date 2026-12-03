@@ -563,6 +563,7 @@ namespace CityHighways.Presentation
         ProfilePadRoute _profilePadRoute;
         readonly CityWalkPlayback _walkPlayback = new CityWalkPlayback();
         int _profileWalkerSeat = -1;
+        string _nextWalkLocation, _requestedWalkLocation, _walkLocationName;
         long _inspectionId;
         readonly CityInspectionSchedule _inspectionSchedule = new CityInspectionSchedule();
         bool _inspectionApproaching, _inspectionPriorReverse;
@@ -595,6 +596,21 @@ namespace CityHighways.Presentation
                 var target = _profileWalker != null ? _profileWalker.Root : _profileRoute.Go;
                 return target != null && target.activeInHierarchy ? target : null;
             }
+        }
+
+        public string WalkLocationId => _profileRoute?.Location;
+        public string WalkLocationName => _walkLocationName ?? "";
+        public bool WalkLocationOnPad => _profileRoute != null && _profileRoute.OnPad;
+        public bool CanChooseNextWalkLocation => WalkObservationTarget != null &&
+            _nextWalkLocation != null && _requestedWalkLocation == null;
+
+        // Explicit relocation is queued, then checked against the live game
+        // on the next city tick. The old route is retained if it closed.
+        public bool TryChooseNextWalkLocation()
+        {
+            if (!CanChooseNextWalkLocation) return false;
+            _requestedWalkLocation = _nextWalkLocation;
+            return true;
         }
 
         public int WalkRouteVersion { get; private set; }
@@ -723,6 +739,7 @@ namespace CityHighways.Presentation
             _replacedWalkerRenderer = null;
             _profileRoute = null;
             _profilePadRoute = null;
+            _nextWalkLocation = _requestedWalkLocation = _walkLocationName = null;
             ResumeAutomaticWalk();
             _profileWalker?.Hide();
         }
@@ -761,49 +778,34 @@ namespace CityHighways.Presentation
                     _profileWalker = null;
                     _profileWalkerAttempted = false;
                 }
+                string requested = _requestedWalkLocation;
+                _requestedWalkLocation = null;
+                if (requested != null && _profileRoute != null && requested != _profileRoute.Location)
+                {
+                    var requestedRoute = FindWalkRoute(game, requested);
+                    if (requestedRoute != null)
+                    {
+                        CloseCharacterCloseup();
+                        RestoreProfileRoute();
+                        BindWalkRoute(requestedRoute, game, time);
+                    }
+                }
                 if (_profileRoute == null)
                 {
-                    // Prefer an existing hub-pad route, then a station route. Do not invent
-                    // a cross-city route or alter the ordinary pedestrian simulation.
-                    Walker candidate = null;
-                    foreach (var walker in _walkers)
-                    {
-                        if (walker.Go == null || !game.IsLocationOpen(walker.Location)) continue;
-                        if (candidate == null || (!candidate.OnPad && walker.OnPad)) candidate = walker;
-                        if (candidate.OnPad) break;
-                    }
-                    if (candidate != null)
-                    {
-                        if (!_profileWalkerAttempted)
-                        {
-                            _profileWalkerAttempted = true;
-                            _profileWalker = CityProfileWalker.TryCreate(_walkerAppearance, _peopleRoot.transform);
-                        }
-                        WalkRouteVersion++;
-                        _profileRoute = candidate;
-                        _walkPlayback.Start(time);
-                        if (_profileWalker != null)
-                        {
-                            if (candidate.OnPad)
-                                foreach (var other in _walkers)
-                                {
-                                    if (other == candidate || !other.OnPad || other.Location != candidate.Location) continue;
-                                    _profilePadRoute = ProfilePadRoute.TryCreate(candidate.A, candidate.B, other.A, other.B);
-                                    if (_profilePadRoute != null) break;
-                                }
-                            _replacedWalkerRenderer = candidate.Go.GetComponent<Renderer>();
-                            if (_replacedWalkerRenderer != null) _replacedWalkerRenderer.enabled = false;
-                        }
-                    }
+                    // Preserve the original default preference: hub, then station.
+                    var candidate = FindWalkRoute(game, null);
+                    if (candidate != null) BindWalkRoute(candidate, game, time);
                 }
             }
             else RestoreProfileRoute();
+            string firstLocation = null, afterLocation = null;
             foreach (var walker in _walkers)
             {
                 if (walker.Go == null) continue;
                 bool open = game.IsLocationOpen(walker.Location);
                 if (walker.Go.activeSelf != open) walker.Go.SetActive(open);
                 if (!open) continue;
+                CityWalkLocations.Consider(WalkLocationId, walker.Location, ref firstLocation, ref afterLocation);
                 bool selected = walker == _profileRoute;
                 if (selected) _walkPlayback.Advance(time);
                 SampleWalk(walker, selected, selected ? _walkPlayback.Elapsed : time,
@@ -864,6 +866,43 @@ namespace CityHighways.Presentation
                 else _profileWalker.RecordPerformanceRoute();
 #endif
             }
+            _nextWalkLocation = _profileRoute == null ? null : afterLocation ?? firstLocation;
+        }
+
+        Walker FindWalkRoute(Game game, string requested)
+        {
+            Walker candidate = null;
+            foreach (var walker in _walkers)
+            {
+                if (walker.Go == null || (requested != null && walker.Location != requested) ||
+                    !game.IsLocationOpen(walker.Location)) continue;
+                if (candidate == null || (!candidate.OnPad && walker.OnPad)) candidate = walker;
+                if (candidate.OnPad) break;
+            }
+            return candidate;
+        }
+
+        void BindWalkRoute(Walker candidate, Game game, float time)
+        {
+            if (!_profileWalkerAttempted)
+            {
+                _profileWalkerAttempted = true;
+                _profileWalker = CityProfileWalker.TryCreate(_walkerAppearance, _peopleRoot.transform);
+            }
+            WalkRouteVersion++;
+            _profileRoute = candidate;
+            _walkLocationName = game.Map.LocationName(candidate.Location);
+            _walkPlayback.Start(time);
+            if (_profileWalker == null) return;
+            if (candidate.OnPad)
+                foreach (var other in _walkers)
+                {
+                    if (other == candidate || !other.OnPad || other.Location != candidate.Location || other.Go == null) continue;
+                    _profilePadRoute = ProfilePadRoute.TryCreate(candidate.A, candidate.B, other.A, other.B);
+                    if (_profilePadRoute != null) break;
+                }
+            _replacedWalkerRenderer = candidate.Go.GetComponent<Renderer>();
+            if (_replacedWalkerRenderer != null) _replacedWalkerRenderer.enabled = false;
         }
 
         void SampleWalk(Walker walker, bool selected, float elapsedOrTime, bool reversed,

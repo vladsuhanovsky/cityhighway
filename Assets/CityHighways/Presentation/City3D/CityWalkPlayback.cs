@@ -32,6 +32,20 @@ namespace CityHighways.Presentation
         }
     }
 
+    // Deterministic cycling over distinct location IDs. The caller only
+    // supplies existing open lanes; no allocations or route graph needed.
+    internal static class CityWalkLocations
+    {
+        public static void Consider(string current, string candidate, ref string first, ref string after)
+        {
+            if (string.IsNullOrEmpty(current) || string.IsNullOrEmpty(candidate) ||
+                string.Equals(current, candidate, System.StringComparison.Ordinal)) return;
+            if (first == null || string.CompareOrdinal(candidate, first) < 0) first = candidate;
+            if (string.CompareOrdinal(candidate, current) > 0 &&
+                (after == null || string.CompareOrdinal(candidate, after) < 0)) after = candidate;
+        }
+    }
+
     // Local, explicit opt-in scheduling. No game clock mutation, RNG,
     // persistence or coroutine; a scene owns one scheduler.
     internal sealed class CityInspectionSchedule

@@ -6833,6 +6833,22 @@
       "value": "Auto inspection: walking and looking for construction"
     },
     {
+      "key": "character.walk.location.hub",
+      "value": "Hub walk: {0}"
+    },
+    {
+      "key": "character.walk.location.station",
+      "value": "Station walk: {0}"
+    },
+    {
+      "key": "character.walk.location.next",
+      "value": "Change walking location"
+    },
+    {
+      "key": "character.walk.location.hint",
+      "value": "Relocate to another available pedestrian lane. This is not a continuous walk between districts."
+    },
+    {
       "key": "character.walk.inspect.approaching",
       "value": "Character is approaching construction"
     },

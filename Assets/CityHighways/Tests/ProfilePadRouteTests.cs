@@ -94,6 +94,29 @@ namespace CityHighways.Tests
             Assert.IsTrue(schedule.ShouldScan(4f));
         }
 
+        [TestCase("b", "c")]
+        [TestCase("c", "a")]
+        [TestCase("a", "b")]
+        public void WalkLocationsCycleDistinctIdsIndependentOfLaneOrder(string current, string expected)
+        {
+            string first = null, after = null;
+            foreach (string candidate in new[] { "c", "a", "b", "b", null, "", current })
+                CityWalkLocations.Consider(current, candidate, ref first, ref after);
+            Assert.AreEqual(expected, after ?? first);
+        }
+
+        [Test]
+        public void WalkLocationsDoNotOfferSameOrInvalidLocation()
+        {
+            string first = null, after = null;
+            foreach (string candidate in new[] { "a", "a", null, "" })
+                CityWalkLocations.Consider("a", candidate, ref first, ref after);
+            Assert.IsNull(first);
+            Assert.IsNull(after);
+            CityWalkLocations.Consider(null, "b", ref first, ref after);
+            Assert.IsNull(first);
+        }
+
         [Test]
         public void WalkClockSurvivesInvalidTimesAndRebasesOnClockRollback()
         {

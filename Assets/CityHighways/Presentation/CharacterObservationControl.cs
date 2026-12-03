@@ -20,7 +20,10 @@ namespace CityHighways.Presentation
         CharacterCloseupFraming portraitFraming = CharacterCloseupFraming.Full;
         readonly VisualElement walkCommands;
         readonly Button pauseWalk, reverseWalk, inspectConstruction, automaticInspection;
-        readonly Label inspectionStatus;
+        readonly Label inspectionStatus, walkLocation;
+        readonly Button nextWalkLocation;
+        string lastWalkLocation;
+        bool lastWalkOnPad, lastCanChooseLocation;
         GameObject target;
         int routeVersion;
         bool dressed, lastDressed, lastPaused, lastCanInspect, lastInspecting, lastApproaching;
@@ -37,6 +40,23 @@ namespace CityHighways.Presentation
             toggle.name = "character-observation-toggle";
             toggle.style.minHeight = 32f;
             Add(toggle);
+            walkLocation = Ui.Text("", 11f, Theme.TextDim);
+            walkLocation.name = "character-walk-location";
+            walkLocation.style.whiteSpace = WhiteSpace.Normal;
+            Add(walkLocation);
+            nextWalkLocation = Ui.Button("", () =>
+            {
+                if (map.IsObservingCharacter || portraitOpen || target == null ||
+                    currentCity?.WalkObservationTarget != target || currentCity.WalkRouteVersion != routeVersion) return;
+                currentCity.TryChooseNextWalkLocation();
+                UpdateLabel();
+            }, ButtonKind.Secondary, 12f);
+            nextWalkLocation.name = "character-walk-next-location";
+            nextWalkLocation.style.minHeight = 32f;
+            nextWalkLocation.style.whiteSpace = WhiteSpace.Normal;
+            Add(nextWalkLocation);
+            Ui.Show(nextWalkLocation, false);
+            Ui.Show(walkLocation, false);
             walkCommands = Ui.Row();
             pauseWalk = Ui.Button("", () =>
             {
@@ -275,9 +295,23 @@ namespace CityHighways.Presentation
             bool approaching = inspecting && currentCity.IsApproachingConstruction;
             bool automatic = active && dressed && currentCity != null && currentCity.AutomaticInspectionEnabled;
             bool canEnableAutomatic = active && dressed && currentCity != null && currentCity.CanEnableAutomaticInspection;
+            string location = target != null ? currentCity?.WalkLocationName ?? "" : "";
+            bool onPad = target != null && currentCity != null && currentCity.WalkLocationOnPad;
+            bool canChooseLocation = target != null && !active && !portraitOpen && currentCity != null && currentCity.CanChooseNextWalkLocation;
             if (language == current && lastActive == active && lastDressed == dressed && lastPaused == paused &&
                 lastCanInspect == canInspect && lastInspecting == inspecting && lastApproaching == approaching &&
-                lastAutomatic == automatic && lastCanEnableAutomatic == canEnableAutomatic) return;
+                lastAutomatic == automatic && lastCanEnableAutomatic == canEnableAutomatic &&
+                lastWalkLocation == location && lastWalkOnPad == onPad && lastCanChooseLocation == canChooseLocation) return;
+            lastWalkLocation = location;
+            lastWalkOnPad = onPad;
+            lastCanChooseLocation = canChooseLocation;
+            Ui.Show(walkLocation, location.Length != 0);
+            walkLocation.text = location.Length == 0 ? "" : string.Format(
+                LocalizationService.Get(onPad ? "character.walk.location.hub" : "character.walk.location.station"),
+                CityMapText.Name(location));
+            Ui.Show(nextWalkLocation, canChooseLocation);
+            nextWalkLocation.text = LocalizationService.Get("character.walk.location.next");
+            nextWalkLocation.tooltip = LocalizationService.Get("character.walk.location.hint");
             lastAutomatic = automatic;
             lastCanEnableAutomatic = canEnableAutomatic;
             Ui.Show(automaticInspection, active && dressed);

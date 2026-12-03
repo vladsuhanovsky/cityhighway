@@ -6833,6 +6833,22 @@
       "value": "Автоосмотр: прогулка и поиск стройки"
     },
     {
+      "key": "character.walk.location.hub",
+      "value": "Прогулка у хаба: {0}"
+    },
+    {
+      "key": "character.walk.location.station",
+      "value": "Прогулка у станции: {0}"
+    },
+    {
+      "key": "character.walk.location.next",
+      "value": "Сменить место прогулки"
+    },
+    {
+      "key": "character.walk.location.hint",
+      "value": "Переместить персонажа на другой доступный пешеходный маршрут. Не переход между районами пешком."
+    },
+    {
       "key": "character.walk.inspect.approaching",
       "value": "Персонаж подходит к стройке"
     },
