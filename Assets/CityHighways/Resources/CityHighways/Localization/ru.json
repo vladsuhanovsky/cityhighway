@@ -6801,6 +6801,22 @@
       "value": "Крупный план персонажа"
     },
     {
+      "key": "character.photo.frame.full",
+      "value": "Весь рост"
+    },
+    {
+      "key": "character.photo.frame.upper",
+      "value": "По пояс"
+    },
+    {
+      "key": "character.photo.frame.head",
+      "value": "Лицо"
+    },
+    {
+      "key": "character.photo.reset",
+      "value": "Сбросить ракурс"
+    },
+    {
       "key": "character.observation.close_closeup",
       "value": "Закрыть крупный план"
     },
