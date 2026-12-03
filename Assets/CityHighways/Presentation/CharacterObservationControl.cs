@@ -9,12 +9,15 @@ namespace CityHighways.Presentation
     {
         readonly MapView map;
         readonly Button toggle, portraitButton, captureButton;
+        readonly Button fullView, upperView, headView, resetView;
+        readonly Button rotateLeft, rotateRight, zoomOut, zoomIn;
         readonly Label photoStatus;
         readonly VisualElement portrait, image;
         City3DScene currentCity;
         RenderTexture shownTexture;
         bool portraitOpen;
         float portraitYaw = 35f, portraitZoom = 1f;
+        CharacterCloseupFraming portraitFraming = CharacterCloseupFraming.Full;
         readonly VisualElement walkCommands;
         readonly Button pauseWalk, reverseWalk;
         GameObject target;
@@ -62,17 +65,37 @@ namespace CityHighways.Presentation
             image.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
             portrait.Add(image);
             var row = Ui.Row();
-            void Action(string label, System.Action action)
+            Button Action(string label, string key, System.Action action)
             {
                 var button = Ui.Button(label, action, ButtonKind.Secondary, 13f);
+                button.name = key;
                 button.style.flexGrow = 1f;
                 row.Add(button);
+                return button;
             }
-            Action("←", () => portraitYaw -= 30f);
-            Action("→", () => portraitYaw += 30f);
-            Action("−", () => portraitZoom = Mathf.Max(.8f, portraitZoom - .1f));
-            Action("+", () => portraitZoom = Mathf.Min(1.4f, portraitZoom + .1f));
+            rotateLeft = Action("←", "character-photo-left", () => ChangePortrait(portraitYaw - 30f, portraitZoom, portraitFraming));
+            rotateRight = Action("→", "character-photo-right", () => ChangePortrait(portraitYaw + 30f, portraitZoom, portraitFraming));
+            zoomOut = Action("−", "character-photo-out", () => ChangePortrait(portraitYaw, portraitZoom - .1f, portraitFraming));
+            zoomIn = Action("+", "character-photo-in", () => ChangePortrait(portraitYaw, portraitZoom + .1f, portraitFraming));
             portrait.Add(row);
+            var frames = Ui.Row();
+            frames.style.flexWrap = Wrap.Wrap;
+            Button Frame(string key, CharacterCloseupFraming framing)
+            {
+                var button = Ui.Button("", () => ChangePortrait(portraitYaw, 1f, framing), ButtonKind.Secondary, 12f);
+                button.name = "character-photo-" + key;
+                button.style.flexGrow = 1f;
+                button.style.minHeight = 28f;
+                frames.Add(button);
+                return button;
+            }
+            fullView = Frame("full", CharacterCloseupFraming.Full);
+            upperView = Frame("upper", CharacterCloseupFraming.UpperBody);
+            headView = Frame("head", CharacterCloseupFraming.Head);
+            portrait.Add(frames);
+            resetView = Ui.Button("", () => ChangePortrait(35f, 1f, CharacterCloseupFraming.Full), ButtonKind.Secondary, 12f);
+            resetView.name = "character-photo-reset";
+            portrait.Add(resetView);
             captureButton = Ui.Button(LocalizationService.Get("character.photo.capture"), Capture, ButtonKind.Secondary, 13f);
             captureButton.name = "character-photo-capture";
             captureButton.SetEnabled(false);
@@ -109,6 +132,35 @@ namespace CityHighways.Presentation
             SyncPortrait();
         }
 
+        void ChangePortrait(float yaw, float zoom, CharacterCloseupFraming framing)
+        {
+            if (!portraitOpen || !City3DScene.TryNormalizeCharacterCloseup(yaw, zoom, out var angle, out var scale)) return;
+            if (portraitYaw == angle && portraitZoom == scale && portraitFraming == framing) return;
+            portraitYaw = angle; portraitZoom = scale; portraitFraming = framing;
+            photoStatus.text = "";
+            photoStatus.tooltip = "";
+            captureButton.SetEnabled(false);
+            SyncPortrait();
+        }
+
+        void UpdatePortraitControls()
+        {
+            fullView.text = LocalizationService.Get("character.photo.frame.full");
+            upperView.text = LocalizationService.Get("character.photo.frame.upper");
+            headView.text = LocalizationService.Get("character.photo.frame.head");
+            resetView.text = LocalizationService.Get("character.photo.reset");
+            rotateLeft.tooltip = LocalizationService.Get("profile.wardrobe.view.left");
+            rotateRight.tooltip = LocalizationService.Get("profile.wardrobe.view.right");
+            zoomOut.tooltip = LocalizationService.Get("profile.wardrobe.view.out");
+            zoomIn.tooltip = LocalizationService.Get("profile.wardrobe.view.in");
+            fullView.SetEnabled(portraitFraming != CharacterCloseupFraming.Full || portraitZoom != 1f);
+            upperView.SetEnabled(portraitFraming != CharacterCloseupFraming.UpperBody || portraitZoom != 1f);
+            headView.SetEnabled(portraitFraming != CharacterCloseupFraming.Head || portraitZoom != 1f);
+            zoomOut.SetEnabled(portraitZoom > .8f);
+            zoomIn.SetEnabled(portraitZoom < 1.4f);
+            resetView.SetEnabled(portraitYaw != 35f || portraitZoom != 1f || portraitFraming != CharacterCloseupFraming.Full);
+        }
+
         void Capture()
         {
             if (!portraitOpen || currentCity == null || !currentCity.CanCaptureCharacterPhoto) return;
@@ -122,13 +174,14 @@ namespace CityHighways.Presentation
         {
             if (!portraitOpen) return;
             if (currentCity == null || !dressed ||
-                !currentCity.TryShowCharacterCloseup(portraitYaw, portraitZoom, out var texture))
+                !currentCity.TryShowCharacterCloseup(portraitYaw, portraitZoom, portraitFraming, out var texture))
             { ClosePortrait(); return; }
             if (shownTexture != texture)
             {
                 shownTexture = texture;
                 image.style.backgroundImage = new StyleBackground(Background.FromRenderTexture(texture));
             }
+            UpdatePortraitControls();
             captureButton.text = LocalizationService.Get("character.photo.capture");
             captureButton.SetEnabled(currentCity.CanCaptureCharacterPhoto);
             Ui.Show(portrait, true);
@@ -138,6 +191,9 @@ namespace CityHighways.Presentation
         void ClosePortrait()
         {
             portraitOpen = false;
+            portraitYaw = 35f;
+            portraitZoom = 1f;
+            portraitFraming = CharacterCloseupFraming.Full;
             captureButton.SetEnabled(false);
             photoStatus.text = "";
             photoStatus.tooltip = "";
