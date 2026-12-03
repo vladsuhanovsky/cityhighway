@@ -5201,6 +5201,58 @@
       "value": "Restore"
     },
     {
+      "key": "profile.wardrobe.preset.title",
+      "value": "Saved outfits"
+    },
+    {
+      "key": "profile.wardrobe.preset.hint",
+      "value": "Three local slots per character body. Saves the pending look; loading only previews it."
+    },
+    {
+      "key": "profile.wardrobe.preset.slot",
+      "value": "Outfit {0} · {1}"
+    },
+    {
+      "key": "profile.wardrobe.preset.saved",
+      "value": "saved"
+    },
+    {
+      "key": "profile.wardrobe.preset.empty",
+      "value": "empty / unavailable"
+    },
+    {
+      "key": "profile.wardrobe.preset.preview",
+      "value": "Try on"
+    },
+    {
+      "key": "profile.wardrobe.preset.save",
+      "value": "Save"
+    },
+    {
+      "key": "profile.wardrobe.preset.replace",
+      "value": "Replace"
+    },
+    {
+      "key": "profile.wardrobe.preset.clear",
+      "value": "Remove"
+    },
+    {
+      "key": "profile.wardrobe.preset.loaded",
+      "value": "Outfit loaded for try-on."
+    },
+    {
+      "key": "profile.wardrobe.preset.stored",
+      "value": "Outfit saved locally."
+    },
+    {
+      "key": "profile.wardrobe.preset.cleared",
+      "value": "Outfit removed."
+    },
+    {
+      "key": "profile.wardrobe.preset.failed",
+      "value": "Could not open or change the outfit."
+    },
+    {
       "key": "profile.wardrobe.item.covered",
       "value": "{0} is hidden under {1}"
     },
