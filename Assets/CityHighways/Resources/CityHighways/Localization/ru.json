@@ -5189,6 +5189,22 @@
       "value": "Изменено слотов: {0}"
     },
     {
+      "key": "profile.wardrobe.item.none",
+      "value": "Не надето"
+    },
+    {
+      "key": "profile.wardrobe.change.detail",
+      "value": "{0}: {1} → {2}"
+    },
+    {
+      "key": "profile.wardrobe.change.restore",
+      "value": "Вернуть"
+    },
+    {
+      "key": "profile.wardrobe.item.covered",
+      "value": "«{0}» скрыто под «{1}»"
+    },
+    {
       "key": "profile.wardrobe.buy.outfit",
       "value": "Купить и применить · {0}"
     },
