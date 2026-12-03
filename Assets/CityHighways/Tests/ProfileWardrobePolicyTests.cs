@@ -36,6 +36,63 @@ namespace CityHighways.Tests
             Assert.IsFalse(ProfileWardrobePolicy.Matches(paid, profile, WardrobeFilter.Unowned));
         }
 
+        [TestCase("КУРТКА", true)]
+        [TestCase("синяя   jacket", true)]
+        [TestCase("JACKET_BLUE", true)]
+        [TestCase("   ", true)]
+        [TestCase("куртка красная", false)]
+        public void SearchMatchesAllTokensAgainstSourceNameAndId(string query, bool expected)
+        {
+            var item = new CharacterItem { id = "test_jacket_blue", name = "Синяя куртка" };
+            Assert.AreEqual(expected, ProfileWardrobePolicy.MatchesSearch(item, query));
+            Assert.IsFalse(ProfileWardrobePolicy.MatchesSearch(null, query));
+        }
+
+        [Test]
+        public void SearchIsBoundedAndNullIsEmpty()
+        {
+            Assert.AreEqual("", ProfileWardrobePolicy.NormalizeSearch(null));
+            Assert.AreEqual(ProfileWardrobePolicy.SearchLimit, ProfileWardrobePolicy.NormalizeSearch(new string('x', 500)).Length);
+        }
+
+        [TestCase(WardrobeSort.Recommended, "c,b,a,d")]
+        [TestCase(WardrobeSort.PriceAscending, "a,b,d,c")]
+        [TestCase(WardrobeSort.PriceDescending, "c,b,d,a")]
+        [TestCase(WardrobeSort.Name, "b,c,a,d")]
+        public void SortUsesRequestedOrderAndStableIds(WardrobeSort sort, string expected)
+        {
+            var items = new[] {
+                new CharacterItem { id = "d", name = "Zulu", price = 10, rarity = "common" },
+                new CharacterItem { id = "b", name = "Alpha", price = 10, rarity = "common" },
+                new CharacterItem { id = "a", name = "Zulu", price = 0, rarity = "common" },
+                new CharacterItem { id = "c", name = "Beta", price = 20, rarity = "common" },
+                null
+            };
+            // Use unique non-catalog fixture IDs in name tests as well.
+            foreach (var item in items.Where(i => i != null)) item.id = "test_sort_" + item.id;
+            var ordered = ProfileWardrobePolicy.SortItems(items, sort, "test_sort_c", "test_sort_b");
+            CollectionAssert.AreEqual(expected.Split(',').Select(id => "test_sort_" + id), ordered.Select(i => i.id));
+            Assert.AreEqual("test_sort_d", items[0].id);
+            Assert.IsEmpty(ProfileWardrobePolicy.SortItems(null, sort, "", ""));
+        }
+
+        [Test]
+        public void SearchAndPriceOrderingDoNotBypassOwnershipFilter()
+        {
+            var profile = new PlayerProfile { wallet = 5 };
+            var items = new[] {
+                new CharacterItem { id = "test_jacket_free", name = "Jacket", price = 0 },
+                new CharacterItem { id = "test_jacket_paid", name = "Jacket", price = 5 },
+                new CharacterItem { id = "test_jacket_expensive", name = "Jacket", price = 10 }
+            };
+            var matching = items.Where(i => ProfileWardrobePolicy.Matches(i, profile, WardrobeFilter.Affordable) &&
+                ProfileWardrobePolicy.MatchesSearch(i, "jacket"));
+            CollectionAssert.AreEqual(new[] { items[1] },
+                ProfileWardrobePolicy.SortItems(matching, WardrobeSort.PriceDescending, "", ""));
+            Assert.AreEqual(5, profile.wallet);
+            Assert.IsEmpty(profile.owned);
+        }
+
         static Outfit PaidOutfit(Outfit original, out CharacterItem[] items)
         {
             items = new[] { "hat", "accessory" }.Select(slot =>
