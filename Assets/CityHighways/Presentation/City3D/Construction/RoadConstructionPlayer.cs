@@ -34,6 +34,7 @@ namespace CityHighways.Presentation
         ConstructionFleetPool _fleet;
         Material _fleetMaterial;
         readonly List<Site> _sites = new List<Site>();
+        long _nextInspectionId;
         readonly List<Dust> _puffs = new List<Dust>();
 
         /// <summary>Одна стройка: дорога, время, техника и рабочие.</summary>
@@ -44,6 +45,8 @@ namespace CityHighways.Presentation
             public Action<BuiltRoad> Done;
             public GameObject Excavator, Roller;
             public FleetVehicleVisual Fleet;
+            public int OwnerSeat = -1;
+            public long InspectionId;
             public bool CosmeticBridge;
             public Vector3 BridgePosition;
             public ConstructionMachine Digger, Compactor;
@@ -110,13 +113,38 @@ namespace CityHighways.Presentation
             return false;
         }
 
+        // Find the closest eligible personalized vehicle or retain the exact
+        // selected construction instance. A pooled GameObject is not identity.
+        public bool TryInspectionTarget(int ownerSeat, Vector3 feet, long requiredId,
+            out long inspectionId, out Quaternion heading)
+        {
+            inspectionId = 0;
+            heading = Quaternion.identity;
+            if (ownerSeat < 0 || requiredId < 0 || !isActiveAndEnabled || settings == null || Ui.ReducedMotion) return false;
+            float best = float.PositiveInfinity;
+            foreach (var site in _sites)
+            {
+                if (site.InspectionId <= 0 || (requiredId != 0 && site.InspectionId != requiredId) ||
+                    site.Road?.Root == null || !site.Road.Root.activeInHierarchy ||
+                    site.Fleet?.Root == null || !site.Fleet.Root.activeInHierarchy ||
+                    site.Time < settings.popIn || site.Time > site.Duration + settings.linger) continue;
+                if (!ConstructionFleetPolicy.TryInspectionHeading(ownerSeat, site.OwnerSeat, feet,
+                    site.Fleet.Root.transform.position, out var direction, out var distance)) continue;
+                if (distance > best || (distance == best && inspectionId != 0 && site.InspectionId >= inspectionId)) continue;
+                best = distance;
+                inspectionId = site.InspectionId;
+                heading = direction;
+            }
+            return inspectionId != 0;
+        }
+
         // ================================================================== Запуск
 
         /// <summary>
         /// Построить дорогу от start до end с анимацией стройки длительностью duration секунд (обычно 2–3).
         /// Возвращает построенную дорогу (её куски проявляются по ходу стройки).
         /// </summary>
-        public BuiltRoad PlayConstruction(Vector3 start, Vector3 end, float duration, Action<BuiltRoad> completed = null, FleetLivery livery = null)
+        public BuiltRoad PlayConstruction(Vector3 start, Vector3 end, float duration, Action<BuiltRoad> completed = null, FleetLivery livery = null, int ownerSeat = -1)
         {
             if (roadBuilder == null || settings == null)
             {
@@ -143,6 +171,11 @@ namespace CityHighways.Presentation
             // and missing/over-budget visuals retain the original pooled roller.
             if (livery != null && !road.HasBridge && road.Length >= .12f)
                 site.Fleet = AcquireFleet(livery);
+            if (site.Fleet != null && ownerSeat >= 0)
+            {
+                site.OwnerSeat = ownerSeat;
+                site.InspectionId = ++_nextInspectionId;
+            }
             if (site.Fleet == null && _rollers != null)
             {
                 site.Roller = _rollers.Get(RollerPosition(site, 0f), rotation, transform);
@@ -162,7 +195,7 @@ namespace CityHighways.Presentation
 
         /// <summary>Short cosmetic crane display on an existing bridge. Never reveals,
         /// rebuilds, owns or hides bridge geometry and never emits construction completion.</summary>
-        public bool PlayBridgeFleet(BuiltRoad road, FleetLivery livery)
+        public bool PlayBridgeFleet(BuiltRoad road, FleetLivery livery, int ownerSeat = -1)
         {
             if (settings == null || road?.Root == null || !road.Root.activeInHierarchy ||
                 livery == null || livery.Vehicle != "crane" ||
@@ -173,6 +206,11 @@ namespace CityHighways.Presentation
             if (fleet == null) return false;
             var site = new Site { Road = road, Duration = 1.4f, Fleet = fleet,
                 CosmeticBridge = true, BridgePosition = position };
+            if (ownerSeat >= 0)
+            {
+                site.OwnerSeat = ownerSeat;
+                site.InspectionId = ++_nextInspectionId;
+            }
             _sites.Add(site);
             UpdateSite(site, 0f);
             return true;
