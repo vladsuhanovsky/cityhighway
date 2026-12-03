@@ -49,6 +49,14 @@ namespace CityHighways.PlayModeTests
 
                 city.SyncPeople(game, 1f);
                 Assert.IsNull(city.WalkObservationTarget);
+                Assert.IsTrue(city.TryBuildPedestrianGraph(game, out var graph));
+                Assert.Greater(graph.NodeCount, 1);
+                Assert.Greater(graph.EdgeCount, 0);
+                Assert.IsTrue(graph.TryGetNode(0, out _, out var laneLocation));
+                Assert.IsTrue(game.IsLocationOpen(laneLocation));
+                Assert.IsTrue(graph.TryFindPath(0, 1, game.IsLocationOpen, null, out var lanePath));
+                CollectionAssert.AreEqual(new[] { 0, 1 }, lanePath);
+                Assert.IsFalse(graph.TryFindPath(0, 1, _ => false, null, out _));
                 city.SetProfilePedestrian(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")));
                 city.SyncPeople(game, 1f);
                 var target = city.WalkObservationTarget;
