@@ -116,10 +116,15 @@ namespace CityHighways.Presentation
         // Find the closest eligible personalized vehicle or retain the exact
         // selected construction instance. A pooled GameObject is not identity.
         public bool TryInspectionTarget(int ownerSeat, Vector3 feet, long requiredId,
-            out long inspectionId, out Quaternion heading)
+            out long inspectionId, out Quaternion heading) =>
+            TryInspectionTarget(ownerSeat, feet, requiredId, false, out inspectionId, out heading, out _);
+
+        public bool TryInspectionTarget(int ownerSeat, Vector3 feet, long requiredId, bool allowApproach,
+            out long inspectionId, out Quaternion heading, out Vector3 machine)
         {
             inspectionId = 0;
             heading = Quaternion.identity;
+            machine = default;
             if (ownerSeat < 0 || requiredId < 0 || !isActiveAndEnabled || settings == null || Ui.ReducedMotion) return false;
             float best = float.PositiveInfinity;
             foreach (var site in _sites)
@@ -128,12 +133,14 @@ namespace CityHighways.Presentation
                     site.Road?.Root == null || !site.Road.Root.activeInHierarchy ||
                     site.Fleet?.Root == null || !site.Fleet.Root.activeInHierarchy ||
                     site.Time < settings.popIn || site.Time > site.Duration + settings.linger) continue;
+                var position = site.Fleet.Root.transform.position;
                 if (!ConstructionFleetPolicy.TryInspectionHeading(ownerSeat, site.OwnerSeat, feet,
-                    site.Fleet.Root.transform.position, out var direction, out var distance)) continue;
+                    position, out var direction, out var distance, allowApproach)) continue;
                 if (distance > best || (distance == best && inspectionId != 0 && site.InspectionId >= inspectionId)) continue;
                 best = distance;
                 inspectionId = site.InspectionId;
                 heading = direction;
+                machine = position;
             }
             return inspectionId != 0;
         }
