@@ -107,6 +107,44 @@ namespace CityHighways.Tests
             Assert.That(Vector3.Distance(near,target),Is.LessThan(Vector3.Distance(point,target)));
         }
 
+        [TestCase(CharacterCloseupFraming.Full, .55f, .042f)]
+        [TestCase(CharacterCloseupFraming.UpperBody, .72f, .028f)]
+        [TestCase(CharacterCloseupFraming.Head, .88f, .018f)]
+        public void PortraitFramingTargetsExpectedHeightAndDistance(CharacterCloseupFraming framing, float height, float distance)
+        {
+            var feet = new Vector3(.1f, .02f, .3f);
+            var target = feet + Vector3.up * CityProfileWalker.Height * height;
+            Assert.IsTrue(City3DScene.TryCharacterCloseupPose(feet, 90f, 1f, framing, out var point, out var rotation));
+            var offset = point - target;
+            Assert.That(new Vector2(offset.x, offset.z).magnitude, Is.EqualTo(distance).Within(.00001f));
+            Assert.That(offset.y, Is.EqualTo(distance * .25f).Within(.00001f));
+            Assert.That(Vector3.Dot(rotation * Vector3.forward, -offset.normalized), Is.GreaterThan(.999f));
+            Assert.IsTrue(City3DScene.TryCharacterCloseupPose(feet, 90f, 100f, framing, out var near, out _));
+            Assert.That(Vector3.Distance(near, target), Is.LessThan(Vector3.Distance(point, target)));
+        }
+
+        [TestCase(-30f, .1f, 330f, .8f)]
+        [TestCase(390f, 100f, 30f, 1.4f)]
+        [TestCase(720f, 1f, 0f, 1f)]
+        public void PortraitSettingsNormalizeAnglesAndClampZoom(float yaw, float zoom, float expectedAngle, float expectedZoom)
+        {
+            Assert.IsTrue(City3DScene.TryNormalizeCharacterCloseup(yaw, zoom, out var angle, out var scale));
+            Assert.AreEqual(expectedAngle, angle);
+            Assert.AreEqual(expectedZoom, scale);
+        }
+
+        [Test]
+        public void PortraitFullFramingRetainsLegacyPoseAndRejectsUnknownMode()
+        {
+            Assert.IsTrue(City3DScene.TryCharacterCloseupPose(A, 35f, 1f, out var original, out var originalRotation));
+            Assert.IsTrue(City3DScene.TryCharacterCloseupPose(A, 35f, 1f, CharacterCloseupFraming.Full, out var current, out var currentRotation));
+            Assert.AreEqual(original, current);
+            Assert.AreEqual(originalRotation, currentRotation);
+            Assert.IsFalse(City3DScene.TryCharacterCloseupPose(A, 0f, 1f, (CharacterCloseupFraming)99, out _, out _));
+            Assert.IsFalse(City3DScene.TryNormalizeCharacterCloseup(float.NaN, 1f, out _, out _));
+            Assert.IsFalse(City3DScene.TryNormalizeCharacterCloseup(0f, float.PositiveInfinity, out _, out _));
+        }
+
         [Test]
         public void CloseupRejectsNonFiniteInput()
         {
