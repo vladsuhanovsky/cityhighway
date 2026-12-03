@@ -6801,6 +6801,18 @@
       "value": "Крупный план персонажа"
     },
     {
+      "key": "character.walk.inspect.start",
+      "value": "Осмотреть стройку"
+    },
+    {
+      "key": "character.walk.inspect.stop",
+      "value": "Продолжить прогулку"
+    },
+    {
+      "key": "character.walk.inspect.hint",
+      "value": "Остановиться на текущем маршруте и смотреть на ближайшую технику своего игрока."
+    },
+    {
       "key": "character.photo.frame.full",
       "value": "Весь рост"
     },

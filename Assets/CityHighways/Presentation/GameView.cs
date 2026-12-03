@@ -1367,7 +1367,7 @@ namespace CityHighways.Presentation
                     var appearance = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, i,
                         _game.Players[i].Name, Online, IsRealBot(i));
                     if (appearance == null) continue;
-                    city.SetProfilePedestrian(appearance);
+                    city.SetProfilePedestrian(appearance, i);
                     break;
                 }
             }

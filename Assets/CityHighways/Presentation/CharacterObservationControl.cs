@@ -19,10 +19,10 @@ namespace CityHighways.Presentation
         float portraitYaw = 35f, portraitZoom = 1f;
         CharacterCloseupFraming portraitFraming = CharacterCloseupFraming.Full;
         readonly VisualElement walkCommands;
-        readonly Button pauseWalk, reverseWalk;
+        readonly Button pauseWalk, reverseWalk, inspectConstruction;
         GameObject target;
         int routeVersion;
-        bool dressed, lastDressed, lastPaused;
+        bool dressed, lastDressed, lastPaused, lastCanInspect, lastInspecting;
         string language;
         bool lastActive;
 
@@ -52,6 +52,18 @@ namespace CityHighways.Presentation
             walkCommands.Add(reverseWalk);
             Add(walkCommands);
             Ui.Show(walkCommands, false);
+            inspectConstruction = Ui.Button("", () =>
+            {
+                if (!CanControlWalk) return;
+                if (currentCity.IsInspectingConstruction) currentCity.EndConstructionInspection();
+                else currentCity.TryBeginConstructionInspection();
+                UpdateLabel();
+            }, ButtonKind.Secondary, 12f);
+            inspectConstruction.name = "character-walk-inspect-construction";
+            inspectConstruction.style.minHeight = 32f;
+            inspectConstruction.style.whiteSpace = WhiteSpace.Normal;
+            Add(inspectConstruction);
+            Ui.Show(inspectConstruction, false);
             portraitButton = Ui.Button(LocalizationService.Get("character.observation.closeup"), TogglePortrait, ButtonKind.Secondary, 13f);
             portraitButton.name = "character-closeup-toggle";
             Add(portraitButton);
@@ -240,7 +252,16 @@ namespace CityHighways.Presentation
             string current = LocalizationService.Language;
             bool active = map.IsObservingCharacter;
             bool paused = active && currentCity != null && currentCity.WalkPaused;
-            if (language == current && lastActive == active && lastDressed == dressed && lastPaused == paused) return;
+            bool inspecting = active && dressed && currentCity != null && currentCity.IsInspectingConstruction;
+            bool canInspect = active && dressed && currentCity != null && currentCity.CanInspectConstruction;
+            if (language == current && lastActive == active && lastDressed == dressed && lastPaused == paused &&
+                lastCanInspect == canInspect && lastInspecting == inspecting) return;
+            lastCanInspect = canInspect;
+            lastInspecting = inspecting;
+            Ui.Show(inspectConstruction, canInspect || inspecting);
+            inspectConstruction.text = LocalizationService.Get(inspecting ?
+                "character.walk.inspect.stop" : "character.walk.inspect.start");
+            inspectConstruction.tooltip = LocalizationService.Get("character.walk.inspect.hint");
             lastDressed = dressed;
             lastPaused = paused;
             Ui.Show(walkCommands, active);

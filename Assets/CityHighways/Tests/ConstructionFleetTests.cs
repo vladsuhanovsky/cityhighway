@@ -8,6 +8,36 @@ namespace CityHighways.Tests
 {
     public sealed class ConstructionFleetTests
     {
+        [TestCase(0, 0, .08f, 0f, true)]
+        [TestCase(1, 0, .08f, 0f, false)]
+        [TestCase(-1, -1, .08f, 0f, false)]
+        [TestCase(0, 0, .01f, 0f, false)]
+        [TestCase(0, 0, .16f, 0f, false)]
+        [TestCase(0, 0, .08f, .03f, false)]
+        [TestCase(0, 0, -.10f, -.01f, true)]
+        public void ConstructionInspectionRequiresSameSeatAndBoundedDistance(int walker, int owner,
+            float x, float y, bool expected)
+        {
+            var machine = new Vector3(x, y, 0f);
+            Assert.AreEqual(expected, ConstructionFleetPolicy.TryInspectionHeading(walker, owner,
+                Vector3.zero, machine, out var heading, out var squared));
+            if (expected)
+            {
+                Assert.That(squared, Is.EqualTo(x*x).Within(.000001f));
+                Assert.That(Vector3.Dot(heading * Vector3.forward, new Vector3(Mathf.Sign(x), 0f, 0f)), Is.GreaterThan(.999f));
+            }
+            else Assert.IsTrue(float.IsPositiveInfinity(squared));
+        }
+
+        [Test]
+        public void InspectionRejectsInvalidCoordinates()
+        {
+            Assert.IsFalse(ConstructionFleetPolicy.TryInspectionHeading(0, 0,
+                new Vector3(float.NaN, 0f, 0f), Vector3.right, out _, out _));
+            Assert.IsFalse(ConstructionFleetPolicy.TryInspectionHeading(0, 0,
+                Vector3.zero, new Vector3(0f, float.PositiveInfinity, 0f), out _, out _));
+        }
+
         [TestCase(Resource.Asphalt, "paver")]
         [TestCase(Resource.Concrete, "mixer")]
         [TestCase(Resource.Gravel, "grader")]
