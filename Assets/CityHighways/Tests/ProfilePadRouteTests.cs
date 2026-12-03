@@ -132,6 +132,74 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PedestrianGraphRequiresExplicitConnectionsEvenForTouchingLanes()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("a", Vector3.zero, Vector3.right, out int a, out int b));
+            Assert.IsTrue(graph.TryAddLane("b", Vector3.right, Vector3.right * 2f, out int c, out int d));
+            Assert.IsFalse(graph.TryFindPath(a, d, null, null, out var disconnected));
+            Assert.IsEmpty(disconnected);
+            Assert.IsFalse(graph.TryConnect(b, c)); // zero-length connection is not a valid lane
+            Assert.IsTrue(graph.TryFindPath(a, b, null, null, out var sameLane));
+            CollectionAssert.AreEqual(new[] { a, b }, sameLane);
+            Assert.AreEqual(2, graph.EdgeCount);
+        }
+
+        [Test]
+        public void PedestrianGraphFindsShortestRouteAndHonorsClosures()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("start", Vector3.zero, Vector3.right, out int a, out int b));
+            Assert.IsTrue(graph.TryAddLane("middle", Vector3.right * 2f, Vector3.right * 3f, out int c, out int d));
+            Assert.IsTrue(graph.TryAddLane("end", Vector3.right * 4f, Vector3.right * 5f, out int e, out int f));
+            Assert.IsTrue(graph.TryConnect(b, c));
+            Assert.IsTrue(graph.TryConnect(d, e));
+            Assert.IsTrue(graph.TryConnect(b, e));
+            Assert.IsTrue(graph.TryFindPath(a, f, null, null, out var shortest));
+            CollectionAssert.AreEqual(new[] { a, b, e, f }, shortest);
+            bool Detour(int x, int y) => !(x == b && y == e) && !(x == e && y == b);
+            Assert.IsTrue(graph.TryFindPath(a, f, null, Detour, out var longer));
+            CollectionAssert.AreEqual(new[] { a, b, c, d, e, f }, longer);
+            Assert.IsFalse(graph.TryFindPath(a, f, id => id != "middle", Detour, out _));
+            Assert.IsFalse(graph.TryFindPath(a, f, id => id != "end", null, out _));
+            Assert.IsTrue(graph.TryFindPath(f, a, null, Detour, out var reversed));
+            CollectionAssert.AreEqual(new[] { f, e, d, c, b, a }, reversed);
+        }
+
+        [Test]
+        public void PedestrianGraphRejectsInvalidInputWithoutPartialLane()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsFalse(graph.TryAddLane("", A, B, out _, out _));
+            Assert.IsFalse(graph.TryAddLane("a", A, A + Vector3.up, out _, out _));
+            Assert.IsFalse(graph.TryAddLane("a", new Vector3(float.NaN, 0, 0), B, out _, out _));
+            Assert.AreEqual(0, graph.NodeCount);
+            Assert.IsTrue(graph.TryAddLane("a", A, B, out int a, out int b));
+            Assert.IsTrue(graph.TryConnect(b, a));
+            Assert.AreEqual(1, graph.EdgeCount);
+            Assert.IsFalse(graph.TryConnect(a, a));
+            Assert.IsFalse(graph.TryConnect(a, -1));
+            Assert.IsFalse(graph.TryGetNode(-1, out _, out _));
+            Assert.IsTrue(graph.TryGetNode(b, out var point, out var location));
+            Assert.AreEqual(B, point);
+            Assert.AreEqual("a", location);
+            Assert.IsFalse(graph.TryFindPath(-1, a, null, null, out _));
+            Assert.IsTrue(graph.TryFindPath(a, a, null, null, out var same));
+            CollectionAssert.AreEqual(new[] { a }, same);
+        }
+
+        [Test]
+        public void PedestrianGraphLaneBudgetFailsWithoutPartialMutation()
+        {
+            var graph = new CityPedestrianGraph();
+            for (int i = 0; i < CityPedestrianGraph.MaxNodes / 2; i++)
+                Assert.IsTrue(graph.TryAddLane("a", A, B, out _, out _));
+            Assert.IsFalse(graph.TryAddLane("a", A, B, out _, out _));
+            Assert.AreEqual(CityPedestrianGraph.MaxNodes, graph.NodeCount);
+            Assert.AreEqual(CityPedestrianGraph.MaxNodes / 2, graph.EdgeCount);
+        }
+
+        [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {
             var route = ProfilePadRoute.TryCreate(A,B,C,D);
