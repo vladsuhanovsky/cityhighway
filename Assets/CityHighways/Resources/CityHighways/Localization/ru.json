@@ -6817,6 +6817,14 @@
       "value": "Отменить подход"
     },
     {
+      "key": "character.walk.inspect.approaching",
+      "value": "Персонаж подходит к стройке"
+    },
+    {
+      "key": "character.walk.inspect.observing",
+      "value": "Персонаж осматривает технику"
+    },
+    {
       "key": "character.photo.frame.full",
       "value": "Весь рост"
     },
