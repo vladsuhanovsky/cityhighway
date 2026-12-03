@@ -608,7 +608,7 @@ namespace CityHighways.Presentation
             });
         }
 
-        static VisualElement CollapsibleWardrobePanel(string caption, VisualElement content, bool expanded, Action changed)
+        static VisualElement CollapsibleWardrobePanel(string caption, VisualElement content, bool expanded, Action<bool> changed)
         {
             var panel = Ui.Column();
             panel.style.width = Length.Percent(100f);
