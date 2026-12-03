@@ -1932,7 +1932,7 @@ namespace CityHighways.Presentation
                         if (changed || !ShowTraffic || Ui.ReducedMotion) _construction.Cancel(bridge);
                         if (claim && ShowTraffic && !Ui.ReducedMotion && fleetForOwner != null)
                         {
-                            try { _construction.PlayBridgeFleet(bridge, fleetForOwner(owner.Value, Resource.Steel)); }
+                            try { _construction.PlayBridgeFleet(bridge, fleetForOwner(owner.Value, Resource.Steel), owner.Value); }
                             catch (Exception ex) { Debug.LogWarning("Bridge fleet unavailable: " + ex.Message); }
                         }
                     }
@@ -1958,7 +1958,7 @@ namespace CityHighways.Presentation
                             try { livery = fleetForOwner(owner.Value, road.Resource); }
                             catch (Exception ex) { Debug.LogWarning("Construction livery unavailable: " + ex.Message); }
                         }
-                        built = _construction.PlayConstruction(start, end, ConstructionSeconds(start, end), done => _constructing.Remove(id), livery);
+                        built = _construction.PlayConstruction(start, end, ConstructionSeconds(start, end), done => _constructing.Remove(id), livery, owner.Value);
                         if (built != null) _constructing.Add(id);
                     }
                     else built = _roads.BuildRoad(start, end, false);
