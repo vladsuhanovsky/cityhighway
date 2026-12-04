@@ -60,12 +60,14 @@ namespace CityHighways.Presentation
                 float bound = half.magnitude;
                 if (!Overlaps(start, end, a - Vector2.one * bound, a + Vector2.one * bound)) return false;
                 float angle = yaw * Mathf.Deg2Rad, cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
-                Vector2 Local(Vector2 point)
+                // Pass the center explicitly; a struct's local function
+                // cannot capture instance members of this (CS1673).
+                static Vector2 Local(Vector2 point, Vector2 center, float cosine, float sine)
                 {
-                    var d = point - a;
-                    return new Vector2(cos * d.x - sin * d.y, sin * d.x + cos * d.y);
+                    var d = point - center;
+                    return new Vector2(cosine * d.x - sine * d.y, sine * d.x + cosine * d.y);
                 }
-                var s = Local(start); var e = Local(end);
+                var s = Local(start, a, cos, sin); var e = Local(end, a, cos, sin);
                 float low = 0f, high = 1f;
                 return Clip(s.x, e.x - s.x, half.x, ref low, ref high) &&
                     Clip(s.y, e.y - s.y, half.y, ref low, ref high);
