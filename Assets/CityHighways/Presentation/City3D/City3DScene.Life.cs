@@ -596,25 +596,46 @@ namespace CityHighways.Presentation
             TryStartNavigationPreview(snapshot,from,to,false,out _);
 
         public bool TryStartNavigationPreview(CityPedestrianGraph snapshot, int from, int to,
-            bool requireClearance,out string diagnostic)
+            bool requireClearance,out string diagnostic) =>
+            TryStartNavigationPreviewCore(snapshot,from,to,requireClearance,false,out _,out diagnostic);
+
+        public bool TryStartAutomaticNavigationPreview(CityPedestrianGraph snapshot,int from,
+            out int destination,out string diagnostic) =>
+            TryStartNavigationPreviewCore(snapshot,from,-1,true,true,out destination,out diagnostic);
+
+        bool TryStartNavigationPreviewCore(CityPedestrianGraph snapshot,int from,int to,
+            bool requireClearance,bool automatic,out int destination,out string diagnostic)
         {
+            destination = -1;
             StopNavigationPreview();
             diagnostic = "Preview unavailable, stale endpoints or profile missing.";
             var game = _navigationPreviewGame;
             if (!Application.isPlaying || _walkerAppearance == null || Ui.ReducedMotion ||
-                snapshot == null || from == to || !TryBuildPedestrianGraph(game,out var fresh) ||
+                snapshot == null || (!automatic && from == to) || !TryBuildPedestrianGraph(game,out var fresh) ||
                 fresh.NodeCount != snapshot.NodeCount || fresh.EdgeCount != snapshot.EdgeCount ||
-                !snapshot.TryGetNode(from,out var a,out var first) ||
-                !snapshot.TryGetNode(to,out var b,out var second) ||
-                !fresh.TryGetNode(from,out var currentA,out var currentFirst) ||
-                !fresh.TryGetNode(to,out var currentB,out var currentSecond) ||
-                !a.Equals(currentA) || !b.Equals(currentB) || first != currentFirst || second != currentSecond ||
+                !SamePreviewNode(snapshot,fresh,from) ||
+                (!automatic && !SamePreviewNode(snapshot,fresh,to))) return false;
+            if (automatic)
+                for (int i = 0; i < snapshot.NodeCount; i++)
+                    if (!SamePreviewNode(snapshot,fresh,i)) return false;
+            if (
                 !TryCollectPedestrianObstacles(out var obstacles) ||
                 !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
                 !CityPedestrianNetwork.TryBuild(fresh,obstacles,_relief.Height,out var network)) return false;
             CityPedestrianRoutePlayback playback;
             string[] locations;
-            if (requireClearance)
+            int selected = to;
+            if (automatic)
+            {
+                if (!network.TryCreateDestinationPreviewPlayback(from,game.IsLocationOpen,obstacles,
+                    _relief.Height,_lastPeopleTime,out playback,out locations,out selected,out var result))
+                {
+                    diagnostic = "Automatic destination: " + result +
+                        (network.Truncated ? " (planning network truncated)." : ".");
+                    return false;
+                }
+            }
+            else if (requireClearance)
             {
                 if (!network.TryCreateClearPreviewPlayback(from,to,game.IsLocationOpen,obstacles,
                     _relief.Height,_lastPeopleTime,out playback,out locations,out var result))
@@ -631,10 +652,16 @@ namespace CityHighways.Presentation
             diagnostic = (requireClearance ? "Filtered route found in geometry snapshot." :
                 "Unfiltered diagnostic route.") + (network.Truncated ? " Planning network truncated." : "") +
                 " Inspect surfaces before accepting.";
+            if (automatic) diagnostic = "Selected destination node " + selected + ". " + diagnostic;
+            destination = selected;
             _navigationPreviewLocations = locations;
             NavigationPreview = preview;
             return true;
         }
+
+        static bool SamePreviewNode(CityPedestrianGraph snapshot,CityPedestrianGraph fresh,int node) =>
+            snapshot.TryGetNode(node,out var a,out var first) &&
+            fresh.TryGetNode(node,out var b,out var second) && a.Equals(b) && first == second;
 
         // Explicit editor query: rebuild the conservative obstacle snapshot
         // on demand. No audit work in the live animation loop.
