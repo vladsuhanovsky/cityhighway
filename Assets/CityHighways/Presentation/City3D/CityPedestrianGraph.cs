@@ -99,6 +99,21 @@ namespace CityHighways.Presentation
             return TryConnect(previous,to);
         }
 
+        // No snapping: a mid-edge or ambiguous position is not a valid
+        // origin for a new route. IDs are always from this fresh snapshot.
+        public bool TryFindUniqueEndpoint(Vector3 position,out int node)
+        {
+            node = -1;
+            if (!CharacterObservation.IsFinite(position)) return false;
+            for (int i = 0; i < NodeCount; i++)
+            {
+                if (!positions[i].Equals(position)) continue;
+                if (node >= 0) { node = -1; return false; }
+                node = i;
+            }
+            return node >= 0;
+        }
+
         public enum ClearanceRouteStatus { Found, InvalidInput, BudgetExceeded, NoRoute }
 
         /// <summary>Shortest path among edges passing the conservative clearance
