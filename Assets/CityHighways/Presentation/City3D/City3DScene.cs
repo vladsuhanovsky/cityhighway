@@ -193,6 +193,9 @@ namespace CityHighways.Presentation
                     _hubPlaces.Values.Select(h => h.Origin),
                     buildingMultiplier, treeMultiplier, clearances);
             }
+            // Preserve original planned footprints before authored prefab replacement
+            // removes entries. Navigation diagnostics must not treat those sites as empty.
+            _pedestrianPlannedBuildings = plan.Buildings.ToArray();
             generation.Mark(City3DGenerationMarkers.PlanningName, System.Diagnostics.Stopwatch.GetTimestamp());
             // Replace selected visual instances before district/tree meshes and counts are built.
             CityProceduralPrefabBudget.Session prefabBudget;

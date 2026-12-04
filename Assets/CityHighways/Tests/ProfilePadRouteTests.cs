@@ -199,6 +199,86 @@ namespace CityHighways.Tests
             Assert.AreEqual(CityPedestrianGraph.MaxNodes / 2, graph.EdgeCount);
         }
 
+        [TestCase(PedestrianConnectorIssue.Road)]
+        [TestCase(PedestrianConnectorIssue.Water)]
+        public void ConnectorRejectsCrossingAndNearParallelCorridors(PedestrianConnectorIssue issue)
+        {
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            var cross = CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(.25f,-.2f),
+                new Vector2(.25f,.2f),.025f,issue);
+            var parallel = CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(0f,.035f),
+                new Vector2(.5f,.035f),.025f,issue);
+            var far = CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(0f,.05f),
+                new Vector2(.5f,.05f),.025f,issue);
+            Assert.AreEqual(issue,CityPedestrianConnectorAudit.Evaluate(a,b,new[]{cross},(_,__)=>0f));
+            Assert.AreEqual(issue,CityPedestrianConnectorAudit.Evaluate(a,b,new[]{parallel},(_,__)=>0f));
+            Assert.AreEqual(PedestrianConnectorIssue.None,CityPedestrianConnectorAudit.Evaluate(a,b,new[]{far},(_,__)=>0f));
+        }
+
+        [Test]
+        public void ConnectorUsesRotatedFootprintAndRejectsPointObstacles()
+        {
+            var building = CityPedestrianConnectorAudit.Obstacle.Footprint(new Vector2(.25f,.07f),
+                new Vector2(.02f,.10f),0f,PedestrianConnectorIssue.Building);
+            var rotated = CityPedestrianConnectorAudit.Obstacle.Footprint(new Vector2(.25f,.07f),
+                new Vector2(.02f,.10f),90f,PedestrianConnectorIssue.Building);
+            var junction = CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(.4f,.02f),
+                new Vector2(.4f,.02f),.015f,PedestrianConnectorIssue.Road);
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            Assert.AreEqual(PedestrianConnectorIssue.Building,CityPedestrianConnectorAudit.Evaluate(a,b,new[]{building},(_,__)=>0f));
+            Assert.AreEqual(PedestrianConnectorIssue.None,CityPedestrianConnectorAudit.Evaluate(a,b,new[]{rotated},(_,__)=>0f));
+            Assert.AreEqual(PedestrianConnectorIssue.Road,CityPedestrianConnectorAudit.Evaluate(a,b,new[]{junction},(_,__)=>0f));
+        }
+
+        [Test]
+        public void ConnectorChecksIntermediateTerrainAndMissingGeometry()
+        {
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(PedestrianConnectorIssue.None,CityPedestrianConnectorAudit.Evaluate(a,b,empty,(_,__)=>0f));
+            Assert.AreEqual(PedestrianConnectorIssue.Terrain,CityPedestrianConnectorAudit.Evaluate(a,b,empty,
+                (x,z)=>Mathf.Abs(x-.25f)<.02f ? .04f : 0f));
+            Assert.AreEqual(PedestrianConnectorIssue.InvalidGeometry,CityPedestrianConnectorAudit.Evaluate(a,b,null,(_,__)=>0f));
+            Assert.AreEqual(PedestrianConnectorIssue.InvalidGeometry,CityPedestrianConnectorAudit.Evaluate(a,b,empty,(_,__)=>float.NaN));
+            Assert.AreEqual(PedestrianConnectorIssue.InvalidGeometry,CityPedestrianConnectorAudit.Evaluate(a,Vector3.right,empty,(_,__)=>0f));
+        }
+
+        [Test]
+        public void ConnectorAuditReportsCandidatesWithoutConnectingGraph()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("a",Vector3.zero,Vector3.right*.05f,out int a,out _));
+            Assert.IsTrue(graph.TryAddLane("b",Vector3.right*.25f,Vector3.right*.3f,out _,out int b));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryBuild(graph,empty,(_,__)=>0f,out var report));
+            Assert.AreEqual(4,report.Candidates.Count);
+            Assert.AreEqual(4,report.ClearCount);
+            Assert.IsFalse(report.Truncated);
+            Assert.AreEqual(2,graph.EdgeCount);
+            Assert.IsFalse(graph.TryFindPath(a,b,null,null,out _));
+            var barrier = CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(.15f,-.1f),new Vector2(.15f,.1f),
+                .01f,PedestrianConnectorIssue.Water);
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryBuild(graph,new[]{barrier},(_,__)=>0f,out report));
+            Assert.AreEqual(0,report.ClearCount);
+            foreach(var candidate in report.Candidates) Assert.AreEqual(PedestrianConnectorIssue.Water,candidate.Issues);
+        }
+
+        [Test]
+        public void ConnectorAuditCapsEvaluationsAndRejectsInvalidObstacle()
+        {
+            var graph = new CityPedestrianGraph();
+            for(int i=0;i<24;i++)
+                Assert.IsTrue(graph.TryAddLane("location"+i,Vector3.forward*(i*.004f),
+                    Vector3.forward*(i*.004f)+Vector3.right*.05f,out _,out _));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryBuild(graph,empty,(_,__)=>0f,out var report));
+            Assert.IsTrue(report.Truncated);
+            Assert.AreEqual(CityPedestrianConnectorAudit.MaxCandidates,report.Candidates.Count);
+            Assert.AreEqual(24,graph.EdgeCount);
+            var invalid = CityPedestrianConnectorAudit.Obstacle.Footprint(Vector2.zero,Vector2.zero,0f,PedestrianConnectorIssue.Building);
+            Assert.IsFalse(CityPedestrianConnectorAudit.TryBuild(graph,new[]{invalid},(_,__)=>0f,out _));
+        }
+
         [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {

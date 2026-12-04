@@ -554,6 +554,7 @@ namespace CityHighways.Presentation
         }
 
         readonly List<Walker> _walkers = new List<Walker>();
+        CityPlanner.Building[] _pedestrianPlannedBuildings;
         int _walkersHubCount = -1;
         Mesh[] _personMeshes;
         GameObject _peopleRoot;
@@ -959,6 +960,53 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        /// <summary>On-demand candidate diagnostics only; never connects the live
+        /// pedestrian graph or changes movement. Planned geometry is conservative,
+        /// not a complete mesh/prop/sidewalk clearance test.</summary>
+        public bool TryAuditPedestrianConnections(Game game, out CityPedestrianConnectorAudit audit)
+        {
+            audit = null;
+            if (_pedestrianPlannedBuildings == null || _relief == null ||
+                !TryBuildPedestrianGraph(game, out var graph)) return false;
+            var obstacles = new List<CityPedestrianConnectorAudit.Obstacle>();
+            Vector2 Flat(Vector3 p) => new Vector2(p.x,p.z);
+            foreach (var road in _map.Roads)
+            {
+                var a = _map.GetLocation(road.A); var b = _map.GetLocation(road.B);
+                if (a == null || b == null) return false;
+                obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Corridor(
+                    HubPlacement.World(a.X,a.Y),HubPlacement.World(b.X,b.Y),RoadWidth/2f,PedestrianConnectorIssue.Road));
+            }
+            foreach (var location in _map.Locations)
+            {
+                var center = HubPlacement.World(location.X,location.Y);
+                obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Corridor(center,center,
+                    BoardLayout.JunctionArm,PedestrianConnectorIssue.Road));
+            }
+            foreach (var line in _riverLines)
+                for (int i = 0; i+1 < line.Count; i++)
+                    obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Corridor(Flat(line[i]),Flat(line[i+1]),
+                        RiverBankHalfWidth,PedestrianConnectorIssue.Water));
+            foreach (var building in _pedestrianPlannedBuildings)
+                obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Footprint(Flat(CityPlanner.ToFlatWorld(building.Center)),
+                    new Vector2(building.Width,building.Depth)/(2f*CityPlanner.PixelsPerUnit),
+                    building.Angle,PedestrianConnectorIssue.Building));
+            foreach (var (_, at, turn) in _stopSpots)
+                obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Footprint(Flat(at),new Vector2(.04f,.018f),
+                    turn.eulerAngles.y,PedestrianConnectorIssue.Station));
+            // Until the exact hub entrance geometry is authored, conservatively
+            // exclude its entire footprint (including connectors starting on it).
+            foreach (var pair in _hubSpots)
+            {
+                var (origin,turn) = pair.Value;
+                var center = origin + turn * new Vector3(0f,0f,(HubPlacement.ZMin+HubPlacement.ZMax)*.5f);
+                obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Footprint(Flat(center),
+                    new Vector2(HubPlacement.HalfX,(HubPlacement.ZMax-HubPlacement.ZMin)*.5f),
+                    turn.eulerAngles.y,PedestrianConnectorIssue.Hub));
+            }
+            return CityPedestrianConnectorAudit.TryBuild(graph,obstacles,_relief.Height,out audit);
+        }
+
         void BuildWalkers()
         {
             EnsurePersonMeshes();
@@ -1027,6 +1075,7 @@ namespace CityHighways.Presentation
             SetProfilePedestrian(null);
             _stopSpots.Clear();
             _hubSpots.Clear();
+            _pedestrianPlannedBuildings = null;
             _walkers.Clear();
             _walkersHubCount = -1;
             _personMeshes = null;
