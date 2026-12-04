@@ -57,6 +57,31 @@ namespace CityHighways.Presentation
             requiredLocations = Array.Empty<string>();
             if (from < 0 || from >= OriginalNodeCount || to < 0 || to >= OriginalNodeCount ||
                 !graph.TryFindPath(from,to,locationOpen,null,out var indices)) return false;
+            return TryCreatePreviewFromIndices(indices,time,out playback,out requiredLocations);
+        }
+
+        internal bool TryCreateClearPreviewPlayback(int from,int to,Func<string,bool> locationOpen,
+            IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,Func<float,float,float> height,
+            float time,out CityPedestrianRoutePlayback playback,out string[] requiredLocations,
+            out CityPedestrianGraph.ClearanceRouteStatus status)
+        {
+            playback = null;
+            requiredLocations = Array.Empty<string>();
+            status = CityPedestrianGraph.ClearanceRouteStatus.InvalidInput;
+            if (from < 0 || from >= OriginalNodeCount || to < 0 || to >= OriginalNodeCount)
+                return false;
+            status = graph.FindClearPath(from,to,locationOpen,obstacles,height,out var indices);
+            if (status != CityPedestrianGraph.ClearanceRouteStatus.Found) return false;
+            if (TryCreatePreviewFromIndices(indices,time,out playback,out requiredLocations)) return true;
+            status = CityPedestrianGraph.ClearanceRouteStatus.InvalidInput;
+            return false;
+        }
+
+        bool TryCreatePreviewFromIndices(int[] indices,float time,
+            out CityPedestrianRoutePlayback playback,out string[] requiredLocations)
+        {
+            playback = null;
+            requiredLocations = Array.Empty<string>();
             var points = new Vector3[indices.Length];
             var locations = new List<string>();
             foreach (int i in indices)
