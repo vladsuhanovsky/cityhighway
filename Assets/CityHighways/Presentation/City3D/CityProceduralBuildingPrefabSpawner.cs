@@ -38,7 +38,7 @@ namespace CityHighways.Presentation
 
         public static int Apply(CityPlanner.Plan plan, string mapName,
             CityProceduralBuildingPrefabRules config, Transform cityRoot,
-            CityProceduralPrefabBudget.Session budget)
+            CityProceduralPrefabBudget.Session budget, System.Action<GameObject> onPlaced = null)
         {
             if (plan == null || cityRoot == null || config == null ||
                 !config.AppliesTo(mapName)) return 0;
@@ -80,6 +80,7 @@ namespace CityHighways.Presentation
                     CityProceduralReplacement.TargetKind.Building,
                     CityProceduralReplacementResolver.BuildingId(building)))
                 {
+                    onPlaced?.Invoke(instance);
                     used[chosen]++;
                     replaced++;
                 }
