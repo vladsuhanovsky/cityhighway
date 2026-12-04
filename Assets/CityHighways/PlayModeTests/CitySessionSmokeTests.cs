@@ -60,6 +60,7 @@ namespace CityHighways.PlayModeTests
                 int originalEdges = graph.EdgeCount;
                 Assert.IsTrue(city.TryAuditPedestrianConnections(game, out var connectorAudit));
                 Assert.IsNotNull(connectorAudit);
+                Assert.That(connectorAudit.PrefabRendererCount, Is.InRange(0, CityPedestrianConnectorAudit.MaxPrefabRenderers));
                 Assert.LessOrEqual(connectorAudit.Candidates.Count, CityPedestrianConnectorAudit.MaxCandidates);
                 int clear = 0;
                 foreach (var candidate in connectorAudit.Candidates)

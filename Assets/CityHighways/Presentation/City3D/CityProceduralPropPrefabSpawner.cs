@@ -24,7 +24,7 @@ namespace CityHighways.Presentation
         public static int Apply(CityPlanner.Plan plan, string cityName,
             CityProceduralPropPrefabRules config, Transform root,
             IDictionary<string, GameObject> districtVisuals, float waterLevel,
-            CityProceduralPrefabBudget.Session budget)
+            CityProceduralPrefabBudget.Session budget, System.Action<GameObject> onPlaced = null)
         {
             if (plan == null || config == null || root == null ||
                 !config.AppliesTo(cityName)) return 0;
@@ -78,6 +78,7 @@ namespace CityHighways.Presentation
                 // normalized unit-height tree Prefabs. Preserve authored scale.
                 instance.transform.localScale *= Mathf.Clamp(chosen.prefabScale, 0.05f, 5f);
                 plan.Props.RemoveAt(i);
+                onPlaced?.Invoke(instance);
                 used[selected]++;
                 applied++;
             }

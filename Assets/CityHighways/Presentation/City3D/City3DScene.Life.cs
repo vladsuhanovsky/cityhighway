@@ -175,7 +175,7 @@ namespace CityHighways.Presentation
                         root.transform.SetParent(_root.transform, false);
                         roots[key] = root;
                     }
-                    Models3D.Instantiate(Models3D.StationStop, root.transform, at, yaw + 180f, 0.06f);
+                    RegisterPedestrianPrefab(Models3D.Instantiate(Models3D.StationStop, root.transform, at, yaw + 180f, 0.06f));
                     continue;
                 }
                 local.Clear();
@@ -555,6 +555,15 @@ namespace CityHighways.Presentation
 
         readonly List<Walker> _walkers = new List<Walker>();
         CityPlanner.Building[] _pedestrianPlannedBuildings;
+        readonly List<GameObject> _pedestrianPrefabs = new List<GameObject>();
+        bool _pedestrianPrefabOverflow;
+
+        void RegisterPedestrianPrefab(GameObject instance)
+        {
+            if (instance == null || _pedestrianPrefabs.Count >= CityPedestrianConnectorAudit.MaxPrefabRoots)
+            { _pedestrianPrefabOverflow = true; return; }
+            _pedestrianPrefabs.Add(instance);
+        }
         int _walkersHubCount = -1;
         Mesh[] _personMeshes;
         GameObject _peopleRoot;
@@ -966,7 +975,7 @@ namespace CityHighways.Presentation
         public bool TryAuditPedestrianConnections(Game game, out CityPedestrianConnectorAudit audit)
         {
             audit = null;
-            if (_pedestrianPlannedBuildings == null || _relief == null ||
+            if (_pedestrianPlannedBuildings == null || _relief == null || _pedestrianPrefabOverflow ||
                 !TryBuildPedestrianGraph(game, out var graph)) return false;
             var obstacles = new List<CityPedestrianConnectorAudit.Obstacle>();
             Vector2 Flat(Vector3 p) => new Vector2(p.x,p.z);
@@ -1004,7 +1013,8 @@ namespace CityHighways.Presentation
                     new Vector2(HubPlacement.HalfX,(HubPlacement.ZMax-HubPlacement.ZMin)*.5f),
                     turn.eulerAngles.y,PedestrianConnectorIssue.Hub));
             }
-            return CityPedestrianConnectorAudit.TryBuild(graph,obstacles,_relief.Height,out audit);
+            return CityPedestrianConnectorAudit.TryBuildWithPrefabBounds(graph,obstacles,
+                _pedestrianPrefabs,_relief.Height,out audit);
         }
 
         void BuildWalkers()
@@ -1076,6 +1086,8 @@ namespace CityHighways.Presentation
             _stopSpots.Clear();
             _hubSpots.Clear();
             _pedestrianPlannedBuildings = null;
+            _pedestrianPrefabs.Clear();
+            _pedestrianPrefabOverflow = false;
             _walkers.Clear();
             _walkersHubCount = -1;
             _personMeshes = null;

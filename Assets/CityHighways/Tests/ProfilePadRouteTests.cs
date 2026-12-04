@@ -280,6 +280,78 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ConnectorUsesActualTransformedPrefabBoundsIncludingInactiveChildren()
+        {
+            var root = new GameObject("Prefab test");
+            var child = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                child.transform.SetParent(root.transform,false);
+                child.transform.localPosition = new Vector3(.25f,.2f,.07f);
+                child.transform.localScale = new Vector3(.04f,.04f,.16f);
+                var obstacles = new System.Collections.Generic.List<CityPedestrianConnectorAudit.Obstacle>();
+                Assert.IsTrue(CityPedestrianConnectorAudit.TryAppendPrefabBounds(new[]{root},obstacles,out int count));
+                Assert.AreEqual(1,count);
+                Assert.AreEqual(PedestrianConnectorIssue.PrefabBounds,CityPedestrianConnectorAudit.Evaluate(
+                    Vector3.zero,Vector3.right*.5f,obstacles,(_,__)=>0f));
+                child.transform.localRotation = Quaternion.Euler(0f,90f,0f);
+                obstacles.Clear();
+                Assert.IsTrue(CityPedestrianConnectorAudit.TryAppendPrefabBounds(new[]{root},obstacles,out count));
+                Assert.AreEqual(1,count);
+                Assert.AreEqual(PedestrianConnectorIssue.None,CityPedestrianConnectorAudit.Evaluate(
+                    Vector3.zero,Vector3.right*.5f,obstacles,(_,__)=>0f));
+                child.SetActive(false);
+                obstacles.Clear();
+                Assert.IsTrue(CityPedestrianConnectorAudit.TryAppendPrefabBounds(new[]{root},obstacles,out count));
+                Assert.AreEqual(1,count);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void ConnectorRejectsUnknownPrefabGeometryWithoutPartialAppend()
+        {
+            var valid = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var empty = new GameObject("Empty prefab");
+            try
+            {
+                var obstacles = new System.Collections.Generic.List<CityPedestrianConnectorAudit.Obstacle>();
+                Assert.IsFalse(CityPedestrianConnectorAudit.TryAppendPrefabBounds(new[]{valid,empty},obstacles,out var count));
+                Assert.AreEqual(0,count);
+                Assert.IsEmpty(obstacles);
+                Assert.IsFalse(CityPedestrianConnectorAudit.TryAppendPrefabBounds(new GameObject[]{null},obstacles,out _));
+                Assert.IsFalse(CityPedestrianConnectorAudit.TryAppendPrefabBounds(
+                    new GameObject[CityPedestrianConnectorAudit.MaxPrefabRoots+1],obstacles,out _));
+                Assert.IsTrue(CityPedestrianConnectorAudit.TryAppendPrefabBounds(System.Array.Empty<GameObject>(),obstacles,out count));
+                Assert.AreEqual(0,count);
+            }
+            finally { Object.DestroyImmediate(valid); Object.DestroyImmediate(empty); }
+        }
+
+        [Test]
+        public void PrefabBoundsAuditReportsBlockersWithoutChangingPlanOrGraph()
+        {
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                cube.transform.position = new Vector3(.15f,.03f,0f);
+                cube.transform.localScale = Vector3.one*.04f;
+                var graph = new CityPedestrianGraph();
+                Assert.IsTrue(graph.TryAddLane("a",Vector3.zero,Vector3.right*.05f,out int a,out _));
+                Assert.IsTrue(graph.TryAddLane("b",Vector3.right*.25f,Vector3.right*.3f,out _,out int b));
+                var planned = new System.Collections.Generic.List<CityPedestrianConnectorAudit.Obstacle>();
+                Assert.IsTrue(CityPedestrianConnectorAudit.TryBuildWithPrefabBounds(graph,planned,new[]{cube},(_,__)=>0f,out var report));
+                Assert.AreEqual(1,report.PrefabRendererCount);
+                Assert.AreEqual(4,report.Candidates.Count);
+                Assert.AreEqual(0,report.ClearCount);
+                foreach(var candidate in report.Candidates) Assert.AreEqual(PedestrianConnectorIssue.PrefabBounds,candidate.Issues);
+                Assert.IsEmpty(planned);
+                Assert.IsFalse(graph.TryFindPath(a,b,null,null,out _));
+            }
+            finally { Object.DestroyImmediate(cube); }
+        }
+
+        [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {
             var route = ProfilePadRoute.TryCreate(A,B,C,D);

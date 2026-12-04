@@ -20,7 +20,7 @@ namespace CityHighways.Presentation
 
         public static int Apply(CityPlanner.Plan plan, string mapName,
             CityProceduralTreePrefabRules config, Transform cityRoot,
-            CityProceduralPrefabBudget.Session budget)
+            CityProceduralPrefabBudget.Session budget, System.Action<GameObject> onPlaced = null)
         {
             if (plan == null || cityRoot == null || config == null ||
                 !config.AppliesTo(mapName)) return 0;
@@ -67,6 +67,7 @@ namespace CityHighways.Presentation
                     CityProceduralReplacement.TargetKind.Tree,
                     CityProceduralReplacementResolver.TreeId(tree)))
                 {
+                    onPlaced?.Invoke(instance);
                     used[chosen]++;
                     replaced++;
                 }

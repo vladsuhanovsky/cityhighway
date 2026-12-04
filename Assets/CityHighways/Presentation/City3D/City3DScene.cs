@@ -201,18 +201,18 @@ namespace CityHighways.Presentation
             CityProceduralPrefabBudget.Session prefabBudget;
             using (City3DGenerationMarkers.Prefabs.Auto())
             {
-                CityProceduralReplacementResolver.Apply(plan, _map.Name, _root.transform);
+                CityProceduralReplacementResolver.Apply(plan, _map.Name, _root.transform, RegisterPedestrianPrefab);
                 // Authored stable-ID replacements have priority over automatic rules.
                 var prefabBudgetConfig = CityProceduralPrefabBudget.FindForMap(_map.Name);
                 prefabBudget = prefabBudgetConfig != null
                     ? prefabBudgetConfig.Begin(quality) : null;
                 CityProceduralBuildingPrefabSpawner.Apply(plan, _map.Name,
                     CityProceduralBuildingPrefabRules.FindForMap(_map.Name),
-                    _root.transform, prefabBudget);
+                    _root.transform, prefabBudget, RegisterPedestrianPrefab);
                 // Distant CardOnly trees remain in the plan for optimized billboard rendering.
                 CityProceduralTreePrefabSpawner.Apply(plan, _map.Name,
                     CityProceduralTreePrefabRules.FindForMap(_map.Name),
-                    _root.transform, prefabBudget);
+                    _root.transform, prefabBudget, RegisterPedestrianPrefab);
                 BuildingCount = plan.Buildings.Count;
                 TreeCount = plan.Trees.Count;
             }
@@ -248,7 +248,7 @@ namespace CityHighways.Presentation
             {
                 CityProceduralPropPrefabSpawner.Apply(
                     plan, _map.Name, CityProceduralPropPrefabRules.FindForMap(_map.Name),
-                    _root.transform, _districts, WaterLevel, prefabBudget);
+                    _root.transform, _districts, WaterLevel, prefabBudget, RegisterPedestrianPrefab);
                 BuildProps(plan);
             }
             generation.Mark(City3DGenerationMarkers.PropsName, System.Diagnostics.Stopwatch.GetTimestamp());
@@ -266,7 +266,7 @@ namespace CityHighways.Presentation
             generation.Mark(City3DGenerationMarkers.BridgesName, System.Diagnostics.Stopwatch.GetTimestamp());
             // Optional scene-authored visuals. Core map geometry and rules remain procedural.
             using (City3DGenerationMarkers.Decorations.Auto())
-                SceneDecorationSpawner.Spawn(_map.Name, _root.transform);
+                SceneDecorationSpawner.Spawn(_map.Name, _root.transform, RegisterPedestrianPrefab);
             generation.Mark(City3DGenerationMarkers.DecorationsName, System.Diagnostics.Stopwatch.GetTimestamp());
             using (City3DGenerationMarkers.Reflections.Auto())
             {
