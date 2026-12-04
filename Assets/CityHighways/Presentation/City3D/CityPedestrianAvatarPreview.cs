@@ -10,11 +10,13 @@ namespace CityHighways.Presentation
     {
         public const float TurnDegreesPerSecond = 360f;
         readonly CityProfileWalker walker;
-        readonly CityPedestrianRoutePlayback playback;
+        CityPedestrianRoutePlayback playback;
         float lastTime, phase;
         Quaternion rotation;
         bool disposed;
         public GameObject Root => disposed ? null : walker.Root;
+        public int RouteVersion { get; private set; }
+        public bool Blocked { get; private set; }
         public float Length => playback.Length;
         public float Distance => playback.Distance;
         public Vector3[] CopyRoutePoints() => disposed ? Array.Empty<Vector3>() : playback.CopyRoutePoints();
@@ -48,8 +50,35 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        public void SetPaused(bool paused) { if (!disposed) playback.SetPaused(paused); }
-        public void Reverse() { if (!disposed) playback.Reverse(); }
+        public void SetPaused(bool paused) { if (!disposed && !Blocked) playback.SetPaused(paused); }
+        public void Reverse() { if (!disposed && !Blocked) playback.Reverse(); }
+
+        public void Block()
+        {
+            if (disposed) return;
+            Blocked = true;
+            playback.SetPaused(true);
+        }
+
+        // Preserve the same avatar, position and heading. Reject relocation
+        // even by a small amount; no projection onto nearby geometry.
+        public bool TryReplaceRoute(CityPedestrianRoutePlayback next,float time)
+        {
+            if (disposed || walker.Root == null || next == null || next.Cancelled ||
+                next.Arrived || next.Reversed || next.Distance != 0f ||
+                float.IsNaN(time) || float.IsInfinity(time)) return false;
+            playback.Sample(out var current,out _);
+            next.Sample(out var start,out _);
+            if (!current.Equals(start) || !walker.Root.transform.position.Equals(start)) return false;
+            bool paused = playback.Paused && !Blocked;
+            playback.Cancel();
+            playback = next;
+            playback.SetPaused(paused);
+            lastTime = time;
+            Blocked = false;
+            RouteVersion++;
+            return true;
+        }
 
         public bool Tick(float time, bool available, Camera camera)
         {
