@@ -13,7 +13,7 @@ namespace CityHighways.Presentation
         CityPedestrianRoutePlayback playback;
         float lastTime, phase;
         Quaternion rotation;
-        bool disposed;
+        bool disposed, pausedBeforeBlock;
         public GameObject Root => disposed ? null : walker.Root;
         public int RouteVersion { get; private set; }
         public bool Blocked { get; private set; }
@@ -55,7 +55,8 @@ namespace CityHighways.Presentation
 
         public void Block()
         {
-            if (disposed) return;
+            if (disposed || Blocked) return;
+            pausedBeforeBlock = playback.Paused;
             Blocked = true;
             playback.SetPaused(true);
         }
@@ -70,7 +71,7 @@ namespace CityHighways.Presentation
             playback.Sample(out var current,out _);
             next.Sample(out var start,out _);
             if (!current.Equals(start) || !walker.Root.transform.position.Equals(start)) return false;
-            bool paused = playback.Paused && !Blocked;
+            bool paused = Blocked ? pausedBeforeBlock : playback.Paused;
             playback.Cancel();
             playback = next;
             playback.SetPaused(paused);
