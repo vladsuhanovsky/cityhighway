@@ -107,8 +107,28 @@ namespace CityHighways.Presentation
             IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
             Func<float,float,float> height, out int[] path)
         {
+            return FindClearPathTo(from,node=>node == to,ValidNode(to) && from != to,
+                locationOpen,obstacles,height,out path);
+        }
+
+        // Single bounded Dijkstra search: select the nearest reachable original
+        // endpoint in another location, not a private connector waypoint.
+        public ClearanceRouteStatus FindClearDestination(int from,int originalNodeCount,
+            Func<string,bool> locationOpen,IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height,out int[] path)
+        {
+            bool valid = originalNodeCount > 0 && originalNodeCount <= NodeCount &&
+                from >= 0 && from < originalNodeCount;
+            return FindClearPathTo(from,node=>node < originalNodeCount && locations[node] != locations[from],
+                valid,locationOpen,obstacles,height,out path);
+        }
+
+        ClearanceRouteStatus FindClearPathTo(int from,Func<int,bool> destination,bool validDestination,
+            Func<string,bool> locationOpen,IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height,out int[] path)
+        {
             path = Array.Empty<int>();
-            if (!ValidNode(from) || !ValidNode(to) || from == to || obstacles == null ||
+            if (!ValidNode(from) || !validDestination || obstacles == null ||
                 obstacles.Count > CityPedestrianConnectorAudit.MaxObstacles || height == null)
                 return ClearanceRouteStatus.InvalidInput;
             foreach (var obstacle in obstacles)
@@ -122,7 +142,7 @@ namespace CityHighways.Presentation
             bool Clear(int a,int b) => OnBoard(positions[a]) && OnBoard(positions[b]) &&
                 CityPedestrianConnectorAudit.Evaluate(positions[a],positions[b],obstacles,height)
                     == PedestrianConnectorIssue.None;
-            return TryFindPath(from,to,locationOpen,Clear,out path)
+            return TryFindPathTo(from,destination,locationOpen,Clear,out path)
                 ? ClearanceRouteStatus.Found : ClearanceRouteStatus.NoRoute;
         }
 
@@ -133,7 +153,15 @@ namespace CityHighways.Presentation
             Func<int, int, bool> connectionOpen, out int[] path)
         {
             path = Array.Empty<int>();
-            if (!ValidNode(from) || !ValidNode(to)) return false;
+            if (!ValidNode(to)) return false;
+            return TryFindPathTo(from,node=>node == to,locationOpen,connectionOpen,out path);
+        }
+
+        bool TryFindPathTo(int from,Func<int,bool> destination,Func<string,bool> locationOpen,
+            Func<int,int,bool> connectionOpen,out int[] path)
+        {
+            path = Array.Empty<int>();
+            if (!ValidNode(from)) return false;
             int n = NodeCount;
             var allowed = new bool[n];
             var visited = new bool[n];
@@ -145,7 +173,7 @@ namespace CityHighways.Presentation
                 distance[i] = double.PositiveInfinity;
                 previous[i] = -1;
             }
-            if (!allowed[from] || !allowed[to]) return false;
+            if (!allowed[from]) return false;
             distance[from] = 0d;
             for (int count = 0; count < n; count++)
             {
@@ -155,10 +183,10 @@ namespace CityHighways.Presentation
                     if (allowed[i] && !visited[i] && distance[i] < best)
                     { current = i; best = distance[i]; }
                 if (current < 0) break;
-                if (current == to)
+                if (destination(current))
                 {
                     var route = new List<int>();
-                    for (int i = to; i >= 0; i = previous[i]) route.Add(i);
+                    for (int i = current; i >= 0; i = previous[i]) route.Add(i);
                     route.Reverse();
                     path = route.ToArray();
                     return true;

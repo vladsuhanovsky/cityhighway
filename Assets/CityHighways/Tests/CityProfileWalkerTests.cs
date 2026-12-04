@@ -69,6 +69,68 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileScenarioCityTrial.WithinBudget(renderers, triangles));
         }
 
+        [TestCase(false,false)]
+        [TestCase(true,false)]
+        [TestCase(false,true)]
+        [TestCase(true,true)]
+        public void AutomaticDestinationChoosesNearestReachableOtherLocation(bool blockNear,bool closeNear)
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("start",Vector3.zero,Vector3.back*.05f,out var a,out _));
+            Assert.IsTrue(graph.TryAddLane("near",Vector3.right*.1f,Vector3.right*.15f,out var near,out _));
+            Assert.IsTrue(graph.TryAddLane("far",Vector3.forward*.2f,Vector3.forward*.25f,out var far,out _));
+            Assert.IsTrue(graph.TryConnect(a,near));
+            Assert.IsTrue(graph.TryConnect(a,far));
+            var obstacles = blockNear ? new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.05f,0f),new Vector2(.01f,.01f),0f,PedestrianConnectorIssue.Building)}
+                : System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearDestination(a,graph.NodeCount,l=>!closeNear || l!="near",
+                    obstacles,(_,__)=>0f,out var path));
+            CollectionAssert.AreEqual(new[]{a,blockNear || closeNear ? far : near},path);
+            Assert.AreEqual(5,graph.EdgeCount);
+        }
+
+        [Test]
+        public void AutomaticDestinationExcludesPrivateNodesAndSameLocation()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("start",Vector3.zero,Vector3.back*.05f,out var a,out _));
+            Assert.IsTrue(graph.TryAddLane("real",Vector3.forward*.2f,Vector3.forward*.25f,out var real,out _));
+            int original = graph.NodeCount;
+            Assert.IsTrue(graph.TryAddLane("private",Vector3.right*.05f,Vector3.right*.1f,out var hidden,out _));
+            Assert.IsTrue(graph.TryConnect(a,hidden));
+            Assert.IsTrue(graph.TryConnect(hidden,real));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearDestination(a,original,null,empty,(_,__)=>0f,out var path));
+            CollectionAssert.AreEqual(new[]{a,hidden,real},path);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.NoRoute,
+                graph.FindClearDestination(a,original,l=>l!="real",empty,(_,__)=>0f,out var closed));
+            Assert.IsEmpty(closed);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.InvalidInput,
+                graph.FindClearDestination(hidden,original,null,empty,(_,__)=>0f,out var invalid));
+            Assert.IsEmpty(invalid);
+        }
+
+        [Test]
+        public void AutomaticDestinationHasStableTieAndRejectsClosedStart()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("start",Vector3.zero,Vector3.back*.05f,out var a,out _));
+            Assert.IsTrue(graph.TryAddLane("first",Vector3.right*.2f,Vector3.right*.25f,out var first,out _));
+            Assert.IsTrue(graph.TryAddLane("second",Vector3.left*.2f,Vector3.left*.25f,out var second,out _));
+            Assert.IsTrue(graph.TryConnect(a,second));
+            Assert.IsTrue(graph.TryConnect(a,first));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearDestination(a,graph.NodeCount,null,empty,(_,__)=>0f,out var path));
+            CollectionAssert.AreEqual(new[]{a,first},path);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.NoRoute,
+                graph.FindClearDestination(a,graph.NodeCount,l=>l!="start",empty,(_,__)=>0f,out var closed));
+            Assert.IsEmpty(closed);
+        }
+
         [TestCase(PedestrianConnectorIssue.Road)]
         [TestCase(PedestrianConnectorIssue.Water)]
         [TestCase(PedestrianConnectorIssue.Building)]

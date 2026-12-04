@@ -77,6 +77,25 @@ namespace CityHighways.Presentation
             return false;
         }
 
+        internal bool TryCreateDestinationPreviewPlayback(int from,Func<string,bool> locationOpen,
+            IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,Func<float,float,float> height,
+            float time,out CityPedestrianRoutePlayback playback,out string[] requiredLocations,
+            out int destination,out CityPedestrianGraph.ClearanceRouteStatus status)
+        {
+            playback = null;
+            requiredLocations = Array.Empty<string>();
+            destination = -1;
+            status = graph.FindClearDestination(from,OriginalNodeCount,locationOpen,obstacles,height,out var indices);
+            if (status != CityPedestrianGraph.ClearanceRouteStatus.Found) return false;
+            if (!TryCreatePreviewFromIndices(indices,time,out playback,out requiredLocations))
+            {
+                status = CityPedestrianGraph.ClearanceRouteStatus.InvalidInput;
+                return false;
+            }
+            destination = indices[indices.Length-1];
+            return true;
+        }
+
         bool TryCreatePreviewFromIndices(int[] indices,float time,
             out CityPedestrianRoutePlayback playback,out string[] requiredLocations)
         {

@@ -141,6 +141,19 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                         owner = city;
                     status = diagnostic;
                 }
+            using (new EditorGUI.DisabledScope(endpoints == null || snapshotScene != city ||
+                from < 0 || from >= endpoints.NodeCount))
+                if (GUILayout.Button("Choose reachable destination and start"))
+                {
+                    Stop();
+                    // Automatic selection always uses the clearance filter.
+                    if (city.TryStartAutomaticNavigationPreview(endpoints,from,out int selected,out var diagnostic))
+                    {
+                        to = selected;
+                        owner = city;
+                    }
+                    status = diagnostic;
+                }
         }
         var preview = owner?.NavigationPreview;
         if (preview != null)
