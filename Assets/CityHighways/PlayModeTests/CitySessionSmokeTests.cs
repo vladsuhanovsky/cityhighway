@@ -57,6 +57,22 @@ namespace CityHighways.PlayModeTests
                 Assert.IsTrue(graph.TryFindPath(0, 1, game.IsLocationOpen, null, out var lanePath));
                 CollectionAssert.AreEqual(new[] { 0, 1 }, lanePath);
                 Assert.IsFalse(graph.TryFindPath(0, 1, _ => false, null, out _));
+                int originalEdges = graph.EdgeCount;
+                Assert.IsTrue(city.TryAuditPedestrianConnections(game, out var connectorAudit));
+                Assert.IsNotNull(connectorAudit);
+                Assert.LessOrEqual(connectorAudit.Candidates.Count, CityPedestrianConnectorAudit.MaxCandidates);
+                int clear = 0;
+                foreach (var candidate in connectorAudit.Candidates)
+                {
+                    Assert.IsTrue(graph.TryGetNode(candidate.From, out _, out var fromLocation));
+                    Assert.IsTrue(graph.TryGetNode(candidate.To, out _, out var toLocation));
+                    Assert.AreNotEqual(fromLocation, toLocation);
+                    Assert.IsTrue(game.IsLocationOpen(fromLocation));
+                    Assert.IsTrue(game.IsLocationOpen(toLocation));
+                    if (candidate.Issues == PedestrianConnectorIssue.None) clear++;
+                }
+                Assert.AreEqual(clear, connectorAudit.ClearCount);
+                Assert.AreEqual(originalEdges, graph.EdgeCount);
                 city.SetProfilePedestrian(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")));
                 city.SyncPeople(game, 1f);
                 var target = city.WalkObservationTarget;
