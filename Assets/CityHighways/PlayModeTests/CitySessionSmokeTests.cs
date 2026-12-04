@@ -73,6 +73,16 @@ namespace CityHighways.PlayModeTests
                     if (candidate.Issues == PedestrianConnectorIssue.None) clear++;
                 }
                 Assert.AreEqual(clear, connectorAudit.ClearCount);
+                Assert.IsFalse(city.TryPlanPedestrianConnector(game,-1,1,out var invalidConnector));
+                Assert.IsEmpty(invalidConnector);
+                Assert.IsFalse(city.TryPlanPedestrianConnector(game,0,1,out _));
+                foreach (var candidate in connectorAudit.Candidates)
+                {
+                    if (candidate.Issues != PedestrianConnectorIssue.None) continue;
+                    Assert.IsTrue(city.TryPlanPedestrianConnector(game,candidate.From,candidate.To,out var connector));
+                    CollectionAssert.AreEqual(new[]{candidate.A,candidate.B},connector);
+                    break;
+                }
                 Assert.AreEqual(originalEdges, graph.EdgeCount);
                 city.SetProfilePedestrian(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")));
                 city.SyncPeople(game, 1f);
