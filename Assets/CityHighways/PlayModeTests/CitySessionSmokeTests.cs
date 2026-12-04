@@ -94,6 +94,18 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(startPoint,networkRoute[0]);
                 Assert.AreEqual(endPoint,networkRoute[networkRoute.Length-1]);
                 Assert.IsFalse(network.TryFindRoute(0,1,_=>false,out _));
+                Assert.IsTrue(network.TryCreatePlayback(0,1,game.IsLocationOpen,
+                    CityPedestrianRoutePlayback.DefaultSpeed,1f,out var previewWalk));
+                previewWalk.Sample(out var initialPreviewPoint,out _);
+                Assert.AreEqual(startPoint,initialPreviewPoint);
+                previewWalk.Advance(1.25f,true);
+                Assert.Greater(previewWalk.Distance,0f);
+                previewWalk.Sample(out var lastPreviewPoint,out _);
+                previewWalk.Advance(1.5f,false);
+                previewWalk.Sample(out var stoppedPreviewPoint,out _);
+                Assert.IsTrue(previewWalk.Cancelled);
+                Assert.AreEqual(lastPreviewPoint,stoppedPreviewPoint);
+                Assert.IsNull(city.WalkObservationTarget);
                 Assert.AreEqual(originalEdges, graph.EdgeCount);
                 city.SetProfilePedestrian(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")));
                 city.SyncPeople(game, 1f);
