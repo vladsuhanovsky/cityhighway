@@ -8,7 +8,7 @@ namespace CityHighways.Presentation
     public enum PedestrianConnectorIssue
     {
         None = 0, InvalidGeometry = 1, Road = 2, Water = 4,
-        Building = 8, Station = 16, Hub = 32, Terrain = 64
+        Building = 8, Station = 16, Hub = 32, Terrain = 64, PrefabBounds = 128
     }
 
     /// <summary>Planning-only geometry. A clear candidate is not an authored
@@ -72,6 +72,62 @@ namespace CityHighways.Presentation
                 return Clip(s.x, e.x - s.x, half.x, ref low, ref high) &&
                     Clip(s.y, e.y - s.y, half.y, ref low, ref high);
             }
+        }
+
+        public const int MaxPrefabRoots = 2048, MaxPrefabRenderers = 8192;
+
+        // Snapshot only explicitly registered city instances. Do not query
+        // district batches, terrain, animated cars or the pedestrian itself.
+        // Include hidden/inactive mesh renderers conservatively so a district
+        // visibility or LOD change cannot turn a blocked path into a false clear.
+        public static bool TryAppendPrefabBounds(IReadOnlyList<GameObject> roots,
+            List<Obstacle> obstacles, out int rendererCount)
+        {
+            rendererCount = 0;
+            if (roots == null || obstacles == null || roots.Count > MaxPrefabRoots ||
+                obstacles.Count > MaxObstacles) return false;
+            var pending = new List<Obstacle>();
+            foreach (var root in roots)
+            {
+                if (root == null) return false;
+                int before = pending.Count;
+                foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer)) continue;
+                    if (pending.Count >= MaxPrefabRenderers ||
+                        pending.Count >= MaxObstacles - obstacles.Count) return false;
+                    Bounds bounds = renderer.bounds;
+                    if (!CharacterObservation.IsFinite(bounds.center) ||
+                        !CharacterObservation.IsFinite(bounds.size) || bounds.size.x < 0f ||
+                        bounds.size.y < 0f || bounds.size.z < 0f || bounds.size.sqrMagnitude <= 0f) return false;
+                    // Treat even planar geometry as a thin obstacle; projected
+                    // AABBs deliberately block overhangs as well as solid walls.
+                    var obstacle = Obstacle.Footprint(Flat(bounds.center),
+                        new Vector2(Mathf.Max(.0001f,bounds.extents.x),Mathf.Max(.0001f,bounds.extents.z)),
+                        0f,PedestrianConnectorIssue.PrefabBounds);
+                    if (!obstacle.IsValid) return false;
+                    pending.Add(obstacle);
+                }
+                // A tracked root with no supported geometry is unknown, not empty.
+                if (before == pending.Count) return false;
+            }
+            obstacles.AddRange(pending);
+            rendererCount = pending.Count;
+            return true;
+        }
+
+        public int PrefabRendererCount { get; private set; }
+
+        public static bool TryBuildWithPrefabBounds(CityPedestrianGraph graph, List<Obstacle> planned,
+            IReadOnlyList<GameObject> roots, Func<float,float,float> height, out CityPedestrianConnectorAudit audit)
+        {
+            audit = null;
+            if (planned == null) return false;
+            var combined = new List<Obstacle>(planned);
+            if (!TryAppendPrefabBounds(roots,combined,out var count) ||
+                !TryBuild(graph,combined,height,out audit)) return false;
+            audit.PrefabRendererCount = count;
+            return true;
         }
 
         public IReadOnlyList<Candidate> Candidates { get; }
