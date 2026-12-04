@@ -9,14 +9,58 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
     int from, to = 1;
     string status = "";
     Vector2 scroll;
+    bool showRoute = true, showWaypoints = true;
+    CityPedestrianAvatarPreview drawnPreview;
+    Vector3[] route;
+
+    void DrawRoute(SceneView view)
+    {
+        var preview = owner?.NavigationPreview;
+        if (!showRoute || !EditorApplication.isPlaying || owner != City3DScene.ActiveScene ||
+            preview == null || preview.Root == null || Event.current.type != EventType.Repaint) return;
+        if (!ReferenceEquals(drawnPreview,preview))
+        {
+            drawnPreview = preview;
+            route = preview.CopyRoutePoints();
+        }
+        if (route == null || route.Length < 2) return;
+        using (new Handles.DrawingScope(new Color(.2f,.85f,1f)))
+        {
+            // Exact world-space path, no artificial lifting or smoothing.
+            Handles.DrawAAPolyLine(3f,route);
+            if (showWaypoints)
+                for (int i = 1; i < route.Length-1; i++)
+                    Handles.DotHandleCap(0,route[i],Quaternion.identity,
+                        HandleUtility.GetHandleSize(route[i])*.035f,EventType.Repaint);
+        }
+        DrawEndpoint(route[0],preview.Reversed ? "Destination" : "Start",
+            preview.Reversed ? Color.yellow : Color.green);
+        DrawEndpoint(route[route.Length-1],preview.Reversed ? "Start" : "Destination",
+            preview.Reversed ? Color.green : Color.yellow);
+    }
+
+    static void DrawEndpoint(Vector3 point,string label,Color color)
+    {
+        using (new Handles.DrawingScope(color))
+        {
+            Handles.DotHandleCap(0,point,Quaternion.identity,
+                HandleUtility.GetHandleSize(point)*.075f,EventType.Repaint);
+            Handles.Label(point,label);
+        }
+    }
 
     [MenuItem("City Highways/Profile/Navigation Preview (Play Mode)")]
     static void Open() => GetWindow<CityPedestrianPreviewWindow>("Navigation Preview");
 
-    void OnEnable() => EditorApplication.update += Tick;
+    void OnEnable()
+    {
+        EditorApplication.update += Tick;
+        SceneView.duringSceneGui += DrawRoute;
+    }
     void OnDisable()
     {
         EditorApplication.update -= Tick;
+        SceneView.duringSceneGui -= DrawRoute;
         Stop();
     }
 
@@ -26,13 +70,20 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             Stop();
         if (snapshotScene != City3DScene.ActiveScene || !EditorApplication.isPlaying)
         { endpoints = null; snapshotScene = null; }
-        if (owner != null) Repaint();
+        if (owner != null)
+        {
+            Repaint();
+            if (showRoute) SceneView.RepaintAll();
+        }
     }
 
     void Stop()
     {
         owner?.StopNavigationPreview();
         owner = null;
+        drawnPreview = null;
+        route = null;
+        SceneView.RepaintAll();
     }
 
     void OnGUI()
@@ -60,7 +111,11 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                         EditorGUILayout.LabelField(i + ": " + location,point.ToString("F3"));
                 EditorGUILayout.EndScrollView();
             }
-            using (new EditorGUI.DisabledScope(endpoints == null || snapshotScene != city))
+            bool validIds = endpoints != null && from >= 0 && to >= 0 &&
+                from < endpoints.NodeCount && to < endpoints.NodeCount && from != to;
+            if (endpoints != null && !validIds)
+                EditorGUILayout.HelpBox("Choose two distinct endpoint IDs inside this snapshot.",MessageType.Info);
+            using (new EditorGUI.DisabledScope(!validIds || snapshotScene != city))
                 if (GUILayout.Button("Start diagnostic route"))
                 {
                     Stop();
@@ -74,6 +129,12 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         if (preview != null)
         {
             EditorGUILayout.LabelField("State",preview.Arrived ? "Arrived" : preview.Paused ? "Paused" : "Moving");
+            EditorGUI.BeginChangeCheck();
+            showRoute = EditorGUILayout.Toggle("Scene route overlay",showRoute);
+            showWaypoints = EditorGUILayout.Toggle("Intermediate points",showWaypoints);
+            if (EditorGUI.EndChangeCheck()) SceneView.RepaintAll();
+            EditorGUILayout.LabelField("Route distance",preview.Distance.ToString("F4") +
+                " / " + preview.Length.ToString("F4") + " world units");
             EditorGUILayout.LabelField("Route position",(preview.Progress*100f).ToString("F1") + "%");
             if (GUILayout.Button(preview.Paused ? "Resume" : "Pause")) preview.SetPaused(!preview.Paused);
             if (GUILayout.Button("Reverse")) preview.Reverse();
@@ -81,7 +142,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                 Selection.activeGameObject = preview.Root;
             if (GUILayout.Button("Stop preview")) { Stop(); status = "Stopped."; }
         }
-        else if (owner != null) { owner = null; status = "Preview ended or route became unavailable."; }
+        else if (owner != null) { Stop(); status = "Preview ended or route became unavailable."; }
         EditorGUILayout.HelpBox(status,MessageType.None);
     }
 }
