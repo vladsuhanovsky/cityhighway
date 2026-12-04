@@ -69,6 +69,55 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileScenarioCityTrial.WithinBudget(renderers, triangles));
         }
 
+        [TestCase(PedestrianConnectorIssue.Road)]
+        [TestCase(PedestrianConnectorIssue.Water)]
+        [TestCase(PedestrianConnectorIssue.Building)]
+        [TestCase(PedestrianConnectorIssue.PrefabBounds)]
+        public void ExactRouteAuditFlagsOnlyIntersectingSegment(PedestrianConnectorIssue issue)
+        {
+            var points = new[]{Vector3.zero,Vector3.right*.2f,new Vector3(.2f,0f,.2f)};
+            var obstacles = new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.1f,0f),new Vector2(.02f,.02f),0f,issue)};
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryAuditRoute(points,obstacles,(_,__)=>0f,out var result));
+            CollectionAssert.AreEqual(new[]{issue,PedestrianConnectorIssue.None},result);
+            Assert.AreEqual(Vector3.zero,points[0]);
+        }
+
+        [Test]
+        public void ExactRouteAuditCombinesTerrainAndObstacleFlags()
+        {
+            var points = new[]{Vector3.zero,Vector3.right*.2f};
+            var obstacles = new[]{CityPedestrianConnectorAudit.Obstacle.Corridor(
+                new Vector2(.1f,-.1f),new Vector2(.1f,.1f),.01f,PedestrianConnectorIssue.Road)};
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryAuditRoute(points,obstacles,(_,__)=>.03f,out var result));
+            CollectionAssert.AreEqual(new[]{PedestrianConnectorIssue.Road | PedestrianConnectorIssue.Terrain},result);
+        }
+
+        [Test]
+        public void ExactRouteAuditDistinguishesUnavailableAndInvalidSegment()
+        {
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsFalse(CityPedestrianConnectorAudit.TryAuditRoute(null,empty,(_,__)=>0f,out var missing));
+            Assert.IsEmpty(missing);
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryAuditRoute(
+                new[]{Vector3.zero,Vector3.zero},empty,(_,__)=>0f,out var invalid));
+            CollectionAssert.AreEqual(new[]{PedestrianConnectorIssue.InvalidGeometry},invalid);
+            Assert.IsFalse(CityPedestrianConnectorAudit.TryAuditRoute(
+                new[]{Vector3.zero,Vector3.right*.1f},new[]{default(CityPedestrianConnectorAudit.Obstacle)},
+                (_,__)=>0f,out var badObstacle));
+            Assert.IsEmpty(badObstacle);
+        }
+
+        [Test]
+        public void ExactRouteAuditRejectsExcessiveWorkBeforeEvaluatingTerrain()
+        {
+            var points = new Vector3[CityPedestrianGraph.MaxNodes];
+            var obstacles = new CityPedestrianConnectorAudit.Obstacle[1000];
+            Assert.IsFalse(CityPedestrianConnectorAudit.TryAuditRoute(points,obstacles,
+                (_,__)=>throw new System.InvalidOperationException("Unexpected terrain evaluation"),out var result));
+            Assert.IsEmpty(result);
+        }
+
 #if UNITY_EDITOR
         [Test]
         public void NavigationPreviewOverlayKeepsEveryBendAndOwnsItsSnapshot()
