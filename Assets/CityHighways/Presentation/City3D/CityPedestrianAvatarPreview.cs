@@ -64,7 +64,7 @@ namespace CityHighways.Presentation
         // even by a small amount; no projection onto nearby geometry.
         public bool TryReplaceRoute(CityPedestrianRoutePlayback next,float time)
         {
-            if (disposed || walker.Root == null || next == null || next.Cancelled ||
+            if (disposed || walker.Root == null || next == null || ReferenceEquals(next,playback) || next.Cancelled ||
                 next.Arrived || next.Reversed || next.Distance != 0f ||
                 float.IsNaN(time) || float.IsInfinity(time)) return false;
             playback.Sample(out var current,out _);
