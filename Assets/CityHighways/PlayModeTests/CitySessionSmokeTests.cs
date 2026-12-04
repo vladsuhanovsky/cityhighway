@@ -112,6 +112,18 @@ namespace CityHighways.PlayModeTests
                 var target = city.WalkObservationTarget;
                 Assert.IsNotNull(target);
 #if UNITY_EDITOR
+                var painted = city.GetPaintedCrosswalks();
+                Assert.That(painted.Length,Is.InRange(1,CityPedestrianCrosswalk.MaxCrosswalks));
+                foreach (var crossing in painted)
+                {
+                    Assert.That(Vector2.Distance(crossing.A,crossing.B),
+                        Is.EqualTo(City3DScene.RoadWidth).Within(.00001f));
+                    Assert.IsNotNull(game.Map.GetLocation(crossing.Location));
+                }
+                Assert.IsFalse(city.TryStartCrosswalkPreview(null));
+                Assert.IsNull(city.NavigationPreview);
+                if (city.ShowTraffic)
+                    Assert.IsFalse(city.TryStartCrosswalkPreview(painted[0]));
                 Assert.IsTrue(city.TryGetNavigationPreviewGraph(out var previewGraph));
                 Assert.IsFalse(city.TryStartNavigationPreview(previewGraph,-1,1));
                 Assert.IsNull(city.NavigationPreview);
