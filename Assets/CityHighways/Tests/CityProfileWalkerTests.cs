@@ -69,6 +69,67 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileScenarioCityTrial.WithinBudget(renderers, triangles));
         }
 
+        [Test]
+        public void ReplanOriginRequiresExactUniqueEndpoint()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("one",Vector3.zero,Vector3.right*.2f,out var a,out _));
+            Assert.IsTrue(graph.TryFindUniqueEndpoint(Vector3.zero,out var origin));
+            Assert.AreEqual(a,origin);
+            Assert.IsFalse(graph.TryFindUniqueEndpoint(Vector3.right*.1f,out var mid));
+            Assert.AreEqual(-1,mid);
+            Assert.IsFalse(graph.TryFindUniqueEndpoint(new Vector3(float.NaN,0f,0f),out _));
+            Assert.IsTrue(graph.TryAddLane("two",Vector3.zero,Vector3.forward*.2f,out _,out _));
+            Assert.IsFalse(graph.TryFindUniqueEndpoint(Vector3.zero,out var ambiguous));
+            Assert.AreEqual(-1,ambiguous);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BlockedPreviewReplansWithoutReplacingAvatarOrLosingPause(bool paused)
+        {
+            var parent = new GameObject("Replan test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,Vector3.right*.1f},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var original));
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryCreate(
+                    ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),parent.transform,original,0f,null,
+                    out preview,_=>prefab.GetComponent<ProfileAvatarRig>()));
+                var root = preview.Root;
+                preview.SetPaused(paused);
+                preview.Block();
+                preview.Block();
+                preview.SetPaused(false);
+                preview.Reverse();
+                Assert.IsTrue(preview.Blocked);
+                Assert.IsTrue(preview.Tick(1f,true,null));
+                Assert.AreEqual(Vector3.zero,root.transform.position);
+                Assert.IsFalse(preview.Reversed);
+                Assert.IsFalse(preview.TryReplaceRoute(original,1f));
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.right*.01f,Vector3.right*.1f},
+                    CityPedestrianRoutePlayback.DefaultSpeed,1f,out var wrong));
+                Assert.IsFalse(preview.TryReplaceRoute(wrong,1f));
+                Assert.AreEqual(0,preview.RouteVersion);
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,Vector3.forward*.1f},
+                    CityPedestrianRoutePlayback.DefaultSpeed,1f,out var next));
+                Assert.IsTrue(preview.TryReplaceRoute(next,1f));
+                Assert.AreSame(root,preview.Root);
+                Assert.AreEqual(Vector3.zero,root.transform.position);
+                Assert.AreEqual(1,preview.RouteVersion);
+                Assert.IsFalse(preview.Blocked);
+                Assert.AreEqual(paused,preview.Paused);
+                Assert.IsTrue(original.Cancelled);
+                CollectionAssert.AreEqual(new[]{Vector3.zero,Vector3.forward*.1f},preview.CopyRoutePoints());
+                Assert.IsTrue(preview.Tick(1.25f,true,null));
+                if (paused) Assert.AreEqual(Vector3.zero,root.transform.position);
+                else Assert.Greater(root.transform.position.z,0f);
+            }
+            finally { preview?.Dispose(); Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+
         [TestCase(false,false)]
         [TestCase(true,false)]
         [TestCase(false,true)]
