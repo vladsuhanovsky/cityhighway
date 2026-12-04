@@ -59,6 +59,11 @@ namespace CityHighways.Presentation
             return true;
         }
 
+#if UNITY_EDITOR
+        // Editor visualization gets an independent snapshot, not mutable playback storage.
+        internal Vector3[] CopyRoutePoints() => (Vector3[])points.Clone();
+#endif
+
         public void SetPaused(bool paused)
         {
             if (!Cancelled) Paused = paused;

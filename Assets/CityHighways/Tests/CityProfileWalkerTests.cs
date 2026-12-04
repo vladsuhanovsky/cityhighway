@@ -70,6 +70,37 @@ namespace CityHighways.Tests
         }
 
 #if UNITY_EDITOR
+        [Test]
+        public void NavigationPreviewOverlayKeepsEveryBendAndOwnsItsSnapshot()
+        {
+            var parent = new GameObject("Navigation overlay test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                var bend = new Vector3(.02f,.001f,0f);
+                var end = new Vector3(.02f,.002f,.03f);
+                var input = new[]{Vector3.zero,bend,end};
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(input,
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var playback));
+                input[1] = Vector3.one;
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryCreate(
+                    ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),parent.transform,
+                    playback,0f,null,out preview,_=>prefab.GetComponent<ProfileAvatarRig>()));
+                var expected = new[]{Vector3.zero,bend,end};
+                CollectionAssert.AreEqual(expected,preview.CopyRoutePoints());
+                Assert.That(preview.Length,Is.EqualTo(Vector3.Distance(Vector3.zero,bend)+
+                    Vector3.Distance(bend,end)).Within(.000001f));
+                preview.CopyRoutePoints()[1] = Vector3.back;
+                preview.Reverse();
+                CollectionAssert.AreEqual(expected,preview.CopyRoutePoints());
+                preview.Dispose();
+                Assert.IsEmpty(preview.CopyRoutePoints());
+                Assert.AreEqual(0,parent.transform.childCount);
+            }
+            finally { preview?.Dispose(); Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+
         [TestCase("m")]
         [TestCase("f")]
         public void NavigationPreviewMovesSeparateAvatarAndReleasesOnClosure(string gender)
@@ -87,20 +118,30 @@ namespace CityHighways.Tests
                 Assert.IsTrue(CityPedestrianAvatarPreview.TryCreate(appearance,parent.transform,
                     playback,0f,null,out preview,_=>rig));
                 Assert.IsNotNull(preview.Root);
+                var route = preview.CopyRoutePoints();
+                CollectionAssert.AreEqual(new[]{Vector3.zero,end},route);
+                route[0] = Vector3.one;
+                CollectionAssert.AreEqual(new[]{Vector3.zero,end},preview.CopyRoutePoints());
+                Assert.That(preview.Length,Is.EqualTo(.02f).Within(.000001f));
+                Assert.AreEqual(0f,preview.Distance);
                 Assert.AreEqual(Vector3.zero,preview.Root.transform.position);
                 Assert.IsTrue(preview.Tick(.25f,true,null));
                 var moved = preview.Root.transform.position;
                 Assert.Greater(moved.x,0f);
+                Assert.That(preview.Distance,Is.EqualTo(moved.x).Within(.000001f));
                 preview.SetPaused(true);
                 Assert.IsTrue(preview.Tick(.5f,true,null));
                 Assert.AreEqual(moved,preview.Root.transform.position);
                 preview.SetPaused(false);
                 preview.Reverse();
+                Assert.IsTrue(preview.Reversed);
+                CollectionAssert.AreEqual(new[]{Vector3.zero,end},preview.CopyRoutePoints());
                 Assert.IsTrue(preview.Tick(.75f,true,null));
                 Assert.That(preview.Root.transform.position.x,Is.LessThan(.000001f));
                 Assert.IsTrue(preview.Arrived);
                 Assert.IsFalse(preview.Tick(1f,false,null));
                 Assert.IsNull(preview.Root);
+                Assert.IsEmpty(preview.CopyRoutePoints());
                 Assert.AreEqual(0,parent.transform.childCount);
                 Assert.AreEqual(Vector3.zero,prefab.transform.position);
                 preview.Dispose();
