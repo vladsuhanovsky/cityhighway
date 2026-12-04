@@ -6,7 +6,9 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
 {
     City3DScene owner, snapshotScene;
     CityPedestrianGraph endpoints;
-    int from, to = 1;
+    CityPedestrianCrosswalk[] crossings;
+    City3DScene crossingScene;
+    int from, to = 1, crossingIndex;
     string status = "";
     Vector2 scroll;
 
@@ -26,6 +28,8 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             Stop();
         if (snapshotScene != City3DScene.ActiveScene || !EditorApplication.isPlaying)
         { endpoints = null; snapshotScene = null; }
+        if (crossingScene != City3DScene.ActiveScene || !EditorApplication.isPlaying)
+        { crossings = null; crossingScene = null; }
         if (owner != null) Repaint();
     }
 
@@ -69,6 +73,31 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                     { owner = city; status = "Preview running. Inspect geometry before accepting any route."; }
                     else status = "Route unavailable, snapshot changed, or validated profile model missing.";
                 }
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Painted crosswalk trial",EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Traffic must be disabled. Only the exact painted crossing is sampled; approaches are not connected.",MessageType.Info);
+            if (GUILayout.Button("Refresh painted crosswalks"))
+            {
+                crossings = city.GetPaintedCrosswalks();
+                crossingScene = city;
+                crossingIndex = 0;
+                status = crossings.Length + " captured painted crosswalks.";
+            }
+            if (crossings != null && crossings.Length > 0 && crossingScene == city)
+            {
+                var labels = new string[crossings.Length];
+                for (int i=0;i<crossings.Length;i++)
+                    labels[i]=i + ": " + crossings[i].Location + " / " + (crossings[i].RoadTarget ?? "ambiguous arm");
+                crossingIndex = EditorGUILayout.Popup("Crosswalk",crossingIndex,labels);
+                using (new EditorGUI.DisabledScope(city.ShowTraffic || !crossings[crossingIndex].HasUniqueRoad))
+                    if (GUILayout.Button("Start crosswalk preview"))
+                    {
+                        Stop();
+                        if (city.TryStartCrosswalkPreview(crossings[crossingIndex]))
+                        { owner=city; status="Crosswalk preview running with traffic off."; }
+                        else status="Crosswalk blocked, stale, closed, or profile unavailable.";
+                    }
+            }
         }
         var preview = owner?.NavigationPreview;
         if (preview != null)

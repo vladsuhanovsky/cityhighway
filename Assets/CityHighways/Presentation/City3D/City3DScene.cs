@@ -1709,6 +1709,8 @@ namespace CityHighways.Presentation
         /// </summary>
         void BuildJunctions()
         {
+            _pedestrianCrosswalks.Clear();
+            _pedestrianCrosswalkOverflow = false;
             var asphalt = CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.Asphalt);
             var paint = CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.Railing);
             var builders = new Dictionary<string, MeshBuilder>();
@@ -1769,6 +1771,7 @@ namespace CityHighways.Presentation
                     const int stripes = 5;
                     float stripe = RoadWidth / (stripes * 2f - 1f);
                     float near = CrosswalkNear, far = CrosswalkFar, y = JunctionTop + 0.0004f;
+                    RegisterPaintedCrosswalk(location.Id,center,d,half,near,far,y);
                     for (int k = 0; k < stripes; k++)
                     {
                         float x0 = -half + stripe * 2f * k, x1 = x0 + stripe;

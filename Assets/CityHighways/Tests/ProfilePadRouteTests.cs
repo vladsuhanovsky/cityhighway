@@ -629,6 +629,54 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PaintedCrosswalkFollowsExactMarkedStripAndUniqueRoad()
+        {
+            var crossing=CityPedestrianCrosswalk.TryCreate("a","b",Vector2.zero,Vector2.right,
+                .05f,.114f,.136f,.0066f);
+            Assert.IsNotNull(crossing);
+            Assert.IsTrue(crossing.MatchesRoad("a","b"));
+            Assert.IsTrue(crossing.MatchesRoad("b","a"));
+            Assert.IsFalse(crossing.MatchesRoad("a","c"));
+            Assert.That(crossing.A.x,Is.EqualTo(.125f).Within(.000001f));
+            Assert.That(crossing.B.x,Is.EqualTo(.125f).Within(.000001f));
+            Assert.That(Vector2.Distance(crossing.A,crossing.B),Is.EqualTo(.1f).Within(.000001f));
+            Assert.IsTrue(crossing.TryPlan(System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>(),(_,__)=>0f,out var path));
+            Assert.AreEqual(2,path.Length);
+            Assert.That(path[0].y,Is.EqualTo(.0066f).Within(.000001f));
+            Assert.That(path[1].z,Is.EqualTo(.05f).Within(.000001f));
+        }
+
+        [TestCase(PedestrianConnectorIssue.Road)]
+        [TestCase(PedestrianConnectorIssue.Water)]
+        [TestCase(PedestrianConnectorIssue.Building)]
+        [TestCase(PedestrianConnectorIssue.PrefabBounds)]
+        public void PaintedCrosswalkCannotIgnoreOtherObstacles(PedestrianConnectorIssue issue)
+        {
+            var crossing=CityPedestrianCrosswalk.TryCreate("a","b",Vector2.zero,Vector2.right,
+                .05f,.114f,.136f,.0066f);
+            var blocker=CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(.125f,0f),
+                new Vector2(.125f,0f),.01f,issue);
+            Assert.IsFalse(crossing.TryPlan(new[]{blocker},(_,__)=>0f,out var path));
+            Assert.IsEmpty(path);
+        }
+
+        [Test]
+        public void PaintedCrosswalkRejectsAmbiguousArmAndInvalidGeometry()
+        {
+            var empty=System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            var ambiguous=CityPedestrianCrosswalk.TryCreate("a",null,Vector2.zero,Vector2.right,
+                .05f,.114f,.136f,.0066f);
+            Assert.IsNotNull(ambiguous);
+            Assert.IsFalse(ambiguous.HasUniqueRoad);
+            Assert.IsFalse(ambiguous.TryPlan(empty,(_,__)=>0f,out _));
+            Assert.IsNull(CityPedestrianCrosswalk.TryCreate("a","b",Vector2.zero,Vector2.zero,.05f,.114f,.136f,0f));
+            Assert.IsNull(CityPedestrianCrosswalk.TryCreate("a","b",Vector2.zero,Vector2.right,.05f,.136f,.114f,0f));
+            var valid=CityPedestrianCrosswalk.TryCreate("a","b",Vector2.zero,Vector2.right,.05f,.114f,.136f,.0066f);
+            Assert.IsFalse(valid.TryPlan(empty,(_,__)=>float.NaN,out _));
+            Assert.IsFalse(valid.TryPlan(empty,(x,z)=>Mathf.Abs(z)<.015f?.05f:0f,out _));
+        }
+
+        [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {
             var route = ProfilePadRoute.TryCreate(A,B,C,D);
