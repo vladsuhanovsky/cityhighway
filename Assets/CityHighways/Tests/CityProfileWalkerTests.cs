@@ -72,6 +72,68 @@ namespace CityHighways.Tests
         [TestCase(PedestrianConnectorIssue.Road)]
         [TestCase(PedestrianConnectorIssue.Water)]
         [TestCase(PedestrianConnectorIssue.Building)]
+        public void FilteredPathUsesLongerClearAlternativeWithoutChangingGraph(PedestrianConnectorIssue issue)
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("main",Vector3.zero,Vector3.right*.2f,out var a,out var b));
+            Assert.IsTrue(graph.TryAddLane("alternative",Vector3.forward*.2f,new Vector3(.2f,0f,.2f),
+                out var c,out var d));
+            Assert.IsTrue(graph.TryConnect(a,c));
+            Assert.IsTrue(graph.TryConnect(d,b));
+            var obstacles = new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.1f,0f),new Vector2(.02f,.02f),0f,issue)};
+            Assert.IsTrue(graph.TryFindPath(a,b,null,null,out var original));
+            CollectionAssert.AreEqual(new[]{a,b},original);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearPath(a,b,null,obstacles,(_,__)=>0f,out var alternate));
+            CollectionAssert.AreEqual(new[]{a,c,d,b},alternate);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearPath(b,a,null,obstacles,(_,__)=>0f,out var reversed));
+            CollectionAssert.AreEqual(new[]{b,d,c,a},reversed);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.NoRoute,
+                graph.FindClearPath(a,b,l=>l!="alternative",obstacles,(_,__)=>0f,out var closed));
+            Assert.IsEmpty(closed);
+            Assert.AreEqual(4,graph.EdgeCount);
+            Assert.IsTrue(graph.TryFindPath(a,b,null,null,out var unchanged));
+            CollectionAssert.AreEqual(original,unchanged);
+        }
+
+        [Test]
+        public void FilteredPathRejectsTerrainAndNeverFallsBack()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("lane",Vector3.zero,Vector3.right*.2f,out var a,out var b));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.NoRoute,
+                graph.FindClearPath(a,b,null,empty,(_,__)=>.03f,out var blocked));
+            Assert.IsEmpty(blocked);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearPath(a,b,null,empty,(_,__)=>0f,out var clear));
+            CollectionAssert.AreEqual(new[]{a,b},clear);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.InvalidInput,
+                graph.FindClearPath(a,a,null,empty,(_,__)=>0f,out var invalid));
+            Assert.IsEmpty(invalid);
+        }
+
+        [Test]
+        public void FilteredPathRejectsExcessiveWorkBeforeSamplingTerrain()
+        {
+            var graph = new CityPedestrianGraph();
+            for (int i = 0; i < 41; i++)
+                Assert.IsTrue(graph.TryAddLane("lane",Vector3.zero,Vector3.right*.2f,out _,out _));
+            var obstacles = new CityPedestrianConnectorAudit.Obstacle[50000];
+            var obstacle = CityPedestrianConnectorAudit.Obstacle.Footprint(
+                Vector2.one,Vector2.one,0f,PedestrianConnectorIssue.Building);
+            for (int i = 0; i < obstacles.Length; i++) obstacles[i] = obstacle;
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.BudgetExceeded,
+                graph.FindClearPath(0,1,null,obstacles,
+                    (_,__)=>throw new System.InvalidOperationException("Unexpected terrain evaluation"),out var path));
+            Assert.IsEmpty(path);
+        }
+
+        [TestCase(PedestrianConnectorIssue.Road)]
+        [TestCase(PedestrianConnectorIssue.Water)]
+        [TestCase(PedestrianConnectorIssue.Building)]
         [TestCase(PedestrianConnectorIssue.PrefabBounds)]
         public void ExactRouteAuditFlagsOnlyIntersectingSegment(PedestrianConnectorIssue issue)
         {
