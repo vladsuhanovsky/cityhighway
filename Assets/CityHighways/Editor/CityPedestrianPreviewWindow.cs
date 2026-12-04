@@ -13,6 +13,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
     bool requireClearance;
     CityPedestrianAvatarPreview drawnPreview;
     Vector3[] route;
+    int drawnVersion = -1, auditedVersion = -1;
     CityPedestrianAvatarPreview auditedPreview;
     PedestrianConnectorIssue[] segmentIssues;
     string auditStatus = "";
@@ -23,9 +24,10 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         var preview = owner?.NavigationPreview;
         if (!showRoute || !EditorApplication.isPlaying || owner != City3DScene.ActiveScene ||
             preview == null || preview.Root == null || Event.current.type != EventType.Repaint) return;
-        if (!ReferenceEquals(drawnPreview,preview))
+        if (!ReferenceEquals(drawnPreview,preview) || drawnVersion != preview.RouteVersion)
         {
             drawnPreview = preview;
+            drawnVersion = preview.RouteVersion;
             route = preview.CopyRoutePoints();
         }
         if (route == null || route.Length < 2) return;
@@ -38,7 +40,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                     Handles.DotHandleCap(0,route[i],Quaternion.identity,
                         HandleUtility.GetHandleSize(route[i])*.035f,EventType.Repaint);
         }
-        if (ReferenceEquals(auditedPreview,preview) && segmentIssues != null &&
+        if (ReferenceEquals(auditedPreview,preview) && auditedVersion == preview.RouteVersion && segmentIssues != null &&
             segmentIssues.Length == route.Length-1)
             using (new Handles.DrawingScope(new Color(1f,.3f,.18f)))
                 for (int i = 0; i < segmentIssues.Length; i++)
@@ -94,6 +96,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         owner = null;
         drawnPreview = null;
         route = null;
+        drawnVersion = auditedVersion = -1;
         auditedPreview = null;
         segmentIssues = null;
         auditStatus = "";
@@ -158,7 +161,10 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         var preview = owner?.NavigationPreview;
         if (preview != null)
         {
-            EditorGUILayout.LabelField("State",preview.Arrived ? "Arrived" : preview.Paused ? "Paused" : "Moving");
+            EditorGUILayout.LabelField("State",preview.Blocked ? "Blocked" : preview.Arrived ? "Arrived" : preview.Paused ? "Paused" : "Moving");
+            EditorGUILayout.HelpBox(owner.NavigationPreviewStatus,MessageType.Info);
+            if (preview.Blocked && GUILayout.Button("Retry from exact current endpoint"))
+                owner.TryReplanNavigationPreview();
             EditorGUI.BeginChangeCheck();
             showRoute = EditorGUILayout.Toggle("Scene route overlay",showRoute);
             showWaypoints = EditorGUILayout.Toggle("Intermediate points",showWaypoints);
@@ -169,6 +175,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             if (GUILayout.Button("Audit current route clearance"))
             {
                 auditedPreview = preview;
+                auditedVersion = preview.RouteVersion;
                 segmentIssues = null;
                 if (owner.TryAuditNavigationPreview(out var issues))
                 {
@@ -181,7 +188,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                 else auditStatus = "Audit unavailable (geometry or workload limit).";
                 SceneView.RepaintAll();
             }
-            if (ReferenceEquals(auditedPreview,preview))
+            if (ReferenceEquals(auditedPreview,preview) && auditedVersion == preview.RouteVersion)
             {
                 EditorGUILayout.HelpBox(auditStatus +
                     " Snapshot only; re-run after scene changes. Hub/legacy lanes may be flagged. " +
@@ -195,8 +202,11 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                     EditorGUILayout.EndScrollView();
                 }
             }
-            if (GUILayout.Button(preview.Paused ? "Resume" : "Pause")) preview.SetPaused(!preview.Paused);
-            if (GUILayout.Button("Reverse")) preview.Reverse();
+            using (new EditorGUI.DisabledScope(preview.Blocked))
+            {
+                if (GUILayout.Button(preview.Paused ? "Resume" : "Pause")) preview.SetPaused(!preview.Paused);
+                if (GUILayout.Button("Reverse")) preview.Reverse();
+            }
             if (GUILayout.Button("Select preview in Hierarchy") && preview.Root != null)
                 Selection.activeGameObject = preview.Root;
             if (GUILayout.Button("Stop preview")) { Stop(); status = "Stopped."; }
