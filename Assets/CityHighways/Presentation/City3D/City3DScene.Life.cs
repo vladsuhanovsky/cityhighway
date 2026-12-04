@@ -584,10 +584,59 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
         public CityProfileWalker ActiveProfilePerformanceWalker => _profileRoute != null &&
             _profileWalker?.Root != null && _profileWalker.Root.activeInHierarchy ? _profileWalker : null;
+
+        Game _navigationPreviewGame;
+        string[] _navigationPreviewLocations;
+        public CityPedestrianAvatarPreview NavigationPreview { get; private set; }
+
+        public bool TryGetNavigationPreviewGraph(out CityPedestrianGraph graph) =>
+            TryBuildPedestrianGraph(_navigationPreviewGame,out graph);
+
+        public bool TryStartNavigationPreview(CityPedestrianGraph snapshot, int from, int to)
+        {
+            StopNavigationPreview();
+            var game = _navigationPreviewGame;
+            if (!Application.isPlaying || _walkerAppearance == null || Ui.ReducedMotion ||
+                snapshot == null || from == to || !TryBuildPedestrianGraph(game,out var fresh) ||
+                fresh.NodeCount != snapshot.NodeCount || fresh.EdgeCount != snapshot.EdgeCount ||
+                !snapshot.TryGetNode(from,out var a,out var first) ||
+                !snapshot.TryGetNode(to,out var b,out var second) ||
+                !fresh.TryGetNode(from,out var currentA,out var currentFirst) ||
+                !fresh.TryGetNode(to,out var currentB,out var currentSecond) ||
+                !a.Equals(currentA) || !b.Equals(currentB) || first != currentFirst || second != currentSecond ||
+                !TryBuildPedestrianNetwork(game,out var network) ||
+                !network.TryCreatePreviewPlayback(from,to,game.IsLocationOpen,_lastPeopleTime,
+                    out var playback,out var locations) ||
+                !CityPedestrianAvatarPreview.TryCreate(_walkerAppearance,_peopleRoot.transform,playback,
+                    _lastPeopleTime,_camera,out var preview)) return false;
+            _navigationPreviewLocations = locations;
+            NavigationPreview = preview;
+            return true;
+        }
+
+        public void StopNavigationPreview()
+        {
+            NavigationPreview?.Dispose();
+            NavigationPreview = null;
+            _navigationPreviewLocations = null;
+        }
+
+        void SyncNavigationPreview(Game game,float time)
+        {
+            if (NavigationPreview == null) return;
+            bool available = ShowPeople && !Ui.ReducedMotion && _navigationPreviewLocations != null;
+            if (available)
+                foreach (string location in _navigationPreviewLocations)
+                    if (!game.IsLocationOpen(location)) { available = false; break; }
+            if (!NavigationPreview.Tick(time,available,_camera)) StopNavigationPreview();
+        }
 #endif
 
         public void SetProfilePedestrian(ProfileAppearance appearance, int verifiedSeat = -1)
         {
+#if UNITY_EDITOR
+            StopNavigationPreview();
+#endif
             RestoreProfileRoute();
             _profileWalker?.Release();
             _profileWalker = null;
@@ -762,6 +811,11 @@ namespace CityHighways.Presentation
         {
             if (_root == null || game == null || float.IsNaN(time) || float.IsInfinity(time)) return;
             _lastPeopleTime = time;
+#if UNITY_EDITOR
+            if (!ReferenceEquals(_navigationPreviewGame,game)) StopNavigationPreview();
+            _navigationPreviewGame = game;
+            if (!ShowPeople || Ui.ReducedMotion || _walkersHubCount != _hubSpots.Count) StopNavigationPreview();
+#endif
             if (!ShowTraffic || Ui.ReducedMotion) SetAutomaticInspection(false);
             if (_peopleRoot == null)
             {
@@ -877,6 +931,9 @@ namespace CityHighways.Presentation
 #endif
             }
             _nextWalkLocation = _profileRoute == null ? null : afterLocation ?? firstLocation;
+#if UNITY_EDITOR
+            SyncNavigationPreview(game,time);
+#endif
         }
 
         Walker FindWalkRoute(Game game, string requested)
@@ -1113,6 +1170,10 @@ namespace CityHighways.Presentation
         /// <summary>Очистить живые объекты (вызывается из Dispose вместе со сценой).</summary>
         void ClearLife()
         {
+#if UNITY_EDITOR
+            StopNavigationPreview();
+            _navigationPreviewGame = null;
+#endif
             SetProfilePedestrian(null);
             _stopSpots.Clear();
             _hubSpots.Clear();
