@@ -99,6 +99,33 @@ namespace CityHighways.Presentation
             return TryConnect(previous,to);
         }
 
+        public enum ClearanceRouteStatus { Found, InvalidInput, BudgetExceeded, NoRoute }
+
+        /// <summary>Shortest path among edges passing the conservative clearance
+        /// policy. Explicit failure rather than an unchecked fallback.</summary>
+        public ClearanceRouteStatus FindClearPath(int from, int to, Func<string,bool> locationOpen,
+            IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height, out int[] path)
+        {
+            path = Array.Empty<int>();
+            if (!ValidNode(from) || !ValidNode(to) || from == to || obstacles == null ||
+                obstacles.Count > CityPedestrianConnectorAudit.MaxObstacles || height == null)
+                return ClearanceRouteStatus.InvalidInput;
+            foreach (var obstacle in obstacles)
+                if (!obstacle.IsValid) return ClearanceRouteStatus.InvalidInput;
+            // Each undirected edge is considered at most once by Dijkstra
+            // (the opposite direction points to a visited node).
+            if ((long)EdgeCount*obstacles.Count > CityPedestrianConnectorAudit.MaxRouteObstacleChecks)
+                return ClearanceRouteStatus.BudgetExceeded;
+            bool OnBoard(Vector3 p) => Mathf.Abs(p.x) <= BoardLayout.WorldWidth*.5f &&
+                Mathf.Abs(p.z) <= BoardLayout.WorldDepth*.5f;
+            bool Clear(int a,int b) => OnBoard(positions[a]) && OnBoard(positions[b]) &&
+                CityPedestrianConnectorAudit.Evaluate(positions[a],positions[b],obstacles,height)
+                    == PedestrianConnectorIssue.None;
+            return TryFindPath(from,to,locationOpen,Clear,out path)
+                ? ClearanceRouteStatus.Found : ClearanceRouteStatus.NoRoute;
+        }
+
         /// <summary>Dijkstra with deterministic node-index tie breaking.
         /// Predicates must be stable for this query; both endpoints of every
         /// edge must be open. Failed queries return an empty caller-owned path.</summary>

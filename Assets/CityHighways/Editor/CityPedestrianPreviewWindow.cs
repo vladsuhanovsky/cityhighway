@@ -10,6 +10,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
     string status = "";
     Vector2 scroll;
     bool showRoute = true, showWaypoints = true;
+    bool requireClearance;
     CityPedestrianAvatarPreview drawnPreview;
     Vector3[] route;
     CityPedestrianAvatarPreview auditedPreview;
@@ -124,6 +125,9 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                         EditorGUILayout.LabelField(i + ": " + location,point.ToString("F3"));
                 EditorGUILayout.EndScrollView();
             }
+            requireClearance = EditorGUILayout.Toggle("Exclude flagged segments",requireClearance);
+            if (requireClearance)
+                EditorGUILayout.HelpBox("Find a route using only edges passing the conservative snapshot audit. No fallback to unchecked edges.",MessageType.Info);
             bool validIds = endpoints != null && from >= 0 && to >= 0 &&
                 from < endpoints.NodeCount && to < endpoints.NodeCount && from != to;
             if (endpoints != null && !validIds)
@@ -133,9 +137,9 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                 {
                     Stop();
                     // The city rechecks the exact endpoints against a fresh snapshot.
-                    if (city.TryStartNavigationPreview(endpoints,from,to))
-                    { owner = city; status = "Preview running. Inspect geometry before accepting any route."; }
-                    else status = "Route unavailable, snapshot changed, or validated profile model missing.";
+                    if (city.TryStartNavigationPreview(endpoints,from,to,requireClearance,out var diagnostic))
+                        owner = city;
+                    status = diagnostic;
                 }
         }
         var preview = owner?.NavigationPreview;

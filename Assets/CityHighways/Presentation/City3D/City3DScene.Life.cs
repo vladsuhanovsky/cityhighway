@@ -592,9 +592,14 @@ namespace CityHighways.Presentation
         public bool TryGetNavigationPreviewGraph(out CityPedestrianGraph graph) =>
             TryBuildPedestrianGraph(_navigationPreviewGame,out graph);
 
-        public bool TryStartNavigationPreview(CityPedestrianGraph snapshot, int from, int to)
+        public bool TryStartNavigationPreview(CityPedestrianGraph snapshot, int from, int to) =>
+            TryStartNavigationPreview(snapshot,from,to,false,out _);
+
+        public bool TryStartNavigationPreview(CityPedestrianGraph snapshot, int from, int to,
+            bool requireClearance,out string diagnostic)
         {
             StopNavigationPreview();
+            diagnostic = "Preview unavailable, stale endpoints or profile missing.";
             var game = _navigationPreviewGame;
             if (!Application.isPlaying || _walkerAppearance == null || Ui.ReducedMotion ||
                 snapshot == null || from == to || !TryBuildPedestrianGraph(game,out var fresh) ||
@@ -604,11 +609,28 @@ namespace CityHighways.Presentation
                 !fresh.TryGetNode(from,out var currentA,out var currentFirst) ||
                 !fresh.TryGetNode(to,out var currentB,out var currentSecond) ||
                 !a.Equals(currentA) || !b.Equals(currentB) || first != currentFirst || second != currentSecond ||
-                !TryBuildPedestrianNetwork(game,out var network) ||
-                !network.TryCreatePreviewPlayback(from,to,game.IsLocationOpen,_lastPeopleTime,
-                    out var playback,out var locations) ||
-                !CityPedestrianAvatarPreview.TryCreate(_walkerAppearance,_peopleRoot.transform,playback,
-                    _lastPeopleTime,_camera,out var preview)) return false;
+                !TryCollectPedestrianObstacles(out var obstacles) ||
+                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
+                !CityPedestrianNetwork.TryBuild(fresh,obstacles,_relief.Height,out var network)) return false;
+            CityPedestrianRoutePlayback playback;
+            string[] locations;
+            if (requireClearance)
+            {
+                if (!network.TryCreateClearPreviewPlayback(from,to,game.IsLocationOpen,obstacles,
+                    _relief.Height,_lastPeopleTime,out playback,out locations,out var result))
+                {
+                    diagnostic = "Clearance-filtered search: " + result +
+                        (network.Truncated ? " (planning network truncated)." : ".");
+                    return false;
+                }
+            }
+            else if (!network.TryCreatePreviewPlayback(from,to,game.IsLocationOpen,_lastPeopleTime,
+                out playback,out locations)) return false;
+            if (!CityPedestrianAvatarPreview.TryCreate(_walkerAppearance,_peopleRoot.transform,playback,
+                _lastPeopleTime,_camera,out var preview)) return false;
+            diagnostic = (requireClearance ? "Filtered route found in geometry snapshot." :
+                "Unfiltered diagnostic route.") + (network.Truncated ? " Planning network truncated." : "") +
+                " Inspect surfaces before accepting.";
             _navigationPreviewLocations = locations;
             NavigationPreview = preview;
             return true;
