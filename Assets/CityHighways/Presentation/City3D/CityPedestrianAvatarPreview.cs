@@ -1,0 +1,81 @@
+#if UNITY_EDITOR
+using System;
+using UnityEngine;
+
+namespace CityHighways.Presentation
+{
+    /// <summary>Editor-only visual trial. Owns one separate validated procedural
+    /// avatar; never moves the player's ordinary walker or claims route safety.</summary>
+    public sealed class CityPedestrianAvatarPreview : IDisposable
+    {
+        public const float TurnDegreesPerSecond = 360f;
+        readonly CityProfileWalker walker;
+        readonly CityPedestrianRoutePlayback playback;
+        float lastTime, phase;
+        Quaternion rotation;
+        bool disposed;
+        public GameObject Root => disposed ? null : walker.Root;
+        public float Progress => playback.Distance / playback.Length;
+        public bool Arrived => playback.Arrived;
+        public bool Paused => playback.Paused;
+        public bool Reversed => playback.Reversed;
+
+        CityPedestrianAvatarPreview(CityProfileWalker walker, CityPedestrianRoutePlayback playback, float time)
+        {
+            this.walker = walker; this.playback = playback; lastTime = time;
+            playback.Sample(out _,out rotation);
+        }
+
+        public static bool TryCreate(ProfileAppearance appearance, Transform parent,
+            CityPedestrianRoutePlayback playback, float time, Camera camera,
+            out CityPedestrianAvatarPreview preview, Func<string,ProfileAvatarRig> load = null)
+        {
+            preview = null;
+            if (playback == null || playback.Cancelled || playback.Arrived ||
+                float.IsNaN(time) || float.IsInfinity(time)) return false;
+            // Deliberately bypass the optional local Scenario bank. Geometry
+            // acceptance of that bank is independent of navigation testing.
+            var walker = CityProfileWalker.TryCreate(appearance,parent,
+                load ?? (path => Resources.Load<GameObject>(path)?.GetComponent<ProfileAvatarRig>()));
+            if (walker == null) return false;
+            var next = new CityPedestrianAvatarPreview(walker,playback,time);
+            walker.Root.name = "NAVIGATION PREVIEW (diagnostic)";
+            if (!next.Tick(time,true,camera)) { next.Dispose(); return false; }
+            preview = next;
+            return true;
+        }
+
+        public void SetPaused(bool paused) { if (!disposed) playback.SetPaused(paused); }
+        public void Reverse() { if (!disposed) playback.Reverse(); }
+
+        public bool Tick(float time, bool available, Camera camera)
+        {
+            if (disposed || walker.Root == null) { Dispose(); return false; }
+            if (!available) { playback.Cancel(); Dispose(); return false; }
+            if (float.IsNaN(time) || float.IsInfinity(time)) return true;
+            float dt = (float)Math.Min(Math.Max((double)time-lastTime,0d),CityPedestrianRoutePlayback.MaxTimeStep);
+            lastTime = time;
+            float before = playback.Distance;
+            playback.Advance(time,true);
+            playback.Sample(out var position,out var heading);
+            rotation = Quaternion.RotateTowards(rotation,heading,TurnDegreesPerSecond*dt);
+            bool moving = playback.Moving;
+            phase = Mathf.Repeat(phase + (moving
+                ? Mathf.Abs(playback.Distance-before)/CityPedestrianRoutePlayback.DefaultSpeed
+                : dt),1024f);
+            if (walker.SetPose(position,rotation,phase,camera,false,
+                moving ? ProfileAvatarMotionMode.Walk : ProfileAvatarMotionMode.Idle)) return true;
+            Dispose();
+            return false;
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            playback.Cancel();
+            walker.Release();
+        }
+    }
+}
+#endif
