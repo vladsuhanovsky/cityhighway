@@ -981,6 +981,17 @@ namespace CityHighways.Presentation
                 _pedestrianPrefabs,_relief.Height,out audit);
         }
 
+        // Build a separate planning network from the same current scene
+        // geometry. Existing live walk routes and their state are unchanged.
+        public bool TryBuildPedestrianNetwork(Game game, out CityPedestrianNetwork network)
+        {
+            network = null;
+            if (!TryBuildPedestrianGraph(game,out var graph) ||
+                !TryCollectPedestrianObstacles(out var obstacles) ||
+                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _)) return false;
+            return CityPedestrianNetwork.TryBuild(graph,obstacles,_relief.Height,out network);
+        }
+
         // Explicit query of one inter-location pair in the current snapshot.
         // No changes to the existing graph or the moving avatar.
         public bool TryPlanPedestrianConnector(Game game, int from, int to, out Vector3[] path)

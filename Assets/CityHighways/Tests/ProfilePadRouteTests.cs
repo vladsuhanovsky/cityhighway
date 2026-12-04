@@ -430,6 +430,87 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PedestrianNetworkJoinsSeveralLocationsWithoutMutatingOriginal()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("a",Vector3.zero,Vector3.right*.05f,out int a,out _));
+            Assert.IsTrue(graph.TryAddLane("b",Vector3.right*.5f,Vector3.right*.55f,out _,out _));
+            Assert.IsTrue(graph.TryAddLane("c",Vector3.right,Vector3.right*1.05f,out _,out int c));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,empty,(_,__)=>0f,out var network));
+            Assert.AreEqual(6,network.OriginalNodeCount);
+            Assert.AreEqual(6,network.NodeCount);
+            Assert.AreEqual(8,network.DirectCount);
+            Assert.AreEqual(0,network.DetourCount);
+            Assert.IsFalse(network.Truncated);
+            Assert.IsTrue(network.TryFindRoute(a,c,null,out var route));
+            Assert.That(route.Length,Is.GreaterThanOrEqualTo(3));
+            Assert.AreEqual(Vector3.zero,route[0]);
+            Assert.AreEqual(Vector3.right*1.05f,route[route.Length-1]);
+            Assert.IsFalse(network.TryFindRoute(a,c,id=>id!="b",out var closed));
+            Assert.IsEmpty(closed);
+            Assert.AreEqual(3,graph.EdgeCount);
+            Assert.IsFalse(graph.TryFindPath(a,c,null,null,out _));
+        }
+
+        [Test]
+        public void PedestrianNetworkPreservesDetourGeometryAndClosedEndpoints()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("a",Vector3.zero,Vector3.left*.02f,out int a,out _));
+            Assert.IsTrue(graph.TryAddLane("b",Vector3.right*.5f,Vector3.right*.52f,out int b,out _));
+            var obstacle = CityPedestrianConnectorAudit.Obstacle.Footprint(new Vector2(.25f,0f),
+                new Vector2(.045f,.055f),0f,PedestrianConnectorIssue.Building);
+            var obstacles = new[]{obstacle};
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,obstacles,(_,__)=>0f,out var network));
+            Assert.AreEqual(0,network.DirectCount);
+            Assert.Greater(network.DetourCount,0);
+            Assert.Greater(network.NodeCount,network.OriginalNodeCount);
+            Assert.IsTrue(network.TryFindRoute(a,b,null,out var route));
+            Assert.Greater(route.Length,2);
+            for (int i=1;i<route.Length;i++)
+                Assert.AreEqual(PedestrianConnectorIssue.None,CityPedestrianConnectorAudit.Evaluate(
+                    route[i-1],route[i],obstacles,(_,__)=>0f));
+            Assert.IsFalse(network.TryFindRoute(a,b,id=>id!="b",out _));
+            Assert.IsFalse(network.TryFindRoute(a,network.OriginalNodeCount,null,out _));
+            Assert.IsTrue(network.TryFindRoute(b,a,null,out var reverse));
+            System.Array.Reverse(reverse);
+            CollectionAssert.AreEqual(route,reverse);
+        }
+
+        [Test]
+        public void PedestrianNetworkKeepsBlockedLocationsDisconnected()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("a",Vector3.zero,Vector3.left*.02f,out int a,out _));
+            Assert.IsTrue(graph.TryAddLane("b",Vector3.right*.5f,Vector3.right*.52f,out int b,out _));
+            var barrier = CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(.25f,-.5f),
+                new Vector2(.25f,.5f),.03f,PedestrianConnectorIssue.Water);
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,new[]{barrier},(_,__)=>0f,out var network));
+            Assert.AreEqual(4,network.DetourAttempts);
+            Assert.AreEqual(0,network.DetourCount);
+            Assert.AreEqual(0,network.DirectCount);
+            Assert.IsFalse(network.TryFindRoute(a,b,null,out var route));
+            Assert.IsEmpty(route);
+            Assert.IsFalse(CityPedestrianNetwork.TryBuild(graph,null,(_,__)=>0f,out _));
+        }
+
+        [Test]
+        public void PedestrianNetworkReportsTruncatedConnectorBudget()
+        {
+            var graph = new CityPedestrianGraph();
+            for(int i=0;i<24;i++)
+                Assert.IsTrue(graph.TryAddLane("location"+i,Vector3.forward*(i*.004f),
+                    Vector3.forward*(i*.004f)+Vector3.right*.05f,out _,out _));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,empty,(_,__)=>0f,out var network));
+            Assert.IsTrue(network.Truncated);
+            Assert.AreEqual(CityPedestrianNetwork.MaxConnectors,network.DirectCount);
+            Assert.AreEqual(24+network.DirectCount,network.EdgeCount);
+            Assert.AreEqual(24,graph.EdgeCount);
+        }
+
+        [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {
             var route = ProfilePadRoute.TryCreate(A,B,C,D);

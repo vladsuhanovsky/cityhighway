@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace CityHighways.Presentation
+{
+    /// <summary>Independent, on-demand planning snapshot. No avatar traversal,
+    /// no new walkable surface and no implicit connections between lanes.</summary>
+    public sealed class CityPedestrianNetwork
+    {
+        public const int MaxConnectors = 128, MaxDetourAttempts = 24;
+        readonly CityPedestrianGraph graph;
+        public int OriginalNodeCount { get; }
+        public int NodeCount => graph.NodeCount;
+        public int EdgeCount => graph.EdgeCount;
+        public int DirectCount { get; private set; }
+        public int DetourCount { get; private set; }
+        public int DetourAttempts { get; private set; }
+        public bool Truncated { get; private set; }
+
+        CityPedestrianNetwork(CityPedestrianGraph original)
+        {
+            graph = original.Copy();
+            OriginalNodeCount = original.NodeCount;
+        }
+
+        public bool TryFindRoute(int from, int to, Func<string,bool> locationOpen, out Vector3[] path)
+        {
+            path = Array.Empty<Vector3>();
+            // Private intermediate nodes are not destination IDs.
+            if (from < 0 || from >= OriginalNodeCount || to < 0 || to >= OriginalNodeCount ||
+                !graph.TryFindPath(from,to,locationOpen,null,out var indices)) return false;
+            var points = new Vector3[indices.Length];
+            for (int i = 0; i < indices.Length; i++)
+                if (!graph.TryGetNode(indices[i],out points[i],out _)) return false;
+            path = points;
+            return true;
+        }
+
+        public static bool TryBuild(CityPedestrianGraph original,
+            IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height, out CityPedestrianNetwork network)
+        {
+            network = null;
+            if (!CityPedestrianConnectorAudit.TryBuild(original,obstacles,height,out var audit)) return false;
+            var next = new CityPedestrianNetwork(original) { Truncated = audit.Truncated };
+            var candidates = new List<CityPedestrianConnectorAudit.Candidate>(audit.Candidates);
+            // Within the bounded audit, prioritize shorter endpoint separation
+            // and then stable IDs. Direct links are attempted before detours.
+            candidates.Sort((a,b) =>
+            {
+                int order = (a.B-a.A).sqrMagnitude.CompareTo((b.B-b.A).sqrMagnitude);
+                if (order != 0) return order;
+                order = a.From.CompareTo(b.From);
+                return order != 0 ? order : a.To.CompareTo(b.To);
+            });
+            for (int pass = 0; pass < 2; pass++)
+            {
+                foreach (var candidate in candidates)
+                {
+                    bool direct = candidate.Issues == PedestrianConnectorIssue.None;
+                    if ((pass == 0) != direct ||
+                        (candidate.Issues & PedestrianConnectorIssue.InvalidGeometry) != 0) continue;
+                    if (next.DirectCount + next.DetourCount >= MaxConnectors)
+                    { next.Truncated = true; break; }
+                    if (!direct)
+                    {
+                        if (next.DetourAttempts >= MaxDetourAttempts)
+                        { next.Truncated = true; break; }
+                        next.DetourAttempts++;
+                    }
+                    // Reuse the planner for board limits and exact point geometry.
+                    if (!CityPedestrianDetourPlanner.TryPlan(candidate.A,candidate.B,obstacles,height,out var points)) continue;
+                    if (!next.graph.TryConnectPolyline(candidate.From,candidate.To,points))
+                    { next.Truncated = true; continue; }
+                    if (points.Length == 2) next.DirectCount++;
+                    else next.DetourCount++;
+                }
+            }
+            network = next;
+            return true;
+        }
+    }
+}

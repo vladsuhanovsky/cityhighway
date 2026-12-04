@@ -65,6 +65,40 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Independent graph with stable original node IDs.
+        internal CityPedestrianGraph Copy()
+        {
+            var copy = new CityPedestrianGraph();
+            for (int i = 0; i < NodeCount; i++) copy.AddNode(positions[i], locations[i]);
+            for (int i = 0; i < NodeCount; i++)
+                foreach (int j in links[i])
+                    if (i < j) copy.TryConnect(i,j);
+            return copy;
+        }
+
+        // All intermediate nodes are private to this connector. They inherit
+        // the first location, and the final edge still requires the other
+        // endpoint to be open. No implicit links at geometric intersections.
+        // Caller validates obstacle clearance before insertion.
+        internal bool TryConnectPolyline(int from, int to, IReadOnlyList<Vector3> points)
+        {
+            if (!ValidNode(from) || !ValidNode(to) || from == to || points == null ||
+                points.Count < 2 || points.Count > 4 ||
+                !positions[from].Equals(points[0]) || !positions[to].Equals(points[points.Count-1]) ||
+                links[from].Contains(to) || NodeCount > MaxNodes - (points.Count-2) ||
+                EdgeCount > MaxEdges - (points.Count-1)) return false;
+            for (int i = 1; i < points.Count; i++)
+                if (!ValidSegment(points[i-1],points[i])) return false;
+            int previous = from;
+            for (int i = 1; i < points.Count-1; i++)
+            {
+                int next = AddNode(points[i],locations[from]);
+                TryConnect(previous,next);
+                previous = next;
+            }
+            return TryConnect(previous,to);
+        }
+
         /// <summary>Dijkstra with deterministic node-index tie breaking.
         /// Predicates must be stable for this query; both endpoints of every
         /// edge must be open. Failed queries return an empty caller-owned path.</summary>

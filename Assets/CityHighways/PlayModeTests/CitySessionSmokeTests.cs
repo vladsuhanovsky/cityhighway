@@ -83,6 +83,17 @@ namespace CityHighways.PlayModeTests
                     CollectionAssert.AreEqual(new[]{candidate.A,candidate.B},connector);
                     break;
                 }
+                Assert.IsTrue(city.TryBuildPedestrianNetwork(game,out var network));
+                Assert.AreEqual(graph.NodeCount,network.OriginalNodeCount);
+                Assert.That(network.DirectCount+network.DetourCount,Is.InRange(0,CityPedestrianNetwork.MaxConnectors));
+                Assert.LessOrEqual(network.DetourAttempts,CityPedestrianNetwork.MaxDetourAttempts);
+                Assert.GreaterOrEqual(network.EdgeCount,originalEdges);
+                Assert.IsTrue(network.TryFindRoute(0,1,game.IsLocationOpen,out var networkRoute));
+                Assert.IsTrue(graph.TryGetNode(0,out var startPoint,out _));
+                Assert.IsTrue(graph.TryGetNode(1,out var endPoint,out _));
+                Assert.AreEqual(startPoint,networkRoute[0]);
+                Assert.AreEqual(endPoint,networkRoute[networkRoute.Length-1]);
+                Assert.IsFalse(network.TryFindRoute(0,1,_=>false,out _));
                 Assert.AreEqual(originalEdges, graph.EdgeCount);
                 city.SetProfilePedestrian(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")));
                 city.SyncPeople(game, 1f);
