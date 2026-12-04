@@ -37,6 +37,16 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // The returned controller owns its points and is not attached to
+        // a scene Transform. Callers must revalidate route availability.
+        public bool TryCreatePlayback(int from, int to, Func<string,bool> locationOpen,
+            float speed, float time, out CityPedestrianRoutePlayback playback)
+        {
+            playback = null;
+            return TryFindRoute(from,to,locationOpen,out var points) &&
+                CityPedestrianRoutePlayback.TryCreate(points,speed,time,out playback);
+        }
+
         public static bool TryBuild(CityPedestrianGraph original,
             IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
             Func<float,float,float> height, out CityPedestrianNetwork network)

@@ -511,6 +511,124 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void RoutePlaybackFollowsBendsAndStopsAtDestination()
+        {
+            var a = Vector3.zero; var b = Vector3.right*.02f; var c = b+Vector3.forward*.02f;
+            Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{a,b,c},.04f,0f,out var walk));
+            Assert.IsTrue(walk.Moving);
+            walk.Advance(.25f,true);
+            walk.Sample(out var p,out var q);
+            Assert.That(Vector3.Distance(p,Vector3.right*.01f),Is.LessThan(.000001f));
+            Assert.That(Vector3.Dot(q*Vector3.forward,Vector3.right),Is.GreaterThan(.999f));
+            walk.Advance(.5f,true);
+            walk.Sample(out p,out q);
+            Assert.That(Vector3.Distance(p,b),Is.LessThan(.000001f));
+            Assert.That(Vector3.Dot(q*Vector3.forward,Vector3.forward),Is.GreaterThan(.999f));
+            walk.Advance(.75f,true);
+            walk.Advance(1f,true);
+            walk.Sample(out p,out _);
+            Assert.That(Vector3.Distance(p,c),Is.LessThan(.000001f));
+            Assert.IsTrue(walk.Arrived);
+            Assert.IsFalse(walk.Moving);
+            walk.Advance(2f,true);
+            Assert.AreEqual(walk.Length,walk.Distance);
+        }
+
+        [Test]
+        public void RoutePlaybackPauseReverseAndClockRollbackDoNotJump()
+        {
+            Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,Vector3.right*.08f},
+                .04f,0f,out var walk));
+            walk.Advance(.25f,true);
+            float before = walk.Distance;
+            walk.SetPaused(true);
+            walk.Advance(50f,true);
+            Assert.AreEqual(before,walk.Distance);
+            walk.SetPaused(false);
+            walk.Advance(50.125f,true);
+            Assert.That(walk.Distance,Is.EqualTo(before+.005f).Within(.000001f));
+            walk.Reverse();
+            walk.Sample(out var p,out var q);
+            Assert.That(Vector3.Dot(q*Vector3.forward,Vector3.left),Is.GreaterThan(.999f));
+            walk.Advance(10f,true);
+            walk.Advance(float.NaN,true);
+            walk.Sample(out var after,out _);
+            Assert.AreEqual(p,after);
+            walk.Advance(10.125f,true);
+            Assert.That(walk.Distance,Is.EqualTo(before).Within(.000001f));
+            walk.Advance(100f,true);
+            Assert.IsTrue(walk.Arrived);
+            Assert.AreEqual(0f,walk.Distance);
+        }
+
+        [Test]
+        public void RoutePlaybackCancellationFreezesWithoutResuming()
+        {
+            Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,Vector3.right*.1f},
+                .04f,0f,out var walk));
+            walk.Advance(.25f,true);
+            walk.Sample(out var before,out var heading);
+            walk.Advance(.5f,false);
+            walk.SetPaused(false);
+            walk.Reverse();
+            walk.Advance(1f,true);
+            walk.Sample(out var after,out var afterHeading);
+            Assert.IsTrue(walk.Cancelled);
+            Assert.IsFalse(walk.Arrived);
+            Assert.IsFalse(walk.Moving);
+            Assert.AreEqual(before,after);
+            Assert.AreEqual(heading,afterHeading);
+        }
+
+        [Test]
+        public void RoutePlaybackCapsStallAndUsesThreeDimensionalDistance()
+        {
+            var end = new Vector3(.04f,.03f,0f);
+            Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,end},.04f,0f,out var walk));
+            Assert.That(walk.Length,Is.EqualTo(.05f).Within(.000001f));
+            walk.Advance(1000f,true);
+            Assert.That(walk.Distance,Is.EqualTo(.01f).Within(.000001f));
+            walk.Sample(out var p,out var q);
+            Assert.That(Vector3.Distance(p,end*.2f),Is.LessThan(.000001f));
+            Assert.That(Vector3.Dot(q*Vector3.forward,Vector3.right),Is.GreaterThan(.999f));
+        }
+
+        [Test]
+        public void RoutePlaybackRejectsInvalidInputAndOwnsItsPoints()
+        {
+            var points = new[]{Vector3.zero,Vector3.right*.1f};
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(null,.01f,0f,out _));
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero},.01f,0f,out _));
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,Vector3.up},.01f,0f,out _));
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,new Vector3(float.NaN,0f,0f)},.01f,0f,out _));
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(points,0f,0f,out _));
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(points,.1f,0f,out _));
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(points,.01f,float.PositiveInfinity,out _));
+            Assert.IsFalse(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,Vector3.right*8f},.01f,0f,out _));
+            Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(points,.04f,0f,out var walk));
+            points[0] = Vector3.up;
+            walk.Sample(out var p,out _);
+            Assert.AreEqual(Vector3.zero,p);
+        }
+
+        [Test]
+        public void NetworkCreatesIndependentPlaybackOnlyForAvailableRoute()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("a",Vector3.zero,Vector3.right*.05f,out int a,out _));
+            Assert.IsTrue(graph.TryAddLane("b",Vector3.right*.25f,Vector3.right*.3f,out _,out int b));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,empty,(_,__)=>0f,out var network));
+            Assert.IsFalse(network.TryCreatePlayback(a,b,id=>id!="b",.04f,0f,out _));
+            Assert.IsFalse(network.TryCreatePlayback(a,a,null,.04f,0f,out _));
+            Assert.IsTrue(network.TryCreatePlayback(a,b,null,.04f,0f,out var first));
+            Assert.IsTrue(network.TryCreatePlayback(a,b,null,.04f,0f,out var second));
+            first.Advance(.25f,true);
+            Assert.Greater(first.Distance,0f);
+            Assert.AreEqual(0f,second.Distance);
+        }
+
+        [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {
             var route = ProfilePadRoute.TryCreate(A,B,C,D);
