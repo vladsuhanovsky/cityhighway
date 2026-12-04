@@ -8,7 +8,7 @@ namespace CityHighways.Presentation
     /// </summary>
     internal static class SceneDecorationSpawner
     {
-        internal static int Spawn(string mapName, Transform cityRoot)
+        internal static int Spawn(string mapName, Transform cityRoot, System.Action<GameObject> onPlaced = null)
         {
             if (cityRoot == null) return 0;
 
@@ -23,6 +23,7 @@ namespace CityHighways.Presentation
                 // Scene View authored world coordinates are the source of truth.
                 visual.transform.SetPositionAndRotation(anchor.transform.position, anchor.transform.rotation);
                 visual.transform.localScale = anchor.transform.lossyScale;
+                onPlaced?.Invoke(visual);
                 count++;
             }
             return count;
