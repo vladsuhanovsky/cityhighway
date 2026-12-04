@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace CityHighways.Presentation
+{
+    [Flags]
+    public enum PedestrianConnectorIssue
+    {
+        None = 0, InvalidGeometry = 1, Road = 2, Water = 4,
+        Building = 8, Station = 16, Hub = 32, Terrain = 64
+    }
+
+    /// <summary>Planning-only geometry. A clear candidate is not an authored
+    /// sidewalk or proof of actual prefab/prop clearance.</summary>
+    public sealed class CityPedestrianConnectorAudit
+    {
+        public const int MaxCandidates = 512, MaxObstacles = 50000;
+        public const float MaxDistance = .75f, Clearance = .012f;
+        public const float TerrainStep = .01f, MaxGrade = .35f, MaxGroundDeviation = .012f;
+
+        public readonly struct Candidate
+        {
+            public readonly int From, To;
+            public readonly Vector3 A, B;
+            public readonly PedestrianConnectorIssue Issues;
+            public Candidate(int from, int to, Vector3 a, Vector3 b, PedestrianConnectorIssue issues)
+            { From = from; To = to; A = a; B = b; Issues = issues; }
+        }
+
+        public readonly struct Obstacle
+        {
+            readonly Vector2 a, b;
+            readonly float radius, yaw;
+            readonly bool box;
+            public readonly PedestrianConnectorIssue Issue;
+            Obstacle(Vector2 a, Vector2 b, float radius, float yaw, bool box, PedestrianConnectorIssue issue)
+            { this.a = a; this.b = b; this.radius = radius; this.yaw = yaw; this.box = box; Issue = issue; }
+
+            public static Obstacle Corridor(Vector2 a, Vector2 b, float radius, PedestrianConnectorIssue issue) =>
+                new Obstacle(a, b, radius, 0f, false, issue);
+            public static Obstacle Footprint(Vector2 center, Vector2 halfSize, float yaw, PedestrianConnectorIssue issue) =>
+                new Obstacle(center, halfSize, 0f, yaw, true, issue);
+
+            public bool IsValid => Finite(a.x) && Finite(a.y) && Finite(b.x) && Finite(b.y) &&
+                Finite(radius) && Finite(yaw) && radius >= 0f &&
+                (!box || (b.x > 0f && b.y > 0f)) && Issue != PedestrianConnectorIssue.None;
+
+            public bool Blocks(Vector2 start, Vector2 end)
+            {
+                if (!IsValid) return true;
+                if (!box)
+                {
+                    float reach = radius + Clearance;
+                    if (!Overlaps(start, end, Vector2.Min(a,b) - Vector2.one * reach,
+                        Vector2.Max(a,b) + Vector2.one * reach)) return false;
+                    return SegmentDistanceSquared(start, end, a, b) <= reach * reach;
+                }
+                var half = b + Vector2.one * Clearance;
+                float bound = half.magnitude;
+                if (!Overlaps(start, end, a - Vector2.one * bound, a + Vector2.one * bound)) return false;
+                float angle = yaw * Mathf.Deg2Rad, cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
+                Vector2 Local(Vector2 point)
+                {
+                    var d = point - a;
+                    return new Vector2(cos * d.x - sin * d.y, sin * d.x + cos * d.y);
+                }
+                var s = Local(start); var e = Local(end);
+                float low = 0f, high = 1f;
+                return Clip(s.x, e.x - s.x, half.x, ref low, ref high) &&
+                    Clip(s.y, e.y - s.y, half.y, ref low, ref high);
+            }
+        }
+
+        public IReadOnlyList<Candidate> Candidates { get; }
+        public int ClearCount { get; }
+        public bool Truncated { get; }
+
+        CityPedestrianConnectorAudit(List<Candidate> candidates, int clear, bool truncated)
+        { Candidates = candidates.AsReadOnly(); ClearCount = clear; Truncated = truncated; }
+
+        static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
+        static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
+        static bool Overlaps(Vector2 a, Vector2 b, Vector2 min, Vector2 max) =>
+            Mathf.Min(a.x,b.x) <= max.x && Mathf.Max(a.x,b.x) >= min.x &&
+            Mathf.Min(a.y,b.y) <= max.y && Mathf.Max(a.y,b.y) >= min.y;
+
+        static bool Clip(float origin, float delta, float half, ref float low, ref float high)
+        {
+            if (Mathf.Abs(delta) < 1e-8f) return Mathf.Abs(origin) <= half;
+            float a = (-half - origin) / delta, b = (half - origin) / delta;
+            low = Mathf.Max(low, Mathf.Min(a,b)); high = Mathf.Min(high, Mathf.Max(a,b));
+            return low <= high;
+        }
+
+        static double Cross(Vector2 a, Vector2 b) => (double)a.x*b.y - (double)a.y*b.x;
+
+        static float PointDistanceSquared(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var d = b-a;
+            float length = d.sqrMagnitude;
+            float t = length > 0f ? Mathf.Clamp01(Vector2.Dot(p-a,d)/length) : 0f;
+            return (p-a-d*t).sqrMagnitude;
+        }
+
+        static float SegmentDistanceSquared(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+        {
+            var r = b-a; var s = d-c; var q = c-a;
+            double den = Cross(r,s);
+            if (den != 0d)
+            {
+                double t = Cross(q,s)/den, u = Cross(q,r)/den;
+                if (t >= 0d && t <= 1d && u >= 0d && u <= 1d) return 0f;
+            }
+            // Also covers parallel/collinear segments and point obstacles.
+            return Mathf.Min(Mathf.Min(PointDistanceSquared(a,c,d), PointDistanceSquared(b,c,d)),
+                Mathf.Min(PointDistanceSquared(c,a,b), PointDistanceSquared(d,a,b)));
+        }
+
+        public static PedestrianConnectorIssue Evaluate(Vector3 a, Vector3 b,
+            IReadOnlyList<Obstacle> obstacles, Func<float,float,float> height)
+        {
+            if (!CharacterObservation.IsFinite(a) || !CharacterObservation.IsFinite(b) ||
+                obstacles == null || obstacles.Count > MaxObstacles || height == null)
+                return PedestrianConnectorIssue.InvalidGeometry;
+            float distance = Vector2.Distance(Flat(a), Flat(b));
+            if (!Finite(distance) || distance < CityPedestrianGraph.MinimumHorizontalLength || distance > MaxDistance)
+                return PedestrianConnectorIssue.InvalidGeometry;
+            var issues = PedestrianConnectorIssue.None;
+            foreach (var obstacle in obstacles)
+            {
+                if (!obstacle.IsValid) issues |= PedestrianConnectorIssue.InvalidGeometry;
+                else if (obstacle.Blocks(Flat(a), Flat(b))) issues |= obstacle.Issue;
+            }
+            int steps = Mathf.CeilToInt(distance / TerrainStep);
+            float previous = 0f;
+            for (int i = 0; i <= steps; i++)
+            {
+                var point = Vector3.Lerp(a,b,i/(float)steps);
+                float ground = height(point.x,point.z);
+                if (!Finite(ground)) { issues |= PedestrianConnectorIssue.InvalidGeometry; break; }
+                if (Mathf.Abs(point.y-ground) > MaxGroundDeviation ||
+                    (i > 0 && Mathf.Abs(ground-previous) > MaxGrade * (distance/steps)))
+                    issues |= PedestrianConnectorIssue.Terrain;
+                previous = ground;
+            }
+            return issues;
+        }
+
+        // Stable node-index order, bounded expensive evaluations, no graph
+        // mutation. Deliberately only different locations, not same-pad links.
+        public static bool TryBuild(CityPedestrianGraph graph, IReadOnlyList<Obstacle> obstacles,
+            Func<float,float,float> height, out CityPedestrianConnectorAudit audit)
+        {
+            audit = null;
+            if (graph == null || graph.NodeCount == 0 || obstacles == null ||
+                obstacles.Count > MaxObstacles || height == null) return false;
+            foreach (var obstacle in obstacles) if (!obstacle.IsValid) return false;
+            var candidates = new List<Candidate>();
+            int clear = 0;
+            for (int i = 0; i < graph.NodeCount; i++)
+            {
+                graph.TryGetNode(i,out var a,out var location);
+                for (int j = i+1; j < graph.NodeCount; j++)
+                {
+                    graph.TryGetNode(j,out var b,out var other);
+                    if (location == other) continue;
+                    float distance = Vector2.Distance(Flat(a),Flat(b));
+                    if (distance < CityPedestrianGraph.MinimumHorizontalLength || distance > MaxDistance) continue;
+                    if (candidates.Count >= MaxCandidates)
+                    { audit = new CityPedestrianConnectorAudit(candidates,clear,true); return true; }
+                    var issues = Evaluate(a,b,obstacles,height);
+                    candidates.Add(new Candidate(i,j,a,b,issues));
+                    if (issues == PedestrianConnectorIssue.None) clear++;
+                }
+            }
+            audit = new CityPedestrianConnectorAudit(candidates,clear,false);
+            return true;
+        }
+    }
+}
