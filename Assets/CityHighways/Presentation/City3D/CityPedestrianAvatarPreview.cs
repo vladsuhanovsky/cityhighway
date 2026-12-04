@@ -15,6 +15,9 @@ namespace CityHighways.Presentation
         Quaternion rotation;
         bool disposed;
         public GameObject Root => disposed ? null : walker.Root;
+        public float Length => playback.Length;
+        public float Distance => playback.Distance;
+        public Vector3[] CopyRoutePoints() => disposed ? Array.Empty<Vector3>() : playback.CopyRoutePoints();
         public float Progress => playback.Distance / playback.Length;
         public bool Arrived => playback.Arrived;
         public bool Paused => playback.Paused;
