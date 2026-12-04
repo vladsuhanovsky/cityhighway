@@ -111,6 +111,20 @@ namespace CityHighways.PlayModeTests
                 city.SyncPeople(game, 1f);
                 var target = city.WalkObservationTarget;
                 Assert.IsNotNull(target);
+#if UNITY_EDITOR
+                Assert.IsTrue(city.TryGetNavigationPreviewGraph(out var previewGraph));
+                Assert.IsFalse(city.TryStartNavigationPreview(previewGraph,-1,1));
+                Assert.IsNull(city.NavigationPreview);
+                if (city.TryStartNavigationPreview(previewGraph,0,1))
+                {
+                    var separate = city.NavigationPreview.Root;
+                    Assert.AreNotSame(target,separate);
+                    Assert.AreSame(target,city.WalkObservationTarget);
+                    city.StopNavigationPreview();
+                    Assert.IsNull(city.NavigationPreview);
+                    Assert.AreSame(target,city.WalkObservationTarget);
+                }
+#endif
                 Assert.AreEqual(city.HasProfileWalker, city.TryGetProfilePedestrianPosition(out _));
                 control.Sync(city);
                 Assert.AreEqual(DisplayStyle.Flex, control.style.display.value);
