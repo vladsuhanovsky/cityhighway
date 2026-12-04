@@ -179,7 +179,8 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        public static int Apply(CityPlanner.Plan plan, string cityName, Transform runtimeRoot)
+        public static int Apply(CityPlanner.Plan plan, string cityName, Transform runtimeRoot,
+            Action<GameObject> onPlaced = null)
         {
             if (plan == null || runtimeRoot == null) return 0;
             CaptureCatalog(plan, cityName);
@@ -219,6 +220,7 @@ namespace CityHighways.Presentation
                 instance.name = anchor.gameObject.name + " (replacement)";
                 instance.transform.SetPositionAndRotation(world, anchor.transform.rotation);
                 instance.transform.localScale = anchor.transform.lossyScale;
+                onPlaced?.Invoke(instance);
                 replaced++;
             }
             return replaced;
