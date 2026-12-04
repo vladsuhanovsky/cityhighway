@@ -564,6 +564,38 @@ namespace CityHighways.Presentation
             { _pedestrianPrefabOverflow = true; return; }
             _pedestrianPrefabs.Add(instance);
         }
+        readonly List<CityPedestrianCrosswalk> _pedestrianCrosswalks = new List<CityPedestrianCrosswalk>();
+        bool _pedestrianCrosswalkOverflow;
+
+        void RegisterPaintedCrosswalk(string location,Vector2 center,Vector2 direction,
+            float half,float near,float far,float y)
+        {
+            if (_pedestrianCrosswalks.Count >= CityPedestrianCrosswalk.MaxCrosswalks)
+            { _pedestrianCrosswalkOverflow = true; return; }
+            string target = null;
+            int matches = 0;
+            foreach (var road in _map.Roads)
+            {
+                string other = road.A == location ? road.B : road.B == location ? road.A : null;
+                var neighbour = other == null ? null : _map.GetLocation(other);
+                if (neighbour == null) continue;
+                var world = BoardLayout.World(neighbour.X,neighbour.Y);
+                var delta = new Vector2(world.x,world.z)-center;
+                // Merged, short or ambiguous arms are not a crossing permit.
+                if (delta.magnitude < BoardLayout.JunctionArm ||
+                    Vector2.Dot(delta.normalized,direction)<.99999f) continue;
+                target = other;
+                matches++;
+            }
+            var crossing = CityPedestrianCrosswalk.TryCreate(location,matches==1?target:null,
+                center,direction,half,near,far,y);
+            if (crossing == null) { _pedestrianCrosswalkOverflow = true; return; }
+            _pedestrianCrosswalks.Add(crossing);
+        }
+
+        public CityPedestrianCrosswalk[] GetPaintedCrosswalks() => _pedestrianCrosswalkOverflow ?
+            Array.Empty<CityPedestrianCrosswalk>() : _pedestrianCrosswalks.ToArray();
+
         int _walkersHubCount = -1;
         Mesh[] _personMeshes;
         GameObject _peopleRoot;
@@ -587,6 +619,7 @@ namespace CityHighways.Presentation
 
         Game _navigationPreviewGame;
         string[] _navigationPreviewLocations;
+        bool _navigationCrosswalkPreview;
         public CityPedestrianAvatarPreview NavigationPreview { get; private set; }
 
         public bool TryGetNavigationPreviewGraph(out CityPedestrianGraph graph) =>
@@ -614,17 +647,43 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Only a captured painted crossing can be previewed, with traffic off.
+        // No arbitrary road exemptions and no connection to the general graph.
+        public bool TryStartCrosswalkPreview(CityPedestrianCrosswalk crossing)
+        {
+            StopNavigationPreview();
+            var game = _navigationPreviewGame;
+            if (!Application.isPlaying || game == null || _walkerAppearance == null ||
+                !ShowPeople || ShowTraffic || Ui.ReducedMotion || _peopleRoot == null ||
+                crossing == null || !crossing.HasUniqueRoad || _pedestrianCrosswalkOverflow ||
+                !_pedestrianCrosswalks.Contains(crossing) ||
+                !game.IsLocationOpen(crossing.Location) || !game.IsLocationOpen(crossing.RoadTarget) ||
+                !TryCollectPedestrianObstacles(out var obstacles,crossing) ||
+                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
+                !crossing.TryPlan(obstacles,_relief.Height,out var points) ||
+                !CityPedestrianRoutePlayback.TryCreate(points,CityPedestrianRoutePlayback.DefaultSpeed,
+                    _lastPeopleTime,out var playback) ||
+                !CityPedestrianAvatarPreview.TryCreate(_walkerAppearance,_peopleRoot.transform,playback,
+                    _lastPeopleTime,_camera,out var preview)) return false;
+            _navigationPreviewLocations = new[]{crossing.Location,crossing.RoadTarget};
+            _navigationCrosswalkPreview = true;
+            NavigationPreview = preview;
+            return true;
+        }
+
         public void StopNavigationPreview()
         {
             NavigationPreview?.Dispose();
             NavigationPreview = null;
             _navigationPreviewLocations = null;
+            _navigationCrosswalkPreview = false;
         }
 
         void SyncNavigationPreview(Game game,float time)
         {
             if (NavigationPreview == null) return;
-            bool available = ShowPeople && !Ui.ReducedMotion && _navigationPreviewLocations != null;
+            bool available = ShowPeople && !Ui.ReducedMotion && _navigationPreviewLocations != null &&
+                (!_navigationCrosswalkPreview || !ShowTraffic);
             if (available)
                 foreach (string location in _navigationPreviewLocations)
                     if (!game.IsLocationOpen(location)) { available = false; break; }
@@ -1062,21 +1121,27 @@ namespace CityHighways.Presentation
             return CityPedestrianDetourPlanner.TryPlan(a,b,obstacles,_relief.Height,out path);
         }
 
-        bool TryCollectPedestrianObstacles(out List<CityPedestrianConnectorAudit.Obstacle> obstacles)
+        bool TryCollectPedestrianObstacles(out List<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            CityPedestrianCrosswalk crossing = null)
         {
             obstacles = null;
             if (_pedestrianPlannedBuildings == null || _relief == null || _pedestrianPrefabOverflow) return false;
             obstacles = new List<CityPedestrianConnectorAudit.Obstacle>();
             Vector2 Flat(Vector3 p) => new Vector2(p.x,p.z);
+            int omittedRoads = 0;
             foreach (var road in _map.Roads)
             {
                 var a = _map.GetLocation(road.A); var b = _map.GetLocation(road.B);
                 if (a == null || b == null) return false;
+                if (crossing != null && crossing.MatchesRoad(road.A,road.B))
+                { omittedRoads++; continue; }
                 obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Corridor(
                     HubPlacement.World(a.X,a.Y),HubPlacement.World(b.X,b.Y),RoadWidth/2f,PedestrianConnectorIssue.Road));
             }
+            if (crossing != null && omittedRoads != 1) return false;
             foreach (var location in _map.Locations)
             {
+                if (crossing != null && location.Id == crossing.Location) continue;
                 var center = HubPlacement.World(location.X,location.Y);
                 obstacles.Add(CityPedestrianConnectorAudit.Obstacle.Corridor(center,center,
                     BoardLayout.JunctionArm,PedestrianConnectorIssue.Road));
@@ -1180,6 +1245,8 @@ namespace CityHighways.Presentation
             _pedestrianPlannedBuildings = null;
             _pedestrianPrefabs.Clear();
             _pedestrianPrefabOverflow = false;
+            _pedestrianCrosswalks.Clear();
+            _pedestrianCrosswalkOverflow = false;
             _walkers.Clear();
             _walkersHubCount = -1;
             _personMeshes = null;
