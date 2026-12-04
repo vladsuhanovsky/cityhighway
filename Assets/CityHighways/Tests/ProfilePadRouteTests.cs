@@ -352,6 +352,84 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void DetourKeepsDirectClearConnectorAndReturnsOwnedPath()
+        {
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsTrue(CityPedestrianDetourPlanner.TryPlan(a,b,empty,(_,__)=>0f,out var path));
+            CollectionAssert.AreEqual(new[]{a,b},path);
+            path[0] = Vector3.up;
+            Assert.IsTrue(CityPedestrianDetourPlanner.TryPlan(a,b,empty,(_,__)=>0f,out path));
+            CollectionAssert.AreEqual(new[]{a,b},path);
+        }
+
+        [TestCase(PedestrianConnectorIssue.Building)]
+        [TestCase(PedestrianConnectorIssue.PrefabBounds)]
+        [TestCase(PedestrianConnectorIssue.Water)]
+        public void DetourFindsValidatedAlternativeAndIsDeterministic(PedestrianConnectorIssue issue)
+        {
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            var obstacle = CityPedestrianConnectorAudit.Obstacle.Footprint(new Vector2(.25f,0f),
+                new Vector2(.045f,.055f),0f,issue);
+            var obstacles = new[]{obstacle};
+            Assert.AreEqual(issue,CityPedestrianConnectorAudit.Evaluate(a,b,obstacles,(_,__)=>0f));
+            Assert.IsTrue(CityPedestrianDetourPlanner.TryPlan(a,b,obstacles,(_,__)=>0f,out var path));
+            Assert.That(path.Length,Is.InRange(3,4));
+            Assert.AreEqual(a,path[0]);
+            Assert.AreEqual(b,path[path.Length-1]);
+            for(int i=1;i<path.Length;i++)
+                Assert.AreEqual(PedestrianConnectorIssue.None,
+                    CityPedestrianConnectorAudit.Evaluate(path[i-1],path[i],obstacles,(_,__)=>0f));
+            Assert.IsTrue(CityPedestrianDetourPlanner.TryPlan(a,b,obstacles,(_,__)=>0f,out var repeated));
+            CollectionAssert.AreEqual(path,repeated);
+        }
+
+        [Test]
+        public void DetourRejectsLongBarrierAndBlockedEndpoint()
+        {
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            var barrier = CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(.25f,-.5f),
+                new Vector2(.25f,.5f),.03f,PedestrianConnectorIssue.Road);
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(a,b,new[]{barrier},(_,__)=>0f,out var path));
+            Assert.IsEmpty(path);
+            var endpoint = CityPedestrianConnectorAudit.Obstacle.Corridor(Vector2.zero,Vector2.zero,.025f,PedestrianConnectorIssue.Hub);
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(a,b,new[]{endpoint},(_,__)=>0f,out path));
+            Assert.IsEmpty(path);
+        }
+
+        [Test]
+        public void DetourRejectsInvalidInputsAndExcessiveTerrainGrade()
+        {
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(a,b,null,(_,__)=>0f,out _));
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(a,b,empty,(_,__)=>float.NaN,out _));
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(a,Vector3.right,empty,(_,__)=>0f,out _));
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(a,new Vector3(float.NaN,0f,0f),empty,(_,__)=>0f,out _));
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(a,b,empty,
+                (x,z)=>Mathf.Abs(x-.25f)<.03f ? .1f : 0f,out _));
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(new Vector3(8f,0f,0f),
+                new Vector3(8.5f,0f,0f),empty,(_,__)=>0f,out _));
+        }
+
+        [Test]
+        public void DetourAvoidsBlockedSideRatherThanCrossingIt()
+        {
+            var a = Vector3.zero; var b = Vector3.right*.5f;
+            var obstacles = new[]{
+                CityPedestrianConnectorAudit.Obstacle.Footprint(new Vector2(.25f,0f),
+                    new Vector2(.045f,.055f),0f,PedestrianConnectorIssue.Building),
+                CityPedestrianConnectorAudit.Obstacle.Corridor(new Vector2(0f,.035f),
+                    new Vector2(.5f,.035f),.005f,PedestrianConnectorIssue.Road)
+            };
+            Assert.IsTrue(CityPedestrianDetourPlanner.TryPlan(a,b,obstacles,(_,__)=>0f,out var path));
+            Assert.Less(path[1].z,0f);
+            for(int i=1;i<path.Length;i++)
+                Assert.AreEqual(PedestrianConnectorIssue.None,
+                    CityPedestrianConnectorAudit.Evaluate(path[i-1],path[i],obstacles,(_,__)=>0f));
+        }
+
+        [Test]
         public void LoopUsesAllFourEdgesAtConstantDistanceAndWraps()
         {
             var route = ProfilePadRoute.TryCreate(A,B,C,D);
