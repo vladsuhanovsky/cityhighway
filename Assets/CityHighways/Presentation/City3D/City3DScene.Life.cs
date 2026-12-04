@@ -614,6 +614,20 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Explicit editor query: rebuild the conservative obstacle snapshot
+        // on demand. No audit work in the live animation loop.
+        public bool TryAuditNavigationPreview(out PedestrianConnectorIssue[] issues)
+        {
+            issues = Array.Empty<PedestrianConnectorIssue>();
+            var preview = NavigationPreview;
+            if (!Application.isPlaying || preview == null || preview.Root == null ||
+                !TryCollectPedestrianObstacles(out var obstacles) ||
+                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _))
+                return false;
+            return CityPedestrianConnectorAudit.TryAuditRoute(preview.CopyRoutePoints(),
+                obstacles,_relief.Height,out issues);
+        }
+
         public void StopNavigationPreview()
         {
             NavigationPreview?.Dispose();

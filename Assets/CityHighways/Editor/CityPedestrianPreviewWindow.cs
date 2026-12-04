@@ -12,6 +12,10 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
     bool showRoute = true, showWaypoints = true;
     CityPedestrianAvatarPreview drawnPreview;
     Vector3[] route;
+    CityPedestrianAvatarPreview auditedPreview;
+    PedestrianConnectorIssue[] segmentIssues;
+    string auditStatus = "";
+    Vector2 auditScroll;
 
     void DrawRoute(SceneView view)
     {
@@ -33,6 +37,12 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                     Handles.DotHandleCap(0,route[i],Quaternion.identity,
                         HandleUtility.GetHandleSize(route[i])*.035f,EventType.Repaint);
         }
+        if (ReferenceEquals(auditedPreview,preview) && segmentIssues != null &&
+            segmentIssues.Length == route.Length-1)
+            using (new Handles.DrawingScope(new Color(1f,.3f,.18f)))
+                for (int i = 0; i < segmentIssues.Length; i++)
+                    if (segmentIssues[i] != PedestrianConnectorIssue.None)
+                        Handles.DrawAAPolyLine(5f,route[i],route[i+1]);
         DrawEndpoint(route[0],preview.Reversed ? "Destination" : "Start",
             preview.Reversed ? Color.yellow : Color.green);
         DrawEndpoint(route[route.Length-1],preview.Reversed ? "Start" : "Destination",
@@ -83,6 +93,9 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         owner = null;
         drawnPreview = null;
         route = null;
+        auditedPreview = null;
+        segmentIssues = null;
+        auditStatus = "";
         SceneView.RepaintAll();
     }
 
@@ -136,6 +149,35 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             EditorGUILayout.LabelField("Route distance",preview.Distance.ToString("F4") +
                 " / " + preview.Length.ToString("F4") + " world units");
             EditorGUILayout.LabelField("Route position",(preview.Progress*100f).ToString("F1") + "%");
+            if (GUILayout.Button("Audit current route clearance"))
+            {
+                auditedPreview = preview;
+                segmentIssues = null;
+                if (owner.TryAuditNavigationPreview(out var issues))
+                {
+                    segmentIssues = issues;
+                    int flagged = 0;
+                    foreach (var issue in issues)
+                        if (issue != PedestrianConnectorIssue.None) flagged++;
+                    auditStatus = flagged + " / " + issues.Length + " segments flagged.";
+                }
+                else auditStatus = "Audit unavailable (geometry or workload limit).";
+                SceneView.RepaintAll();
+            }
+            if (ReferenceEquals(auditedPreview,preview))
+            {
+                EditorGUILayout.HelpBox(auditStatus +
+                    " Snapshot only; re-run after scene changes. Hub/legacy lanes may be flagged. " +
+                    "No sidewalk certification.",MessageType.Info);
+                if (segmentIssues != null)
+                {
+                    auditScroll = EditorGUILayout.BeginScrollView(auditScroll,GUILayout.MaxHeight(140));
+                    for (int i = 0; i < segmentIssues.Length; i++)
+                        if (segmentIssues[i] != PedestrianConnectorIssue.None)
+                            EditorGUILayout.LabelField("Segment " + i + " - " + (i+1),segmentIssues[i].ToString());
+                    EditorGUILayout.EndScrollView();
+                }
+            }
             if (GUILayout.Button(preview.Paused ? "Resume" : "Pause")) preview.SetPaused(!preview.Paused);
             if (GUILayout.Button("Reverse")) preview.Reverse();
             if (GUILayout.Button("Select preview in Hierarchy") && preview.Root != null)

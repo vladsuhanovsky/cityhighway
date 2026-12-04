@@ -205,6 +205,27 @@ namespace CityHighways.Presentation
             return issues;
         }
 
+        // Audit the exact playback polyline, including legacy lanes. The
+        // conservative footprint policy can flag intentional hub-pad movement.
+        // A clear result does not certify a walkable surface.
+        public const int MaxRouteObstacleChecks = 2000000;
+
+        public static bool TryAuditRoute(IReadOnlyList<Vector3> points, IReadOnlyList<Obstacle> obstacles,
+            Func<float,float,float> height, out PedestrianConnectorIssue[] segmentIssues)
+        {
+            segmentIssues = Array.Empty<PedestrianConnectorIssue>();
+            if (points == null || points.Count < 2 || points.Count > CityPedestrianGraph.MaxNodes ||
+                obstacles == null || obstacles.Count > MaxObstacles || height == null ||
+                (long)(points.Count-1)*obstacles.Count > MaxRouteObstacleChecks) return false;
+            foreach (var obstacle in obstacles)
+                if (!obstacle.IsValid) return false;
+            var result = new PedestrianConnectorIssue[points.Count-1];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = Evaluate(points[i],points[i+1],obstacles,height);
+            segmentIssues = result;
+            return true;
+        }
+
         // Stable node-index order, bounded expensive evaluations, no graph
         // mutation. Deliberately only different locations, not same-pad links.
         public static bool TryBuild(CityPedestrianGraph graph, IReadOnlyList<Obstacle> obstacles,
