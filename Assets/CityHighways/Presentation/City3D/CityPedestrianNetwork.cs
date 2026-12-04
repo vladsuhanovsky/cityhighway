@@ -47,6 +47,32 @@ namespace CityHighways.Presentation
                 CityPedestrianRoutePlayback.TryCreate(points,speed,time,out playback);
         }
 
+#if UNITY_EDITOR
+        // Capture every location on the exact chosen route, including intermediate
+        // lanes. Do not silently substitute another path after a closure.
+        internal bool TryCreatePreviewPlayback(int from, int to, Func<string,bool> locationOpen,
+            float time, out CityPedestrianRoutePlayback playback, out string[] requiredLocations)
+        {
+            playback = null;
+            requiredLocations = Array.Empty<string>();
+            if (from < 0 || from >= OriginalNodeCount || to < 0 || to >= OriginalNodeCount ||
+                !graph.TryFindPath(from,to,locationOpen,null,out var indices)) return false;
+            var points = new Vector3[indices.Length];
+            var locations = new List<string>();
+            foreach (int i in indices)
+            {
+                if (!graph.TryGetNode(i,out _,out var location)) return false;
+                if (!locations.Contains(location)) locations.Add(location);
+            }
+            for (int i = 0; i < indices.Length; i++)
+                if (!graph.TryGetNode(indices[i],out points[i],out _)) return false;
+            if (!CityPedestrianRoutePlayback.TryCreate(points,CityPedestrianRoutePlayback.DefaultSpeed,time,out playback))
+                return false;
+            requiredLocations = locations.ToArray();
+            return true;
+        }
+#endif
+
         public static bool TryBuild(CityPedestrianGraph original,
             IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
             Func<float,float,float> height, out CityPedestrianNetwork network)

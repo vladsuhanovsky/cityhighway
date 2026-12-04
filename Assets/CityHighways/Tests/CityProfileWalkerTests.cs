@@ -69,6 +69,46 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileScenarioCityTrial.WithinBudget(renderers, triangles));
         }
 
+#if UNITY_EDITOR
+        [TestCase("m")]
+        [TestCase("f")]
+        public void NavigationPreviewMovesSeparateAvatarAndReleasesOnClosure(string gender)
+        {
+            var parent = new GameObject("Navigation preview test");
+            var prefab = ProfileAvatarPrototype.Build(gender,_=>null);
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                var rig = prefab.GetComponent<ProfileAvatarRig>();
+                var appearance = ProfileAppearance.FromOutfit(Outfit.DefaultFor(gender));
+                var end = Vector3.right*.02f;
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,end},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var playback));
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryCreate(appearance,parent.transform,
+                    playback,0f,null,out preview,_=>rig));
+                Assert.IsNotNull(preview.Root);
+                Assert.AreEqual(Vector3.zero,preview.Root.transform.position);
+                Assert.IsTrue(preview.Tick(.25f,true,null));
+                var moved = preview.Root.transform.position;
+                Assert.Greater(moved.x,0f);
+                preview.SetPaused(true);
+                Assert.IsTrue(preview.Tick(.5f,true,null));
+                Assert.AreEqual(moved,preview.Root.transform.position);
+                preview.SetPaused(false);
+                preview.Reverse();
+                Assert.IsTrue(preview.Tick(.75f,true,null));
+                Assert.That(preview.Root.transform.position.x,Is.LessThan(.000001f));
+                Assert.IsTrue(preview.Arrived);
+                Assert.IsFalse(preview.Tick(1f,false,null));
+                Assert.IsNull(preview.Root);
+                Assert.AreEqual(0,parent.transform.childCount);
+                Assert.AreEqual(Vector3.zero,prefab.transform.position);
+                preview.Dispose();
+            }
+            finally { preview?.Dispose(); Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+#endif
+
         [TestCase("m")]
         [TestCase("f")]
         public void ProceduralAvatarFitsCityScaleAndPreservesSource(string gender)
