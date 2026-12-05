@@ -589,6 +589,28 @@ namespace CityHighways.Presentation
         string[] _navigationPreviewLocations;
         bool _navigationPreviewAutomatic;
         public bool NavigationPreviewContinuous { get; private set; }
+        public bool NavigationPreviewObservationEnabled { get; private set; }
+        // Diagnostic target is separate from WalkObservationTarget. Do not
+        // expose it as the ordinary walker or redirect construction commands.
+        public GameObject NavigationObservationTarget
+        {
+            get
+            {
+                var root = NavigationPreview?.Root;
+                return NavigationPreviewObservationEnabled && ShowPeople && !Ui.ReducedMotion &&
+                    root != null && root.activeInHierarchy ? root : null;
+            }
+        }
+
+        public bool SetNavigationPreviewObservation(bool enabled)
+        {
+            if (!enabled) { NavigationPreviewObservationEnabled = false; return true; }
+            var root = NavigationPreview?.Root;
+            if (!Application.isPlaying || !ShowPeople || Ui.ReducedMotion ||
+                root == null || !root.activeInHierarchy) return false;
+            NavigationPreviewObservationEnabled = true;
+            return true;
+        }
         public string NavigationPreviewStatus { get; private set; } = "";
         public CityPedestrianAvatarPreview NavigationPreview { get; private set; }
 
@@ -698,6 +720,7 @@ namespace CityHighways.Presentation
             _navigationPreviewLocations = null;
             _navigationPreviewAutomatic = false;
             NavigationPreviewContinuous = false;
+            NavigationPreviewObservationEnabled = false;
             NavigationPreviewStatus = "";
         }
 
