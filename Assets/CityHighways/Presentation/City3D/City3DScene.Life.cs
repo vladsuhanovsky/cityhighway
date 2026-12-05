@@ -589,6 +589,49 @@ namespace CityHighways.Presentation
         string[] _navigationPreviewLocations;
         bool _navigationPreviewAutomatic;
         readonly List<string> _navigationRecentLocations = new List<string>(CityPedestrianGraph.MaxRecentLocations);
+        public const int MaxNavigationReplanSamples = 64;
+        [Serializable]
+        public sealed class NavigationReplanSample
+        {
+            public int attempt, routeVersion, originalNodes, networkNodes, networkEdges, obstacleCount;
+            public bool success, interiorRecovery, truncated;
+            public double graphMs = -1d, obstaclesMs = -1d, networkMs = -1d, searchMs = -1d,
+                handoffMs = -1d, totalMs;
+            public string status;
+        }
+
+        [Serializable]
+        sealed class NavigationReplanReport
+        {
+            public int schemaVersion = 1, attempts, successes, omittedSamples;
+            public bool continuous, exclusiveProfile;
+            public string scenario, unityVersion, recentOrigins;
+            public NavigationReplanSample[] samples;
+        }
+
+        readonly Queue<NavigationReplanSample> _navigationReplanSamples =
+            new Queue<NavigationReplanSample>(MaxNavigationReplanSamples);
+
+        public NavigationReplanSample LastNavigationReplanSample { get; private set; }
+
+        public string BuildNavigationReplanReport(string scenario)
+        {
+            if (_navigationReplanSamples.Count == 0) return null;
+            scenario = scenario ?? "";
+            return JsonUtility.ToJson(new NavigationReplanReport
+            {
+                scenario = scenario.Length > 160 ? scenario.Substring(0,160) : scenario,
+                unityVersion = Application.unityVersion,
+                continuous = NavigationPreviewContinuous,
+                exclusiveProfile = NavigationPreviewExclusiveProfile,
+                attempts = NavigationReplanAttempts,
+                successes = NavigationReplanSuccesses,
+                omittedSamples = NavigationReplanAttempts-_navigationReplanSamples.Count,
+                recentOrigins = NavigationRecentLocations,
+                samples = _navigationReplanSamples.ToArray()
+            },true);
+        }
+
         public int NavigationReplanAttempts { get; private set; }
         public int NavigationReplanSuccesses { get; private set; }
         public double NavigationLastReplanMilliseconds { get; private set; }
@@ -769,6 +812,8 @@ namespace CityHighways.Presentation
             NavigationPreviewObservationEnabled = false;
             NavigationPreviewExclusiveProfile = false;
             _navigationRecentLocations.Clear();
+            _navigationReplanSamples.Clear();
+            LastNavigationReplanSample = null;
             NavigationReplanAttempts = NavigationReplanSuccesses = 0;
             NavigationLastReplanMilliseconds = NavigationPeakReplanMilliseconds = 0d;
             NavigationPreviewStatus = "";
@@ -785,11 +830,15 @@ namespace CityHighways.Presentation
                 game == null) return false;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             NavigationReplanAttempts++;
+            var sample = new NavigationReplanSample
+            {
+                attempt = NavigationReplanAttempts, routeVersion = preview.RouteVersion
+            };
             try
             {
-                bool success = TryReplanNavigationPreviewCore(preview,game);
-                if (success) NavigationReplanSuccesses++;
-                return success;
+                sample.success = TryReplanNavigationPreviewCore(preview,game,sample);
+                if (sample.success) NavigationReplanSuccesses++;
+                return sample.success;
             }
             finally
             {
@@ -797,31 +846,64 @@ namespace CityHighways.Presentation
                     * 1000d / System.Diagnostics.Stopwatch.Frequency;
                 NavigationPeakReplanMilliseconds = Math.Max(NavigationPeakReplanMilliseconds,
                     NavigationLastReplanMilliseconds);
+                sample.totalMs = NavigationLastReplanMilliseconds;
+                sample.status = NavigationPreviewStatus;
+                if (_navigationReplanSamples.Count >= MaxNavigationReplanSamples)
+                    _navigationReplanSamples.Dequeue();
+                _navigationReplanSamples.Enqueue(sample);
+                LastNavigationReplanSample = sample;
             }
         }
 
-        bool TryReplanNavigationPreviewCore(CityPedestrianAvatarPreview preview,Game game)
+        bool TryReplanNavigationPreviewCore(CityPedestrianAvatarPreview preview,Game game,
+            NavigationReplanSample sample)
         {
+            long phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            double ElapsedPhase()
+            {
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                double elapsed = (now-phaseStart)*1000d/System.Diagnostics.Stopwatch.Frequency;
+                phaseStart = now;
+                return elapsed;
+            }
+
             var position = preview.Root.transform.position;
             bool interior = preview.TryGetRecoverySegment(out var edgeA,out var edgeB);
-            if (!TryBuildPedestrianGraph(game,out var fresh))
+            sample.interiorRecovery = interior;
+            bool graphAvailable = TryBuildPedestrianGraph(game,out var fresh);
+            sample.graphMs = ElapsedPhase();
+            if (!graphAvailable)
             {
                 NavigationPreviewStatus = "Blocked: fresh pedestrian graph unavailable.";
                 return false;
             }
+            sample.originalNodes = fresh.NodeCount;
             int origin = -1;
             if (!interior && !fresh.TryFindUniqueEndpoint(position,out origin))
             {
                 NavigationPreviewStatus = "Blocked: no unique current endpoint; no snapping.";
                 return false;
             }
-            if (!TryCollectPedestrianObstacles(out var obstacles) ||
-                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
-                !CityPedestrianNetwork.TryBuild(fresh,obstacles,_relief.Height,out var network))
+            phaseStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool obstaclesAvailable = TryCollectPedestrianObstacles(out var obstacles) &&
+                CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _);
+            sample.obstaclesMs = ElapsedPhase();
+            if (!obstaclesAvailable)
             {
-                NavigationPreviewStatus = "Blocked: fresh geometry unavailable.";
+                NavigationPreviewStatus = "Blocked: fresh obstacles unavailable.";
                 return false;
             }
+            sample.obstacleCount = obstacles.Count;
+            bool networkAvailable = CityPedestrianNetwork.TryBuild(fresh,obstacles,_relief.Height,out var network);
+            sample.networkMs = ElapsedPhase();
+            if (!networkAvailable)
+            {
+                NavigationPreviewStatus = "Blocked: fresh network unavailable.";
+                return false;
+            }
+            sample.networkNodes = network.NodeCount;
+            sample.networkEdges = network.EdgeCount;
+            sample.truncated = network.Truncated;
             if (!interior && fresh.TryGetNode(origin,out _,out var currentLocation))
                 RememberNavigationOrigin(currentLocation);
             CityPedestrianRoutePlayback playback;
@@ -834,13 +916,16 @@ namespace CityHighways.Presentation
                 : network.TryCreateDestinationPreviewPlayback(origin,game.IsLocationOpen,obstacles,
                     _relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result,
                     NavigationPreviewContinuous ? _navigationRecentLocations : null);
+            sample.searchMs = ElapsedPhase();
             if (!found)
             {
                 NavigationPreviewStatus = "Blocked: " + result +
                     (network.Truncated ? " (planning network truncated)." : ".");
                 return false;
             }
-            if (!preview.TryReplaceRoute(playback,_lastPeopleTime))
+            bool replaced = preview.TryReplaceRoute(playback,_lastPeopleTime);
+            sample.handoffMs = ElapsedPhase();
+            if (!replaced)
             {
                 NavigationPreviewStatus = "Blocked: route does not start at current position.";
                 return false;
