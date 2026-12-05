@@ -896,7 +896,7 @@ namespace CityHighways.Presentation
             {
                 if (lane.Go == null || !game.IsLocationOpen(lane.Location) ||
                     !CityPedestrianAvatarPreview.TryResolveLanePhase(lane.A,lane.B,position,heading,
-                        lane.OnPad ? (Func<float,float,float>)null : Relief.At,out var phase)) continue;
+                        lane.OnPad ? (Func<float,float,float>)null : (x,z)=>Relief.At(x,z),out var phase)) continue;
                 if (candidate != null)
                 { diagnostic = "Return ambiguous: multiple matching lanes."; return false; }
                 candidate = lane;
