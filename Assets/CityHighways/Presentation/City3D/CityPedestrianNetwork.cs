@@ -80,12 +80,13 @@ namespace CityHighways.Presentation
         internal bool TryCreateDestinationPreviewPlayback(int from,Func<string,bool> locationOpen,
             IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,Func<float,float,float> height,
             float time,out CityPedestrianRoutePlayback playback,out string[] requiredLocations,
-            out int destination,out CityPedestrianGraph.ClearanceRouteStatus status)
+            out int destination,out CityPedestrianGraph.ClearanceRouteStatus status,
+            IReadOnlyList<string> recentLocations = null)
         {
             playback = null;
             requiredLocations = Array.Empty<string>();
             destination = -1;
-            status = graph.FindClearDestination(from,OriginalNodeCount,locationOpen,obstacles,height,out var indices);
+            status = graph.FindClearDestination(from,OriginalNodeCount,locationOpen,obstacles,height,recentLocations,out var indices);
             if (status != CityPedestrianGraph.ClearanceRouteStatus.Found) return false;
             if (!TryCreatePreviewFromIndices(indices,time,out playback,out requiredLocations))
             {

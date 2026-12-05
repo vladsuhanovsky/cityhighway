@@ -169,6 +169,14 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                 EditorGUILayout.LabelField("Arrival dwell",preview.ArrivalWait.ToString("F2") + " / " +
                     CityPedestrianAvatarPreview.DestinationDwellSeconds.ToString("F2") + " s");
             EditorGUILayout.LabelField("Route version",preview.RouteVersion.ToString());
+            if (owner.NavigationPreviewContinuous)
+                EditorGUILayout.LabelField("Recent origins",owner.NavigationRecentLocations);
+            EditorGUILayout.LabelField("Successful replans",owner.NavigationReplanSuccesses +
+                " / " + owner.NavigationReplanAttempts);
+            if (owner.NavigationReplanAttempts > 0)
+                EditorGUILayout.LabelField("Replan elapsed time (ms)",
+                    owner.NavigationLastReplanMilliseconds.ToString("F2") + " last / " +
+                    owner.NavigationPeakReplanMilliseconds.ToString("F2") + " peak");
             bool observe = EditorGUILayout.Toggle("Use game HUD camera",owner.NavigationPreviewObservationEnabled);
             if (observe != owner.NavigationPreviewObservationEnabled)
             {

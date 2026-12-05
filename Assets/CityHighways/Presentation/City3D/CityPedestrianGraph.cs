@@ -183,15 +183,36 @@ namespace CityHighways.Presentation
             Func<string,bool> locationOpen,IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
             Func<float,float,float> height,out int[] path)
         {
+            return FindClearDestination(from,originalNodeCount,locationOpen,obstacles,height,null,out path);
+        }
+
+        public const int MaxRecentLocations = 3;
+
+        // Prefer an unvisited-in-recent-history destination; if none is
+        // reachable, return the nearest eligible recent one from the SAME
+        // search. Recent locations remain valid intermediate nodes.
+        public ClearanceRouteStatus FindClearDestination(int from,int originalNodeCount,
+            Func<string,bool> locationOpen,IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height,IReadOnlyList<string> recentLocations,out int[] path)
+        {
             bool valid = originalNodeCount > 0 && originalNodeCount <= NodeCount &&
-                from >= 0 && from < originalNodeCount;
-            return FindClearPathTo(from,node=>node < originalNodeCount && locations[node] != locations[from],
-                valid,locationOpen,obstacles,height,out path);
+                from >= 0 && from < originalNodeCount &&
+                (recentLocations == null || recentLocations.Count <= MaxRecentLocations);
+            bool Eligible(int node) => node < originalNodeCount && locations[node] != locations[from];
+            bool Preferred(int node)
+            {
+                if (!Eligible(node)) return false;
+                if (recentLocations != null)
+                    for (int i = 0; i < recentLocations.Count; i++)
+                        if (recentLocations[i] == locations[node]) return false;
+                return true;
+            }
+            return FindClearPathTo(from,Preferred,valid,locationOpen,obstacles,height,out path,Eligible);
         }
 
         ClearanceRouteStatus FindClearPathTo(int from,Func<int,bool> destination,bool validDestination,
             Func<string,bool> locationOpen,IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
-            Func<float,float,float> height,out int[] path)
+            Func<float,float,float> height,out int[] path,Func<int,bool> fallback = null)
         {
             path = Array.Empty<int>();
             if (!ValidNode(from) || !validDestination || obstacles == null ||
@@ -208,7 +229,7 @@ namespace CityHighways.Presentation
             bool Clear(int a,int b) => OnBoard(positions[a]) && OnBoard(positions[b]) &&
                 CityPedestrianConnectorAudit.Evaluate(positions[a],positions[b],obstacles,height)
                     == PedestrianConnectorIssue.None;
-            return TryFindPathTo(from,destination,locationOpen,Clear,out path)
+            return TryFindPathTo(from,destination,locationOpen,Clear,out path,fallback)
                 ? ClearanceRouteStatus.Found : ClearanceRouteStatus.NoRoute;
         }
 
@@ -224,7 +245,7 @@ namespace CityHighways.Presentation
         }
 
         bool TryFindPathTo(int from,Func<int,bool> destination,Func<string,bool> locationOpen,
-            Func<int,int,bool> connectionOpen,out int[] path)
+            Func<int,int,bool> connectionOpen,out int[] path,Func<int,bool> fallback = null)
         {
             path = Array.Empty<int>();
             if (!ValidNode(from)) return false;
@@ -241,6 +262,7 @@ namespace CityHighways.Presentation
             }
             if (!allowed[from]) return false;
             distance[from] = 0d;
+            int fallbackNode = -1;
             for (int count = 0; count < n; count++)
             {
                 int current = -1;
@@ -251,12 +273,11 @@ namespace CityHighways.Presentation
                 if (current < 0) break;
                 if (destination(current))
                 {
-                    var route = new List<int>();
-                    for (int i = current; i >= 0; i = previous[i]) route.Add(i);
-                    route.Reverse();
-                    path = route.ToArray();
+                    path = ReconstructPath(current,previous);
                     return true;
                 }
+                if (fallbackNode < 0 && fallback != null && fallback(current))
+                    fallbackNode = current;
                 visited[current] = true;
                 foreach (int next in links[current])
                 {
@@ -267,7 +288,17 @@ namespace CityHighways.Presentation
                     { distance[next] = candidate; previous[next] = current; }
                 }
             }
-            return false;
+            if (fallbackNode < 0) return false;
+            path = ReconstructPath(fallbackNode,previous);
+            return true;
+        }
+
+        static int[] ReconstructPath(int destination,int[] previous)
+        {
+            var route = new List<int>();
+            for (int i = destination; i >= 0; i = previous[i]) route.Add(i);
+            route.Reverse();
+            return route.ToArray();
         }
     }
 }
