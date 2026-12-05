@@ -62,6 +62,15 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
         // Editor visualization gets an independent snapshot, not mutable playback storage.
         internal Vector3[] CopyRoutePoints() => (Vector3[])points.Clone();
+
+        internal bool TryGetInteriorSegment(out Vector3 a,out Vector3 b)
+        {
+            a = b = default;
+            for (int i = 0; i < distances.Length-1; i++)
+                if (Distance > distances[i] && Distance < distances[i+1])
+                { a = points[i]; b = points[i+1]; return true; }
+            return false;
+        }
 #endif
 
         public void SetPaused(bool paused)

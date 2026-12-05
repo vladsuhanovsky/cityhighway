@@ -163,7 +163,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         {
             EditorGUILayout.LabelField("State",preview.Blocked ? "Blocked" : preview.Arrived ? "Arrived" : preview.Paused ? "Paused" : "Moving");
             EditorGUILayout.HelpBox(owner.NavigationPreviewStatus,MessageType.Info);
-            if (preview.Blocked && GUILayout.Button("Retry from exact current endpoint"))
+            if (preview.Blocked && GUILayout.Button("Retry from current position"))
                 owner.TryReplanNavigationPreview();
             EditorGUI.BeginChangeCheck();
             showRoute = EditorGUILayout.Toggle("Scene route overlay",showRoute);
