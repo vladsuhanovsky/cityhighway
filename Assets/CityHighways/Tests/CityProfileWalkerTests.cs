@@ -69,6 +69,89 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileScenarioCityTrial.WithinBudget(renderers, triangles));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ContinuousPreviewWaitsAtArrivalAndKeepsSameAvatar(bool pauseAtArrival)
+        {
+            var parent = new GameObject("Continuous journey test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                var a = new Vector3(.0123f,0f,.0234f);
+                var b = a+Vector3.right*.001f;
+                var c = b+Vector3.forward*.001f;
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{a,b},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var first));
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryCreate(
+                    ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),parent.transform,first,0f,null,
+                    out preview,_=>prefab.GetComponent<ProfileAvatarRig>()));
+                var root = preview.Root;
+                Assert.IsTrue(preview.Tick(.25f,true,null));
+                Assert.IsTrue(preview.Arrived);
+                Assert.AreEqual(b,root.transform.position);
+                Assert.AreEqual(0f,preview.ArrivalWait);
+                if (pauseAtArrival)
+                {
+                    preview.SetPaused(true);
+                    Assert.IsTrue(preview.Tick(10f,true,null));
+                    Assert.AreEqual(0f,preview.ArrivalWait);
+                    Assert.IsFalse(preview.ReadyForNextDestination);
+                    preview.SetPaused(false);
+                }
+                float time = pauseAtArrival ? 10f : .25f;
+                // A long rendering stall counts only one bounded step.
+                time += 10f;
+                Assert.IsTrue(preview.Tick(time,true,null));
+                Assert.AreEqual(.25f,preview.ArrivalWait);
+                for (int i=0;i<6;i++) Assert.IsTrue(preview.Tick(time+=.25f,true,null));
+                Assert.IsFalse(preview.ReadyForNextDestination);
+                Assert.IsTrue(preview.Tick(time+=.25f,true,null));
+                Assert.IsTrue(preview.ReadyForNextDestination);
+                preview.Block();
+                Assert.IsFalse(preview.ReadyForNextDestination);
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{b,c},
+                    CityPedestrianRoutePlayback.DefaultSpeed,time,out var next));
+                Assert.IsTrue(preview.TryReplaceRoute(next,time));
+                Assert.AreSame(root,preview.Root);
+                Assert.AreEqual(b,root.transform.position);
+                Assert.AreEqual(0f,preview.ArrivalWait);
+                Assert.AreEqual(1,preview.RouteVersion);
+                Assert.IsTrue(preview.Tick(time+.25f,true,null));
+                Assert.AreEqual(c,root.transform.position);
+                Assert.IsTrue(preview.Arrived);
+                Assert.IsFalse(preview.ReadyForNextDestination);
+            }
+            finally { preview?.Dispose(); Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+
+        [Test]
+        public void ReversingAnArrivedPreviewResetsArrivalDwell()
+        {
+            var parent = new GameObject("Reverse dwell test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{Vector3.zero,Vector3.right*.001f},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var playback));
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryCreate(
+                    ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),parent.transform,playback,0f,null,
+                    out preview,_=>prefab.GetComponent<ProfileAvatarRig>()));
+                Assert.IsTrue(preview.Tick(.25f,true,null));
+                Assert.IsTrue(preview.Arrived);
+                Assert.IsTrue(preview.Tick(.5f,true,null));
+                Assert.AreEqual(.25f,preview.ArrivalWait);
+                preview.Reverse();
+                Assert.AreEqual(0f,preview.ArrivalWait);
+                Assert.IsFalse(preview.ReadyForNextDestination);
+                Assert.IsTrue(preview.Tick(.75f,true,null));
+                Assert.AreEqual(Vector3.zero,preview.Root.transform.position);
+                Assert.AreEqual(0f,preview.ArrivalWait);
+            }
+            finally { preview?.Dispose(); Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+
         [TestCase(.025f,false)]
         [TestCase(.175f,true)]
         public void InteriorRecoveryUsesNearestReachableEndpointWithoutGraphMutation(float x,bool nearEnd)
