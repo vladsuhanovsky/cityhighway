@@ -171,7 +171,19 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             EditorGUILayout.LabelField("Route version",preview.RouteVersion.ToString());
             bool observe = EditorGUILayout.Toggle("Use game HUD camera",owner.NavigationPreviewObservationEnabled);
             if (observe != owner.NavigationPreviewObservationEnabled)
+            {
                 owner.SetNavigationPreviewObservation(observe);
+                if (owner.NavigationPreview == null) { Stop(); status = "Exclusive trial ended."; return; }
+            }
+            bool exclusive = EditorGUILayout.Toggle("Use as sole profile avatar (trial)",owner.NavigationPreviewExclusiveProfile);
+            if (exclusive != owner.NavigationPreviewExclusiveProfile)
+            {
+                if (!owner.SetNavigationPreviewExclusiveProfile(exclusive))
+                    status = "Exclusive trial requires an automatic preview and a verified local profile seat.";
+                if (owner.NavigationPreview == null) { Stop(); status = "Exclusive trial ended."; return; }
+            }
+            if (owner.NavigationPreviewExclusiveProfile)
+                EditorGUILayout.HelpBox("Ordinary profile binding suspended; generic pedestrians remain. Disabling ends the preview and restores ordinary profile on the next city tick. This is a deliberate visual mode switch, not continuous handoff.",MessageType.Warning);
             if (owner.NavigationPreviewObservationEnabled)
                 EditorGUILayout.HelpBox("Use Follow navigation preview in the game HUD. Walk and portrait controls remain in the diagnostic window or ordinary walker mode respectively.",MessageType.Info);
             if (preview.Blocked && GUILayout.Button("Retry from current position"))

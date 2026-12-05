@@ -590,6 +590,30 @@ namespace CityHighways.Presentation
         bool _navigationPreviewAutomatic;
         public bool NavigationPreviewContinuous { get; private set; }
         public bool NavigationPreviewObservationEnabled { get; private set; }
+        public bool NavigationPreviewExclusiveProfile { get; private set; }
+
+        // Explicit editor pilot only. Retire the ordinary profile binding,
+        // restore its generic pedestrian and keep the preview as the sole
+        // dressed profile representation. The old model stays reusable.
+        public bool SetNavigationPreviewExclusiveProfile(bool enabled)
+        {
+            if (!enabled)
+            {
+                if (NavigationPreviewExclusiveProfile) StopNavigationPreview();
+                return true;
+            }
+            if (NavigationPreviewExclusiveProfile) return true;
+            if (!_navigationPreviewAutomatic || _profileWalkerSeat < 0 ||
+                _walkerAppearance == null || !Application.isPlaying || !ShowPeople ||
+                Ui.ReducedMotion || NavigationPreview?.Root == null ||
+                !NavigationPreview.Root.activeInHierarchy ||
+                !SetNavigationPreviewObservation(true)) return false;
+            CloseCharacterCloseup();
+            RestoreProfileRoute();
+            NavigationPreviewExclusiveProfile = true;
+            WalkRouteVersion++;
+            return true;
+        }
         // Diagnostic target is separate from WalkObservationTarget. Do not
         // expose it as the ordinary walker or redirect construction commands.
         public GameObject NavigationObservationTarget
@@ -604,7 +628,12 @@ namespace CityHighways.Presentation
 
         public bool SetNavigationPreviewObservation(bool enabled)
         {
-            if (!enabled) { NavigationPreviewObservationEnabled = false; return true; }
+            if (!enabled)
+            {
+                if (NavigationPreviewExclusiveProfile) StopNavigationPreview();
+                NavigationPreviewObservationEnabled = false;
+                return true;
+            }
             var root = NavigationPreview?.Root;
             if (!Application.isPlaying || !ShowPeople || Ui.ReducedMotion ||
                 root == null || !root.activeInHierarchy) return false;
@@ -721,6 +750,7 @@ namespace CityHighways.Presentation
             _navigationPreviewAutomatic = false;
             NavigationPreviewContinuous = false;
             NavigationPreviewObservationEnabled = false;
+            NavigationPreviewExclusiveProfile = false;
             NavigationPreviewStatus = "";
         }
 
@@ -1007,6 +1037,14 @@ namespace CityHighways.Presentation
                 BuildWalkers();
                 _walkersHubCount = _hubSpots.Count;
             }
+#if UNITY_EDITOR
+            if (NavigationPreviewExclusiveProfile)
+            {
+                // Already released by the opt-in; do not bind another dressed
+                // avatar while the diagnostic profile representation is active.
+            }
+            else
+#endif
             if (_walkerAppearance != null && !Ui.ReducedMotion)
             {
                 if (_profileRoute != null && (_profileRoute.Go == null ||
