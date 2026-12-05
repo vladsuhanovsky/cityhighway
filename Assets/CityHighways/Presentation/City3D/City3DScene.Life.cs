@@ -599,7 +599,7 @@ namespace CityHighways.Presentation
         {
             if (!enabled)
             {
-                NavigationPreviewExclusiveProfile = false;
+                if (NavigationPreviewExclusiveProfile) StopNavigationPreview();
                 return true;
             }
             if (NavigationPreviewExclusiveProfile) return true;
@@ -630,7 +630,7 @@ namespace CityHighways.Presentation
         {
             if (!enabled)
             {
-                NavigationPreviewExclusiveProfile = false;
+                if (NavigationPreviewExclusiveProfile) StopNavigationPreview();
                 NavigationPreviewObservationEnabled = false;
                 return true;
             }
