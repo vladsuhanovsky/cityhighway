@@ -879,6 +879,22 @@ namespace CityHighways.Presentation
         // Explicit reverse handoff; stop/scene teardown remain unconditional.
         // Only a unique open original pedestrian lane with an exact pose
         // match and fresh conservative clearance can receive the adopted root.
+        public string NavigationReturnStatus { get; private set; } = "";
+
+        public bool RequestNavigationReturn()
+        {
+            if (!NavigationPreviewExclusiveProfile || !NavigationPreviewContinuous ||
+                NavigationPreview == null || !NavigationPreview.RequestReturnAtArrival()) return false;
+            NavigationReturnStatus = "Return queued for the next arrival (up to three route versions).";
+            return true;
+        }
+
+        public void CancelNavigationReturn()
+        {
+            NavigationPreview?.CancelQueuedReturn();
+            NavigationReturnStatus = "Queued return cancelled.";
+        }
+
         public bool TryReturnAdoptedProfile(out string diagnostic)
         {
             diagnostic = "Return requires an adopted local profile avatar.";
@@ -930,6 +946,7 @@ namespace CityHighways.Presentation
             renderer.enabled = false;
             WalkRouteVersion++;
             diagnostic = "Returned the same avatar to its exact original lane position.";
+            NavigationReturnStatus = diagnostic;
             return true;
         }
 
@@ -948,6 +965,7 @@ namespace CityHighways.Presentation
             NavigationReplanAttempts = NavigationReplanSuccesses = 0;
             NavigationLastReplanMilliseconds = NavigationPeakReplanMilliseconds = 0d;
             NavigationPreviewStatus = "";
+            NavigationReturnStatus = "";
         }
 
         // Only automatic diagnostic journeys can be replanned. A failed
@@ -1085,12 +1103,28 @@ namespace CityHighways.Presentation
             }
             if (!preview.Tick(time,available || _navigationPreviewAutomatic,_camera))
             { StopNavigationPreview(); return; }
+            // A queued return gets priority over the next autonomous leg.
+            // Failed candidates do not stop the journey or trigger per-frame
+            // geometry rebuilds; the request has a bounded arrival budget.
+            if (available && preview.TryConsumeReturnAtArrival())
+            {
+                if (TryReturnAdoptedProfile(out var diagnostic)) return;
+                NavigationReturnStatus = diagnostic +
+                    (preview.QueuedReturnAttemptsRemaining > 0
+                        ? " Waiting for another arrival."
+                        : " Queued return exhausted; autonomous mode retained.");
+            }
             // Only once after a completed dwell; failed continuation stays
             // blocked until an explicit retry. No route search every frame.
             if (NavigationPreviewContinuous && preview.ReadyForNextDestination)
             {
                 preview.Block();
                 TryReplanNavigationPreview();
+            }
+            if (preview.Blocked && preview.QueuedReturnAttemptsRemaining > 0)
+            {
+                preview.CancelQueuedReturn();
+                NavigationReturnStatus = "Queued return cancelled: route blocked.";
             }
         }
 #endif
