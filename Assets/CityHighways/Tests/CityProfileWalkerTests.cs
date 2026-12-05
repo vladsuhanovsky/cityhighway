@@ -69,6 +69,102 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileScenarioCityTrial.WithinBudget(renderers, triangles));
         }
 
+        [TestCase(.025f,false)]
+        [TestCase(.175f,true)]
+        public void InteriorRecoveryUsesNearestReachableEndpointWithoutGraphMutation(float x,bool nearEnd)
+        {
+            var graph = new CityPedestrianGraph();
+            var a = Vector3.zero;
+            var b = Vector3.right*.2f;
+            var position = Vector3.right*x;
+            Assert.IsTrue(graph.TryAddLane("lane",a,b,out var first,out var last));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearRecoveryPath(position,a,b,graph.NodeCount,null,empty,(_,__)=>0f,
+                    out var path,out var locations,out var destination));
+            CollectionAssert.AreEqual(new[]{position,nearEnd ? b : a},path);
+            CollectionAssert.AreEqual(new[]{"lane"},locations);
+            Assert.AreEqual(nearEnd ? last : first,destination);
+            Assert.AreEqual(2,graph.NodeCount);
+            Assert.AreEqual(1,graph.EdgeCount);
+        }
+
+        [Test]
+        public void InteriorRecoveryRejectsRemovedOrBlockedEdgeAndOffEdgeOrigin()
+        {
+            var graph = new CityPedestrianGraph();
+            var a = Vector3.zero;
+            var b = Vector3.right*.2f;
+            var position = Vector3.right*.1f;
+            Assert.IsTrue(graph.TryAddLane("one",a,Vector3.back*.05f,out var first,out _));
+            Assert.IsTrue(graph.TryAddLane("two",b,b+Vector3.forward*.05f,out var last,out _));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.InvalidInput,
+                graph.FindClearRecoveryPath(position,a,b,graph.NodeCount,null,empty,(_,__)=>0f,
+                    out var removed,out _,out _));
+            Assert.IsEmpty(removed);
+            Assert.IsTrue(graph.TryConnect(first,last));
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.InvalidInput,
+                graph.FindClearRecoveryPath(position+Vector3.forward*.01f,a,b,graph.NodeCount,null,empty,
+                    (_,__)=>0f,out var offEdge,out _,out _));
+            Assert.IsEmpty(offEdge);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.NoRoute,
+                graph.FindClearRecoveryPath(position,a,b,graph.NodeCount,l=>l!="two",empty,(_,__)=>0f,
+                    out var closed,out _,out _));
+            Assert.IsEmpty(closed);
+            var obstacles = new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.1f,0f),new Vector2(.01f,.01f),0f,PedestrianConnectorIssue.Building)};
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.NoRoute,
+                graph.FindClearRecoveryPath(position,a,b,graph.NodeCount,null,obstacles,(_,__)=>0f,
+                    out var blocked,out _,out _));
+            Assert.IsEmpty(blocked);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearRecoveryPath(position,a,b,graph.NodeCount,null,empty,(_,__)=>0f,
+                    out var recovered,out var required,out _));
+            Assert.AreEqual(position,recovered[0]);
+            CollectionAssert.AreEquivalent(new[]{"one","two"},required);
+        }
+
+        [Test]
+        public void InteriorRecoveryPlaybackPreservesActualPositionAndAvatar()
+        {
+            var parent = new GameObject("Interior recovery test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                var a = Vector3.zero;
+                var b = Vector3.right*.1f;
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{a,b},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var original));
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryCreate(
+                    ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),parent.transform,original,0f,null,
+                    out preview,_=>prefab.GetComponent<ProfileAvatarRig>()));
+                Assert.IsTrue(preview.Tick(.25f,true,null));
+                var root = preview.Root;
+                var position = root.transform.position;
+                Assert.Greater(position.x,0f);
+                preview.Block();
+                Assert.IsTrue(preview.TryGetRecoverySegment(out var edgeA,out var edgeB));
+                Assert.AreEqual(a,edgeA);
+                Assert.AreEqual(b,edgeB);
+                var graph = new CityPedestrianGraph();
+                Assert.IsTrue(graph.TryAddLane("lane",a,b,out _,out _));
+                Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                    graph.FindClearRecoveryPath(position,edgeA,edgeB,graph.NodeCount,null,
+                        System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>(),(_,__)=>0f,
+                        out var path,out _,out _));
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(path,
+                    CityPedestrianRoutePlayback.DefaultSpeed,.25f,out var next));
+                Assert.IsTrue(preview.TryReplaceRoute(next,.25f));
+                Assert.AreSame(root,preview.Root);
+                Assert.AreEqual(position,root.transform.position);
+                Assert.IsTrue(preview.Tick(.375f,true,null));
+                Assert.Less(root.transform.position.x,position.x);
+            }
+            finally { preview?.Dispose(); Object.DestroyImmediate(parent); Object.DestroyImmediate(prefab); }
+        }
+
         [Test]
         public void ReplanOriginRequiresExactUniqueEndpoint()
         {
