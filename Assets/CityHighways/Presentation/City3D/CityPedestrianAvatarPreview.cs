@@ -20,6 +20,11 @@ namespace CityHighways.Presentation
         public float Length => playback.Length;
         public float Distance => playback.Distance;
         public Vector3[] CopyRoutePoints() => disposed ? Array.Empty<Vector3>() : playback.CopyRoutePoints();
+        public bool TryGetRecoverySegment(out Vector3 a,out Vector3 b)
+        {
+            a = b = default;
+            return !disposed && Blocked && playback.TryGetInteriorSegment(out a,out b);
+        }
         public float Progress => playback.Distance / playback.Length;
         public bool Arrived => playback.Arrived;
         public bool Paused => playback.Paused;
