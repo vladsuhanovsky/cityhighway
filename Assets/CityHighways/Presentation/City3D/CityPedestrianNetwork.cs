@@ -121,13 +121,12 @@ namespace CityHighways.Presentation
             requiredLocations = Array.Empty<string>();
             var points = new Vector3[indices.Length];
             var locations = new List<string>();
-            foreach (int i in indices)
-            {
-                if (!graph.TryGetNode(i,out _,out var location)) return false;
-                if (!locations.Contains(location)) locations.Add(location);
-            }
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < indices.Length; i++)
-                if (!graph.TryGetNode(indices[i],out points[i],out _)) return false;
+            {
+                if (!graph.TryGetNode(indices[i],out points[i],out var location)) return false;
+                if (seen.Add(location)) locations.Add(location);
+            }
             if (!CityPedestrianRoutePlayback.TryCreate(points,CityPedestrianRoutePlayback.DefaultSpeed,time,out playback))
                 return false;
             requiredLocations = locations.ToArray();
