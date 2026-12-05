@@ -8,6 +8,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
     CityPedestrianGraph endpoints;
     int from, to = 1;
     string status = "";
+    string reportScenario = "", reportStatus = "";
     Vector2 scroll;
     bool showRoute = true, showWaypoints = true;
     bool requireClearance, continuous;
@@ -100,6 +101,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         auditedPreview = null;
         segmentIssues = null;
         auditStatus = "";
+        reportStatus = "";
         SceneView.RepaintAll();
     }
 
@@ -177,6 +179,38 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                 EditorGUILayout.LabelField("Replan elapsed time (ms)",
                     owner.NavigationLastReplanMilliseconds.ToString("F2") + " last / " +
                     owner.NavigationPeakReplanMilliseconds.ToString("F2") + " peak");
+            var sample = owner.LastNavigationReplanSample;
+            if (sample != null)
+            {
+                string Phase(double ms) => ms < 0d ? "not reached" : ms.ToString("F2") + " ms";
+                EditorGUILayout.LabelField("Last replan: graph",Phase(sample.graphMs));
+                EditorGUILayout.LabelField("Obstacle collection",Phase(sample.obstaclesMs));
+                EditorGUILayout.LabelField("Network construction",Phase(sample.networkMs));
+                EditorGUILayout.LabelField("Route search / playback",Phase(sample.searchMs));
+                EditorGUILayout.LabelField("Route handoff",Phase(sample.handoffMs));
+                EditorGUILayout.LabelField("Network nodes / edges / obstacles",
+                    sample.networkNodes + " / " + sample.networkEdges + " / " + sample.obstacleCount);
+                reportScenario = EditorGUILayout.TextField("Scenario (seed / quality)",reportScenario);
+                if (GUILayout.Button("Export navigation replan report (JSON)"))
+                {
+                    var path = EditorUtility.SaveFilePanel("Navigation replan report","","navigation-replans","json");
+                    if (!string.IsNullOrEmpty(path))
+                    {
+                        try
+                        {
+                            var json = owner.BuildNavigationReplanReport(reportScenario);
+                            if (string.IsNullOrEmpty(json)) reportStatus = "No replan samples available.";
+                            else
+                            {
+                                System.IO.File.WriteAllText(path,json);
+                                reportStatus = "Report saved.";
+                            }
+                        }
+                        catch (System.Exception ex) { reportStatus = "Export failed: " + ex.Message; }
+                    }
+                }
+                if (!string.IsNullOrEmpty(reportStatus)) EditorGUILayout.HelpBox(reportStatus,MessageType.Info);
+            }
             bool observe = EditorGUILayout.Toggle("Use game HUD camera",owner.NavigationPreviewObservationEnabled);
             if (observe != owner.NavigationPreviewObservationEnabled)
             {
