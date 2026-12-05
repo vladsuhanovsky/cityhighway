@@ -114,6 +114,42 @@ namespace CityHighways.Presentation
             return node >= 0;
         }
 
+        // Identify an unambiguous original edge without changing the position.
+        // Do not infer a nearby lane or choose arbitrarily at intersections.
+        public bool TryFindUniqueInteriorEdge(Vector3 position,string location,out Vector3 edgeA,out Vector3 edgeB)
+        {
+            edgeA = edgeB = default;
+            if (!CharacterObservation.IsFinite(position) || string.IsNullOrEmpty(location)) return false;
+            for (int i = 0; i < NodeCount; i++)
+                if (positions[i].Equals(position)) return false;
+
+            int foundA = -1, foundB = -1;
+            for (int i = 0; i < NodeCount; i++)
+                foreach (int j in links[i])
+                {
+                    if (i >= j || !IsInteriorPosition(position,positions[i],positions[j])) continue;
+                    if (foundA >= 0) return false;
+                    foundA = i;
+                    foundB = j;
+                }
+            if (foundA < 0 || locations[foundA] != location || locations[foundB] != location)
+                return false;
+            var a = positions[foundA];
+            var b = positions[foundB];
+            if (!TryFindUniqueEndpoint(a,out _) || !TryFindUniqueEndpoint(b,out _)) return false;
+            edgeA = a;
+            edgeB = b;
+            return true;
+        }
+
+        static bool IsInteriorPosition(Vector3 position,Vector3 a,Vector3 b)
+        {
+            if (!ValidSegment(a,position) || !ValidSegment(position,b)) return false;
+            var delta = b-a;
+            float t = Vector3.Dot(position-a,delta)/delta.sqrMagnitude;
+            return t > 0f && t < 1f && (Vector3.Lerp(a,b,t)-position).sqrMagnitude <= 1e-12f;
+        }
+
         // A temporary origin is linked only to the two endpoints of the
         // exact previous edge, if that edge still exists in the fresh graph.
         // Never project onto a different edge or create a proximity shortcut.
@@ -131,9 +167,7 @@ namespace CityHighways.Presentation
                 !ValidSegment(edgeA,position) || !ValidSegment(position,edgeB) ||
                 obstacles == null || obstacles.Count > CityPedestrianConnectorAudit.MaxObstacles || height == null)
                 return ClearanceRouteStatus.InvalidInput;
-            var delta = edgeB-edgeA;
-            float t = Vector3.Dot(position-edgeA,delta)/delta.sqrMagnitude;
-            if (t <= 0f || t >= 1f || (Vector3.Lerp(edgeA,edgeB,t)-position).sqrMagnitude > 1e-12f)
+            if (!IsInteriorPosition(position,edgeA,edgeB))
                 return ClearanceRouteStatus.InvalidInput;
             if (locationOpen != null && (!locationOpen(locations[a]) || !locationOpen(locations[b])))
                 return ClearanceRouteStatus.NoRoute;
