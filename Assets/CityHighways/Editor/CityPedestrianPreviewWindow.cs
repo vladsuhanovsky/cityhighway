@@ -147,7 +147,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                     status = diagnostic;
                 }
             using (new EditorGUI.DisabledScope(city == null || city.NavigationPreview != null))
-                if (GUILayout.Button("Adopt current profile at exact endpoint"))
+                if (GUILayout.Button("Adopt current profile without relocation"))
                 {
                     if (city.TryAdoptProfileNavigation(out var diagnostic))
                     {
@@ -156,7 +156,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                     }
                     status = diagnostic;
                 }
-            EditorGUILayout.HelpBox("Exact handoff requires the existing dressed local avatar to be at a unique lane endpoint. No snapping; a refused handoff leaves the ordinary avatar unchanged.",MessageType.Info);
+            EditorGUILayout.HelpBox("Handoff requires a unique original endpoint or an unambiguous original edge in the current location. No snapping; curved terrain, overlapping lanes or blocked geometry may prevent adoption. A refused handoff leaves the ordinary avatar unchanged.",MessageType.Info);
             continuous = EditorGUILayout.Toggle("Continue after arrival",continuous);
             using (new EditorGUI.DisabledScope(endpoints == null || snapshotScene != city ||
                 from < 0 || from >= endpoints.NodeCount))
