@@ -47,8 +47,7 @@ namespace CityHighways.Presentation
             Add(walkLocation);
             nextWalkLocation = Ui.Button("", () =>
             {
-                if (previewTarget || map.IsObservingCharacter || portraitOpen || target == null ||
-                    currentCity?.WalkObservationTarget != target || currentCity.WalkRouteVersion != routeVersion) return;
+                if (previewTarget || map.IsObservingCharacter || portraitOpen || !CurrentTargetMatches()) return;
                 currentCity.TryChooseNextWalkLocation();
                 UpdateLabel();
             }, ButtonKind.Secondary, 12f);
@@ -198,7 +197,7 @@ namespace CityHighways.Presentation
         void TogglePortrait()
         {
             if (portraitOpen) { ClosePortrait(); return; }
-            if (!dressed || currentCity == null) return;
+            if (!dressed || currentCity == null || !CurrentTargetMatches()) return;
             portraitOpen = true;
             SyncPortrait();
         }
