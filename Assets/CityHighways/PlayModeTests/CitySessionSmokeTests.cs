@@ -115,11 +115,15 @@ namespace CityHighways.PlayModeTests
                 Assert.IsTrue(city.TryGetNavigationPreviewGraph(out var previewGraph));
                 Assert.IsFalse(city.TryStartNavigationPreview(previewGraph,-1,1));
                 Assert.IsNull(city.NavigationPreview);
+                Assert.IsFalse(city.SetNavigationPreviewExclusiveProfile(true));
+                Assert.IsFalse(city.NavigationPreviewExclusiveProfile);
                 if (city.TryStartNavigationPreview(previewGraph,0,1))
                 {
                     var separate = city.NavigationPreview.Root;
                     Assert.AreNotSame(target,separate);
                     Assert.AreSame(target,city.WalkObservationTarget);
+                    Assert.IsFalse(city.SetNavigationPreviewExclusiveProfile(true));
+                    Assert.IsFalse(city.NavigationPreviewExclusiveProfile);
                     Assert.IsNull(city.NavigationObservationTarget);
                     Assert.IsTrue(city.SetNavigationPreviewObservation(true));
                     Assert.AreSame(separate,city.NavigationObservationTarget);
@@ -155,6 +159,35 @@ namespace CityHighways.PlayModeTests
                     Assert.IsNull(city.NavigationPreview);
                     Assert.IsFalse(city.SetNavigationPreviewObservation(true));
                     Assert.AreSame(target,city.WalkObservationTarget);
+                }
+                // A verified local seat may explicitly use a successfully
+                // planned automatic preview as the sole dressed representation.
+                city.SetProfilePedestrian(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),0);
+                city.SyncPeople(game,1f);
+                target = city.WalkObservationTarget;
+                Assert.IsNotNull(target);
+                Assert.IsTrue(city.TryGetNavigationPreviewGraph(out previewGraph));
+                if (city.TryStartAutomaticNavigationPreview(previewGraph,0,true,out _,out _))
+                {
+                    var automatic = city.NavigationPreview.Root;
+                    Assert.IsTrue(city.SetNavigationPreviewExclusiveProfile(true));
+                    Assert.IsTrue(city.NavigationPreviewExclusiveProfile);
+                    Assert.AreSame(automatic,city.NavigationObservationTarget);
+                    Assert.IsNull(city.WalkObservationTarget);
+                    Assert.IsFalse(city.TryGetProfilePedestrianPosition(out _));
+                    Assert.IsFalse(city.CanChooseNextWalkLocation);
+                    Assert.IsFalse(city.CanInspectConstruction);
+                    city.SyncPeople(game,1f);
+                    Assert.IsNull(city.WalkObservationTarget);
+                    Assert.AreSame(automatic,city.NavigationObservationTarget);
+                    Assert.IsTrue(city.SetNavigationPreviewExclusiveProfile(false));
+                    Assert.IsNull(city.NavigationPreview);
+                    Assert.IsFalse(city.NavigationPreviewExclusiveProfile);
+                    Assert.IsFalse(city.NavigationPreviewObservationEnabled);
+                    city.SyncPeople(game,1f);
+                    target = city.WalkObservationTarget;
+                    Assert.IsNotNull(target);
+                    Assert.AreNotSame(automatic,target);
                 }
 #endif
                 Assert.AreEqual(city.HasProfileWalker, city.TryGetProfilePedestrianPosition(out _));
