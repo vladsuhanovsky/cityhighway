@@ -394,3 +394,8 @@ Manual acceptance (record map/mode, seed, quality, resolution, device, build com
 5. Capture replan JSON before stopping. Compare matched scenarios with equivalent workload and Unity Profiler frame/GC captures, recording success/failure, truncation, phase times and peak latency. Repeat with representative dense/complex maps. No target performance threshold or improvement is asserted until measurements exist.
 
 Production navigation, final Scenario art and actual visual/performance sign-off remain open.
+
+
+## Reuse of connector audit within a single network build
+
+The network builder reuses the direct connector verdict from its immediately preceding candidate audit of the same stable obstacle/terrain snapshot instead of evaluating the same direct geometry again. The public standalone planner still validates inputs independently; both code paths retain board and distance checks, and every detour segment is audited. No result is cached across builds or used to skip the later clearance-filtered route search. The segment evaluator computes horizontal endpoints once and avoids repeating validity checks on already validated immutable obstacle values. Candidate order, limits, route semantics and obstacle/terrain thresholds are unchanged. Three Edit Mode cases compare terrain sample counts for clear connectors, exercise fresh invalid terrain and invalid obstacle input, and audit the selected detour polyline. These are operation-count and behavior checks, not measured frame-time results. Assumes stable geometry throughout the synchronous build, as before. CI and local profiling/visual acceptance remain pending.
