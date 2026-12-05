@@ -108,7 +108,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
     void OnGUI()
     {
         EditorGUILayout.HelpBox("Editor-only diagnostic avatar. Start a local 3D game with a profile and pedestrians enabled. " +
-            "Proposed paths are NOT certified sidewalks; the ordinary player walker remains unchanged. " +
+            "Proposed paths are NOT certified sidewalks; ordinary walker is unchanged unless explicitly adopted or exclusive mode is enabled. " +
             "Use Scene View to inspect the separate NAVIGATION PREVIEW object. Closing this window removes it.",MessageType.Warning);
         var city = City3DScene.ActiveScene;
         using (new EditorGUI.DisabledScope(!EditorApplication.isPlaying || city == null))
@@ -146,6 +146,17 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                         owner = city;
                     status = diagnostic;
                 }
+            using (new EditorGUI.DisabledScope(city == null || city.NavigationPreview != null))
+                if (GUILayout.Button("Adopt current profile at exact endpoint"))
+                {
+                    if (city.TryAdoptProfileNavigation(out var diagnostic))
+                    {
+                        owner = city;
+                        continuous = true;
+                    }
+                    status = diagnostic;
+                }
+            EditorGUILayout.HelpBox("Exact handoff requires the existing dressed local avatar to be at a unique lane endpoint. No snapping; a refused handoff leaves the ordinary avatar unchanged.",MessageType.Info);
             continuous = EditorGUILayout.Toggle("Continue after arrival",continuous);
             using (new EditorGUI.DisabledScope(endpoints == null || snapshotScene != city ||
                 from < 0 || from >= endpoints.NodeCount))
