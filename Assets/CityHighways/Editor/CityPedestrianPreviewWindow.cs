@@ -287,6 +287,21 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                 Selection.activeGameObject = preview.Root;
             if (preview.IsAdopted)
             {
+                if (preview.QueuedReturnAttemptsRemaining > 0)
+                {
+                    EditorGUILayout.LabelField("Return attempts remaining",preview.QueuedReturnAttemptsRemaining.ToString());
+                    if (GUILayout.Button("Cancel queued return")) owner.CancelNavigationReturn();
+                }
+                else
+                {
+                    using (new EditorGUI.DisabledScope(preview.Blocked))
+                        if (GUILayout.Button("Return at next suitable arrival"))
+                        {
+                            if (!owner.RequestNavigationReturn()) status = "Return request unavailable.";
+                        }
+                }
+                if (!string.IsNullOrEmpty(owner.NavigationReturnStatus))
+                    EditorGUILayout.HelpBox(owner.NavigationReturnStatus,MessageType.Info);
                 if (GUILayout.Button("Return adopted profile without relocation"))
                 {
                     bool returned = owner.TryReturnAdoptedProfile(out var diagnostic);
@@ -298,7 +313,12 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             }
             if (GUILayout.Button("Stop preview")) { Stop(); status = "Stopped."; }
         }
-        else if (owner != null) { Stop(); status = "Preview ended or route became unavailable."; }
+        else if (owner != null)
+        {
+            string outcome = owner.NavigationReturnStatus;
+            Stop();
+            status = string.IsNullOrEmpty(outcome) ? "Preview ended or route became unavailable." : outcome;
+        }
         EditorGUILayout.HelpBox(status,MessageType.None);
     }
 }
