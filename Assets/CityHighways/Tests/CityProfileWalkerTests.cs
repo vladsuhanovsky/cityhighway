@@ -71,6 +71,63 @@ namespace CityHighways.Tests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void InteriorHandoffKeepsExactPositionAndAuditsOriginalEdge(bool blocked)
+        {
+            var graph = new CityPedestrianGraph();
+            var a = Vector3.zero;
+            var b = Vector3.right*.2f;
+            var position = Vector3.right*.07f;
+            Assert.IsTrue(graph.TryAddLane("lane",a,b,out var first,out _));
+            Assert.IsTrue(graph.TryFindUniqueInteriorEdge(position,"lane",out var edgeA,out var edgeB));
+            Assert.AreEqual(a,edgeA);
+            Assert.AreEqual(b,edgeB);
+            var obstacles = blocked ? new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.13f,0f),new Vector2(.01f,.01f),0f,PedestrianConnectorIssue.Building)}
+                : System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            var result = graph.FindClearRecoveryPath(position,edgeA,edgeB,graph.NodeCount,
+                _=>true,obstacles,(_,__)=>0f,out var path,out var locations,out int destination);
+            Assert.AreEqual(blocked ? CityPedestrianGraph.ClearanceRouteStatus.NoRoute :
+                CityPedestrianGraph.ClearanceRouteStatus.Found,result);
+            if (blocked) Assert.IsEmpty(path);
+            else
+            {
+                CollectionAssert.AreEqual(new[]{position,a},path);
+                CollectionAssert.AreEqual(new[]{"lane"},locations);
+                Assert.AreEqual(first,destination);
+            }
+            Assert.AreEqual(2,graph.NodeCount);
+            Assert.AreEqual(1,graph.EdgeCount);
+        }
+
+        [Test]
+        public void InteriorHandoffRejectsOffEdgeWrongLocationAndEndpoint()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("lane",Vector3.zero,Vector3.right*.2f,out _,out _));
+            Assert.IsFalse(graph.TryFindUniqueInteriorEdge(Vector3.right*.1f+Vector3.up*.002f,
+                "lane",out _,out _));
+            Assert.IsFalse(graph.TryFindUniqueInteriorEdge(Vector3.right*.1f,"other",out _,out _));
+            Assert.IsFalse(graph.TryFindUniqueInteriorEdge(Vector3.zero,"lane",out _,out _));
+            Assert.IsFalse(graph.TryFindUniqueInteriorEdge(Vector3.right*.00001f,"lane",out _,out _));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InteriorHandoffRejectsCrossingEdgesAndDuplicateEndpoints(bool duplicateEndpoint)
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("lane",Vector3.zero,Vector3.right*.2f,out _,out _));
+            var position = Vector3.right*.1f;
+            if (duplicateEndpoint)
+                Assert.IsTrue(graph.TryAddLane("other",Vector3.zero,Vector3.back*.2f,out _,out _));
+            else
+                Assert.IsTrue(graph.TryAddLane("other",position+Vector3.back*.1f,
+                    position+Vector3.forward*.1f,out _,out _));
+            Assert.IsFalse(graph.TryFindUniqueInteriorEdge(position,"lane",out _,out _));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void ExactAvatarAdoptionPreservesRootPoseAndTransfersOwnership(bool mismatchedOrigin)
         {
             var parent = new GameObject("Avatar handoff test");
