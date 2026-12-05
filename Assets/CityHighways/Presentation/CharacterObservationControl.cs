@@ -16,6 +16,7 @@ namespace CityHighways.Presentation
         City3DScene currentCity;
         RenderTexture shownTexture;
         bool portraitOpen;
+        bool previewTarget, lastPreviewTarget;
         float portraitYaw = 35f, portraitZoom = 1f;
         CharacterCloseupFraming portraitFraming = CharacterCloseupFraming.Full;
         readonly VisualElement walkCommands;
@@ -46,7 +47,7 @@ namespace CityHighways.Presentation
             Add(walkLocation);
             nextWalkLocation = Ui.Button("", () =>
             {
-                if (map.IsObservingCharacter || portraitOpen || target == null ||
+                if (previewTarget || map.IsObservingCharacter || portraitOpen || target == null ||
                     currentCity?.WalkObservationTarget != target || currentCity.WalkRouteVersion != routeVersion) return;
                 currentCity.TryChooseNextWalkLocation();
                 UpdateLabel();
@@ -159,17 +160,37 @@ namespace CityHighways.Presentation
             Ui.Show(this, false);
         }
 
-        bool CanControlWalk => map.IsObservingCharacter && map.CanObserveCharacter && target != null &&
-            currentCity?.WalkObservationTarget == target && currentCity.WalkRouteVersion == routeVersion;
+        static GameObject ResolveTarget(City3DScene city,out bool diagnostic)
+        {
+            diagnostic = false;
+#if UNITY_EDITOR
+            if (city != null && city.NavigationPreviewObservationEnabled)
+            {
+                diagnostic = true;
+                return city.NavigationObservationTarget;
+            }
+#endif
+            return city?.WalkObservationTarget;
+        }
+
+        bool CurrentTargetMatches()
+        {
+            var next = ResolveTarget(currentCity,out bool diagnostic);
+            return target != null && target == next && diagnostic == previewTarget &&
+                (diagnostic || currentCity.WalkRouteVersion == routeVersion);
+        }
+
+        bool CanControlWalk => !previewTarget && map.IsObservingCharacter &&
+            map.CanObserveCharacter && CurrentTargetMatches();
 
         void Toggle()
         {
             if (map.IsObservingCharacter)
             {
                 map.EndCharacterObservation(true);
-                currentCity?.ResumeAutomaticWalk();
+                if (!previewTarget) currentCity?.ResumeAutomaticWalk();
             }
-            else if (target != null && currentCity?.WalkObservationTarget == target && currentCity.WalkRouteVersion == routeVersion)
+            else if (CurrentTargetMatches())
                 map.BeginCharacterObservation(target.transform.position);
             UpdateLabel();
         }
@@ -259,25 +280,30 @@ namespace CityHighways.Presentation
             if (!ReferenceEquals(currentCity, city))
             {
                 map.EndCharacterObservation(true);
-                currentCity?.ResumeAutomaticWalk();
+                if (!previewTarget) currentCity?.ResumeAutomaticWalk();
                 ClosePortrait();
                 currentCity = city;
                 target = null;
+                previewTarget = false;
             }
+            bool diagnostic = false;
             var next = city != null && ProfileRenderVisibility.IsParentVisible(this) && map.CanObserveCharacter
-                ? city.WalkObservationTarget : null;
-            int version = city?.WalkRouteVersion ?? 0;
-            if (next == null || next != target || version != routeVersion)
+                ? ResolveTarget(city,out diagnostic) : null;
+            // Replacing a diagnostic leg retains its root and camera session.
+            // Ordinary walker versions still end an observation on relocation.
+            int version = diagnostic ? 0 : city?.WalkRouteVersion ?? 0;
+            if (next == null || next != target || diagnostic != previewTarget || version != routeVersion)
             {
                 map.EndCharacterObservation(true);
-                if (target != null || lastActive) city?.ResumeAutomaticWalk();
+                if (!previewTarget && (target != null || lastActive)) city?.ResumeAutomaticWalk();
                 if (portraitOpen) ClosePortrait();
             }
             routeVersion = version;
             target = next;
-            dressed = target != null && city.HasProfileWalker;
-            if (map.IsObservingCharacter) map.UpdateCharacterObservation(target.transform.position);
-            else if (lastActive) city?.ResumeAutomaticWalk();
+            previewTarget = diagnostic;
+            dressed = !previewTarget && target != null && city.HasProfileWalker;
+            if (map.IsObservingCharacter && target != null) map.UpdateCharacterObservation(target.transform.position);
+            else if (lastActive && !previewTarget && !lastPreviewTarget) city?.ResumeAutomaticWalk();
             if ((style.display == DisplayStyle.None) == (target != null)) Ui.Show(this, target != null);
             if (portraitOpen) SyncPortrait();
             else if (language != LocalizationService.Language || lastDressed != dressed)
@@ -289,19 +315,20 @@ namespace CityHighways.Presentation
         {
             string current = LocalizationService.Language;
             bool active = map.IsObservingCharacter;
-            bool paused = active && currentCity != null && currentCity.WalkPaused;
+            bool paused = !previewTarget && active && currentCity != null && currentCity.WalkPaused;
             bool inspecting = active && dressed && currentCity != null && currentCity.IsInspectingConstruction;
             bool canInspect = active && dressed && currentCity != null && currentCity.CanInspectConstruction;
             bool approaching = inspecting && currentCity.IsApproachingConstruction;
             bool automatic = active && dressed && currentCity != null && currentCity.AutomaticInspectionEnabled;
             bool canEnableAutomatic = active && dressed && currentCity != null && currentCity.CanEnableAutomaticInspection;
-            string location = target != null ? currentCity?.WalkLocationName ?? "" : "";
-            bool onPad = target != null && currentCity != null && currentCity.WalkLocationOnPad;
-            bool canChooseLocation = target != null && !active && !portraitOpen && currentCity != null && currentCity.CanChooseNextWalkLocation;
-            if (language == current && lastActive == active && lastDressed == dressed && lastPaused == paused &&
+            string location = !previewTarget && target != null ? currentCity?.WalkLocationName ?? "" : "";
+            bool onPad = !previewTarget && target != null && currentCity != null && currentCity.WalkLocationOnPad;
+            bool canChooseLocation = !previewTarget && target != null && !active && !portraitOpen && currentCity != null && currentCity.CanChooseNextWalkLocation;
+            if (lastPreviewTarget == previewTarget && language == current && lastActive == active && lastDressed == dressed && lastPaused == paused &&
                 lastCanInspect == canInspect && lastInspecting == inspecting && lastApproaching == approaching &&
                 lastAutomatic == automatic && lastCanEnableAutomatic == canEnableAutomatic &&
                 lastWalkLocation == location && lastWalkOnPad == onPad && lastCanChooseLocation == canChooseLocation) return;
+            lastPreviewTarget = previewTarget;
             lastWalkLocation = location;
             lastWalkOnPad = onPad;
             lastCanChooseLocation = canChooseLocation;
@@ -333,14 +360,15 @@ namespace CityHighways.Presentation
             inspectConstruction.tooltip = LocalizationService.Get("character.walk.inspect.hint");
             lastDressed = dressed;
             lastPaused = paused;
-            Ui.Show(walkCommands, active);
+            Ui.Show(walkCommands, active && !previewTarget);
             Ui.Show(portraitButton, dressed);
             pauseWalk.text = LocalizationService.Get(paused || approaching ? "character.walk.resume" : "character.walk.pause");
             reverseWalk.text = LocalizationService.Get("character.walk.reverse");
             language = current;
             lastActive = active;
-            toggle.text = LocalizationService.Get(active ? "character.observation.return" :
-                dressed ? "character.observation.find" : "character.walk.follow");
+            toggle.text = previewTarget && !active ? "Follow navigation preview (Editor)" :
+                LocalizationService.Get(active ? "character.observation.return" :
+                    dressed ? "character.observation.find" : "character.walk.follow");
             toggle.tooltip = LocalizationService.Get(active ? "character.observation.return_hint" :
                 dressed ? "character.observation.find_hint" : "character.walk.follow_hint");
         }
