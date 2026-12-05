@@ -443,6 +443,56 @@ namespace CityHighways.Tests
             CollectionAssert.AreEqual(original,unchanged);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NetworkDirectConnectorsDoNotRepeatTerrainAudit(bool includeObstacle)
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("one",Vector3.zero,Vector3.back*.05f,out var a,out _));
+            Assert.IsTrue(graph.TryAddLane("two",Vector3.right*.2f,new Vector3(.2f,0f,-.05f),out var b,out _));
+            var obstacles = includeObstacle ? new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.1f,.2f),new Vector2(.01f,.01f),25f,PedestrianConnectorIssue.Building)}
+                : System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            int auditSamples = 0, buildSamples = 0;
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryBuild(graph,obstacles,
+                (_,__)=> { auditSamples++; return 0f; },out var audit));
+            Assert.AreEqual(4,audit.ClearCount);
+            Assert.Greater(auditSamples,0);
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,obstacles,
+                (_,__)=> { buildSamples++; return 0f; },out var network));
+            Assert.AreEqual(auditSamples,buildSamples);
+            Assert.AreEqual(4,network.DirectCount);
+            Assert.AreEqual(0,network.DetourAttempts);
+            Assert.AreEqual(2,graph.EdgeCount);
+            Assert.IsTrue(network.TryFindRoute(a,b,null,out var path));
+            CollectionAssert.AreEqual(new[]{Vector3.zero,Vector3.right*.2f},path);
+            // A new build must inspect new geometry instead of caching the old verdict.
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,obstacles,(_,__)=>float.NaN,out var invalid));
+            Assert.AreEqual(0,invalid.DirectCount);
+            Assert.IsFalse(invalid.TryFindRoute(a,b,null,out _));
+        }
+
+        [Test]
+        public void NetworkRejectsInvalidObstacleAndDetourStillAuditsEverySegment()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("one",Vector3.zero,Vector3.left*.05f,out var a,out _));
+            Assert.IsTrue(graph.TryAddLane("two",Vector3.right*.2f,Vector3.right*.25f,out var b,out _));
+            var invalid = new[]{default(CityPedestrianConnectorAudit.Obstacle)};
+            Assert.IsFalse(CityPedestrianNetwork.TryBuild(graph,invalid,(_,__)=>0f,out _));
+            Assert.IsFalse(CityPedestrianDetourPlanner.TryPlan(Vector3.zero,Vector3.right*.2f,
+                invalid,(_,__)=>0f,out _));
+            var obstacles = new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.1f,0f),new Vector2(.015f,.015f),0f,PedestrianConnectorIssue.Building)};
+            Assert.IsTrue(CityPedestrianNetwork.TryBuild(graph,obstacles,(_,__)=>0f,out var network));
+            Assert.AreEqual(0,network.DirectCount);
+            Assert.Greater(network.DetourCount,0);
+            Assert.IsTrue(network.TryFindRoute(a,b,null,out var path));
+            Assert.Greater(path.Length,2);
+            Assert.IsTrue(CityPedestrianConnectorAudit.TryAuditRoute(path,obstacles,(_,__)=>0f,out var issues));
+            foreach (var issue in issues) Assert.AreEqual(PedestrianConnectorIssue.None,issue);
+        }
+
         [Test]
         public void FilteredPathRejectsTerrainAndNeverFallsBack()
         {

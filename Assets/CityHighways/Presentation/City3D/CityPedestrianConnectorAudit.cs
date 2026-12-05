@@ -48,7 +48,12 @@ namespace CityHighways.Presentation
 
             public bool Blocks(Vector2 start, Vector2 end)
             {
-                if (!IsValid) return true;
+                return !IsValid || BlocksValid(start,end);
+            }
+
+            // Call only after validating this immutable obstacle value.
+            internal bool BlocksValid(Vector2 start,Vector2 end)
+            {
                 if (!box)
                 {
                     float reach = radius + Clearance;
@@ -181,14 +186,16 @@ namespace CityHighways.Presentation
             if (!CharacterObservation.IsFinite(a) || !CharacterObservation.IsFinite(b) ||
                 obstacles == null || obstacles.Count > MaxObstacles || height == null)
                 return PedestrianConnectorIssue.InvalidGeometry;
-            float distance = Vector2.Distance(Flat(a), Flat(b));
+            var start = Flat(a);
+            var end = Flat(b);
+            float distance = Vector2.Distance(start,end);
             if (!Finite(distance) || distance < CityPedestrianGraph.MinimumHorizontalLength || distance > MaxDistance)
                 return PedestrianConnectorIssue.InvalidGeometry;
             var issues = PedestrianConnectorIssue.None;
             foreach (var obstacle in obstacles)
             {
                 if (!obstacle.IsValid) issues |= PedestrianConnectorIssue.InvalidGeometry;
-                else if (obstacle.Blocks(Flat(a), Flat(b))) issues |= obstacle.Issue;
+                else if (obstacle.BlocksValid(start,end)) issues |= obstacle.Issue;
             }
             int steps = Mathf.CeilToInt(distance / TerrainStep);
             float previous = 0f;

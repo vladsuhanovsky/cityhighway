@@ -23,17 +23,35 @@ namespace CityHighways.Presentation
             IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
             Func<float,float,float> height, out Vector3[] path)
         {
+            return TryPlanCore(start,end,obstacles,height,null,out path);
+        }
+
+        // Only the network builder calls this with a candidate from the
+        // immediately preceding audit of the same stable geometry snapshot.
+        // Never cache or reuse this verdict across scene changes.
+        internal static bool TryPlanAudited(CityPedestrianConnectorAudit.Candidate candidate,
+            IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height,out Vector3[] path)
+        {
+            return TryPlanCore(candidate.A,candidate.B,obstacles,height,candidate.Issues,out path);
+        }
+
+        static bool TryPlanCore(Vector3 start,Vector3 end,
+            IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height,PedestrianConnectorIssue? auditedDirect,out Vector3[] path)
+        {
             path = Array.Empty<Vector3>();
             if (!OnBoard(start) || !OnBoard(end) || obstacles == null ||
                 obstacles.Count > CityPedestrianConnectorAudit.MaxObstacles || height == null) return false;
-            foreach (var obstacle in obstacles) if (!obstacle.IsValid) return false;
+            if (!auditedDirect.HasValue)
+                foreach (var obstacle in obstacles) if (!obstacle.IsValid) return false;
             var flat = end - start;
             flat.y = 0f;
             float distance = flat.magnitude;
             if (distance < CityPedestrianGraph.MinimumHorizontalLength ||
                 distance > CityPedestrianConnectorAudit.MaxDistance) return false;
 
-            var direct = CityPedestrianConnectorAudit.Evaluate(start,end,obstacles,height);
+            var direct = auditedDirect ?? CityPedestrianConnectorAudit.Evaluate(start,end,obstacles,height);
             if (direct == PedestrianConnectorIssue.None)
             {
                 path = new[] { start,end };
