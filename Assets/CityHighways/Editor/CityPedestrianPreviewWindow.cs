@@ -169,6 +169,11 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                 EditorGUILayout.LabelField("Arrival dwell",preview.ArrivalWait.ToString("F2") + " / " +
                     CityPedestrianAvatarPreview.DestinationDwellSeconds.ToString("F2") + " s");
             EditorGUILayout.LabelField("Route version",preview.RouteVersion.ToString());
+            bool observe = EditorGUILayout.Toggle("Use game HUD camera",owner.NavigationPreviewObservationEnabled);
+            if (observe != owner.NavigationPreviewObservationEnabled)
+                owner.SetNavigationPreviewObservation(observe);
+            if (owner.NavigationPreviewObservationEnabled)
+                EditorGUILayout.HelpBox("Use Follow navigation preview in the game HUD. Walk and portrait controls remain in the diagnostic window or ordinary walker mode respectively.",MessageType.Info);
             if (preview.Blocked && GUILayout.Button("Retry from current position"))
                 owner.TryReplanNavigationPreview();
             EditorGUI.BeginChangeCheck();
