@@ -17,6 +17,7 @@ namespace CityHighways.Presentation
         Quaternion rotation;
         bool disposed, pausedBeforeBlock;
         public GameObject Root => disposed ? null : walker.Root;
+        public bool IsAdopted { get; private set; }
         public int RouteVersion { get; private set; }
         public bool Blocked { get; private set; }
         public float ArrivalWait { get; private set; }
@@ -73,8 +74,49 @@ namespace CityHighways.Presentation
             if (!existing.Root.transform.position.Equals(start)) return false;
             var next = new CityPedestrianAvatarPreview(existing,route,time);
             next.rotation = existing.Root.transform.rotation;
+            next.IsAdopted = true;
             existing.PrepareNavigationHandoff();
             preview = next;
+            return true;
+        }
+
+        // Release ownership, not the model. The caller must first validate
+        // the complete receiving lane and its exact sampled position.
+        public bool TryDetachAdoptedWalker(Vector3 position,out CityProfileWalker existing)
+        {
+            existing = null;
+            if (disposed || !IsAdopted || Root == null || !Root.activeInHierarchy ||
+                !Root.transform.position.Equals(position)) return false;
+            disposed = true;
+            playback.Cancel();
+            existing = walker;
+            return true;
+        }
+
+        // Reconstruct a normal ping-pong lane phase without spatial snapping.
+        // Match the actual receiving sampler, including its terrain height.
+        public static bool TryResolveLanePhase(Vector3 a,Vector3 b,Vector3 position,
+            Quaternion heading,Func<float,float,float> height,out float run)
+        {
+            run = 0f;
+            if (!CharacterObservation.IsFinite(a) || !CharacterObservation.IsFinite(b) ||
+                !CharacterObservation.IsFinite(position)) return false;
+            var delta = b-a;
+            float t = Mathf.Abs(delta.x) >= Mathf.Abs(delta.z)
+                ? (position.x-a.x)/delta.x : (position.z-a.z)/delta.z;
+            if (float.IsNaN(t) || float.IsInfinity(t) || t < 0f || t > 1f) return false;
+            bool Matches(float candidate)
+            {
+                var sampled = Vector3.Lerp(a,b,Mathf.PingPong(candidate,1f));
+                if (height != null) sampled.y = height(sampled.x,sampled.z);
+                return sampled.Equals(position);
+            }
+            float reverse = 2f-t;
+            delta.y = 0f;
+            if (t > 0f && t < 1f && Vector3.Dot(heading*Vector3.forward,delta) < 0f && Matches(reverse))
+            { run = reverse; return true; }
+            if (!Matches(t)) return false;
+            run = t;
             return true;
         }
 
