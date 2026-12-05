@@ -724,8 +724,9 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        // Conservative handoff: only the current exact unique original
-        // endpoint is eligible. Failure leaves the existing walker untouched.
+        // Conservative handoff: only a unique original endpoint or an
+        // unambiguous original edge in the current location is eligible.
+        // Failure leaves the existing walker untouched.
         public bool TryAdoptProfileNavigation(out string diagnostic)
         {
             diagnostic = "Handoff requires an active dressed local profile and no existing preview.";
@@ -737,18 +738,34 @@ namespace CityHighways.Presentation
                 existing?.Root == null || !existing.Root.activeInHierarchy ||
                 !game.IsLocationOpen(_profileRoute.Location) || IsInspectingConstruction || WalkPaused)
                 return false;
-            diagnostic = "Current position is not a unique original endpoint; no snapping.";
-            if (!TryBuildPedestrianGraph(game,out var graph) ||
-                !graph.TryFindUniqueEndpoint(existing.Root.transform.position,out int from) ||
-                !graph.TryGetNode(from,out _,out var location) || location != _profileRoute.Location)
+            diagnostic = "Current position is not a unique original endpoint or interior edge; no snapping.";
+            if (!TryBuildPedestrianGraph(game,out var graph)) return false;
+            var position = existing.Root.transform.position;
+            string location = _profileRoute.Location;
+            bool endpoint = graph.TryFindUniqueEndpoint(position,out int from);
+            Vector3 edgeA = default, edgeB = default;
+            if (endpoint)
+            {
+                if (!graph.TryGetNode(from,out _,out var nodeLocation) || nodeLocation != location)
+                    return false;
+            }
+            else if (!graph.TryFindUniqueInteriorEdge(position,location,out edgeA,out edgeB))
                 return false;
             diagnostic = "Handoff geometry unavailable.";
             if (!TryCollectPedestrianObstacles(out var obstacles) ||
                 !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
                 !CityPedestrianNetwork.TryBuild(graph,obstacles,_relief.Height,out var network))
                 return false;
-            if (!network.TryCreateDestinationPreviewPlayback(from,game.IsLocationOpen,obstacles,
-                _relief.Height,_lastPeopleTime,out var playback,out var locations,out int destination,out var result))
+            CityPedestrianRoutePlayback playback;
+            string[] locations;
+            int destination;
+            CityPedestrianGraph.ClearanceRouteStatus result;
+            bool found = endpoint
+                ? network.TryCreateDestinationPreviewPlayback(from,game.IsLocationOpen,obstacles,
+                    _relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result)
+                : network.TryCreateRecoveryPreviewPlayback(position,edgeA,edgeB,game.IsLocationOpen,
+                    obstacles,_relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result);
+            if (!found)
             {
                 diagnostic = "Handoff route: " + result;
                 return false;
@@ -773,7 +790,8 @@ namespace CityHighways.Presentation
             _navigationPreviewLocations = locations;
             RememberNavigationOrigin(location);
             WalkRouteVersion++;
-            diagnostic = "Adopted existing profile avatar at exact endpoint; destination " + destination +
+            diagnostic = (endpoint ? "Adopted existing profile avatar at exact endpoint; destination " :
+                "Adopted existing profile avatar on original edge; first endpoint ") + destination +
                 (network.Truncated ? " (planning network truncated)." : ".");
             NavigationPreviewStatus = diagnostic;
             return true;
