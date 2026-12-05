@@ -96,6 +96,23 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        internal bool TryCreateRecoveryPreviewPlayback(Vector3 position,Vector3 edgeA,Vector3 edgeB,
+            Func<string,bool> locationOpen,IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,
+            Func<float,float,float> height,float time,out CityPedestrianRoutePlayback playback,
+            out string[] requiredLocations,out int destination,out CityPedestrianGraph.ClearanceRouteStatus status)
+        {
+            playback = null;
+            status = graph.FindClearRecoveryPath(position,edgeA,edgeB,OriginalNodeCount,locationOpen,
+                obstacles,height,out var points,out requiredLocations,out destination);
+            if (status != CityPedestrianGraph.ClearanceRouteStatus.Found) return false;
+            if (CityPedestrianRoutePlayback.TryCreate(points,CityPedestrianRoutePlayback.DefaultSpeed,time,out playback))
+                return true;
+            requiredLocations = Array.Empty<string>();
+            destination = -1;
+            status = CityPedestrianGraph.ClearanceRouteStatus.InvalidInput;
+            return false;
+        }
+
         bool TryCreatePreviewFromIndices(int[] indices,float time,
             out CityPedestrianRoutePlayback playback,out string[] requiredLocations)
         {
