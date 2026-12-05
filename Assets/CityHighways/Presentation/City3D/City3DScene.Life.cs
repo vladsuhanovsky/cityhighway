@@ -588,6 +588,21 @@ namespace CityHighways.Presentation
         Game _navigationPreviewGame;
         string[] _navigationPreviewLocations;
         bool _navigationPreviewAutomatic;
+        readonly List<string> _navigationRecentLocations = new List<string>(CityPedestrianGraph.MaxRecentLocations);
+        public int NavigationReplanAttempts { get; private set; }
+        public int NavigationReplanSuccesses { get; private set; }
+        public double NavigationLastReplanMilliseconds { get; private set; }
+        public double NavigationPeakReplanMilliseconds { get; private set; }
+        public string NavigationRecentLocations => string.Join(" > ",_navigationRecentLocations);
+
+        void RememberNavigationOrigin(string location)
+        {
+            if (string.IsNullOrEmpty(location)) return;
+            _navigationRecentLocations.Remove(location);
+            if (_navigationRecentLocations.Count >= CityPedestrianGraph.MaxRecentLocations)
+                _navigationRecentLocations.RemoveAt(0);
+            _navigationRecentLocations.Add(location);
+        }
         public bool NavigationPreviewContinuous { get; private set; }
         public bool NavigationPreviewObservationEnabled { get; private set; }
         public bool NavigationPreviewExclusiveProfile { get; private set; }
@@ -721,6 +736,8 @@ namespace CityHighways.Presentation
             _navigationPreviewAutomatic = automatic;
             NavigationPreviewStatus = diagnostic;
             NavigationPreview = preview;
+            if (automatic && fresh.TryGetNode(from,out _,out var initialLocation))
+                RememberNavigationOrigin(initialLocation);
             return true;
         }
 
@@ -751,6 +768,9 @@ namespace CityHighways.Presentation
             NavigationPreviewContinuous = false;
             NavigationPreviewObservationEnabled = false;
             NavigationPreviewExclusiveProfile = false;
+            _navigationRecentLocations.Clear();
+            NavigationReplanAttempts = NavigationReplanSuccesses = 0;
+            NavigationLastReplanMilliseconds = NavigationPeakReplanMilliseconds = 0d;
             NavigationPreviewStatus = "";
         }
 
@@ -763,6 +783,25 @@ namespace CityHighways.Presentation
             if (!Application.isPlaying || !_navigationPreviewAutomatic || preview == null ||
                 !preview.Blocked || preview.Root == null || !ShowPeople || Ui.ReducedMotion ||
                 game == null) return false;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            NavigationReplanAttempts++;
+            try
+            {
+                bool success = TryReplanNavigationPreviewCore(preview,game);
+                if (success) NavigationReplanSuccesses++;
+                return success;
+            }
+            finally
+            {
+                NavigationLastReplanMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp()-started)
+                    * 1000d / System.Diagnostics.Stopwatch.Frequency;
+                NavigationPeakReplanMilliseconds = Math.Max(NavigationPeakReplanMilliseconds,
+                    NavigationLastReplanMilliseconds);
+            }
+        }
+
+        bool TryReplanNavigationPreviewCore(CityPedestrianAvatarPreview preview,Game game)
+        {
             var position = preview.Root.transform.position;
             bool interior = preview.TryGetRecoverySegment(out var edgeA,out var edgeB);
             if (!TryBuildPedestrianGraph(game,out var fresh))
@@ -783,6 +822,8 @@ namespace CityHighways.Presentation
                 NavigationPreviewStatus = "Blocked: fresh geometry unavailable.";
                 return false;
             }
+            if (!interior && fresh.TryGetNode(origin,out _,out var currentLocation))
+                RememberNavigationOrigin(currentLocation);
             CityPedestrianRoutePlayback playback;
             string[] locations;
             int destination;
@@ -791,7 +832,8 @@ namespace CityHighways.Presentation
                 ? network.TryCreateRecoveryPreviewPlayback(position,edgeA,edgeB,game.IsLocationOpen,
                     obstacles,_relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result)
                 : network.TryCreateDestinationPreviewPlayback(origin,game.IsLocationOpen,obstacles,
-                    _relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result);
+                    _relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result,
+                    NavigationPreviewContinuous ? _navigationRecentLocations : null);
             if (!found)
             {
                 NavigationPreviewStatus = "Blocked: " + result +
