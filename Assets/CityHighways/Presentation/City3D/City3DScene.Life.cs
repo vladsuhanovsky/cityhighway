@@ -699,8 +699,15 @@ namespace CityHighways.Presentation
             if (!Application.isPlaying || !_navigationPreviewAutomatic || preview == null ||
                 !preview.Blocked || preview.Root == null || !ShowPeople || Ui.ReducedMotion ||
                 game == null) return false;
-            if (!TryBuildPedestrianGraph(game,out var fresh) ||
-                !fresh.TryFindUniqueEndpoint(preview.Root.transform.position,out int origin))
+            var position = preview.Root.transform.position;
+            bool interior = preview.TryGetRecoverySegment(out var edgeA,out var edgeB);
+            if (!TryBuildPedestrianGraph(game,out var fresh))
+            {
+                NavigationPreviewStatus = "Blocked: fresh pedestrian graph unavailable.";
+                return false;
+            }
+            int origin = -1;
+            if (!interior && !fresh.TryFindUniqueEndpoint(position,out origin))
             {
                 NavigationPreviewStatus = "Blocked: no unique current endpoint; no snapping.";
                 return false;
@@ -712,8 +719,16 @@ namespace CityHighways.Presentation
                 NavigationPreviewStatus = "Blocked: fresh geometry unavailable.";
                 return false;
             }
-            if (!network.TryCreateDestinationPreviewPlayback(origin,game.IsLocationOpen,obstacles,
-                _relief.Height,_lastPeopleTime,out var playback,out var locations,out int destination,out var result))
+            CityPedestrianRoutePlayback playback;
+            string[] locations;
+            int destination;
+            CityPedestrianGraph.ClearanceRouteStatus result;
+            bool found = interior
+                ? network.TryCreateRecoveryPreviewPlayback(position,edgeA,edgeB,game.IsLocationOpen,
+                    obstacles,_relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result)
+                : network.TryCreateDestinationPreviewPlayback(origin,game.IsLocationOpen,obstacles,
+                    _relief.Height,_lastPeopleTime,out playback,out locations,out destination,out result);
+            if (!found)
             {
                 NavigationPreviewStatus = "Blocked: " + result +
                     (network.Truncated ? " (planning network truncated)." : ".");
@@ -725,7 +740,8 @@ namespace CityHighways.Presentation
                 return false;
             }
             _navigationPreviewLocations = locations;
-            NavigationPreviewStatus = "Replanned to current snapshot node " + destination +
+            NavigationPreviewStatus = (interior ? "Recovering to current snapshot node " :
+                "Replanned to current snapshot node ") + destination +
                 (network.Truncated ? " (planning network truncated)." : ".") +
                 " Inspect surfaces before accepting.";
             return true;
