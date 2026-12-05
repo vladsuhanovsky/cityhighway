@@ -71,6 +71,59 @@ namespace CityHighways.Tests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void ExactAvatarAdoptionPreservesRootPoseAndTransfersOwnership(bool mismatchedOrigin)
+        {
+            var parent = new GameObject("Avatar handoff test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityProfileWalker walker = null;
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                var a = new Vector3(.0123f,0f,.0234f);
+                var b = a+Vector3.right*.02f;
+                var heading = Quaternion.Euler(0f,75f,0f);
+                walker = CityProfileWalker.TryCreate(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),
+                    parent.transform,_=>prefab.GetComponent<ProfileAvatarRig>());
+                Assert.IsNotNull(walker);
+                var root = walker.Root;
+                Assert.IsTrue(walker.SetPose(a,heading,0f));
+                var beforeRotation = root.transform.rotation;
+                var start = mismatchedOrigin ? a+Vector3.forward*.001f : a;
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{start,b},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var route));
+                Assert.AreEqual(!mismatchedOrigin,CityPedestrianAvatarPreview.TryAdopt(walker,route,0f,out preview));
+                Assert.AreEqual(a,root.transform.position);
+                Assert.AreEqual(beforeRotation,root.transform.rotation);
+                Assert.AreEqual(1,parent.transform.childCount);
+                Assert.IsTrue(root.activeInHierarchy);
+                if (mismatchedOrigin)
+                {
+                    Assert.IsNull(preview);
+                    Assert.IsFalse(route.Cancelled);
+                    Assert.IsTrue(walker.SetPose(b,heading,0f));
+                }
+                else
+                {
+                    Assert.AreSame(root,preview.Root);
+                    Assert.IsTrue(preview.Tick(.25f,true,null));
+                    Assert.Greater(preview.Distance,0f);
+                    Assert.AreSame(root,preview.Root);
+                    preview.Dispose();
+                    Assert.IsTrue(route.Cancelled);
+                    Assert.IsNull(preview.Root);
+                    Assert.IsFalse(walker.SetPose(a,heading,0f));
+                }
+            }
+            finally
+            {
+                if (preview != null) preview.Dispose(); else walker?.Release();
+                Object.DestroyImmediate(parent);
+                Object.DestroyImmediate(prefab);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void ContinuousPreviewWaitsAtArrivalAndKeepsSameAvatar(bool pauseAtArrival)
         {
             var parent = new GameObject("Continuous journey test");
