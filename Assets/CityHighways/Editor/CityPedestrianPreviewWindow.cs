@@ -174,7 +174,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             EditorGUILayout.LabelField("Successful replans",owner.NavigationReplanSuccesses +
                 " / " + owner.NavigationReplanAttempts);
             if (owner.NavigationReplanAttempts > 0)
-                EditorGUILayout.LabelField("Replan CPU wall time (ms)",
+                EditorGUILayout.LabelField("Replan elapsed time (ms)",
                     owner.NavigationLastReplanMilliseconds.ToString("F2") + " last / " +
                     owner.NavigationPeakReplanMilliseconds.ToString("F2") + " peak");
             bool observe = EditorGUILayout.Toggle("Use game HUD camera",owner.NavigationPreviewObservationEnabled);
