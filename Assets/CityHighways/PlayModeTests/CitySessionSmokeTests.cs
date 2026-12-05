@@ -132,6 +132,14 @@ namespace CityHighways.PlayModeTests
                     Submit("character-walk-pause");
                     Assert.AreEqual(pausedBefore,city.WalkPaused);
                     Assert.IsFalse(city.NavigationPreview.Paused);
+                    // Replacing a leg on the same root must not return the
+                    // camera to its bookmark just because the route version changes.
+                    var preview = city.NavigationPreview;
+                    Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(preview.CopyRoutePoints(),
+                        CityPedestrianRoutePlayback.DefaultSpeed,1f,out var replacement));
+                    Assert.IsTrue(preview.TryReplaceRoute(replacement,1f));
+                    Assert.AreEqual(1,preview.RouteVersion);
+                    Assert.AreSame(separate,preview.Root);
                     control.Sync(city);
                     Assert.IsTrue(view.IsObservingCharacter);
                     Submit("character-observation-toggle");
