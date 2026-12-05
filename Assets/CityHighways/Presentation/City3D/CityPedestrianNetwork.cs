@@ -166,8 +166,9 @@ namespace CityHighways.Presentation
                         { next.Truncated = true; break; }
                         next.DetourAttempts++;
                     }
-                    // Reuse the planner for board limits and exact point geometry.
-                    if (!CityPedestrianDetourPlanner.TryPlan(candidate.A,candidate.B,obstacles,height,out var points)) continue;
+                    // Audit and planning share one stable geometry snapshot.
+                    // Board limits still apply and all detour edges are audited.
+                    if (!CityPedestrianDetourPlanner.TryPlanAudited(candidate,obstacles,height,out var points)) continue;
                     if (!next.graph.TryConnectPolyline(candidate.From,candidate.To,points))
                     { next.Truncated = true; continue; }
                     if (points.Length == 2) next.DirectCount++;
