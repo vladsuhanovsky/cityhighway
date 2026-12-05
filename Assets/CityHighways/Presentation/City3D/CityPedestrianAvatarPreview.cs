@@ -9,6 +9,7 @@ namespace CityHighways.Presentation
     public sealed class CityPedestrianAvatarPreview : IDisposable
     {
         public const float TurnDegreesPerSecond = 360f;
+        public const float DestinationDwellSeconds = 2f;
         readonly CityProfileWalker walker;
         CityPedestrianRoutePlayback playback;
         float lastTime, phase;
@@ -17,6 +18,9 @@ namespace CityHighways.Presentation
         public GameObject Root => disposed ? null : walker.Root;
         public int RouteVersion { get; private set; }
         public bool Blocked { get; private set; }
+        public float ArrivalWait { get; private set; }
+        public bool ReadyForNextDestination => !disposed && !Blocked && !Paused && Arrived &&
+            ArrivalWait >= DestinationDwellSeconds;
         public float Length => playback.Length;
         public float Distance => playback.Distance;
         public Vector3[] CopyRoutePoints() => disposed ? Array.Empty<Vector3>() : playback.CopyRoutePoints();
@@ -56,7 +60,12 @@ namespace CityHighways.Presentation
         }
 
         public void SetPaused(bool paused) { if (!disposed && !Blocked) playback.SetPaused(paused); }
-        public void Reverse() { if (!disposed && !Blocked) playback.Reverse(); }
+        public void Reverse()
+        {
+            if (disposed || Blocked) return;
+            playback.Reverse();
+            ArrivalWait = 0f;
+        }
 
         public void Block()
         {
@@ -82,6 +91,7 @@ namespace CityHighways.Presentation
             playback.SetPaused(paused);
             lastTime = time;
             Blocked = false;
+            ArrivalWait = 0f;
             RouteVersion++;
             return true;
         }
@@ -94,7 +104,11 @@ namespace CityHighways.Presentation
             float dt = (float)Math.Min(Math.Max((double)time-lastTime,0d),CityPedestrianRoutePlayback.MaxTimeStep);
             lastTime = time;
             float before = playback.Distance;
+            bool wasArrived = playback.Arrived;
             playback.Advance(time,true);
+            if (!playback.Arrived) ArrivalWait = 0f;
+            else if (wasArrived && !Blocked && !playback.Paused)
+                ArrivalWait = Mathf.Min(DestinationDwellSeconds,ArrivalWait+dt);
             playback.Sample(out var position,out var heading);
             rotation = Quaternion.RotateTowards(rotation,heading,TurnDegreesPerSecond*dt);
             bool moving = playback.Moving;

@@ -588,6 +588,7 @@ namespace CityHighways.Presentation
         Game _navigationPreviewGame;
         string[] _navigationPreviewLocations;
         bool _navigationPreviewAutomatic;
+        public bool NavigationPreviewContinuous { get; private set; }
         public string NavigationPreviewStatus { get; private set; } = "";
         public CityPedestrianAvatarPreview NavigationPreview { get; private set; }
 
@@ -603,7 +604,16 @@ namespace CityHighways.Presentation
 
         public bool TryStartAutomaticNavigationPreview(CityPedestrianGraph snapshot,int from,
             out int destination,out string diagnostic) =>
-            TryStartNavigationPreviewCore(snapshot,from,-1,true,true,out destination,out diagnostic);
+            TryStartAutomaticNavigationPreview(snapshot,from,false,out destination,out diagnostic);
+
+        public bool TryStartAutomaticNavigationPreview(CityPedestrianGraph snapshot,int from,bool continuous,
+            out int destination,out string diagnostic)
+        {
+            if (!TryStartNavigationPreviewCore(snapshot,from,-1,true,true,out destination,out diagnostic))
+                return false;
+            NavigationPreviewContinuous = continuous;
+            return true;
+        }
 
         bool TryStartNavigationPreviewCore(CityPedestrianGraph snapshot,int from,int to,
             bool requireClearance,bool automatic,out int destination,out string diagnostic)
@@ -687,6 +697,7 @@ namespace CityHighways.Presentation
             NavigationPreview = null;
             _navigationPreviewLocations = null;
             _navigationPreviewAutomatic = false;
+            NavigationPreviewContinuous = false;
             NavigationPreviewStatus = "";
         }
 
@@ -762,7 +773,14 @@ namespace CityHighways.Presentation
                 TryReplanNavigationPreview();
             }
             if (!preview.Tick(time,available || _navigationPreviewAutomatic,_camera))
-                StopNavigationPreview();
+            { StopNavigationPreview(); return; }
+            // Only once after a completed dwell; failed continuation stays
+            // blocked until an explicit retry. No route search every frame.
+            if (NavigationPreviewContinuous && preview.ReadyForNextDestination)
+            {
+                preview.Block();
+                TryReplanNavigationPreview();
+            }
         }
 #endif
 

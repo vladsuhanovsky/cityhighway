@@ -10,7 +10,7 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
     string status = "";
     Vector2 scroll;
     bool showRoute = true, showWaypoints = true;
-    bool requireClearance;
+    bool requireClearance, continuous;
     CityPedestrianAvatarPreview drawnPreview;
     Vector3[] route;
     int drawnVersion = -1, auditedVersion = -1;
@@ -144,13 +144,14 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
                         owner = city;
                     status = diagnostic;
                 }
+            continuous = EditorGUILayout.Toggle("Continue after arrival",continuous);
             using (new EditorGUI.DisabledScope(endpoints == null || snapshotScene != city ||
                 from < 0 || from >= endpoints.NodeCount))
                 if (GUILayout.Button("Choose reachable destination and start"))
                 {
                     Stop();
                     // Automatic selection always uses the clearance filter.
-                    if (city.TryStartAutomaticNavigationPreview(endpoints,from,out int selected,out var diagnostic))
+                    if (city.TryStartAutomaticNavigationPreview(endpoints,from,continuous,out int selected,out var diagnostic))
                     {
                         to = selected;
                         owner = city;
@@ -163,6 +164,11 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
         {
             EditorGUILayout.LabelField("State",preview.Blocked ? "Blocked" : preview.Arrived ? "Arrived" : preview.Paused ? "Paused" : "Moving");
             EditorGUILayout.HelpBox(owner.NavigationPreviewStatus,MessageType.Info);
+            EditorGUILayout.LabelField("Journey mode",owner.NavigationPreviewContinuous ? "Continuous" : "One shot");
+            if (owner.NavigationPreviewContinuous && preview.Arrived && !preview.Blocked)
+                EditorGUILayout.LabelField("Arrival dwell",preview.ArrivalWait.ToString("F2") + " / " +
+                    CityPedestrianAvatarPreview.DestinationDwellSeconds.ToString("F2") + " s");
+            EditorGUILayout.LabelField("Route version",preview.RouteVersion.ToString());
             if (preview.Blocked && GUILayout.Button("Retry from current position"))
                 owner.TryReplanNavigationPreview();
             EditorGUI.BeginChangeCheck();
