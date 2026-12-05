@@ -5,7 +5,8 @@ using UnityEngine;
 namespace CityHighways.Presentation
 {
     /// <summary>Editor-only visual trial. Owns one separate validated procedural
-    /// avatar; never moves the player's ordinary walker or claims route safety.</summary>
+    /// avatar, or explicitly adopts the existing walker at an exact endpoint.
+    /// Never claims route safety.</summary>
     public sealed class CityPedestrianAvatarPreview : IDisposable
     {
         public const float TurnDegreesPerSecond = 360f;
@@ -55,6 +56,24 @@ namespace CityHighways.Presentation
             var next = new CityPedestrianAvatarPreview(walker,playback,time);
             walker.Root.name = "NAVIGATION PREVIEW (diagnostic)";
             if (!next.Tick(time,true,camera)) { next.Dispose(); return false; }
+            preview = next;
+            return true;
+        }
+
+        // Ownership transfers only on success. No pose sample, relocation,
+        // new instance or initial rotation snap during adoption.
+        public static bool TryAdopt(CityProfileWalker existing,CityPedestrianRoutePlayback route,
+            float time,out CityPedestrianAvatarPreview preview)
+        {
+            preview = null;
+            if (existing?.Root == null || !existing.Root.activeInHierarchy ||
+                route == null || route.Cancelled || route.Arrived || route.Reversed ||
+                route.Distance != 0f || float.IsNaN(time) || float.IsInfinity(time)) return false;
+            route.Sample(out var start,out _);
+            if (!existing.Root.transform.position.Equals(start)) return false;
+            var next = new CityPedestrianAvatarPreview(existing,route,time);
+            next.rotation = existing.Root.transform.rotation;
+            existing.PrepareNavigationHandoff();
             preview = next;
             return true;
         }

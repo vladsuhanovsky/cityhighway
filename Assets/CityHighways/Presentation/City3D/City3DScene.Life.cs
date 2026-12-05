@@ -724,6 +724,61 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Conservative handoff: only the current exact unique original
+        // endpoint is eligible. Failure leaves the existing walker untouched.
+        public bool TryAdoptProfileNavigation(out string diagnostic)
+        {
+            diagnostic = "Handoff requires an active dressed local profile and no existing preview.";
+            var game = _navigationPreviewGame;
+            var existing = _profileWalker;
+            if (!Application.isPlaying || !ShowPeople || Ui.ReducedMotion ||
+                game == null || _profileWalkerSeat < 0 || _walkerAppearance == null ||
+                NavigationPreview != null || _profileRoute == null ||
+                existing?.Root == null || !existing.Root.activeInHierarchy ||
+                !game.IsLocationOpen(_profileRoute.Location) || IsInspectingConstruction || WalkPaused)
+                return false;
+            diagnostic = "Current position is not a unique original endpoint; no snapping.";
+            if (!TryBuildPedestrianGraph(game,out var graph) ||
+                !graph.TryFindUniqueEndpoint(existing.Root.transform.position,out int from) ||
+                !graph.TryGetNode(from,out _,out var location) || location != _profileRoute.Location)
+                return false;
+            diagnostic = "Handoff geometry unavailable.";
+            if (!TryCollectPedestrianObstacles(out var obstacles) ||
+                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
+                !CityPedestrianNetwork.TryBuild(graph,obstacles,_relief.Height,out var network))
+                return false;
+            if (!network.TryCreateDestinationPreviewPlayback(from,game.IsLocationOpen,obstacles,
+                _relief.Height,_lastPeopleTime,out var playback,out var locations,out int destination,out var result))
+            {
+                diagnostic = "Handoff route: " + result;
+                return false;
+            }
+            if (!CityPedestrianAvatarPreview.TryAdopt(existing,playback,_lastPeopleTime,out var preview))
+            {
+                diagnostic = "Handoff rejected: exact position or controller mismatch.";
+                return false;
+            }
+
+            // Transfer ownership before restoring the ordinary lane. It must
+            // not hide or release the walker now owned by the preview.
+            CloseCharacterCloseup();
+            _profileWalker = null;
+            _profileWalkerAttempted = false;
+            RestoreProfileRoute();
+            NavigationPreview = preview;
+            NavigationPreviewContinuous = true;
+            NavigationPreviewObservationEnabled = true;
+            NavigationPreviewExclusiveProfile = true;
+            _navigationPreviewAutomatic = true;
+            _navigationPreviewLocations = locations;
+            RememberNavigationOrigin(location);
+            WalkRouteVersion++;
+            diagnostic = "Adopted existing profile avatar at exact endpoint; destination " + destination +
+                (network.Truncated ? " (planning network truncated)." : ".");
+            NavigationPreviewStatus = diagnostic;
+            return true;
+        }
+
         bool TryStartNavigationPreviewCore(CityPedestrianGraph snapshot,int from,int to,
             bool requireClearance,bool automatic,out int destination,out string diagnostic)
         {

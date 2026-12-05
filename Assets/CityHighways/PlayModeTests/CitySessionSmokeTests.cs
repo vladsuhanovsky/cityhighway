@@ -117,6 +117,11 @@ namespace CityHighways.PlayModeTests
                 Assert.IsNull(city.NavigationPreview);
                 Assert.IsFalse(city.SetNavigationPreviewExclusiveProfile(true));
                 Assert.IsFalse(city.NavigationPreviewExclusiveProfile);
+                // The initial profile has no verified seat; adoption must not
+                // mutate the ordinary walker or create a preview.
+                Assert.IsFalse(city.TryAdoptProfileNavigation(out _));
+                Assert.IsNull(city.NavigationPreview);
+                Assert.AreSame(target,city.WalkObservationTarget);
                 if (city.TryStartNavigationPreview(previewGraph,0,1))
                 {
                     var separate = city.NavigationPreview.Root;
