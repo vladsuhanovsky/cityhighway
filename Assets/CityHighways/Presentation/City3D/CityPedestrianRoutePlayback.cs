@@ -112,7 +112,10 @@ namespace CityHighways.Presentation
             while (edge < last && (Reversed ? Distance > distances[edge+1] :
                 Distance >= distances[edge+1])) edge++;
             float t = (Distance-distances[edge])/(distances[edge+1]-distances[edge]);
-            position = Vector3.Lerp(points[edge],points[edge+1],t);
+            // Exact endpoints are required for a continuous route handoff.
+            position = Distance == distances[edge] ? points[edge] :
+                Distance == distances[edge+1] ? points[edge+1] :
+                Vector3.Lerp(points[edge],points[edge+1],t);
             var direction = points[edge+1]-points[edge];
             direction.y = 0f;
             heading = Quaternion.LookRotation((Reversed ? -direction : direction).normalized,Vector3.up);
