@@ -114,6 +114,57 @@ namespace CityHighways.Presentation
             return node >= 0;
         }
 
+        // A temporary origin is linked only to the two endpoints of the
+        // exact previous edge, if that edge still exists in the fresh graph.
+        // Never project onto a different edge or create a proximity shortcut.
+        public ClearanceRouteStatus FindClearRecoveryPath(Vector3 position,Vector3 edgeA,Vector3 edgeB,
+            int originalNodeCount,Func<string,bool> locationOpen,
+            IReadOnlyList<CityPedestrianConnectorAudit.Obstacle> obstacles,Func<float,float,float> height,
+            out Vector3[] path,out string[] requiredLocations,out int destination)
+        {
+            path = Array.Empty<Vector3>();
+            requiredLocations = Array.Empty<string>();
+            destination = -1;
+            if (originalNodeCount <= 0 || originalNodeCount > NodeCount ||
+                !CharacterObservation.IsFinite(position) || !TryFindUniqueEndpoint(edgeA,out int a) ||
+                !TryFindUniqueEndpoint(edgeB,out int b) || !links[a].Contains(b) ||
+                !ValidSegment(edgeA,position) || !ValidSegment(position,edgeB) ||
+                obstacles == null || obstacles.Count > CityPedestrianConnectorAudit.MaxObstacles || height == null)
+                return ClearanceRouteStatus.InvalidInput;
+            var delta = edgeB-edgeA;
+            float t = Vector3.Dot(position-edgeA,delta)/delta.sqrMagnitude;
+            if (t <= 0f || t >= 1f || (Vector3.Lerp(edgeA,edgeB,t)-position).sqrMagnitude > 1e-12f)
+                return ClearanceRouteStatus.InvalidInput;
+            if (locationOpen != null && (!locationOpen(locations[a]) || !locationOpen(locations[b])))
+                return ClearanceRouteStatus.NoRoute;
+            if (NodeCount >= MaxNodes || EdgeCount > MaxEdges-2 ||
+                (long)(EdgeCount+3)*obstacles.Count > CityPedestrianConnectorAudit.MaxRouteObstacleChecks)
+                return ClearanceRouteStatus.BudgetExceeded;
+            foreach (var obstacle in obstacles)
+                if (!obstacle.IsValid) return ClearanceRouteStatus.InvalidInput;
+            if (CityPedestrianConnectorAudit.Evaluate(edgeA,edgeB,obstacles,height) != PedestrianConnectorIssue.None)
+                return ClearanceRouteStatus.NoRoute;
+            var copy = Copy();
+            int origin = copy.AddNode(position,locations[a]);
+            if (!copy.TryConnect(origin,a) || !copy.TryConnect(origin,b))
+                return ClearanceRouteStatus.InvalidInput;
+            var status = copy.FindClearPathTo(origin,node=>node < originalNodeCount,true,
+                locationOpen,obstacles,height,out var indices);
+            if (status != ClearanceRouteStatus.Found) return status;
+            var points = new Vector3[indices.Length];
+            var required = new List<string> { locations[a] };
+            if (!required.Contains(locations[b])) required.Add(locations[b]);
+            for (int i = 0; i < indices.Length; i++)
+            {
+                copy.TryGetNode(indices[i],out points[i],out var location);
+                if (!required.Contains(location)) required.Add(location);
+            }
+            path = points;
+            requiredLocations = required.ToArray();
+            destination = indices[indices.Length-1];
+            return status;
+        }
+
         public enum ClearanceRouteStatus { Found, InvalidInput, BudgetExceeded, NoRoute }
 
         /// <summary>Shortest path among edges passing the conservative clearance
