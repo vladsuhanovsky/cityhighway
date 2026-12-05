@@ -585,6 +585,7 @@ namespace CityHighways.Presentation
         public CityProfileWalker ActiveProfilePerformanceWalker => _profileRoute != null &&
             _profileWalker?.Root != null && _profileWalker.Root.activeInHierarchy ? _profileWalker : null;
 
+        float? _profileReturnRun;
         Game _navigationPreviewGame;
         string[] _navigationPreviewLocations;
         bool _navigationPreviewAutomatic;
@@ -873,6 +874,63 @@ namespace CityHighways.Presentation
                 return false;
             return CityPedestrianConnectorAudit.TryAuditRoute(preview.CopyRoutePoints(),
                 obstacles,_relief.Height,out issues);
+        }
+
+        // Explicit reverse handoff; stop/scene teardown remain unconditional.
+        // Only a unique open original pedestrian lane with an exact pose
+        // match and fresh conservative clearance can receive the adopted root.
+        public bool TryReturnAdoptedProfile(out string diagnostic)
+        {
+            diagnostic = "Return requires an adopted local profile avatar.";
+            var preview = NavigationPreview;
+            var game = _navigationPreviewGame;
+            if (!Application.isPlaying || !ShowPeople || Ui.ReducedMotion ||
+                game == null || _profileWalkerSeat < 0 || !NavigationPreviewExclusiveProfile ||
+                preview == null || !preview.IsAdopted || preview.Root == null ||
+                _profileWalker != null || _profileRoute != null) return false;
+            var position = preview.Root.transform.position;
+            var heading = preview.Root.transform.rotation;
+            Walker candidate = null;
+            float run = 0f;
+            foreach (var lane in _walkers)
+            {
+                if (lane.Go == null || !game.IsLocationOpen(lane.Location) ||
+                    !CityPedestrianAvatarPreview.TryResolveLanePhase(lane.A,lane.B,position,heading,
+                        lane.OnPad ? (Func<float,float,float>)null : (x,z)=>Relief.At(x,z),out var phase)) continue;
+                if (candidate != null)
+                { diagnostic = "Return ambiguous: multiple matching lanes."; return false; }
+                candidate = lane;
+                run = phase;
+            }
+            diagnostic = "Return requires an exact position on an open original lane.";
+            if (candidate == null) return false;
+            var renderer = candidate.Go.GetComponent<Renderer>();
+            if (renderer == null) return false;
+            var a = candidate.A; var b = candidate.B;
+            if (!candidate.OnPad)
+            {
+                a.y = Relief.At(a.x,a.z);
+                b.y = Relief.At(b.x,b.z);
+            }
+            diagnostic = "Return lane geometry unavailable or blocked.";
+            if (!TryCollectPedestrianObstacles(out var obstacles) ||
+                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
+                CityPedestrianConnectorAudit.Evaluate(a,b,obstacles,_relief.Height) != PedestrianConnectorIssue.None)
+                return false;
+            if (!preview.TryDetachAdoptedWalker(position,out var existing)) return false;
+            StopNavigationPreview();
+            _profileWalker = existing;
+            _profileWalkerAttempted = true;
+            _profileRoute = candidate;
+            _profilePadRoute = null; // Return to the exact original lane, not a new loop.
+            _walkLocationName = game.Map.LocationName(candidate.Location);
+            _walkPlayback.Start(_lastPeopleTime);
+            _profileReturnRun = run;
+            _replacedWalkerRenderer = renderer;
+            renderer.enabled = false;
+            WalkRouteVersion++;
+            diagnostic = "Returned the same avatar to its exact original lane position.";
+            return true;
         }
 
         public void StopNavigationPreview()
@@ -1203,6 +1261,9 @@ namespace CityHighways.Presentation
             _replacedWalkerRenderer = null;
             _profileRoute = null;
             _profilePadRoute = null;
+#if UNITY_EDITOR
+            _profileReturnRun = null;
+#endif
             _nextWalkLocation = _requestedWalkLocation = _walkLocationName = null;
             ResumeAutomaticWalk();
             _profileWalker?.Hide();
@@ -1392,6 +1453,10 @@ namespace CityHighways.Presentation
                 _profilePadRoute.TrySample(elapsedOrTime * ProfilePadRoute.Speed, out position, out rotation, reversed)) return;
             float routeTime = selected ? _walkPlayback.StartTime + elapsedOrTime : elapsedOrTime;
             float run = routeTime * walker.Speed + walker.Phase;
+#if UNITY_EDITOR
+            if (selected && _profileReturnRun.HasValue)
+                run = _profileReturnRun.Value + elapsedOrTime * walker.Speed;
+#endif
             position = Vector3.Lerp(walker.A, walker.B, Mathf.PingPong(run, 1f));
             if (!walker.OnPad) position.y = Relief.At(position.x, position.z);
             float cycle = Mathf.Repeat(run, 2f);

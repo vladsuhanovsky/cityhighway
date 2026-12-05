@@ -128,6 +128,69 @@ namespace CityHighways.Tests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void ReturnedLanePhaseMatchesOriginalSampler(bool reverse)
+        {
+            var a = Vector3.zero;
+            var b = Vector3.right*.25f;
+            var position = Vector3.right*.0625f;
+            var heading = Quaternion.LookRotation(reverse ? Vector3.left : Vector3.right);
+            Assert.IsTrue(CityPedestrianAvatarPreview.TryResolveLanePhase(a,b,position,heading,null,out var run));
+            Assert.AreEqual(reverse ? 1.75f : .25f,run);
+            Assert.AreEqual(position,Vector3.Lerp(a,b,Mathf.PingPong(run,1f)));
+            Assert.IsFalse(CityPedestrianAvatarPreview.TryResolveLanePhase(a,b,position+Vector3.up*.001f,
+                heading,null,out _));
+            Assert.IsTrue(CityPedestrianAvatarPreview.TryResolveLanePhase(a,b,position+Vector3.up*.001f,
+                heading,(_,__)=>.001f,out _));
+            Assert.IsFalse(CityPedestrianAvatarPreview.TryResolveLanePhase(a,b,position+Vector3.forward*.001f,
+                heading,null,out _));
+        }
+
+        [Test]
+        public void DetachingAdoptedWalkerKeepsModelAndCancelsOnlyRoute()
+        {
+            var parent = new GameObject("Return handoff test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityProfileWalker walker = null;
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                var a = Vector3.right*.0625f;
+                var heading = Quaternion.Euler(0f,75f,0f);
+                walker = CityProfileWalker.TryCreate(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),
+                    parent.transform,_=>prefab.GetComponent<ProfileAvatarRig>());
+                Assert.IsNotNull(walker);
+                Assert.IsTrue(walker.SetPose(a,heading,0f));
+                var root = walker.Root;
+                var rotation = root.transform.rotation;
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{a,a+Vector3.right*.125f},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var route));
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryAdopt(walker,route,0f,out preview));
+                Assert.IsFalse(preview.TryDetachAdoptedWalker(a+Vector3.up*.001f,out _));
+                Assert.IsFalse(route.Cancelled);
+                Assert.AreSame(root,preview.Root);
+                Assert.IsTrue(preview.TryDetachAdoptedWalker(a,out var returned));
+                Assert.AreSame(walker,returned);
+                Assert.IsTrue(route.Cancelled);
+                Assert.IsNull(preview.Root);
+                Assert.IsFalse(preview.TryDetachAdoptedWalker(a,out _));
+                preview.Dispose();
+                Assert.IsTrue(root.activeInHierarchy);
+                Assert.AreEqual(a,root.transform.position);
+                Assert.AreEqual(rotation,root.transform.rotation);
+                Assert.IsTrue(returned.SetPose(a+Vector3.right*.001f,heading,0f));
+                Assert.AreEqual(1,parent.transform.childCount);
+            }
+            finally
+            {
+                preview?.Dispose();
+                walker?.Release();
+                Object.DestroyImmediate(parent);
+                Object.DestroyImmediate(prefab);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void ExactAvatarAdoptionPreservesRootPoseAndTransfersOwnership(bool mismatchedOrigin)
         {
             var parent = new GameObject("Avatar handoff test");

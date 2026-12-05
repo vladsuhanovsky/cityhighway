@@ -285,6 +285,17 @@ public sealed class CityPedestrianPreviewWindow : EditorWindow
             }
             if (GUILayout.Button("Select preview in Hierarchy") && preview.Root != null)
                 Selection.activeGameObject = preview.Root;
+            if (preview.IsAdopted)
+            {
+                if (GUILayout.Button("Return adopted profile without relocation"))
+                {
+                    bool returned = owner.TryReturnAdoptedProfile(out var diagnostic);
+                    if (returned) Stop();
+                    status = diagnostic;
+                    if (returned) return;
+                }
+                EditorGUILayout.HelpBox("Return requires an exact position on one open original lane that clears the fresh audit. On refusal the autonomous avatar is unchanged. Stop preview remains an unconditional exit and may relocate the ordinary avatar.",MessageType.Info);
+            }
             if (GUILayout.Button("Stop preview")) { Stop(); status = "Stopped."; }
         }
         else if (owner != null) { Stop(); status = "Preview ended or route became unavailable."; }
