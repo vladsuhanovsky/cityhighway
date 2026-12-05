@@ -331,6 +331,49 @@ namespace CityHighways.Tests
             Assert.AreEqual(5,graph.EdgeCount);
         }
 
+        [TestCase(false,false)]
+        [TestCase(true,false)]
+        [TestCase(false,true)]
+        public void RecentDestinationPreferenceKeepsTransitAndFallback(bool closeFar,bool blockFar)
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("start",Vector3.zero,Vector3.back*.05f,out var a,out _));
+            Assert.IsTrue(graph.TryAddLane("recent",Vector3.right*.1f,Vector3.right*.15f,out var near,out _));
+            Assert.IsTrue(graph.TryAddLane("fresh",Vector3.right*.3f,Vector3.right*.35f,out var far,out _));
+            Assert.IsTrue(graph.TryConnect(a,near));
+            Assert.IsTrue(graph.TryConnect(near,far));
+            var obstacles = blockFar ? new[]{CityPedestrianConnectorAudit.Obstacle.Footprint(
+                new Vector2(.2f,0f),new Vector2(.01f,.01f),0f,PedestrianConnectorIssue.Building)}
+                : System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearDestination(a,graph.NodeCount,l=>!closeFar || l!="fresh",
+                    obstacles,(_,__)=>0f,new[]{"recent"},out var path));
+            CollectionAssert.AreEqual(closeFar || blockFar ? new[]{a,near} : new[]{a,near,far},path);
+            Assert.AreEqual(5,graph.EdgeCount);
+        }
+
+        [Test]
+        public void RecentDestinationPreferenceRejectsOversizedHistoryAndKeepsClosedOriginsBlocked()
+        {
+            var graph = new CityPedestrianGraph();
+            Assert.IsTrue(graph.TryAddLane("start",Vector3.zero,Vector3.back*.05f,out var a,out _));
+            Assert.IsTrue(graph.TryAddLane("recent",Vector3.right*.1f,Vector3.right*.15f,out var near,out _));
+            Assert.IsTrue(graph.TryConnect(a,near));
+            var empty = System.Array.Empty<CityPedestrianConnectorAudit.Obstacle>();
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.InvalidInput,
+                graph.FindClearDestination(a,graph.NodeCount,null,empty,(_,__)=>0f,
+                    new[]{"a","b","c","d"},out var invalid));
+            Assert.IsEmpty(invalid);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.NoRoute,
+                graph.FindClearDestination(a,graph.NodeCount,l=>l!="start",empty,(_,__)=>0f,
+                    new[]{"recent"},out var closed));
+            Assert.IsEmpty(closed);
+            Assert.AreEqual(CityPedestrianGraph.ClearanceRouteStatus.Found,
+                graph.FindClearDestination(a,graph.NodeCount,null,empty,(_,__)=>0f,
+                    new[]{"recent"},out var fallback));
+            CollectionAssert.AreEqual(new[]{a,near},fallback);
+        }
+
         [Test]
         public void AutomaticDestinationExcludesPrivateNodesAndSameLocation()
         {
