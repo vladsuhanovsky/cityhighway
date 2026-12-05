@@ -587,6 +587,8 @@ namespace CityHighways.Presentation
 
         Game _navigationPreviewGame;
         string[] _navigationPreviewLocations;
+        bool _navigationPreviewAutomatic;
+        public string NavigationPreviewStatus { get; private set; } = "";
         public CityPedestrianAvatarPreview NavigationPreview { get; private set; }
 
         public bool TryGetNavigationPreviewGraph(out CityPedestrianGraph graph) =>
@@ -655,6 +657,8 @@ namespace CityHighways.Presentation
             if (automatic) diagnostic = "Selected destination node " + selected + ". " + diagnostic;
             destination = selected;
             _navigationPreviewLocations = locations;
+            _navigationPreviewAutomatic = automatic;
+            NavigationPreviewStatus = diagnostic;
             NavigationPreview = preview;
             return true;
         }
@@ -682,16 +686,67 @@ namespace CityHighways.Presentation
             NavigationPreview?.Dispose();
             NavigationPreview = null;
             _navigationPreviewLocations = null;
+            _navigationPreviewAutomatic = false;
+            NavigationPreviewStatus = "";
+        }
+
+        // Only automatic diagnostic journeys can be replanned. A failed
+        // attempt leaves the avatar stationary, and is never retried per frame.
+        public bool TryReplanNavigationPreview()
+        {
+            var preview = NavigationPreview;
+            var game = _navigationPreviewGame;
+            if (!Application.isPlaying || !_navigationPreviewAutomatic || preview == null ||
+                !preview.Blocked || preview.Root == null || !ShowPeople || Ui.ReducedMotion ||
+                game == null) return false;
+            if (!TryBuildPedestrianGraph(game,out var fresh) ||
+                !fresh.TryFindUniqueEndpoint(preview.Root.transform.position,out int origin))
+            {
+                NavigationPreviewStatus = "Blocked: no unique current endpoint; no snapping.";
+                return false;
+            }
+            if (!TryCollectPedestrianObstacles(out var obstacles) ||
+                !CityPedestrianConnectorAudit.TryAppendPrefabBounds(_pedestrianPrefabs,obstacles,out _) ||
+                !CityPedestrianNetwork.TryBuild(fresh,obstacles,_relief.Height,out var network))
+            {
+                NavigationPreviewStatus = "Blocked: fresh geometry unavailable.";
+                return false;
+            }
+            if (!network.TryCreateDestinationPreviewPlayback(origin,game.IsLocationOpen,obstacles,
+                _relief.Height,_lastPeopleTime,out var playback,out var locations,out int destination,out var result))
+            {
+                NavigationPreviewStatus = "Blocked: " + result +
+                    (network.Truncated ? " (planning network truncated)." : ".");
+                return false;
+            }
+            if (!preview.TryReplaceRoute(playback,_lastPeopleTime))
+            {
+                NavigationPreviewStatus = "Blocked: route does not start at current position.";
+                return false;
+            }
+            _navigationPreviewLocations = locations;
+            NavigationPreviewStatus = "Replanned to current snapshot node " + destination +
+                (network.Truncated ? " (planning network truncated)." : ".") +
+                " Inspect surfaces before accepting.";
+            return true;
         }
 
         void SyncNavigationPreview(Game game,float time)
         {
-            if (NavigationPreview == null) return;
-            bool available = ShowPeople && !Ui.ReducedMotion && _navigationPreviewLocations != null;
-            if (available)
-                foreach (string location in _navigationPreviewLocations)
-                    if (!game.IsLocationOpen(location)) { available = false; break; }
-            if (!NavigationPreview.Tick(time,available,_camera)) StopNavigationPreview();
+            var preview = NavigationPreview;
+            if (preview == null) return;
+            if (!ShowPeople || Ui.ReducedMotion || _navigationPreviewLocations == null)
+            { StopNavigationPreview(); return; }
+            bool available = true;
+            foreach (string location in _navigationPreviewLocations)
+                if (!game.IsLocationOpen(location)) { available = false; break; }
+            if (!available && _navigationPreviewAutomatic && !preview.Blocked)
+            {
+                preview.Block();
+                TryReplanNavigationPreview();
+            }
+            if (!preview.Tick(time,available || _navigationPreviewAutomatic,_camera))
+                StopNavigationPreview();
         }
 #endif
 
