@@ -28,6 +28,9 @@ namespace CityHighways.Presentation
         ProfileCityPerformanceCapture performanceCapture;
         SkinnedMeshRenderer[] captureRenderers;
         public bool HasScenarioBodyLod => scenarioLod != null && !lodFailed;
+        // A lane-specific performance capture cannot continue under a
+        // different navigation controller.
+        internal void PrepareNavigationHandoff() => InvalidatePerformanceCapture();
 
         public bool TryBeginPerformanceCapture(ProfileCityPerformanceCapture capture)
         {
