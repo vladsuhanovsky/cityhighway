@@ -89,7 +89,7 @@ namespace CityHighways.Presentation
 #if UNITY_EDITOR
                 if (Application.isPlaying && UnityEditor.EditorPrefs.GetBool(ProfileScenarioCityTrial.PreferenceKey, false))
                 {
-                    var local = TryCreateScenario(appearance, parent);
+                    var local = TryCreateScenario(appearance, parent, out _, true);
                     if (local != null) return local;
                 }
 #endif
@@ -164,8 +164,41 @@ namespace CityHighways.Presentation
         }
 
 #if UNITY_EDITOR
-        static CityProfileWalker TryCreateScenario(ProfileAppearance appearance, Transform parent)
+        // Use the real city trial factory with no procedural fallback. The
+        // caller owns a disposable preview scene, not an active game scene.
+        public static bool TryCheckLocalScenarioTrial(ProfileAppearance appearance, Transform parent,
+            out string diagnostic)
         {
+            diagnostic = "Preflight requires a disposable Editor preview scene and an outfit.";
+            if (Application.isPlaying || appearance == null || parent == null ||
+                !UnityEditor.SceneManagement.EditorSceneManager.IsPreviewScene(parent.gameObject.scene))
+                return false;
+            var walker = TryCreateScenario(appearance,parent,out diagnostic,false);
+            if (walker == null) return false;
+            try
+            {
+                walker.Root.SetActive(true);
+                // Smoke sample the real motion player, not the procedural
+                // fallback. This cannot establish visual fit or foot contact.
+                foreach (var mode in new[]{ProfileAvatarMotionMode.Idle,ProfileAvatarMotionMode.Walk})
+                    foreach (float phase in new[]{0f,.5f / walker.scenarioMotion.Rate(mode)})
+                        walker.scenarioMotion.Sample(mode,phase);
+                diagnostic = "Technical preflight passed. " + diagnostic +
+                    " Visual fit, animation and target-device performance remain unverified.";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                diagnostic = "Motion sampling failed: " + ex.Message;
+                return false;
+            }
+            finally { walker.Release(); }
+        }
+
+        static CityProfileWalker TryCreateScenario(ProfileAppearance appearance, Transform parent,
+            out string diagnostic, bool logFailure)
+        {
+            diagnostic = "";
             GameObject holder = null;
             ProfileScenarioMotionPreview player = null;
             try
@@ -192,9 +225,16 @@ namespace CityHighways.Presentation
                     out error, true, selection.Choices))
                     throw new InvalidOperationException(error);
                 ProfileScenarioBodyLod bodyLod = null;
-                if (UnityEditor.EditorPrefs.GetBool(ProfileScenarioBodyLod.PreferenceKey, false) &&
-                    !ProfileScenarioBodyLod.TryLoad(model, female, out bodyLod, out var lodError))
-                    Debug.LogWarning("Scenario V2 body LOD unavailable; retaining full geometry: " + lodError);
+                string lodStatus = "Body LOD not requested.";
+                if (UnityEditor.EditorPrefs.GetBool(ProfileScenarioBodyLod.PreferenceKey, false))
+                {
+                    if (!ProfileScenarioBodyLod.TryLoad(model, female, out bodyLod, out var lodError))
+                    {
+                        lodStatus = "Body LOD unavailable; retaining full geometry: " + lodError;
+                        if (logFailure) Debug.LogWarning("Scenario V2 " + lodStatus);
+                    }
+                    else lodStatus = "Body LOD loaded (switching not validated).";
+                }
                 long triangles = 0;
                 int count = 0;
                 foreach (var renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -227,12 +267,14 @@ namespace CityHighways.Presentation
                 player.Sample(ProfileAvatarMotionMode.Walk, 0f);
                 player.Sample(ProfileAvatarMotionMode.Still, 0f);
                 holder.SetActive(false);
+                diagnostic = count + " visible renderers, " + triangles + " triangles. " + lodStatus;
                 return new CityProfileWalker(holder, null, null) { scenarioMotion = player, scenarioLod = bodyLod, hasMotion = true };
             }
             catch (Exception ex)
             {
                 player?.Dispose();
-                Debug.LogWarning("Scenario V2 city trial unavailable; using existing pedestrian: " + ex.Message);
+                diagnostic = ex.Message;
+                if (logFailure) Debug.LogWarning("Scenario V2 city trial unavailable; using existing pedestrian: " + ex.Message);
                 return Fail(holder);
             }
         }
