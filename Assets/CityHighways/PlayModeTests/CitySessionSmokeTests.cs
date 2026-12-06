@@ -178,6 +178,8 @@ namespace CityHighways.PlayModeTests
                     Assert.IsTrue(city.SetNavigationPreviewExclusiveProfile(true));
                     Assert.IsTrue(city.NavigationPreviewExclusiveProfile);
                     Assert.IsFalse(city.TryReturnAdoptedProfile(out _));
+                    Assert.IsFalse(city.RequestNavigationReturn());
+                    Assert.AreEqual(0,city.NavigationPreview.QueuedReturnAttemptsRemaining);
                     Assert.AreSame(automatic,city.NavigationObservationTarget);
                     Assert.IsNull(city.WalkObservationTarget);
                     Assert.IsFalse(city.TryGetProfilePedestrianPosition(out _));

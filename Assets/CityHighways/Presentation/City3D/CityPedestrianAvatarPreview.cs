@@ -18,6 +18,32 @@ namespace CityHighways.Presentation
         bool disposed, pausedBeforeBlock;
         public GameObject Root => disposed ? null : walker.Root;
         public bool IsAdopted { get; private set; }
+        public const int MaxQueuedReturnAttempts = 3;
+        public int QueuedReturnAttemptsRemaining { get; private set; }
+        int lastReturnRouteVersion = -1;
+
+        public bool RequestReturnAtArrival()
+        {
+            if (disposed || !IsAdopted || Blocked || Root == null ||
+                QueuedReturnAttemptsRemaining > 0) return false;
+            QueuedReturnAttemptsRemaining = MaxQueuedReturnAttempts;
+            lastReturnRouteVersion = -1;
+            return true;
+        }
+
+        public void CancelQueuedReturn() => QueuedReturnAttemptsRemaining = 0;
+
+        // At most one validation per route version, and never during
+        // motion, pause or a blocked state. A new request is explicit.
+        public bool TryConsumeReturnAtArrival()
+        {
+            if (disposed || !IsAdopted || Root == null || Blocked || Paused ||
+                !Arrived || QueuedReturnAttemptsRemaining <= 0 ||
+                lastReturnRouteVersion == RouteVersion) return false;
+            lastReturnRouteVersion = RouteVersion;
+            QueuedReturnAttemptsRemaining--;
+            return true;
+        }
         public int RouteVersion { get; private set; }
         public bool Blocked { get; private set; }
         public float ArrivalWait { get; private set; }
@@ -88,6 +114,7 @@ namespace CityHighways.Presentation
             if (disposed || !IsAdopted || Root == null || !Root.activeInHierarchy ||
                 !Root.transform.position.Equals(position)) return false;
             disposed = true;
+            CancelQueuedReturn();
             playback.Cancel();
             existing = walker;
             return true;
@@ -186,6 +213,7 @@ namespace CityHighways.Presentation
         {
             if (disposed) return;
             disposed = true;
+            CancelQueuedReturn();
             playback.Cancel();
             walker.Release();
         }

@@ -146,6 +146,67 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void QueuedReturnIsBoundedToThreeArrivalsAndCanBeCancelled()
+        {
+            var parent = new GameObject("Queued return test");
+            var prefab = ProfileAvatarPrototype.Build("m",_=>null);
+            CityProfileWalker walker = null;
+            CityPedestrianAvatarPreview preview = null;
+            try
+            {
+                var a = Vector3.zero;
+                var b = Vector3.right*.001f;
+                walker = CityProfileWalker.TryCreate(ProfileAppearance.FromOutfit(Outfit.DefaultFor("m")),
+                    parent.transform,_=>prefab.GetComponent<ProfileAvatarRig>());
+                Assert.IsNotNull(walker);
+                Assert.IsTrue(walker.SetPose(a,Quaternion.identity,0f));
+                Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{a,b},
+                    CityPedestrianRoutePlayback.DefaultSpeed,0f,out var route));
+                Assert.IsTrue(CityPedestrianAvatarPreview.TryAdopt(walker,route,0f,out preview));
+                Assert.IsTrue(preview.RequestReturnAtArrival());
+                Assert.IsFalse(preview.RequestReturnAtArrival());
+                Assert.IsFalse(preview.TryConsumeReturnAtArrival());
+                preview.CancelQueuedReturn();
+                Assert.AreEqual(0,preview.QueuedReturnAttemptsRemaining);
+                Assert.IsTrue(preview.RequestReturnAtArrival());
+                float time = 0f;
+                for (int i = 0; i < CityPedestrianAvatarPreview.MaxQueuedReturnAttempts; i++)
+                {
+                    time += .25f;
+                    Assert.IsTrue(preview.Tick(time,true,null));
+                    Assert.IsTrue(preview.Arrived);
+                    preview.SetPaused(true);
+                    Assert.IsFalse(preview.TryConsumeReturnAtArrival());
+                    preview.SetPaused(false);
+                    Assert.IsTrue(preview.TryConsumeReturnAtArrival());
+                    Assert.IsFalse(preview.TryConsumeReturnAtArrival());
+                    Assert.AreEqual(CityPedestrianAvatarPreview.MaxQueuedReturnAttempts-i-1,
+                        preview.QueuedReturnAttemptsRemaining);
+                    var current = preview.Root.transform.position;
+                    var next = current.Equals(a) ? b : a;
+                    Assert.IsTrue(CityPedestrianRoutePlayback.TryCreate(new[]{current,next},
+                        CityPedestrianRoutePlayback.DefaultSpeed,time,out var leg));
+                    preview.Block();
+                    Assert.IsFalse(preview.TryConsumeReturnAtArrival());
+                    Assert.IsTrue(preview.TryReplaceRoute(leg,time));
+                }
+                Assert.IsTrue(preview.Tick(time+.25f,true,null));
+                Assert.IsTrue(preview.Arrived);
+                Assert.IsFalse(preview.TryConsumeReturnAtArrival());
+                Assert.IsTrue(preview.RequestReturnAtArrival());
+                preview.Dispose();
+                Assert.AreEqual(0,preview.QueuedReturnAttemptsRemaining);
+                Assert.IsFalse(preview.RequestReturnAtArrival());
+            }
+            finally
+            {
+                if (preview != null) preview.Dispose(); else walker?.Release();
+                Object.DestroyImmediate(parent);
+                Object.DestroyImmediate(prefab);
+            }
+        }
+
+        [Test]
         public void DetachingAdoptedWalkerKeepsModelAndCancelsOnlyRoute()
         {
             var parent = new GameObject("Return handoff test");
