@@ -181,7 +181,7 @@ namespace CityHighways.Presentation
                 // Smoke sample the real motion player, not the procedural
                 // fallback. This cannot establish visual fit or foot contact.
                 foreach (var mode in new[]{ProfileAvatarMotionMode.Idle,ProfileAvatarMotionMode.Walk})
-                    foreach (float phase in new[]{0f,.5f / walker.scenarioMotion.Rate(mode)})
+                    foreach (float phase in new[]{0f,.5f})
                         walker.scenarioMotion.Sample(mode,phase);
                 diagnostic = "Technical preflight passed. " + diagnostic +
                     " Visual fit, animation and target-device performance remain unverified.";
