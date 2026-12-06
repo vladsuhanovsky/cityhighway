@@ -56,6 +56,50 @@ namespace CityHighways.Tests
             Assert.IsTrue(budget.ShouldSample(1.001, ProfileAvatarDetail.Far));
         }
 
+        [Test]
+        public void ScenarioCityPreflightRejectsOrdinarySceneWithoutCreatingWalker()
+        {
+            var parent = new GameObject("Preflight guard");
+            try
+            {
+                var look = ProfileAppearance.FromOutfit(Outfit.DefaultFor("m"));
+                Assert.IsFalse(CityProfileWalker.TryCheckLocalScenarioTrial(look,parent.transform,out var diagnostic));
+                StringAssert.Contains("preview scene",diagnostic);
+                Assert.AreEqual(0,parent.transform.childCount);
+                Assert.IsFalse(CityProfileWalker.TryCheckLocalScenarioTrial(look,null,out _));
+            }
+            finally { Object.DestroyImmediate(parent); }
+        }
+
+        [Test]
+        public void ScenarioCityPreflightReportsMissingBindingWithoutFallback()
+        {
+            const string key = ProfileScenarioBindingPlan.LocalPreferenceKey;
+            bool hadKey = UnityEditor.EditorPrefs.HasKey(key);
+            string original = UnityEditor.EditorPrefs.GetString(key,"");
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+            GameObject parent = null;
+            try
+            {
+                UnityEditor.EditorPrefs.SetString(key,"{}");
+                parent = new GameObject("Preflight test");
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(parent,scene);
+                var look = ProfileAppearance.FromOutfit(Outfit.DefaultFor("m"));
+                Assert.IsFalse(CityProfileWalker.TryCheckLocalScenarioTrial(look,parent.transform,out var diagnostic));
+                Assert.IsNotEmpty(diagnostic);
+                StringAssert.DoesNotContain("Technical preflight passed",diagnostic);
+                Assert.AreEqual(0,parent.transform.childCount);
+                Assert.AreEqual("{}",UnityEditor.EditorPrefs.GetString(key,""));
+            }
+            finally
+            {
+                if (parent != null) Object.DestroyImmediate(parent);
+                UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                if (hadKey) UnityEditor.EditorPrefs.SetString(key,original);
+                else UnityEditor.EditorPrefs.DeleteKey(key);
+            }
+        }
+
         [TestCase(1, 1, true)]
         [TestCase(48, 80000, true)]
         [TestCase(49, 80000, false)]
