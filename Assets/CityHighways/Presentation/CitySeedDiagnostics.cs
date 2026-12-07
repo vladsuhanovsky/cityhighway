@@ -26,6 +26,8 @@ namespace CityHighways.Presentation
         public string generationProfile;
         public CityDiagnosticSettings customSettings;
         public CityGenerationAttempt[] attempts;
+        // Only the current in-memory diagnostic owns this map; never serialized.
+        [NonSerialized] internal GeneratedCity diagnosticCity;
         public bool Passed => generated && issues != null && issues.Length == 0;
     }
 
@@ -78,6 +80,7 @@ namespace CityHighways.Presentation
             {
                 var city = custom != null ? CityGenerator.GenerateCustomDiagnostic(seed,custom,attempts) :
                     tutorial ? CityGenerator.GenerateTutorial(attempts) : CityGenerator.GenerateDiagnostic(seed,preset,attempts);
+                report.diagnosticCity = city;
                 report.generated = true;
                 report.actualSeed = city.Seed;
                 var map = city.Map;
@@ -117,6 +120,20 @@ namespace CityHighways.Presentation
             report.milliseconds = watch.ElapsedMilliseconds;
             report.issues = errors.ToArray();
             return report;
+        }
+
+        // No scene creation, Relief.Use, prefab replacement or asset modification.
+        public static CityPlanner.Plan BuildFlatVisualPlan(CitySeedReport report, float buildingDensity = 1f,
+            float treeDensity = 1f, float centerHeight = 1f, float residentialHeight = 1f,
+            float industrialDensity = 1f)
+        {
+            if (report == null || !report.Passed || report.diagnosticCity?.Map == null)
+                throw new InvalidOperationException("Generate a valid city in the current diagnostic session first.");
+            var city = report.diagnosticCity;
+            var ids = city.Hubs.Select(h=>h.LocationId).ToArray();
+            var hubs = HubPlacement.Plan(city.Map,ids,City3DScene.RiverBankHalfWidth);
+            return CityPlanner.Build(city.Map,1f,ids,hubs.Values.Select(h=>h.Origin),
+                buildingDensity,treeDensity,null,centerHeight,residentialHeight,industrialDensity,false);
         }
 
         static bool Connected(CityMap map)
