@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using CityHighways.Core;
 
 namespace CityHighways.Presentation
 {
@@ -27,7 +28,9 @@ namespace CityHighways.Presentation
 
         public static void Validate(CitySeedBatchReport batch)
         {
-            if (batch == null || batch.schema != 1 || !CitySeedBatch.IsValid(batch.firstSeed, batch.requestedCount) ||
+            if (batch == null || (batch.schema != 1 && batch.schema != 2) ||
+                (batch.schema == 1 && !string.IsNullOrEmpty(batch.generationProfile) && batch.generationProfile != "standard") ||
+                (batch.schema == 2 && !CityGenerator.TryDiagnosticProfile(batch.generationProfile,out _)) || !CitySeedBatch.IsValid(batch.firstSeed, batch.requestedCount) ||
                 batch.rows == null || batch.rows.Count > batch.requestedCount ||
                 !DateTime.TryParseExact(batch.utc, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _) ||
                 string.IsNullOrWhiteSpace(batch.unityVersion))
@@ -36,6 +39,10 @@ namespace CityHighways.Presentation
             {
                 var r = batch.rows[i];
                 if (r == null || r.requestedSeed != (long)batch.firstSeed + i ||
+                    (batch.schema == 1 && r.attemptCount != 0) ||
+                    (batch.schema == 2 && (r.attemptCount < 0 || r.attemptCount > CityGenerator.StandardAttemptLimit ||
+                        (r.generated && (r.attemptCount == 0 || r.actualSeed != unchecked(r.requestedSeed +
+                            (r.attemptCount-1)*CityGenerator.AttemptSeedStride))))) ||
                     r.milliseconds < 0 || r.locations < 0 || r.roads < 0 || r.hubs < 0 || r.warnings < 0 || r.warnings > 1000000 ||
                     r.issues == null || r.warningCodes == null || r.issues.Any(string.IsNullOrWhiteSpace) ||
                     r.warningCodes.Any(string.IsNullOrWhiteSpace) ||
@@ -65,15 +72,19 @@ namespace CityHighways.Presentation
         public int Shared, OnlyBaseline, OnlyCurrent, NewFailures, ResolvedFailures,
             NewWarnings, ResolvedWarnings, ActualSeedChanged, SizeChanged;
         public int WarningDelta, GeneratedInBoth;
+        public bool DifferentProfiles;
 
-        public static CitySeedBatchComparison Compare(CitySeedBatchReport baseline, CitySeedBatchReport current)
+        public static CitySeedBatchComparison Compare(CitySeedBatchReport baseline, CitySeedBatchReport current, bool allowDifferentProfiles = false)
         {
             CitySeedBatchArchive.Validate(baseline);
             CitySeedBatchArchive.Validate(current);
             if (baseline.include3D != current.include3D)
                 throw new ArgumentException("Compare batches with the same diagnostic mode.");
+            bool differentProfiles = baseline.ProfileId != current.ProfileId;
+            if (differentProfiles && !allowDifferentProfiles)
+                throw new ArgumentException("Explicitly opt in to comparing different generation profiles.");
             var before = baseline.rows.ToDictionary(r => r.requestedSeed);
-            var result = new CitySeedBatchComparison();
+            var result = new CitySeedBatchComparison { DifferentProfiles = differentProfiles };
             foreach (var after in current.rows)
             {
                 if (!before.TryGetValue(after.requestedSeed, out var old))
