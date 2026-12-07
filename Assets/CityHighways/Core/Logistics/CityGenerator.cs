@@ -53,6 +53,8 @@ namespace CityHighways.Core
     /// Попытка не удалась (места не встали, граф несвязен) — следующая с другим зерном.
     /// Логика проверена на Python-модели (300 зёрен: 99% попыток удачны, 40–45 мест, 70–100 дорог, 4–20 мостов).
     /// </summary>
+    public enum CityDiagnosticLayout { Standard, Compact, Regional }
+
     public static class CityGenerator
     {
         const float W = 1400f, H = 780f;
@@ -100,6 +102,50 @@ namespace CityHighways.Core
         }
 
         static readonly Layout Standard = new Layout();
+
+        // Fixed experimental Lab layouts, never selected by game setup.
+        static readonly Layout Compact = new Layout
+        {
+            Airports = 1, Stations = 2, Ports = 1, Centers = 2, MinCenters = 2,
+            Target = 22, TargetJitter = 4, MinSpots = 20, Spread = .8f
+        };
+        static readonly Layout Regional = new Layout
+        {
+            Airports = 2, Stations = 2, Ports = 2, Centers = 3, MinCenters = 2,
+            Target = 32, TargetJitter = 4, MinSpots = 28, Spread = 1f
+        };
+
+        public static string DiagnosticProfileId(CityDiagnosticLayout preset)
+        {
+            switch (preset)
+            {
+                case CityDiagnosticLayout.Standard: return "standard";
+                case CityDiagnosticLayout.Compact: return "compact-v1";
+                case CityDiagnosticLayout.Regional: return "regional-v1";
+                default: throw new ArgumentOutOfRangeException(nameof(preset));
+            }
+        }
+
+        // A failed experimental preset is reported as failed, never silently
+        // replaced by a standard map. Standard and tutorial RNG paths remain intact.
+        public static GeneratedCity GenerateDiagnostic(int seed, CityDiagnosticLayout preset,
+            List<CityGenerationAttempt> trace = null)
+        {
+            string profile = DiagnosticProfileId(preset);
+            if (preset == CityDiagnosticLayout.Standard) return Generate(seed,trace);
+            trace?.Clear();
+            var layout = preset == CityDiagnosticLayout.Compact ? Compact : Regional;
+            for (int attempt = 0; attempt < StandardAttemptLimit; attempt++)
+            {
+                int candidate = unchecked(seed + attempt * AttemptSeedStride);
+                var entry = BeginAttempt(trace,candidate,profile);
+                var city = TryGenerate(candidate,layout,entry);
+                if (city == null) continue;
+                if (entry != null) entry.outcome = "accepted";
+                return city;
+            }
+            throw new InvalidOperationException("Experimental layout exhausted its attempt budget: " + profile);
+        }
 
         /// <summary>
         /// Учебный город для обучения магната: 13–15 мест компактно посередине поля, по одному аэропорту, вокзалу
