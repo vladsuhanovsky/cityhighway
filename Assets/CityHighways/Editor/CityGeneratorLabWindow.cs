@@ -15,6 +15,10 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     bool useCustomLayout;
     CityDiagnosticSettings customSettings = new CityDiagnosticSettings();
     CitySeedReport current;
+    CitySeedReport visualSource;
+    CityPlanner.Plan visualPlan;
+    float visualBuildings = 1f, visualTrees = 1f, visualCenter = 1f, visualResidential = 1f, visualIndustry = 1f;
+    string visualSummary;
     CitySeedBatchReport lastBatch;
     string batchExportPath;
     int batchPage;
@@ -110,6 +114,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             (current.locations?.Length ?? 0) + " / " + (current.roads?.Length ?? 0) + " / " + (current.hubs?.Length ?? 0));
         if (current.generated)
         {
+            DrawVisualPlanning();
             DrawPreview();
             EditorGUILayout.LabelField("Blue: rivers · gold: bridges · red: hubs · white: public roads");
             if (current.layout3D != null)
@@ -392,11 +397,57 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         catch (Exception ex) { failures.Add("Seed " + report.requestedSeed + ": could not export: " + ex.Message); return null; }
     }
 
+    void DrawVisualPlanning()
+    {
+        if (visualSource != current) { visualSource = null; visualPlan = null; visualSummary = null; }
+        EditorGUILayout.LabelField("Experimental visual planning (flat)",EditorStyles.boldLabel);
+        visualBuildings = EditorGUILayout.Slider("Building density",visualBuildings,.5f,1.5f);
+        visualTrees = EditorGUILayout.Slider("Tree density",visualTrees,.5f,1.5f);
+        visualCenter = EditorGUILayout.Slider("Center height",visualCenter,.75f,1.25f);
+        visualResidential = EditorGUILayout.Slider("Regular district height",visualResidential,.75f,1.25f);
+        visualIndustry = EditorGUILayout.Slider("Industrial density",visualIndustry,.5f,1.5f);
+        using (new EditorGUI.DisabledScope(!current.Passed || EditorApplication.isPlayingOrWillChangePlaymode))
+            if (GUILayout.Button("Compare visual plan to default"))
+            {
+                visualSource = current;
+                visualPlan = null;
+                try
+                {
+                    var baselinePlan = CitySeedDiagnostics.BuildFlatVisualPlan(current);
+                    visualPlan = CitySeedDiagnostics.BuildFlatVisualPlan(current,visualBuildings,visualTrees,
+                        visualCenter,visualResidential,visualIndustry);
+                    float Mean(CityPlanner.Plan p) => p.Buildings.Count == 0 ? 0f : p.Buildings.Average(b=>b.Height);
+                    visualSummary = "Captured multipliers (buildings/trees/center/regular/industry): " +
+                        string.Join(" / ",new[]{visualBuildings,visualTrees,visualCenter,visualResidential,visualIndustry}
+                            .Select(v=>v.ToString("F2"))) +
+                        "\nBuildings: " + baselinePlan.Buildings.Count + " → " + visualPlan.Buildings.Count +
+                        "; trees: " + baselinePlan.Trees.Count + " → " + visualPlan.Trees.Count +
+                        "\nMean planned building height: " + Mean(baselinePlan).ToString("F3") + " → " +
+                        Mean(visualPlan).ToString("F3") + " scene units.";
+                }
+                catch (Exception ex) { visualPlan = null; visualSummary = "Planning failed: " + ex.Message; }
+            }
+        if (!string.IsNullOrEmpty(visualSummary))
+            EditorGUILayout.HelpBox(visualSummary,MessageType.Info);
+        if (visualPlan != null && GUILayout.Button("Clear visual overlay"))
+        { visualPlan = null; visualSummary = null; }
+        EditorGUILayout.HelpBox("Gray rectangles: captured building footprint envelopes. Flat plan only; no terrain, authored replacements, meshes or runtime settings applied.",MessageType.Info);
+    }
+
     void DrawPreview()
     {
         var area = GUILayoutUtility.GetAspectRect(1400f / 780f, GUILayout.ExpandWidth(true));
         EditorGUI.DrawRect(area, new Color(.10f, .13f, .15f));
         if (Event.current.type != EventType.Repaint || current.locations == null) return;
+        if (visualSource == current && visualPlan != null)
+            foreach (var f in visualPlan.Footprints)
+            {
+                float x0 = Mathf.Clamp01(f.x-f.z), x1 = Mathf.Clamp01(f.x+f.z);
+                float y0 = Mathf.Clamp01(f.y-f.w), y1 = Mathf.Clamp01(f.y+f.w);
+                if (x1 > x0 && y1 > y0)
+                    EditorGUI.DrawRect(new Rect(area.x+x0*area.width,area.y+y0*area.height,
+                        (x1-x0)*area.width,(y1-y0)*area.height),new Color(.44f,.48f,.52f,.8f));
+            }
         var locations = current.locations.ToDictionary(p => p.id);
         var hubs = new HashSet<string>((current.hubs ?? Array.Empty<string>()).Select(h => h.Split(':')[0]));
         var publicRoads = new HashSet<string>(current.publicRoads ?? Array.Empty<string>());
