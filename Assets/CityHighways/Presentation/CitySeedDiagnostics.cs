@@ -24,6 +24,7 @@ namespace CityHighways.Presentation
         public string[] hubs, publicRoads, issues;
         public City3DLayoutReport layout3D;
         public string generationProfile;
+        public CityDiagnosticSettings customSettings;
         public CityGenerationAttempt[] attempts;
         public bool Passed => generated && issues != null && issues.Length == 0;
     }
@@ -55,20 +56,28 @@ namespace CityHighways.Presentation
         public static CitySeedReport RunPreset(int seed, CityDiagnosticLayout preset, bool include3D = false) =>
             RunInternal(seed,include3D,false,preset);
 
+        public static CitySeedReport RunCustom(int seed, CityDiagnosticSettings settings, bool include3D = false)
+        {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+            return RunInternal(seed,include3D,false,CityDiagnosticLayout.Standard,settings.Copy());
+        }
+
         public static CitySeedReport RunTutorial(bool include3D = false) =>
             RunInternal(CityGenerator.TutorialSeed, include3D, true);
 
         static CitySeedReport RunInternal(int seed, bool include3D, bool tutorial,
-            CityDiagnosticLayout preset = CityDiagnosticLayout.Standard)
+            CityDiagnosticLayout preset = CityDiagnosticLayout.Standard, CityDiagnosticSettings custom = null)
         {
             var report = new CitySeedReport { requestedSeed = seed, unityVersion = Application.unityVersion,
-                utc = DateTime.UtcNow.ToString("O"), generationProfile = tutorial ? "tutorial" : CityGenerator.DiagnosticProfileId(preset) };
+                utc = DateTime.UtcNow.ToString("O"), generationProfile = custom != null ? CityDiagnosticSettings.ProfileId :
+                    tutorial ? "tutorial" : CityGenerator.DiagnosticProfileId(preset), customSettings = custom };
             var attempts = new List<CityGenerationAttempt>();
             var watch = Stopwatch.StartNew();
             var errors = new List<string>();
             try
             {
-                var city = tutorial ? CityGenerator.GenerateTutorial(attempts) : CityGenerator.GenerateDiagnostic(seed,preset,attempts);
+                var city = custom != null ? CityGenerator.GenerateCustomDiagnostic(seed,custom,attempts) :
+                    tutorial ? CityGenerator.GenerateTutorial(attempts) : CityGenerator.GenerateDiagnostic(seed,preset,attempts);
                 report.generated = true;
                 report.actualSeed = city.Seed;
                 var map = city.Map;
