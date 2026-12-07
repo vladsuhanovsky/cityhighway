@@ -12,6 +12,8 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     int seed = 42, count = 64;
     bool include3D;
     CityDiagnosticLayout layoutPreset = CityDiagnosticLayout.Standard;
+    bool useCustomLayout;
+    CityDiagnosticSettings customSettings = new CityDiagnosticSettings();
     CitySeedReport current;
     CitySeedBatchReport lastBatch;
     string batchExportPath;
@@ -44,7 +46,10 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     {
         EditorGUILayout.HelpBox("Magnate topology preview and reproducible seed diagnostics. No assets, saves or live game state are modified. Timing includes diagnostic checks, not 3D scene generation.", MessageType.Info);
         seed = EditorGUILayout.IntField("Requested seed", seed);
-        layoutPreset = (CityDiagnosticLayout)EditorGUILayout.EnumPopup("Generation layout",layoutPreset);
+        useCustomLayout = EditorGUILayout.ToggleLeft("Custom experimental layout (single city)",useCustomLayout);
+        using (new EditorGUI.DisabledScope(useCustomLayout))
+            layoutPreset = (CityDiagnosticLayout)EditorGUILayout.EnumPopup("Generation layout",layoutPreset);
+        bool validCustom = !useCustomLayout || DrawCustomSettings();
         EditorGUILayout.HelpBox("Standard: original map. Compact: 20–25 locations, 4 hubs. Regional: 28–35 locations, 6 hubs. Experimental presets use existing geometry checks and may fail; no silent fallback. Seed ranges use the selected layout; fixed tutorial remains separate.",MessageType.Info);
         count = EditorGUILayout.IntField("Batch count (1–512)", count);
         EditorGUILayout.BeginHorizontal();
@@ -53,14 +58,18 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         if (GUILayout.Button("3D audit (16)")) { count = 16; include3D = true; }
         EditorGUILayout.EndHorizontal();
         bool validRange = CitySeedBatch.IsValid(seed, count);
+        if (useCustomLayout)
+            EditorGUILayout.HelpBox("Custom layouts currently generate one city at a time. Select a fixed preset for seed ranges and archive comparison.",MessageType.Info);
         if (!validRange)
             EditorGUILayout.HelpBox("Invalid batch range: count must be 1–512 and the last seed must fit Int32.", MessageType.Warning);
         include3D = EditorGUILayout.ToggleLeft("Audit 3D footprints (slower; no meshes)", include3D);
         using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
         {
+            using (new EditorGUI.DisabledScope(!validCustom))
             if (GUILayout.Button("Generate and validate"))
             {
-                current = CitySeedDiagnostics.RunPreset(seed,layoutPreset,include3D);
+                current = useCustomLayout ? CitySeedDiagnostics.RunCustom(seed,customSettings,include3D) :
+                    CitySeedDiagnostics.RunPreset(seed,layoutPreset,include3D);
                 failures.Clear();
                 summary = current.generationProfile + ": " + (current.Passed ? "Valid topology" : "Validation failed");
                 attemptPage = 0;
@@ -74,7 +83,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 summary = current.Passed ? "Valid tutorial topology" : "Tutorial validation failed";
                 if (ShouldArchive(current)) SaveFailure(current);
             }
-            using (new EditorGUI.DisabledScope(!validRange))
+            using (new EditorGUI.DisabledScope(!validRange || useCustomLayout))
                 if (GUILayout.Button("Run selected layout seed range")) RunBatch();
         }
         if (!string.IsNullOrEmpty(summary)) EditorGUILayout.HelpBox(summary, MessageType.None);
@@ -82,6 +91,19 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         DrawBatchSummary();
         if (current == null) return;
         EditorGUILayout.LabelField("Generation profile", current.generationProfile ?? "standard");
+        if (current.customSettings != null)
+        {
+            var c = current.customSettings;
+            EditorGUILayout.LabelField("Requested locations (minimum / target)",c.minimumLocations + " / " + c.targetLocations);
+            EditorGUILayout.LabelField("Requested airports / stations / ports",c.airports + " / " + c.stations + " / " + c.ports);
+            EditorGUILayout.LabelField("Requested spread",c.spreadPercent + "%");
+            if (GUILayout.Button("Reuse selected custom settings and requested seed"))
+            {
+                customSettings = c.Copy();
+                seed = current.requestedSeed;
+                useCustomLayout = true;
+            }
+        }
         EditorGUILayout.LabelField("Actual seed", current.generated ? current.actualSeed.ToString() : "Unavailable");
         EditorGUILayout.LabelField("Duration", current.milliseconds + " ms");
         EditorGUILayout.LabelField("Locations / roads / hubs",
@@ -110,6 +132,23 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             EditorGUILayout.HelpBox(issue.code + " · " + issue.id + " · " + issue.measured.ToString("0.000") + " / " + issue.limit.ToString("0.000"), MessageType.Warning);
         foreach (string line in failures) EditorGUILayout.LabelField(line, EditorStyles.wordWrappedLabel);
         EditorGUILayout.EndScrollView();
+    }
+
+    bool DrawCustomSettings()
+    {
+        if (customSettings == null) customSettings = new CityDiagnosticSettings();
+        EditorGUILayout.LabelField("Custom layout parameters",EditorStyles.boldLabel);
+        customSettings.airports = EditorGUILayout.IntField("Airports (1–2)",customSettings.airports);
+        customSettings.stations = EditorGUILayout.IntField("Stations (1–3)",customSettings.stations);
+        customSettings.ports = EditorGUILayout.IntField("River ports (1–2)",customSettings.ports);
+        customSettings.targetLocations = EditorGUILayout.IntField("Target locations (16–45)",customSettings.targetLocations);
+        customSettings.minimumLocations = EditorGUILayout.IntField("Minimum locations (12–target)",customSettings.minimumLocations);
+        customSettings.spreadPercent = EditorGUILayout.IntSlider("City spread (%)",customSettings.spreadPercent,60,100);
+        EditorGUILayout.HelpBox("All hub counts are exact. Location count may be below target but never below minimum. Spread controls placement, not map dimensions. Geometry limits are unchanged.",MessageType.Info);
+        if (GUILayout.Button("Reset custom defaults")) customSettings = new CityDiagnosticSettings();
+        bool valid = customSettings.TryValidate(out var error);
+        if (!valid) EditorGUILayout.HelpBox(error,MessageType.Warning);
+        return valid;
     }
 
     void RunBatch()
@@ -280,6 +319,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                     seed = row.requestedSeed;
                     if (!CityGenerator.TryDiagnosticProfile(lastBatch.ProfileId,out layoutPreset))
                     { summary = "Unknown archived layout; reproduction refused."; EditorGUILayout.EndHorizontal(); return; }
+                    useCustomLayout = false;
                     include3D = lastBatch.include3D;
                     current = CitySeedDiagnostics.RunPreset(seed, layoutPreset, include3D);
                     summary = "Reproduced " + lastBatch.ProfileId + " requested seed " + seed + "; actual " +

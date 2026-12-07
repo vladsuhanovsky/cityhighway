@@ -55,6 +55,32 @@ namespace CityHighways.Core
     /// </summary>
     public enum CityDiagnosticLayout { Standard, Compact, Regional }
 
+    // Serializable diagnostic parameters only; never part of game setup or saves.
+    [Serializable]
+    public sealed class CityDiagnosticSettings
+    {
+        public const string ProfileId = "custom-v1";
+        public int airports = 1, stations = 2, ports = 1;
+        public int targetLocations = 24, minimumLocations = 20, spreadPercent = 80;
+
+        public CityDiagnosticSettings Copy() => (CityDiagnosticSettings)MemberwiseClone();
+
+        public bool TryValidate(out string error)
+        {
+            if (airports < 1 || airports > 2 || stations < 1 || stations > 3 || ports < 1 || ports > 2)
+                error = "Hubs: 1–2 airports, 1–3 stations and 1–2 ports.";
+            else if (targetLocations < 16 || targetLocations > 45 ||
+                minimumLocations < 12 || minimumLocations > targetLocations)
+                error = "Target: 16–45 locations; minimum: 12 to target.";
+            else if (minimumLocations < airports + stations + ports + 2)
+                error = "Minimum must include all hubs and two center locations.";
+            else if (spreadPercent < 60 || spreadPercent > 100)
+                error = "Spread must be 60–100 percent.";
+            else { error = null; return true; }
+            return false;
+        }
+    }
+
     public static class CityGenerator
     {
         const float W = 1400f, H = 780f;
@@ -144,8 +170,29 @@ namespace CityHighways.Core
         {
             string profile = DiagnosticProfileId(preset);
             if (preset == CityDiagnosticLayout.Standard) return Generate(seed,trace);
-            trace?.Clear();
             var layout = preset == CityDiagnosticLayout.Compact ? Compact : Regional;
+            return GenerateExperimental(seed,layout,profile,trace);
+        }
+
+        public static GeneratedCity GenerateCustomDiagnostic(int seed, CityDiagnosticSettings settings,
+            List<CityGenerationAttempt> trace = null)
+        {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+            var snapshot = settings.Copy();
+            if (!snapshot.TryValidate(out var error)) throw new ArgumentException(error,nameof(settings));
+            var layout = new Layout
+            {
+                Airports = snapshot.airports, Stations = snapshot.stations, Ports = snapshot.ports,
+                Centers = 2, MinCenters = 2, Target = snapshot.targetLocations, TargetJitter = 1,
+                MinSpots = snapshot.minimumLocations, Spread = snapshot.spreadPercent / 100f
+            };
+            return GenerateExperimental(seed,layout,CityDiagnosticSettings.ProfileId,trace);
+        }
+
+        static GeneratedCity GenerateExperimental(int seed, Layout layout, string profile,
+            List<CityGenerationAttempt> trace)
+        {
+            trace?.Clear();
             for (int attempt = 0; attempt < StandardAttemptLimit; attempt++)
             {
                 int candidate = unchecked(seed + attempt * AttemptSeedStride);

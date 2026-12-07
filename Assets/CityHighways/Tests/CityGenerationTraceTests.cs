@@ -89,6 +89,84 @@ namespace CityHighways.Tests
                 "/" + batch.Completed + ", shifted " + batch.Fallback + ", attempts " + batch.TotalAttempts);
         }
 
+        [TestCase(0,2,1,24,20,80)]
+        [TestCase(3,2,1,24,20,80)]
+        [TestCase(1,0,1,24,20,80)]
+        [TestCase(1,4,1,24,20,80)]
+        [TestCase(1,2,0,24,20,80)]
+        [TestCase(1,2,3,24,20,80)]
+        [TestCase(1,2,1,15,12,80)]
+        [TestCase(1,2,1,46,20,80)]
+        [TestCase(1,2,1,24,11,80)]
+        [TestCase(1,2,1,24,25,80)]
+        [TestCase(1,2,1,24,20,59)]
+        [TestCase(1,2,1,24,20,101)]
+        public void InvalidCustomSettingsAreRejectedBeforeGeneration(int airports,int stations,int ports,
+            int target,int minimum,int spread)
+        {
+            var settings = new CityDiagnosticSettings { airports = airports, stations = stations,
+                ports = ports, targetLocations = target, minimumLocations = minimum, spreadPercent = spread };
+            Assert.IsFalse(settings.TryValidate(out var error));
+            Assert.IsNotEmpty(error);
+            var trace = new List<CityGenerationAttempt>();
+            Assert.Throws<ArgumentException>(()=>CityGenerator.GenerateCustomDiagnostic(42,settings,trace));
+            Assert.IsEmpty(trace);
+            var report = CitySeedDiagnostics.RunCustom(42,settings);
+            Assert.IsFalse(report.generated);
+            Assert.IsFalse(report.Passed);
+            Assert.IsEmpty(report.attempts);
+            Assert.AreEqual(CityDiagnosticSettings.ProfileId,report.generationProfile);
+            Assert.IsNotEmpty(report.issues);
+        }
+
+        [TestCase(1,1,1,16,12,60)]
+        [TestCase(2,3,2,45,45,100)]
+        public void ValidCustomParameterBoundsAreAccepted(int airports,int stations,int ports,
+            int target,int minimum,int spread)
+        {
+            var settings = new CityDiagnosticSettings { airports = airports, stations = stations,
+                ports = ports, targetLocations = target, minimumLocations = minimum, spreadPercent = spread };
+            Assert.IsTrue(settings.TryValidate(out _));
+        }
+
+        [Test]
+        public void CustomGenerationRetainsExactParametersAndDeterminism()
+        {
+            var settings = new CityDiagnosticSettings();
+            int generated = 0;
+            foreach (int seed in new[]{42,17,2026})
+            {
+                var report = CitySeedDiagnostics.RunCustom(seed,settings);
+                Assert.AreEqual(CityDiagnosticSettings.ProfileId,report.generationProfile);
+                Assert.That(report.attempts.Length,Is.InRange(1,CityGenerator.StandardAttemptLimit));
+                Assert.IsTrue(report.attempts.All(a=>a.profile == CityDiagnosticSettings.ProfileId));
+                if (!report.generated)
+                {
+                    Assert.AreEqual(CityGenerator.StandardAttemptLimit,report.attempts.Length);
+                    continue;
+                }
+                Assert.IsTrue(report.Passed,string.Join("; ",report.issues));
+                Assert.That(report.locations.Length,Is.InRange(settings.minimumLocations,settings.targetLocations));
+                Assert.AreEqual(settings.airports,report.hubs.Count(h=>h.EndsWith(":Airport",StringComparison.Ordinal)));
+                Assert.AreEqual(settings.stations,report.hubs.Count(h=>h.EndsWith(":Station",StringComparison.Ordinal)));
+                Assert.AreEqual(settings.ports,report.hubs.Count(h=>h.EndsWith(":Port",StringComparison.Ordinal)));
+                var restored = JsonUtility.FromJson<CitySeedReport>(JsonUtility.ToJson(report));
+                Assert.AreEqual(settings.targetLocations,restored.customSettings.targetLocations);
+                Assert.AreEqual(settings.minimumLocations,restored.customSettings.minimumLocations);
+                Assert.AreEqual(settings.spreadPercent,restored.customSettings.spreadPercent);
+                Assert.AreEqual(settings.airports,restored.customSettings.airports);
+                Assert.AreEqual(settings.stations,restored.customSettings.stations);
+                Assert.AreEqual(settings.ports,restored.customSettings.ports);
+                var repeated = CitySeedDiagnostics.RunCustom(seed,restored.customSettings);
+                Assert.AreEqual(CitySeedDiagnostics.LayoutJson(report),CitySeedDiagnostics.LayoutJson(repeated));
+                settings.targetLocations++;
+                Assert.AreEqual(24,report.customSettings.targetLocations);
+                settings.targetLocations--;
+                generated++;
+            }
+            Assert.Greater(generated,0,"Default custom configuration must generate at least one valid city.");
+        }
+
         [Test]
         public void UnknownDiagnosticPresetIsRejected()
         {
