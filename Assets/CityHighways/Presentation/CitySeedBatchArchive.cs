@@ -28,7 +28,10 @@ namespace CityHighways.Presentation
 
         public static void Validate(CitySeedBatchReport batch)
         {
-            if (batch == null || (batch.schema != 1 && batch.schema != 2) ||
+            if (batch == null || (batch.schema != 1 && batch.schema != 2 && batch.schema != 3) ||
+                (batch.schema != 3 && batch.customSettings != null) ||
+                (batch.schema == 3 && (batch.generationProfile != CityDiagnosticSettings.ProfileId ||
+                    batch.customSettings == null || !batch.customSettings.TryValidate(out _))) ||
                 (batch.schema == 1 && !string.IsNullOrEmpty(batch.generationProfile) && batch.generationProfile != "standard") ||
                 (batch.schema == 2 && !CityGenerator.TryDiagnosticProfile(batch.generationProfile,out _)) || !CitySeedBatch.IsValid(batch.firstSeed, batch.requestedCount) ||
                 batch.rows == null || batch.rows.Count > batch.requestedCount ||
@@ -40,7 +43,7 @@ namespace CityHighways.Presentation
                 var r = batch.rows[i];
                 if (r == null || r.requestedSeed != (long)batch.firstSeed + i ||
                     (batch.schema == 1 && r.attemptCount != 0) ||
-                    (batch.schema == 2 && (r.attemptCount < 0 || r.attemptCount > CityGenerator.StandardAttemptLimit ||
+                    (batch.HasAttemptCounts && (r.attemptCount < 0 || r.attemptCount > CityGenerator.StandardAttemptLimit ||
                         (r.generated && (r.attemptCount == 0 || r.actualSeed != unchecked(r.requestedSeed +
                             (r.attemptCount-1)*CityGenerator.AttemptSeedStride))))) ||
                     r.milliseconds < 0 || r.locations < 0 || r.roads < 0 || r.hubs < 0 || r.warnings < 0 || r.warnings > 1000000 ||
@@ -80,7 +83,7 @@ namespace CityHighways.Presentation
             CitySeedBatchArchive.Validate(current);
             if (baseline.include3D != current.include3D)
                 throw new ArgumentException("Compare batches with the same diagnostic mode.");
-            bool differentProfiles = baseline.ProfileId != current.ProfileId;
+            bool differentProfiles = !baseline.SameLayout(current);
             if (differentProfiles && !allowDifferentProfiles)
                 throw new ArgumentException("Explicitly opt in to comparing different generation profiles.");
             var before = baseline.rows.ToDictionary(r => r.requestedSeed);
