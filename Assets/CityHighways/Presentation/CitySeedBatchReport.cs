@@ -25,11 +25,23 @@ namespace CityHighways.Presentation
         public int firstSeed, requestedCount;
         public bool include3D;
         public string utc, unityVersion, generationProfile;
+        // Unity inline class serialization does not reliably preserve null.
+        // An empty array represents fixed layouts; custom schema has one entry.
+        public CityDiagnosticSettings[] customParameters = Array.Empty<CityDiagnosticSettings>();
+        public CityDiagnosticSettings customSettings
+        {
+            get => customParameters != null && customParameters.Length == 1 ? customParameters[0] : null;
+            set => customParameters = value == null ? Array.Empty<CityDiagnosticSettings>() : new[]{value};
+        }
         public string ProfileId => schema == 1 ? "standard" : generationProfile;
+        public string LayoutDescription => ProfileId + (customSettings == null ? "" : " · " + customSettings.Describe());
+        public bool SameLayout(CitySeedBatchReport other) => other != null &&
+            ProfileId == other.ProfileId && (customSettings == null ? other.customSettings == null :
+                customSettings.SameParameters(other.customSettings));
         public int Generated => rows.Count(r => r.generated);
         public int FirstAttemptAccepted => rows.Count(r => r.generated && r.attemptCount == 1);
         public int TotalAttempts => rows.Sum(r => r.attemptCount);
-        public bool HasAttemptCounts => schema == 2;
+        public bool HasAttemptCounts => schema == 2 || schema == 3;
         public List<CitySeedBatchRow> rows = new List<CitySeedBatchRow>();
         public int Completed => rows.Count;
         public int Failed => rows.Count(r => !r.passed);
@@ -52,16 +64,44 @@ namespace CityHighways.Presentation
             return batch;
         }
 
+        public static CitySeedBatchReport BeginCustom(int first, int count, bool include3D, CityDiagnosticSettings settings)
+        {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+            var snapshot = settings.Copy();
+            if (!snapshot.TryValidate(out var error)) throw new ArgumentException(error,nameof(settings));
+            var batch = Begin(first,count,include3D);
+            batch.schema = 3;
+            batch.generationProfile = CityDiagnosticSettings.ProfileId;
+            batch.customSettings = snapshot;
+            return batch;
+        }
+
+        // Reproduce requested seed and exact archived configuration, not the current GUI.
+        public CitySeedReport RunSeed(int requested)
+        {
+            if ((long)requested < firstSeed || (long)requested >= (long)firstSeed + requestedCount)
+                throw new ArgumentOutOfRangeException(nameof(requested));
+            if (schema == 3 && ProfileId == CityDiagnosticSettings.ProfileId &&
+                customSettings != null && customSettings.TryValidate(out _))
+                return CitySeedDiagnostics.RunCustom(requested,customSettings,include3D);
+            if ((schema == 1 || schema == 2) && customSettings == null &&
+                CityGenerator.TryDiagnosticProfile(ProfileId,out var preset))
+                return CitySeedDiagnostics.RunPreset(requested,preset,include3D);
+            throw new InvalidOperationException("Unsupported batch layout.");
+        }
+
         public void Add(CitySeedReport report, string reportPath)
         {
             if (report == null) throw new ArgumentNullException(nameof(report));
             if (Complete || report.requestedSeed != (long)firstSeed + Completed)
                 throw new InvalidOperationException("Unexpected seed or completed batch.");
-            if (schema == 2 ? report.generationProfile != generationProfile :
-                !string.IsNullOrEmpty(report.generationProfile) && report.generationProfile != "standard")
-                throw new InvalidOperationException("Unexpected generation profile.");
-            int attempts = schema == 2 ? report.attempts?.Length ?? 0 : 0;
-            if (schema == 2 && (attempts > CityGenerator.StandardAttemptLimit ||
+            if ((HasAttemptCounts ? report.generationProfile != generationProfile :
+                !string.IsNullOrEmpty(report.generationProfile) && report.generationProfile != "standard") ||
+                (schema == 3 ? customSettings == null || !customSettings.SameParameters(report.customSettings) :
+                    report.customSettings != null))
+                throw new InvalidOperationException("Unexpected generation profile or custom settings.");
+            int attempts = HasAttemptCounts ? report.attempts?.Length ?? 0 : 0;
+            if (HasAttemptCounts && (attempts > CityGenerator.StandardAttemptLimit ||
                 (report.generated && (attempts == 0 ||
                     report.actualSeed != unchecked(report.requestedSeed + (attempts-1)*CityGenerator.AttemptSeedStride)))))
                 throw new InvalidOperationException("Invalid generation attempt count or accepted seed.");

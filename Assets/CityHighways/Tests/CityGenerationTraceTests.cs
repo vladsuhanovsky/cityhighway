@@ -168,6 +168,41 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void CustomBatchGeneratesAndReproducesArchivedConfiguration()
+        {
+            var settings = new CityDiagnosticSettings();
+            var batch = CitySeedBatchReport.BeginCustom(100,4,false,settings);
+            settings.spreadPercent = 100;
+            settings.targetLocations = 30;
+            int generated = 0;
+            foreach (int seed in CitySeedBatch.Seeds(100,4))
+            {
+                var report = batch.RunSeed(seed);
+                batch.Add(report,null);
+                Assert.AreEqual(80,report.customSettings.spreadPercent);
+                Assert.AreEqual(24,report.customSettings.targetLocations);
+                if (!report.generated) continue;
+                Assert.IsTrue(report.Passed,string.Join("; ",report.issues));
+                generated++;
+            }
+            Assert.IsTrue(batch.Complete);
+            Assert.Greater(generated,0);
+            CitySeedBatchArchive.Validate(batch);
+            var restored = JsonUtility.FromJson<CitySeedBatchReport>(JsonUtility.ToJson(batch));
+            CitySeedBatchArchive.Validate(restored);
+            foreach (var row in batch.rows)
+            {
+                var replay = restored.RunSeed(row.requestedSeed);
+                Assert.AreEqual(row.generated,replay.generated);
+                Assert.AreEqual(row.actualSeed,replay.actualSeed);
+                Assert.AreEqual(row.attemptCount,replay.attempts.Length);
+                Assert.AreEqual(row.passed,replay.Passed);
+            }
+            Assert.Throws<ArgumentOutOfRangeException>(()=>restored.RunSeed(99));
+            Assert.Throws<ArgumentOutOfRangeException>(()=>restored.RunSeed(104));
+        }
+
+        [Test]
         public void UnknownDiagnosticPresetIsRejected()
         {
             Assert.Throws<ArgumentOutOfRangeException>(()=>

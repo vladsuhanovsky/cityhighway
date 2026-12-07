@@ -190,6 +190,76 @@ namespace CityHighways.Tests
             Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
         }
 
+        static CitySeedReport CustomRow(int seed, CityDiagnosticSettings settings)
+        {
+            var report = PresetRow(seed,CityDiagnosticLayout.Standard,1);
+            report.generationProfile = CityDiagnosticSettings.ProfileId;
+            report.customSettings = settings.Copy();
+            return report;
+        }
+
+        [Test]
+        public void CustomBatchRoundTripPreservesPartialRangeAndDetachedSettings()
+        {
+            var settings = new CityDiagnosticSettings();
+            var batch = CitySeedBatchReport.BeginCustom(42,3,false,settings);
+            batch.Add(CustomRow(42,settings),null);
+            settings.targetLocations++;
+            Assert.AreEqual(24,batch.customSettings.targetLocations);
+            Assert.Throws<InvalidOperationException>(()=>batch.Add(CustomRow(43,settings),null));
+            var restored = CitySeedBatchArchive.Read(batch.Write(directory));
+            Assert.AreEqual(3,restored.schema);
+            Assert.AreEqual(CityDiagnosticSettings.ProfileId,restored.ProfileId);
+            Assert.IsTrue(restored.SameLayout(batch));
+            Assert.IsTrue(restored.HasAttemptCounts);
+            Assert.AreEqual(1,restored.TotalAttempts);
+            Assert.AreEqual(1,restored.Completed);
+            Assert.IsFalse(restored.Complete);
+        }
+
+        [Test]
+        public void CustomBatchRejectsMissingSettingsWrongSchemaAndInvalidRanges()
+        {
+            var settings = new CityDiagnosticSettings();
+            Assert.Throws<ArgumentNullException>(()=>CitySeedBatchReport.BeginCustom(42,1,false,null));
+            Assert.Throws<ArgumentOutOfRangeException>(()=>CitySeedBatchReport.BeginCustom(int.MaxValue,2,false,settings));
+            var batch = CitySeedBatchReport.BeginCustom(42,1,false,settings);
+            var original = batch.customSettings;
+            batch.customSettings = null;
+            Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
+            batch.customSettings = original;
+            batch.schema = 2;
+            Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
+            batch.schema = 3;
+            batch.customSettings.spreadPercent = 59;
+            Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
+            Assert.Throws<ArgumentException>(()=>CitySeedBatchReport.BeginCustom(42,1,false,batch.customSettings));
+        }
+
+        [TestCase("airports")]
+        [TestCase("stations")]
+        [TestCase("ports")]
+        [TestCase("targetLocations")]
+        [TestCase("minimumLocations")]
+        [TestCase("spreadPercent")]
+        public void EveryCustomParameterAffectsComparisonIdentity(string field)
+        {
+            var settings = new CityDiagnosticSettings();
+            var different = settings.Copy();
+            var member = typeof(CityDiagnosticSettings).GetField(field);
+            member.SetValue(different,(int)member.GetValue(different)+1);
+            var before = CitySeedBatchReport.BeginCustom(42,1,false,settings);
+            var after = CitySeedBatchReport.BeginCustom(42,1,false,different);
+            before.Add(CustomRow(42,settings),null);
+            after.Add(CustomRow(42,different),null);
+            Assert.IsFalse(before.SameLayout(after));
+            Assert.Throws<ArgumentException>(()=>CitySeedBatchComparison.Compare(before,after));
+            Assert.IsTrue(CitySeedBatchComparison.Compare(before,after,true).DifferentProfiles);
+            Assert.IsFalse(CitySeedBatchComparison.Compare(before,before).DifferentProfiles);
+            Assert.Throws<InvalidOperationException>(()=>CitySeedBatchReport.BeginCustom(42,1,false,settings)
+                .Add(CustomRow(42,different),null));
+        }
+
         [Test]
         public void DifferentDiagnosticModesCannotBeCompared()
         {
