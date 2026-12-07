@@ -279,7 +279,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 {
                     seed = row.requestedSeed;
                     if (!CityGenerator.TryDiagnosticProfile(lastBatch.ProfileId,out layoutPreset))
-                    { summary = "Unknown archived layout; reproduction refused."; return; }
+                    { summary = "Unknown archived layout; reproduction refused."; EditorGUILayout.EndHorizontal(); return; }
                     include3D = lastBatch.include3D;
                     current = CitySeedDiagnostics.RunPreset(seed, layoutPreset, include3D);
                     summary = "Reproduced " + lastBatch.ProfileId + " requested seed " + seed + "; actual " +
