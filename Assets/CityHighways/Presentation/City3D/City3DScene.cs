@@ -191,7 +191,10 @@ namespace CityHighways.Presentation
             {
                 plan = CityPlanner.Build(_map, density, _hubSites,
                     _hubPlaces.Values.Select(h => h.Origin),
-                    buildingMultiplier, treeMultiplier, clearances);
+                    buildingMultiplier, treeMultiplier, clearances,
+                    tuning != null ? tuning.CenterHeight : 1f,
+                    tuning != null ? tuning.ResidentialHeight : 1f,
+                    tuning != null ? tuning.IndustrialDensity : 1f);
             }
             // Preserve original planned footprints before authored prefab replacement
             // removes entries. Navigation diagnostics must not treat those sites as empty.
