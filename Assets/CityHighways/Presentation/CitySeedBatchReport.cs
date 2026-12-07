@@ -25,7 +25,14 @@ namespace CityHighways.Presentation
         public int firstSeed, requestedCount;
         public bool include3D;
         public string utc, unityVersion, generationProfile;
-        public CityDiagnosticSettings customSettings;
+        // Unity inline class serialization does not reliably preserve null.
+        // An empty array represents fixed layouts; custom schema has one entry.
+        public CityDiagnosticSettings[] customParameters = Array.Empty<CityDiagnosticSettings>();
+        public CityDiagnosticSettings customSettings
+        {
+            get => customParameters != null && customParameters.Length == 1 ? customParameters[0] : null;
+            set => customParameters = value == null ? Array.Empty<CityDiagnosticSettings>() : new[]{value};
+        }
         public string ProfileId => schema == 1 ? "standard" : generationProfile;
         public string LayoutDescription => ProfileId + (customSettings == null ? "" : " · " + customSettings.Describe());
         public bool SameLayout(CitySeedBatchReport other) => other != null &&
