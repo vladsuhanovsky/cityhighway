@@ -24,6 +24,59 @@ namespace CityHighways.Tests
             AssertTrace(trace, seed, "standard", traced);
         }
 
+        [TestCase(42)]
+        [TestCase(-17)]
+        public void StandardDiagnosticPresetPreservesLayout(int seed)
+        {
+            AssertSameCity(CityGenerator.Generate(seed),
+                CityGenerator.GenerateDiagnostic(seed,CityDiagnosticLayout.Standard));
+        }
+
+        [TestCase(CityDiagnosticLayout.Compact,20,25,1,2,1)]
+        [TestCase(CityDiagnosticLayout.Regional,28,35,2,2,2)]
+        public void ExperimentalPresetIsReproducibleAndBounded(CityDiagnosticLayout preset,
+            int minimum,int maximum,int airports,int stations,int ports)
+        {
+            // Search a small fixed corpus; failure is allowed on individual
+            // seeds but at least one usable city per preset must be demonstrated.
+            int successful = 0;
+            foreach (int seed in new[]{42,17,2026})
+            {
+                var report = CitySeedDiagnostics.RunPreset(seed,preset);
+                string id = CityGenerator.DiagnosticProfileId(preset);
+                Assert.AreEqual(id,report.generationProfile);
+                Assert.That(report.attempts.Length,Is.InRange(1,CityGenerator.StandardAttemptLimit));
+                Assert.IsTrue(report.attempts.All(a=>a.profile == id));
+                for (int i = 0; i < report.attempts.Length; i++)
+                    Assert.AreEqual(unchecked(seed+i*CityGenerator.AttemptSeedStride),report.attempts[i].seed);
+                if (!report.generated)
+                {
+                    Assert.AreEqual(CityGenerator.StandardAttemptLimit,report.attempts.Length);
+                    Assert.IsFalse(report.attempts.Any(a=>a.outcome == "accepted"));
+                    continue;
+                }
+                Assert.IsTrue(report.Passed,string.Join("; ",report.issues));
+                Assert.That(report.locations.Length,Is.InRange(minimum,maximum));
+                Assert.AreEqual(airports,report.hubs.Count(h=>h.EndsWith(":Airport",StringComparison.Ordinal)));
+                Assert.AreEqual(stations,report.hubs.Count(h=>h.EndsWith(":Station",StringComparison.Ordinal)));
+                Assert.AreEqual(ports,report.hubs.Count(h=>h.EndsWith(":Port",StringComparison.Ordinal)));
+                Assert.AreEqual("accepted",report.attempts.Last().outcome);
+                var repeated = CitySeedDiagnostics.RunPreset(seed,preset);
+                Assert.AreEqual(CitySeedDiagnostics.LayoutJson(report),CitySeedDiagnostics.LayoutJson(repeated));
+                var restored = JsonUtility.FromJson<CitySeedReport>(JsonUtility.ToJson(report));
+                Assert.AreEqual(id,restored.generationProfile);
+                successful++;
+            }
+            Assert.Greater(successful,0,"Experimental preset must generate at least one valid city in the fixed corpus.");
+        }
+
+        [Test]
+        public void UnknownDiagnosticPresetIsRejected()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(()=>
+                CityGenerator.GenerateDiagnostic(42,(CityDiagnosticLayout)999));
+        }
+
         [Test]
         public void TutorialTracePreservesFixedTutorialCity()
         {
