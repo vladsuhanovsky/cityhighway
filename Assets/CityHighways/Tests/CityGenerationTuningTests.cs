@@ -29,6 +29,9 @@ namespace CityHighways.Tests
 
             Assert.AreEqual(1f, tuning.BuildingDensity);
             Assert.AreEqual(1f, tuning.TreeDensity);
+            Assert.AreEqual(1f,tuning.CenterHeight);
+            Assert.AreEqual(1f,tuning.ResidentialHeight);
+            Assert.AreEqual(1f,tuning.IndustrialDensity);
             Assert.IsTrue(tuning.Matches("Москва"));
             Assert.IsFalse(tuning.Matches("Амстердам"));
         }
@@ -41,14 +44,29 @@ namespace CityHighways.Tests
             serialized.FindProperty("mapName").stringValue = "Чунцин";
             serialized.FindProperty("buildingDensity").floatValue = 10f;
             serialized.FindProperty("treeDensity").floatValue = -2f;
+            serialized.FindProperty("centerHeight").floatValue = 2f;
+            serialized.FindProperty("residentialHeight").floatValue = .1f;
+            serialized.FindProperty("industrialDensity").floatValue = 2f;
             serialized.ApplyModifiedPropertiesWithoutUndo();
 
             Assert.AreEqual(1.5f, tuning.BuildingDensity);
             Assert.AreEqual(0.5f, tuning.TreeDensity);
+            Assert.AreEqual(1.25f,tuning.CenterHeight);
+            Assert.AreEqual(.75f,tuning.ResidentialHeight);
+            Assert.AreEqual(1.5f,tuning.IndustrialDensity);
             Assert.IsTrue(tuning.Matches("Чунцин"));
             Assert.IsFalse(tuning.Matches("Москва"));
             tuning.enabled = false;
             Assert.IsFalse(tuning.Matches("Чунцин"));
+        }
+
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void NonfiniteTuningUsesOriginalMultiplier(float value)
+        {
+            Assert.AreEqual(1f,CityGenerationTuning.DensityMultiplier(value));
+            Assert.AreEqual(1f,CityGenerationTuning.HeightMultiplier(value));
         }
 
         [Test]
