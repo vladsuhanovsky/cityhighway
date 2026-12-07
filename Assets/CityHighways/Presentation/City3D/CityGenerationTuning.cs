@@ -20,9 +20,28 @@ namespace CityHighways.Presentation
         [SerializeField, Range(0.5f, 1.5f), Tooltip("Additional tree density multiplier. 1 = original behavior.")]
         float treeDensity = 1f;
 
+        [SerializeField, Range(0.75f, 1.25f), Tooltip("Height of center buildings before clearance checks.")]
+        float centerHeight = 1f;
+
+        [SerializeField, Range(0.75f, 1.25f), Tooltip("Height of regular district buildings before clearance checks.")]
+        float residentialHeight = 1f;
+
+        [SerializeField, Range(0.5f, 1.5f), Tooltip("Additional building density in port and industrial districts.")]
+        float industrialDensity = 1f;
+
+        public static float DensityMultiplier(float value) =>
+            float.IsNaN(value) || float.IsInfinity(value) ? 1f : Mathf.Clamp(value,0.5f,1.5f);
+
+        public static float HeightMultiplier(float value) =>
+            float.IsNaN(value) || float.IsInfinity(value) ? 1f : Mathf.Clamp(value,0.75f,1.25f);
+
+        public float CenterHeight => HeightMultiplier(centerHeight);
+        public float ResidentialHeight => HeightMultiplier(residentialHeight);
+        public float IndustrialDensity => DensityMultiplier(industrialDensity);
+
         public string MapName => mapName;
-        public float BuildingDensity => Mathf.Clamp(buildingDensity, 0.5f, 1.5f);
-        public float TreeDensity => Mathf.Clamp(treeDensity, 0.5f, 1.5f);
+        public float BuildingDensity => DensityMultiplier(buildingDensity);
+        public float TreeDensity => DensityMultiplier(treeDensity);
 
         public bool Matches(string cityName) =>
             isActiveAndEnabled && !string.IsNullOrEmpty(mapName) &&
