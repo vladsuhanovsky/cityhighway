@@ -126,6 +126,17 @@ namespace CityHighways.Core
             }
         }
 
+        public static bool TryDiagnosticProfile(string id, out CityDiagnosticLayout preset)
+        {
+            switch (id)
+            {
+                case "standard": preset = CityDiagnosticLayout.Standard; return true;
+                case "compact-v1": preset = CityDiagnosticLayout.Compact; return true;
+                case "regional-v1": preset = CityDiagnosticLayout.Regional; return true;
+                default: preset = default; return false;
+            }
+        }
+
         // A failed experimental preset is reported as failed, never silently
         // replaced by a standard map. Standard and tutorial RNG paths remain intact.
         public static GeneratedCity GenerateDiagnostic(int seed, CityDiagnosticLayout preset,
