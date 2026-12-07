@@ -65,6 +65,14 @@ namespace CityHighways.Core
 
         public CityDiagnosticSettings Copy() => (CityDiagnosticSettings)MemberwiseClone();
 
+        public bool SameParameters(CityDiagnosticSettings other) => other != null &&
+            airports == other.airports && stations == other.stations && ports == other.ports &&
+            targetLocations == other.targetLocations && minimumLocations == other.minimumLocations &&
+            spreadPercent == other.spreadPercent;
+
+        public string Describe() => FormattableString.Invariant(
+            $"A{airports}/S{stations}/P{ports}, locations {minimumLocations}–{targetLocations}, spread {spreadPercent}%");
+
         public bool TryValidate(out string error)
         {
             if (airports < 1 || airports > 2 || stations < 1 || stations > 3 || ports < 1 || ports > 2)
