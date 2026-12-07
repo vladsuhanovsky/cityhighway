@@ -52,19 +52,23 @@ namespace CityHighways.Presentation
     {
         public static CitySeedReport Run(int seed, bool include3D = false) => RunInternal(seed, include3D, false);
 
+        public static CitySeedReport RunPreset(int seed, CityDiagnosticLayout preset, bool include3D = false) =>
+            RunInternal(seed,include3D,false,preset);
+
         public static CitySeedReport RunTutorial(bool include3D = false) =>
             RunInternal(CityGenerator.TutorialSeed, include3D, true);
 
-        static CitySeedReport RunInternal(int seed, bool include3D, bool tutorial)
+        static CitySeedReport RunInternal(int seed, bool include3D, bool tutorial,
+            CityDiagnosticLayout preset = CityDiagnosticLayout.Standard)
         {
             var report = new CitySeedReport { requestedSeed = seed, unityVersion = Application.unityVersion,
-                utc = DateTime.UtcNow.ToString("O"), generationProfile = tutorial ? "tutorial" : "standard" };
+                utc = DateTime.UtcNow.ToString("O"), generationProfile = tutorial ? "tutorial" : CityGenerator.DiagnosticProfileId(preset) };
             var attempts = new List<CityGenerationAttempt>();
             var watch = Stopwatch.StartNew();
             var errors = new List<string>();
             try
             {
-                var city = tutorial ? CityGenerator.GenerateTutorial(attempts) : CityGenerator.Generate(seed, attempts);
+                var city = tutorial ? CityGenerator.GenerateTutorial(attempts) : CityGenerator.GenerateDiagnostic(seed,preset,attempts);
                 report.generated = true;
                 report.actualSeed = city.Seed;
                 var map = city.Map;
