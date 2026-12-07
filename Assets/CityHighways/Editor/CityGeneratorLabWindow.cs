@@ -11,6 +11,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
 {
     int seed = 42, count = 64;
     bool include3D;
+    CityDiagnosticLayout layoutPreset = CityDiagnosticLayout.Standard;
     CitySeedReport current;
     CitySeedBatchReport lastBatch;
     string batchExportPath;
@@ -42,6 +43,8 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     {
         EditorGUILayout.HelpBox("Magnate topology preview and reproducible seed diagnostics. No assets, saves or live game state are modified. Timing includes diagnostic checks, not 3D scene generation.", MessageType.Info);
         seed = EditorGUILayout.IntField("Requested seed", seed);
+        layoutPreset = (CityDiagnosticLayout)EditorGUILayout.EnumPopup("Experimental single-city layout",layoutPreset);
+        EditorGUILayout.HelpBox("Standard: original map. Compact: 20–25 locations, 4 hubs. Regional: 28–35 locations, 6 hubs. Experimental presets use existing geometry checks and may fail; no silent fallback. Seed ranges and tutorial remain unchanged.",MessageType.Info);
         count = EditorGUILayout.IntField("Batch count (1–512)", count);
         EditorGUILayout.BeginHorizontal();
         if (GUILayout.Button("Quick topology (16)")) { count = 16; include3D = false; }
@@ -56,9 +59,9 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         {
             if (GUILayout.Button("Generate and validate"))
             {
-                current = CitySeedDiagnostics.Run(seed, include3D);
+                current = CitySeedDiagnostics.RunPreset(seed,layoutPreset,include3D);
                 failures.Clear();
-                summary = current.Passed ? "Valid topology" : "Validation failed";
+                summary = current.generationProfile + ": " + (current.Passed ? "Valid topology" : "Validation failed");
                 attemptPage = 0;
                 if (ShouldArchive(current)) SaveFailure(current);
             }
@@ -71,7 +74,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 if (ShouldArchive(current)) SaveFailure(current);
             }
             using (new EditorGUI.DisabledScope(!validRange))
-                if (GUILayout.Button("Run seed range")) RunBatch();
+                if (GUILayout.Button("Run standard seed range")) RunBatch();
         }
         if (!string.IsNullOrEmpty(summary)) EditorGUILayout.HelpBox(summary, MessageType.None);
         DrawArchive();
@@ -254,6 +257,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 if (GUILayout.Button("Reproduce", GUILayout.Width(90)))
                 {
                     seed = row.requestedSeed;
+                    layoutPreset = CityDiagnosticLayout.Standard;
                     include3D = lastBatch.include3D;
                     current = CitySeedDiagnostics.Run(seed, include3D);
                     summary = "Reproduced requested seed " + seed + "; actual " +
