@@ -18,6 +18,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     int batchPage;
     bool onlyProblems;
     bool archiveOpen;
+    bool compareDifferentProfiles;
     bool attemptsOpen;
     int attemptPage;
     string[] archivePaths = Array.Empty<string>();
@@ -43,8 +44,8 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     {
         EditorGUILayout.HelpBox("Magnate topology preview and reproducible seed diagnostics. No assets, saves or live game state are modified. Timing includes diagnostic checks, not 3D scene generation.", MessageType.Info);
         seed = EditorGUILayout.IntField("Requested seed", seed);
-        layoutPreset = (CityDiagnosticLayout)EditorGUILayout.EnumPopup("Experimental single-city layout",layoutPreset);
-        EditorGUILayout.HelpBox("Standard: original map. Compact: 20–25 locations, 4 hubs. Regional: 28–35 locations, 6 hubs. Experimental presets use existing geometry checks and may fail; no silent fallback. Seed ranges and tutorial remain unchanged.",MessageType.Info);
+        layoutPreset = (CityDiagnosticLayout)EditorGUILayout.EnumPopup("Generation layout",layoutPreset);
+        EditorGUILayout.HelpBox("Standard: original map. Compact: 20–25 locations, 4 hubs. Regional: 28–35 locations, 6 hubs. Experimental presets use existing geometry checks and may fail; no silent fallback. Seed ranges use the selected layout; fixed tutorial remains separate.",MessageType.Info);
         count = EditorGUILayout.IntField("Batch count (1–512)", count);
         EditorGUILayout.BeginHorizontal();
         if (GUILayout.Button("Quick topology (16)")) { count = 16; include3D = false; }
@@ -74,7 +75,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 if (ShouldArchive(current)) SaveFailure(current);
             }
             using (new EditorGUI.DisabledScope(!validRange))
-                if (GUILayout.Button("Run standard seed range")) RunBatch();
+                if (GUILayout.Button("Run selected layout seed range")) RunBatch();
         }
         if (!string.IsNullOrEmpty(summary)) EditorGUILayout.HelpBox(summary, MessageType.None);
         DrawArchive();
@@ -115,7 +116,8 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     {
         var seeds = CitySeedBatch.Seeds(seed, count);
         failures.Clear();
-        lastBatch = CitySeedBatchReport.Begin(seed, count, include3D);
+        lastBatch = CitySeedBatchReport.Begin(seed, count, include3D, layoutPreset);
+        compareDifferentProfiles = false;
         batchPage = 0;
         batchExportPath = null;
         current = null;
@@ -127,14 +129,14 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 int requested = seeds[i];
                 if (EditorUtility.DisplayCancelableProgressBar("City Generator Lab",
                     "Seed " + requested, i / (float)count)) break;
-                current = CitySeedDiagnostics.Run(requested, include3D);
+                current = CitySeedDiagnostics.RunPreset(requested, layoutPreset, include3D);
                 string path = ShouldArchive(current) ? SaveFailure(current) : null;
                 lastBatch.Add(current, path);
             }
         }
         finally { EditorUtility.ClearProgressBar(); }
-        summary = "Completed " + lastBatch.Completed + " / " + lastBatch.requestedCount + "; failed " + lastBatch.Failed +
-            "; 3D warnings on " + lastBatch.Warned + " seed(s); fallback seeds " + lastBatch.Fallback + "." +
+        summary = lastBatch.ProfileId + ": Completed " + lastBatch.Completed + " / " + lastBatch.requestedCount + "; failed " + lastBatch.Failed +
+            "; 3D warnings on " + lastBatch.Warned + " seed(s); shifted seeds " + lastBatch.Fallback + "." +
             (!lastBatch.Complete ? " Cancelled before completion." : "");
         try { batchExportPath = lastBatch.Write(ReportDirectory()); RefreshArchive(); }
         catch (Exception ex) { summary += " Batch export failed: " + ex.Message; }
@@ -157,6 +159,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         try
         {
             var loaded = CitySeedBatchArchive.Read(path);
+            compareDifferentProfiles = false;
             if (asBaseline) baseline = loaded;
             else
             {
@@ -195,7 +198,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         if (!string.IsNullOrEmpty(archiveMessage))
             EditorGUILayout.HelpBox(archiveMessage, MessageType.Info);
         if (baseline == null) return;
-        EditorGUILayout.LabelField("Baseline", baseline.utc + " · " + baseline.Completed + "/" + baseline.requestedCount +
+        EditorGUILayout.LabelField("Baseline", baseline.ProfileId + " · " + baseline.utc + " · " + baseline.Completed + "/" + baseline.requestedCount +
             (baseline.include3D ? " · 3D" : " · topology"));
         if (GUILayout.Button("Clear baseline")) { baseline = null; return; }
         if (lastBatch == null) return;
@@ -204,7 +207,14 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             EditorGUILayout.HelpBox("Compare the same diagnostic mode (topology or 3D).", MessageType.Warning);
             return;
         }
-        var diff = CitySeedBatchComparison.Compare(baseline, lastBatch);
+        if (baseline.ProfileId != lastBatch.ProfileId)
+        {
+            EditorGUILayout.HelpBox("Different layouts: " + baseline.ProfileId + " vs " + lastBatch.ProfileId +
+                ". This is a layout comparison, not a same-profile regression check.",MessageType.Info);
+            compareDifferentProfiles = EditorGUILayout.ToggleLeft("Compare different layouts explicitly",compareDifferentProfiles);
+            if (!compareDifferentProfiles) return;
+        }
+        var diff = CitySeedBatchComparison.Compare(baseline, lastBatch,compareDifferentProfiles);
         EditorGUILayout.LabelField("Shared / baseline only / current only", diff.Shared + " / " + diff.OnlyBaseline + " / " + diff.OnlyCurrent);
         if (diff.Shared == 0) { EditorGUILayout.HelpBox("No shared completed seeds.", MessageType.Info); return; }
         EditorGUILayout.LabelField("New / resolved failures", diff.NewFailures + " / " + diff.ResolvedFailures);
@@ -220,9 +230,20 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         if (lastBatch == null) return;
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Selected batch", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("Generation profile",lastBatch.ProfileId);
         EditorGUILayout.LabelField("Diagnostic mode", lastBatch.include3D ? "3D audit" : "Topology");
         EditorGUILayout.LabelField("Completed / requested", lastBatch.Completed + " / " + lastBatch.requestedCount);
-        EditorGUILayout.LabelField("Failures / warned / fallback", lastBatch.Failed + " / " + lastBatch.Warned + " / " + lastBatch.Fallback);
+        EditorGUILayout.LabelField("Failures / warned / shifted seed", lastBatch.Failed + " / " + lastBatch.Warned + " / " + lastBatch.Fallback);
+        if (lastBatch.Completed > 0)
+            EditorGUILayout.LabelField("Validation pass rate",
+                ((lastBatch.Completed-lastBatch.Failed)/(float)lastBatch.Completed).ToString("P1"));
+        if (lastBatch.HasAttemptCounts)
+        {
+            EditorGUILayout.LabelField("Generated / first attempt accepted",lastBatch.Generated + " / " + lastBatch.FirstAttemptAccepted);
+            EditorGUILayout.LabelField("Recorded attempts / mean per completed seed",lastBatch.TotalAttempts + " / " +
+                (lastBatch.Completed == 0 ? "n/a" : (lastBatch.TotalAttempts/(float)lastBatch.Completed).ToString("F2")));
+        }
+        else EditorGUILayout.HelpBox("Legacy standard summary: attempt counts unavailable.",MessageType.Info);
         if (!string.IsNullOrEmpty(batchExportPath))
             EditorGUILayout.SelectableLabel(batchExportPath, GUILayout.Height(EditorGUIUtility.singleLineHeight));
         if (GUILayout.Button("Export batch summary JSON"))
@@ -252,15 +273,16 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             EditorGUILayout.BeginHorizontal();
             string actual = row.generated ? row.actualSeed.ToString() : "n/a";
             string status = !row.passed ? "FAIL" : row.warnings > 0 ? "WARN" : "OK";
-            GUILayout.Label(row.requestedSeed + " → " + actual + " · " + status + " · " + row.warnings + " warnings · " + row.milliseconds + " ms");
+            GUILayout.Label(row.requestedSeed + " → " + actual + " · " + status + " · " + row.warnings + " warnings · " + (lastBatch.HasAttemptCounts ? row.attemptCount + " attempts · " : "") + row.milliseconds + " ms");
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
                 if (GUILayout.Button("Reproduce", GUILayout.Width(90)))
                 {
                     seed = row.requestedSeed;
-                    layoutPreset = CityDiagnosticLayout.Standard;
+                    if (!CityGenerator.TryDiagnosticProfile(lastBatch.ProfileId,out layoutPreset))
+                    { summary = "Unknown archived layout; reproduction refused."; EditorGUILayout.EndHorizontal(); return; }
                     include3D = lastBatch.include3D;
-                    current = CitySeedDiagnostics.Run(seed, include3D);
-                    summary = "Reproduced requested seed " + seed + "; actual " +
+                    current = CitySeedDiagnostics.RunPreset(seed, layoutPreset, include3D);
+                    summary = "Reproduced " + lastBatch.ProfileId + " requested seed " + seed + "; actual " +
                         (current.generated ? current.actualSeed.ToString() : "n/a");
                     attemptPage = 0;
                     if (ShouldArchive(current)) SaveFailure(current);

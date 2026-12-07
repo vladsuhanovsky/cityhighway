@@ -70,6 +70,25 @@ namespace CityHighways.Tests
             Assert.Greater(successful,0,"Experimental preset must generate at least one valid city in the fixed corpus.");
         }
 
+        [TestCase(CityDiagnosticLayout.Compact)]
+        [TestCase(CityDiagnosticLayout.Regional)]
+        public void ExperimentalSeedRangeProducesConsistentBatch(CityDiagnosticLayout preset)
+        {
+            // Fixed corpus; failed seeds are evidence too, not silently replaced.
+            var batch = CitySeedBatchReport.Begin(100,8,false,preset);
+            foreach (int seed in CitySeedBatch.Seeds(100,8))
+            {
+                var report = CitySeedDiagnostics.RunPreset(seed,preset);
+                if (report.generated) Assert.IsTrue(report.Passed,string.Join("; ",report.issues));
+                batch.Add(report,null);
+            }
+            CitySeedBatchArchive.Validate(batch);
+            Assert.IsTrue(batch.Complete);
+            Assert.Greater(batch.Generated,0);
+            TestContext.WriteLine(batch.ProfileId + ": passed " + (batch.Completed-batch.Failed) +
+                "/" + batch.Completed + ", shifted " + batch.Fallback + ", attempts " + batch.TotalAttempts);
+        }
+
         [Test]
         public void UnknownDiagnosticPresetIsRejected()
         {
