@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using CityHighways.Presentation;
+using CityHighways.Core;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -114,6 +115,79 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, diff.ResolvedWarnings);
             Assert.AreEqual(-1, diff.WarningDelta);
             Assert.AreEqual(1, diff.ActualSeedChanged);
+        }
+
+        static CitySeedReport PresetRow(int seed, CityDiagnosticLayout preset, int attempts, bool generated = true)
+        {
+            var report = Row(seed,generated);
+            report.generationProfile = CityGenerator.DiagnosticProfileId(preset);
+            report.attempts = new CityGenerationAttempt[attempts];
+            report.actualSeed = generated ? unchecked(seed + (attempts-1)*CityGenerator.AttemptSeedStride) : 0;
+            return report;
+        }
+
+        [TestCase(CityDiagnosticLayout.Standard)]
+        [TestCase(CityDiagnosticLayout.Compact)]
+        [TestCase(CityDiagnosticLayout.Regional)]
+        public void VersionedBatchRetainsProfileAndAttemptCounts(CityDiagnosticLayout preset)
+        {
+            var batch = CitySeedBatchReport.Begin(int.MaxValue-2,3,false,preset);
+            batch.Add(PresetRow(int.MaxValue-2,preset,1),null);
+            batch.Add(PresetRow(int.MaxValue-1,preset,2),null);
+            batch.Add(PresetRow(int.MaxValue,preset,60,false),null);
+            var restored = CitySeedBatchArchive.Read(batch.Write(directory));
+            Assert.AreEqual(2,restored.schema);
+            Assert.AreEqual(CityGenerator.DiagnosticProfileId(preset),restored.ProfileId);
+            Assert.IsTrue(restored.HasAttemptCounts);
+            Assert.AreEqual(63,restored.TotalAttempts);
+            Assert.AreEqual(2,restored.Generated);
+            Assert.AreEqual(1,restored.FirstAttemptAccepted);
+            Assert.AreEqual(1,restored.Fallback);
+            Assert.AreEqual(1,restored.Failed);
+        }
+
+        [Test]
+        public void LegacySummaryWithoutNewFieldsRemainsStandard()
+        {
+            var path = Path.Combine(directory,"legacy.json");
+            File.WriteAllText(path,"{\"schema\":1,\"firstSeed\":42,\"requestedCount\":1,\"include3D\":false," +
+                "\"utc\":\"2026-11-26T00:00:00.0000000Z\",\"unityVersion\":\"6000\",\"rows\":[]}");
+            var legacy = CitySeedBatchArchive.Read(path);
+            Assert.AreEqual("standard",legacy.ProfileId);
+            Assert.IsFalse(legacy.HasAttemptCounts);
+            Assert.AreEqual(0,CitySeedBatchComparison.Compare(legacy,
+                CitySeedBatchReport.Begin(42,1,false,CityDiagnosticLayout.Standard)).Shared);
+        }
+
+        [Test]
+        public void DifferentProfilesRequireExplicitComparisonAndRejectMixedRows()
+        {
+            var before = CitySeedBatchReport.Begin(42,1,false,CityDiagnosticLayout.Compact);
+            var after = CitySeedBatchReport.Begin(42,1,false,CityDiagnosticLayout.Regional);
+            Assert.Throws<InvalidOperationException>(()=>before.Add(PresetRow(42,CityDiagnosticLayout.Regional,1),null));
+            before.Add(PresetRow(42,CityDiagnosticLayout.Compact,1),null);
+            after.Add(PresetRow(42,CityDiagnosticLayout.Regional,2),null);
+            Assert.Throws<ArgumentException>(()=>CitySeedBatchComparison.Compare(before,after));
+            var comparison = CitySeedBatchComparison.Compare(before,after,true);
+            Assert.IsTrue(comparison.DifferentProfiles);
+            Assert.AreEqual(1,comparison.Shared);
+            Assert.AreEqual(1,comparison.ActualSeedChanged);
+        }
+
+        [Test]
+        public void VersionedArchiveRejectsUnknownProfileAndInvalidAttemptMetadata()
+        {
+            var batch = CitySeedBatchReport.Begin(42,1,false,CityDiagnosticLayout.Compact);
+            batch.Add(PresetRow(42,CityDiagnosticLayout.Compact,2),null);
+            batch.generationProfile = "compact-v999";
+            Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
+            batch.generationProfile = "compact-v1";
+            batch.rows[0].attemptCount = 61;
+            Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
+            batch.rows[0].attemptCount = 1;
+            Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
+            batch.rows[0].attemptCount = 0;
+            Assert.Throws<InvalidDataException>(()=>CitySeedBatchArchive.Validate(batch));
         }
 
         [Test]
