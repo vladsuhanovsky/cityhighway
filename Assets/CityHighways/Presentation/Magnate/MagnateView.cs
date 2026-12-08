@@ -27,6 +27,7 @@ namespace CityHighways.Presentation
         readonly CityHighwaysApp _app;
         readonly GameSetup _setup;
         readonly LogisticsGame _game;
+        readonly bool _recordResults;
         readonly System.Random _botRandom = new System.Random(17);
 
         public VisualElement Root { get; }
@@ -62,10 +63,14 @@ namespace CityHighways.Presentation
         float _time;
 
         public MagnateView(CityHighwaysApp app, GameSetup setup, LogisticsGame game)
+            : this(app,setup,game,true) { }
+
+        internal MagnateView(CityHighwaysApp app, GameSetup setup, LogisticsGame game, bool recordResults)
         {
             _app = app;
             _setup = setup;
             _game = game;
+            _recordResults = recordResults;
             _game.StateChanged += () => _dirty = true;
             _game.Log += message =>
             {
@@ -244,6 +249,7 @@ namespace CityHighways.Presentation
 
             _handoff = Overlay();
             _results = Overlay();
+            _results.name = "magnate-match-results";
             Root.Add(_handoff);
             Root.Add(_results);
             // Настройки и полные правила — поверх всего, даже поверх итогов партии.
@@ -1209,13 +1215,13 @@ namespace CityHighways.Presentation
         {
             if (_resultsShown) return;
             _resultsShown = true;
-            var credits = Profiles.CreditAfterMagnate(_game, _setup);
+            var credits = _recordResults ? Profiles.CreditAfterMagnate(_game,_setup) : new List<Profiles.Credit>();
             // Журнал партий (Счётчик партий → вкладка «Логистический магнат»).
             var unlocked = credits.Where(c => c.Unlocked != null && c.Unlocked.Count > 0)
                 .GroupBy(c => c.Profile).ToDictionary(g => g.Key, g => g.SelectMany(c => c.Unlocked).Select(a => a.Title).ToList());
-            StatsLog.AppendMagnate(_game, _setup, _time, unlocked);
+            if (_recordResults) StatsLog.AppendMagnate(_game, _setup, _time, unlocked);
             // Доставки и победа идут в цель недели клуба (если облако доступно). Игрок — первый человек за столом.
-            if (!_setup.practice)
+            if (_recordResults && !_setup.practice)
             {
                 int human = _setup.players.FindIndex(p => !p.isBot);
                 SocialCloud.ReportMagnate(_game, human);
