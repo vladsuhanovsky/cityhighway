@@ -18,15 +18,25 @@ namespace CityHighways.PlayModeTests
 {
     public sealed class CityGeneratorLabHudReview
     {
-        const int Seed = 62, Width = 1280, Height = 720;
+        const int Width = 1280;
 
         [UnityTest, Description("Проверяет штатный интерфейс «Магната», подписи карты и экран результатов.")]
-        public IEnumerator MagnateHudPlaysOpeningAndTransportRound()
+        public IEnumerator MagnateHudPlaysOpeningAndTransportRound() => PlayMatch(62, "ru");
+
+        [UnityTest, Description("Проходит полный матч на карте 109, проверяет английскую мини-карту и экран итогов при 1280 × 800.")]
+        public IEnumerator MagnateHudPlaysPortMapInEnglish() => PlayMatch(109, "en");
+
+        [UnityTest, Description("Проходит полный матч на карте 114, проверяет русскую мини-карту и экран итогов при 1280 × 800.")]
+        public IEnumerator MagnateHudPlaysPortMapInRussian() => PlayMatch(114, "ru");
+
+        static IEnumerator PlayMatch(int seed, string language)
         {
             var args = Environment.GetCommandLineArgs();
-            bool captureFull = Array.IndexOf(args,"-cityLabFullHudFrames") >= 0;
-            bool capture = captureFull || Array.IndexOf(args,"-cityLabHudFrames") >= 0;
+            bool captureMatrix = Array.IndexOf(args, "-cityLabHudMatrix") >= 0;
+            bool captureFull = captureMatrix || (seed == 62 && Array.IndexOf(args, "-cityLabFullHudFrames") >= 0);
+            bool capture = captureFull || (seed == 62 && Array.IndexOf(args, "-cityLabHudFrames") >= 0);
             bool full = captureFull || !capture;
+            int height = captureMatrix || seed != 62 ? 800 : 720;
             if (capture) Assert.AreNotEqual(GraphicsDeviceType.Null,SystemInfo.graphicsDeviceType);
             Assert.IsNull(City3DScene.ActiveScene);
             var profile = new CityDiagnosticSettings
@@ -35,8 +45,8 @@ namespace CityHighways.PlayModeTests
                 tributaries = 2,
                 meanderPercent = CityDiagnosticSettings.MaxMeanderPercent
             };
-            var city = CityGenerator.GenerateCustomDiagnostic(Seed,profile);
-            Assert.AreEqual(Seed,city.Seed);
+            var city = CityGenerator.GenerateCustomDiagnostic(seed,profile);
+            Assert.AreEqual(seed,city.Seed);
             var setup = new GameSetup
             {
                 practice = true,
@@ -46,7 +56,7 @@ namespace CityHighways.PlayModeTests
                     new PlayerSlot("Bot 2",true),new PlayerSlot("Bot 3",true) }
             };
             var game = new LogisticsGame(city,setup.players.Select(p => p.name).ToArray(),
-                setup.players.Select(p => p.isBot).ToArray(),Seed,new MagnateConfig { RandomFirstPlayer = true });
+                setup.players.Select(p => p.isBot).ToArray(),seed,new MagnateConfig { RandomFirstPlayer = true });
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
             var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
             settings.themeStyleSheet = theme;
@@ -66,6 +76,7 @@ namespace CityHighways.PlayModeTests
             var previousDisplay = DisplaySettings.Active;
             int previousVsync = QualitySettings.vSyncCount, previousCap = Application.targetFrameRate;
             bool previousMotion = Ui.ReducedMotion;
+            string previousLanguage = LocalizationService.Language;
             MagnateView view = null;
             Camera camera = null;
             RenderTexture world = null, hud = null;
@@ -75,12 +86,13 @@ namespace CityHighways.PlayModeTests
             {
                 DisplaySettings.Active = display;
                 Ui.ReducedMotion = false;
+                LocalizationService.SetLanguage(language, savePreference: false);
                 if (capture)
                 {
                     QualitySettings.vSyncCount = 0;
                     Application.targetFrameRate = 60;
-                    hud = new RenderTexture(Width,Height,24,RenderTextureFormat.ARGB32);
-                    world = new RenderTexture(Width,Height,24,RenderTextureFormat.ARGB32);
+                    hud = new RenderTexture(Width,height,24,RenderTextureFormat.ARGB32);
+                    world = new RenderTexture(Width,height,24,RenderTextureFormat.ARGB32);
                     Assert.IsTrue(hud.Create());
                     Assert.IsTrue(world.Create());
                     settings.targetTexture = hud;
@@ -93,7 +105,7 @@ namespace CityHighways.PlayModeTests
                 if (font != null) root.style.unityFontDefinition = new StyleFontDefinition(FontDefinition.FromFont(font));
                 view = new MagnateView(app,setup,game,recordResults: false);
                 view.Root.style.width = Width;
-                view.Root.style.height = Height;
+                view.Root.style.height = height;
                 root.Add(view.Root);
                 view.Begin();
                 yield return null;
@@ -149,12 +161,29 @@ namespace CityHighways.PlayModeTests
                 var visible = map.Query<Label>(className: "map-location-label").ToList()
                     .Where(label => label.resolvedStyle.visibility == Visibility.Visible &&
                         label.parent.resolvedStyle.display != DisplayStyle.None && label.worldBound.width > 0f).ToArray();
-                Assert.IsTrue(visible.Any(label => label.text == CityMapText.Name("Мостовая")));
-                Assert.IsTrue(visible.Any(label => label.text == CityMapText.Name("Заводская")));
+                Assert.IsNotEmpty(visible, "На карте нет видимых подписей станций.");
+                if (seed == 62)
+                {
+                    Assert.IsTrue(visible.Any(label => label.text == CityMapText.Name("Мостовая")));
+                    Assert.IsTrue(visible.Any(label => label.text == CityMapText.Name("Заводская")));
+                }
                 for (int i = 0; i < visible.Length; i++)
                     for (int j = i + 1; j < visible.Length; j++)
                         Assert.IsFalse(visible[i].worldBound.Overlaps(visible[j].worldBound),
                             $"Перекрываются подписи {visible[i].text} и {visible[j].text}.");
+
+                var caption = view.Root.Q<Label>("minimap-camera-caption");
+                Assert.IsNotNull(caption);
+                Assert.AreEqual(language == "en" ? "Camera" : "Камера", caption.text);
+                Assert.AreEqual(WhiteSpace.NoWrap,caption.style.whiteSpace.value);
+                if (capture)
+                {
+                    var captionSize = caption.MeasureTextSize(caption.text,0,VisualElement.MeasureMode.Undefined,
+                        0,VisualElement.MeasureMode.Undefined);
+                    Assert.GreaterOrEqual(caption.contentRect.width + 1f,captionSize.x);
+                    Assert.IsTrue(caption.parent.Children().All(child =>
+                        child.worldBound.xMax <= caption.parent.worldBound.xMax + 1f));
+                }
 
                 if (full)
                 {
@@ -169,30 +198,33 @@ namespace CityHighways.PlayModeTests
                     Assert.AreEqual(MagnatePhase.GameOver,game.Phase);
                     Assert.AreEqual(game.TotalRounds,game.LastReport.Round);
                     Assert.Greater(game.Players.Sum(player => player.Delivered),0);
-                    Debug.Log($"Результат партии через HUD: {string.Join(", ",game.Players.Select(player => player.Score))}. " +
+                    yield return null;
+                    string headline = language == "en" ? "Winner: " : "Победил ";
+                    var winner = results.Query<Label>().ToList().Single(label => label.text.StartsWith(headline, StringComparison.Ordinal));
+                    Assert.IsTrue(results.worldBound.Contains(winner.worldBound.min));
+                    Assert.IsTrue(results.worldBound.Contains(winner.worldBound.max));
+                    Debug.Log($"Результат партии через HUD, seed {seed} ({language}): {string.Join(", ",game.Players.Select(player => player.Score))}. " +
                         $"Доставки: {game.Players.Sum(player => player.Delivered)}.");
                 }
-                var caption = view.Root.Q<Label>("minimap-camera-caption");
-                Assert.IsNotNull(caption);
-                Assert.AreEqual(WhiteSpace.NoWrap,caption.style.whiteSpace.value);
                 if (capture)
                 {
-                    var captionSize = caption.MeasureTextSize(caption.text,0,VisualElement.MeasureMode.Undefined,
-                        0,VisualElement.MeasureMode.Undefined);
-                    Assert.GreaterOrEqual(caption.contentRect.width + 1f,captionSize.x);
-                    Assert.IsTrue(caption.parent.Children().All(child =>
-                        child.worldBound.xMax <= caption.parent.worldBound.xMax + 1f));
+#if UNITY_EDITOR
+                    if (captureFull) monitor.FrameRecorded -= matchFrames.Add;
+#endif
                     var info = City3DPerformanceEnvironment.Capture();
                     info.width = world.width;
                     info.height = world.height;
                     var snapshot = captureFull ? City3DFrameMonitor.Summarize(matchFrames.ToArray()) : monitor.Capture();
+                    Assert.Greater(snapshot.Frames, 0, "Монитор не записал интервалы кадров.");
+                    string scenario = $"magnate;seed={seed};camera=central;viewport={Width}x{height};profile=custom-v2;workload=" +
+                        (captureFull ? "editor-playmode-hud-match" : "editor-playmode-hud-round");
+                    if (captureMatrix) scenario += $";language={language}";
                     var baseline = City3DPerformanceBaseline.Create(city.Map.Name,1,
-                        "magnate;seed=62;camera=central;viewport=1280x720;profile=custom-v2;workload=" +
-                        (captureFull ? "editor-playmode-hud-match" : "editor-playmode-hud-round"),
-                        snapshot,captureEnvironment: info);
+                        scenario,snapshot,captureEnvironment: info);
                     memoryEnd = Profiler.GetTotalAllocatedMemoryLong();
                     directory = Path.GetFullPath(Path.Combine(Application.dataPath,"..","artifacts",
-                        "city-generator-lab-visual",(captureFull ? "hud-match-frames-" : "hud-frames-") + Guid.NewGuid().ToString("N")));
+                        "city-generator-lab-visual",captureMatrix ? $"hud-matrix-{seed}-{language}-{Guid.NewGuid():N}" :
+                            (captureFull ? "hud-match-frames-" : "hud-frames-") + Guid.NewGuid().ToString("N")));
                     Directory.CreateDirectory(directory);
                     File.WriteAllText(Path.Combine(directory,"frames.json"),baseline.ToJson());
                     if (captureFull)
@@ -206,7 +238,7 @@ namespace CityHighways.PlayModeTests
                     }
                     WriteFrame(world,Path.Combine(directory,"world.png"));
                     WriteFrame(hud,Path.Combine(directory,"hud.png"));
-                    Debug.Log("Начало партии с интерфейсом «Магната»: " + directory);
+                    Debug.Log("Артефакты партии с интерфейсом «Магната»: " + directory);
                 }
             }
             finally
@@ -221,6 +253,7 @@ namespace CityHighways.PlayModeTests
                 Object.Destroy(settings);
                 Object.Destroy(theme);
                 Ui.ReducedMotion = previousMotion;
+                LocalizationService.SetLanguage(previousLanguage, savePreference: false);
                 DisplaySettings.Active = previousDisplay;
                 QualitySettings.vSyncCount = previousVsync;
                 Application.targetFrameRate = previousCap;
@@ -244,16 +277,16 @@ namespace CityHighways.PlayModeTests
         static void WriteFrame(RenderTexture surface,string path)
         {
             var previous = RenderTexture.active;
-            var texture = new Texture2D(Width,Height,TextureFormat.RGBA32,false);
+            var texture = new Texture2D(surface.width,surface.height,TextureFormat.RGBA32,false);
             try
             {
                 RenderTexture.active = surface;
-                texture.ReadPixels(new Rect(0,0,Width,Height),0,0);
+                texture.ReadPixels(new Rect(0,0,surface.width,surface.height),0,0);
                 texture.Apply();
                 Color sample = texture.GetPixel(0,0);
                 bool hasContent = false;
-                for (int y = 16; y < Height && !hasContent; y += 32)
-                    for (int x = 16; x < Width && !hasContent; x += 32)
+                for (int y = 16; y < surface.height && !hasContent; y += 32)
+                    for (int x = 16; x < surface.width && !hasContent; x += 32)
                         hasContent = texture.GetPixel(x,y) != sample;
                 Assert.IsTrue(hasContent,"Графическая цель вернула одноцветный кадр.");
                 File.WriteAllBytes(path,texture.EncodeToPNG());

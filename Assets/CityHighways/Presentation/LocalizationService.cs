@@ -75,13 +75,16 @@ namespace CityHighways.Presentation
             }
         }
 
-        public static void SetLanguage(string language)
+        public static void SetLanguage(string language) => SetLanguage(language, savePreference: true);
+
+        internal static void SetLanguage(string language, bool savePreference)
         {
             EnsureLoaded();
             if (language != "ru" && language != "en")
                 throw new ArgumentException("Unsupported language: " + language, nameof(language));
             if (_language == language) return;
             _language = language;
+            if (!savePreference) return;
             PlayerPrefs.SetString(PrefsKey, language);
             PlayerPrefs.Save();
         }
