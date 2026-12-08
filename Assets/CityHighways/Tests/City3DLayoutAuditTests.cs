@@ -83,5 +83,53 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, report.schema);
             Assert.IsNull(report.layout3D);
         }
+
+        [TestCase(0, 75, TestName = "Геометрия_3D_основной_реки")]
+        [TestCase(1, 100, TestName = "Геометрия_3D_реки_с_одним_притоком")]
+        [TestCase(2, 125, TestName = "Геометрия_3D_реки_с_двумя_притоками")]
+        public void CustomRiverBatchAuditsPreparedWaterAndTransport(int tributaries, int meander)
+        {
+            const int first = 100, count = 16;
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                tributaries = tributaries, meanderPercent = meander };
+            var batch = CitySeedBatchReport.BeginCustom(first,count,true,settings);
+            string directory = Path.GetFullPath(Path.Combine(Application.dataPath,"..","artifacts",
+                "city-3d-layout","custom-v2"));
+            string firstAudit = null;
+            foreach (int seed in CitySeedBatch.Seeds(first,count))
+            {
+                var report = batch.RunSeed(seed);
+                Assert.IsTrue(report.Passed,$"Seed {seed}: {string.Join(", ",report.issues)}");
+                var audit = report.layout3D;
+                Assert.IsNotNull(audit,$"Seed {seed}");
+                Assert.AreEqual(tributaries + 1,audit.preparedRivers.Length,$"Seed {seed}");
+                CollectionAssert.AreEquivalent(report.hubs.Select(h => h.Split(':')[0]),
+                    audit.hubFootprints.Select(h => h.id),$"Seed {seed}");
+                Assert.IsTrue(audit.hubFootprints.All(h => h.corners.Length == 4),$"Seed {seed}");
+                Assert.IsFalse(audit.warnings.Any(w => w.code == "bridge-without-water" ||
+                    w.code == "hub-marker-bank-overlap"),$"Seed {seed}");
+
+                var main = audit.preparedRivers[0].points.Select(p => HubPlacement.World(p.x,p.y)).ToArray();
+                foreach (var river in audit.preparedRivers.Skip(1))
+                {
+                    var end = river.points.Last();
+                    var confluence = HubPlacement.World(end.x,end.y);
+                    float gap = Enumerable.Range(1,main.Length - 1).Min(i =>
+                        City3DLayoutAudit.PointSegmentDistance(confluence,main[i - 1],main[i]));
+                    Assert.That(gap,Is.InRange(0.001f,audit.waterHalfWidth),$"Устье притока, seed {seed}");
+                }
+
+                if (seed == first) firstAudit = JsonUtility.ToJson(audit);
+                batch.Add(report,CitySeedDiagnostics.Write(report,directory));
+            }
+
+            var archived = CitySeedBatchArchive.Read(batch.Write(directory));
+            Assert.AreEqual(count,archived.Generated);
+            Assert.AreEqual(firstAudit,JsonUtility.ToJson(archived.RunSeed(first).layout3D));
+            TestContext.WriteLine($"Профиль {tributaries}/{meander}%, карт {archived.Generated}, " +
+                $"карт с предупреждениями {archived.Warned}. " +
+                string.Join(", ",archived.rows.SelectMany(row => row.warningCodes).GroupBy(code => code)
+                    .OrderBy(group => group.Key,StringComparer.Ordinal).Select(group => group.Key + ": " + group.Count())));
+        }
     }
 }
