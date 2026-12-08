@@ -23,6 +23,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     string batchExportPath;
     int batchPage;
     bool onlyProblems;
+    string batchWarningCode;
     bool archiveOpen;
     bool compareDifferentProfiles;
     bool attemptsOpen;
@@ -180,6 +181,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             CitySeedBatchReport.Begin(seed,count,include3D,layoutPreset);
         compareDifferentProfiles = false;
         batchPage = 0;
+        batchWarningCode = null;
         batchExportPath = null;
         current = null;
         attemptPage = 0;
@@ -227,6 +229,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 lastBatch = loaded;
                 batchExportPath = path;
                 batchPage = 0;
+                batchWarningCode = null;
                 current = null;
                 failures.Clear();
                 summary = "Imported batch summary; reproduce a seed to preview the current generator.";
@@ -328,7 +331,20 @@ public sealed class CityGeneratorLabWindow : EditorWindow
 
         bool filter = EditorGUILayout.ToggleLeft("Only failures, warnings or fallback seeds", onlyProblems);
         if (filter != onlyProblems) { onlyProblems = filter; batchPage = 0; }
-        var rows = lastBatch.rows.Where(r => !onlyProblems || !r.passed || r.warnings > 0 ||
+        if (lastBatch.include3D && lastBatch.Warned > 0)
+        {
+            var warningCounts = lastBatch.WarningSeedCounts();
+            int selected = Array.FindIndex(warningCounts, entry => entry.Code == batchWarningCode) + 1;
+            var options = new[] { "All warning codes" }.Concat(
+                warningCounts.Select(entry => entry.Code + " (" + entry.SeedCount + " seeds)")).ToArray();
+            int next = EditorGUILayout.Popup("3D warning code",selected,options);
+            if (next != selected)
+            {
+                batchWarningCode = next == 0 ? null : warningCounts[next - 1].Code;
+                batchPage = 0;
+            }
+        }
+        var rows = lastBatch.FilterRowsByWarning(batchWarningCode).Where(r => !onlyProblems || !r.passed || r.warnings > 0 ||
             (r.generated && r.requestedSeed != r.actualSeed)).ToArray();
         const int pageSize = 12;
         int pages = Math.Max(1, (rows.Length + pageSize - 1) / pageSize);
@@ -345,7 +361,9 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             EditorGUILayout.BeginHorizontal();
             string actual = row.generated ? row.actualSeed.ToString() : "n/a";
             string status = !row.passed ? "FAIL" : row.warnings > 0 ? "WARN" : "OK";
-            GUILayout.Label(row.requestedSeed + " → " + actual + " · " + status + " · " + row.warnings + " warnings · " + (lastBatch.HasAttemptCounts ? row.attemptCount + " attempts · " : "") + row.milliseconds + " ms");
+            string label = row.requestedSeed + " → " + actual + " · " + status + " · " + row.warnings + " warnings · " +
+                (lastBatch.HasAttemptCounts ? row.attemptCount + " attempts · " : "") + row.milliseconds + " ms";
+            GUILayout.Label(new GUIContent(label,string.Join(", ",row.warningCodes ?? Array.Empty<string>())));
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
                 if (GUILayout.Button("Reproduce", GUILayout.Width(90)))
                 {
