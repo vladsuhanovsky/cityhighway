@@ -54,7 +54,19 @@ namespace CityHighways.Tests
             Assert.Less(sparse.Buildings.Count,baseline.Buildings.Count);
             var ids = baseline.Buildings.Select(CityProceduralReplacementResolver.BuildingId).ToHashSet();
             Assert.IsTrue(sparse.Buildings.All(b=>ids.Contains(CityProceduralReplacementResolver.BuildingId(b))));
-            Assert.AreEqual(sparse.Buildings.Count,sparse.Footprints.Count);
+            // Outskirts villages are intentionally excluded from terrain shadow footprints.
+            var districtBuildings = sparse.Buildings.Where(b=>b.District != null).ToArray();
+            Assert.Greater(sparse.Buildings.Count,districtBuildings.Length);
+            Assert.AreEqual(districtBuildings.Length,sparse.Footprints.Count);
+            for (int i = 0; i < districtBuildings.Length; i++)
+            {
+                var b = districtBuildings[i];
+                var footprint = sparse.Footprints[i];
+                Assert.AreEqual(b.Center.x / CityPlanner.FieldW,footprint.x,1e-6f);
+                Assert.AreEqual(b.Center.y / CityPlanner.FieldH,footprint.y,1e-6f);
+                Assert.Greater(footprint.z,0f);
+                Assert.Greater(footprint.w,0f);
+            }
             Assert.AreEqual(before,CitySeedDiagnostics.LayoutJson(report));
             Assert.AreEqual(relief,Relief.Active);
         }
@@ -72,7 +84,7 @@ namespace CityHighways.Tests
             {
                 if (!before.TryGetValue(CityProceduralReplacementResolver.BuildingId(b),out var a)) continue;
                 float multiplier = a.District == "center" ? 1.25f :
-                    a.District == "port" || a.District == "airports" ? 1f : .75f;
+                    a.District == null || a.District == "port" || a.District == "airports" ? 1f : .75f;
                 Assert.AreEqual(a.Height*multiplier,b.Height,1e-6f);
                 Assert.AreEqual(a.Center,b.Center);
                 Assert.AreEqual(a.Width,b.Width);
@@ -82,6 +94,9 @@ namespace CityHighways.Tests
             }
             Assert.Greater(center,0);
             Assert.Greater(regular,0);
+            var originalOutskirts = original.Buildings.Where(b=>b.District == null).ToArray();
+            Assert.IsNotEmpty(originalOutskirts);
+            CollectionAssert.AreEqual(originalOutskirts,changed.Buildings.Where(b=>b.District == null));
             Assert.LessOrEqual(changed.Buildings.Count(b=>b.District=="port"),
                 original.Buildings.Count(b=>b.District=="port"));
             CollectionAssert.AreEqual(original.Buildings.Where(b=>b.District=="airports"),
