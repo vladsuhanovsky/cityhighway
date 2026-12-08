@@ -26,6 +26,8 @@ public sealed class CityGeneratorLabWindow : EditorWindow
     string batchWarningCode;
     bool archiveOpen;
     bool compareDifferentProfiles;
+    int comparisonCodeIndex;
+    int comparisonSeedIndex;
     bool attemptsOpen;
     int attemptPage;
     string[] archivePaths = Array.Empty<string>();
@@ -180,6 +182,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         lastBatch = useCustomLayout ? CitySeedBatchReport.BeginCustom(seed,count,include3D,customSettings) :
             CitySeedBatchReport.Begin(seed,count,include3D,layoutPreset);
         compareDifferentProfiles = false;
+        comparisonCodeIndex = comparisonSeedIndex = 0;
         batchPage = 0;
         batchWarningCode = null;
         batchExportPath = null;
@@ -223,6 +226,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         {
             var loaded = CitySeedBatchArchive.Read(path);
             compareDifferentProfiles = false;
+            comparisonCodeIndex = comparisonSeedIndex = 0;
             if (asBaseline) baseline = loaded;
             else
             {
@@ -286,7 +290,29 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         EditorGUILayout.LabelField("New / resolved warned seeds", diff.NewWarnings + " / " + diff.ResolvedWarnings);
         EditorGUILayout.LabelField("Warning count delta (shared seeds)", diff.WarningDelta.ToString());
         EditorGUILayout.LabelField("Changed actual seed / city counts", diff.ActualSeedChanged + " / " + diff.SizeChanged);
-        EditorGUILayout.HelpBox("Counts and status only; not a topology hash or performance comparison.", MessageType.Info);
+        if (lastBatch.include3D && diff.GeneratedInBoth > 0) DrawWarningCodeChanges(diff);
+        EditorGUILayout.HelpBox("Comparison uses stored batch summaries.", MessageType.Info);
+    }
+
+    void DrawWarningCodeChanges(CitySeedBatchComparison diff)
+    {
+        var changes = diff.WarningCodeChanges;
+        if (changes.Length == 0)
+        {
+            EditorGUILayout.LabelField("3D warning codes", "No changes on seeds that passed in both runs");
+            return;
+        }
+        int next = EditorGUILayout.Popup("Changed 3D warning code",Mathf.Clamp(comparisonCodeIndex,0,changes.Length - 1),
+            changes.Select(change => change.Code + " (+" + change.AddedSeeds.Length + " / −" + change.ResolvedSeeds.Length + ")").ToArray());
+        if (next != comparisonCodeIndex) comparisonSeedIndex = 0;
+        comparisonCodeIndex = next;
+        var selected = changes[next];
+        var seeds = selected.AddedSeeds.Concat(selected.ResolvedSeeds).ToArray();
+        var options = selected.AddedSeeds.Select(requested => "Added · " + requested)
+            .Concat(selected.ResolvedSeeds.Select(requested => "Resolved · " + requested)).ToArray();
+        comparisonSeedIndex = EditorGUILayout.Popup("Requested seed",Mathf.Clamp(comparisonSeedIndex,0,seeds.Length - 1),options);
+        using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+            if (GUILayout.Button("Reproduce with selected batch")) ReproduceBatchSeed(seeds[comparisonSeedIndex]);
     }
 
     void DrawBatchSummary()
@@ -366,21 +392,27 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             GUILayout.Label(new GUIContent(label,string.Join(", ",row.warningCodes ?? Array.Empty<string>())));
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
                 if (GUILayout.Button("Reproduce", GUILayout.Width(90)))
-                {
-                    seed = row.requestedSeed;
-                    useCustomLayout = lastBatch.customSettings != null;
-                    if (useCustomLayout) customSettings = lastBatch.customSettings.Copy();
-                    else if (!CityGenerator.TryDiagnosticProfile(lastBatch.ProfileId,out layoutPreset))
-                    { summary = "Unknown archived layout; reproduction refused."; EditorGUILayout.EndHorizontal(); return; }
-                    include3D = lastBatch.include3D;
-                    current = lastBatch.RunSeed(seed);
-                    summary = "Reproduced " + lastBatch.ProfileId + " requested seed " + seed + "; actual " +
-                        (current.generated ? current.actualSeed.ToString() : "n/a");
-                    attemptPage = 0;
-                    if (ShouldArchive(current)) SaveFailure(current);
-                }
+                    ReproduceBatchSeed(row.requestedSeed);
             EditorGUILayout.EndHorizontal();
         }
+    }
+
+    void ReproduceBatchSeed(int requested)
+    {
+        seed = requested;
+        useCustomLayout = lastBatch.customSettings != null;
+        if (useCustomLayout) customSettings = lastBatch.customSettings.Copy();
+        else if (!CityGenerator.TryDiagnosticProfile(lastBatch.ProfileId,out layoutPreset))
+        {
+            summary = "Unknown archived layout; reproduction refused.";
+            return;
+        }
+        include3D = lastBatch.include3D;
+        current = lastBatch.RunSeed(seed);
+        summary = "Reproduced " + lastBatch.ProfileId + " requested seed " + seed + "; actual " +
+            (current.generated ? current.actualSeed.ToString() : "n/a");
+        attemptPage = 0;
+        if (ShouldArchive(current)) SaveFailure(current);
     }
 
     void DrawAttemptTrace()
