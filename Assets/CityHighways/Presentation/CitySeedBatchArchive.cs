@@ -74,6 +74,7 @@ namespace CityHighways.Presentation
             NewWarnings, ResolvedWarnings, ActualSeedChanged, SizeChanged;
         public int WarningDelta, GeneratedInBoth;
         public bool DifferentProfiles;
+        public (string Code, int[] AddedSeeds, int[] ResolvedSeeds)[] WarningCodeChanges { get; private set; }
 
         public static CitySeedBatchComparison Compare(CitySeedBatchReport baseline, CitySeedBatchReport current, bool allowDifferentProfiles = false)
         {
@@ -86,6 +87,19 @@ namespace CityHighways.Presentation
                 throw new ArgumentException("Explicitly opt in to comparing different generation profiles.");
             var before = baseline.rows.ToDictionary(r => r.requestedSeed);
             var result = new CitySeedBatchComparison { DifferentProfiles = differentProfiles };
+            var codeChanges = new SortedDictionary<string,(List<int> Added, List<int> Resolved)>(StringComparer.Ordinal);
+            void RecordCodes(IEnumerable<string> codes,int seed,bool added)
+            {
+                foreach (string code in codes)
+                {
+                    if (!codeChanges.TryGetValue(code,out var seeds))
+                    {
+                        seeds = (new List<int>(),new List<int>());
+                        codeChanges.Add(code,seeds);
+                    }
+                    (added ? seeds.Added : seeds.Resolved).Add(seed);
+                }
+            }
             foreach (var after in current.rows)
             {
                 if (!before.TryGetValue(after.requestedSeed, out var old))
@@ -102,9 +116,16 @@ namespace CityHighways.Presentation
                     if (old.locations != after.locations || old.roads != after.roads || old.hubs != after.hubs)
                         result.SizeChanged++;
                     result.WarningDelta += after.warnings - old.warnings;
+                    if (old.warnings != 0 || after.warnings != 0)
+                    {
+                        RecordCodes(after.warningCodes.Except(old.warningCodes,StringComparer.Ordinal),after.requestedSeed,true);
+                        RecordCodes(old.warningCodes.Except(after.warningCodes,StringComparer.Ordinal),after.requestedSeed,false);
+                    }
                 }
             }
             result.OnlyBaseline = baseline.Completed - result.Shared;
+            result.WarningCodeChanges = codeChanges.Select(change =>
+                (change.Key,change.Value.Added.ToArray(),change.Value.Resolved.ToArray())).ToArray();
             return result;
         }
     }

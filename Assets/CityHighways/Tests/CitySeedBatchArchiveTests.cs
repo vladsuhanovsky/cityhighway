@@ -137,6 +137,56 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, diff.ActualSeedChanged);
         }
 
+        [Test(Description = "Обнаруживает смену кода предупреждения при прежнем общем количестве.")]
+        public void WarningCodesDetectChangesAtTheSameTotalCount()
+        {
+            var before = CitySeedBatchReport.Begin(10,3,true);
+            before.Add(Row(10,warnings: 1),null);
+            before.Add(Row(11),null);
+            before.Add(Row(12,warnings: 2),null);
+            var after = CitySeedBatchReport.Begin(10,3,true);
+            var shiftedCode = Row(10,actual: 99,warnings: 1);
+            shiftedCode.layout3D.warnings[0].code = "hub-bank-overlap";
+            after.Add(shiftedCode,null);
+            after.Add(Row(11,warnings: 1),null);
+            after.Add(Row(12,warnings: 1),null);
+
+            var diff = CitySeedBatchComparison.Compare(before,after);
+            Assert.AreEqual(0,diff.WarningDelta);
+            Assert.AreEqual(1,diff.ActualSeedChanged);
+            CollectionAssert.AreEqual(new[] { "hub-bank-overlap", "river" },diff.WarningCodeChanges.Select(c => c.Code));
+            CollectionAssert.AreEqual(new[] { 10 },diff.WarningCodeChanges[0].AddedSeeds);
+            Assert.IsEmpty(diff.WarningCodeChanges[0].ResolvedSeeds);
+            CollectionAssert.AreEqual(new[] { 11 },diff.WarningCodeChanges[1].AddedSeeds);
+            CollectionAssert.AreEqual(new[] { 10 },diff.WarningCodeChanges[1].ResolvedSeeds);
+        }
+
+        [Test(Description = "Учитывает только общие seed, успешно проверенные в обоих архивах.")]
+        public void WarningCodeChangesSkipFailuresAndUnmatchedSeedsInPartialArchives()
+        {
+            var before = CitySeedBatchReport.Begin(0,6,true);
+            before.Add(Row(0,warnings: 1),null);
+            before.Add(Row(1,warnings: 1),null);
+            before.Add(Row(2,passed: false),null);
+            before.Add(Row(3,warnings: 1),null);
+            before.Add(Row(4),null);
+            var after = CitySeedBatchReport.Begin(1,6,true);
+            after.Add(Row(1,passed: false),null);
+            after.Add(Row(2,warnings: 1),null);
+            after.Add(Row(3),null);
+            after.Add(Row(4,warnings: 1),null);
+            after.Add(Row(5,warnings: 1),null);
+
+            var diff = CitySeedBatchComparison.Compare(CitySeedBatchArchive.Read(before.Write(directory)),
+                CitySeedBatchArchive.Read(after.Write(directory)));
+            Assert.AreEqual(4,diff.Shared);
+            Assert.AreEqual(2,diff.GeneratedInBoth);
+            var change = diff.WarningCodeChanges.Single();
+            Assert.AreEqual("river",change.Code);
+            CollectionAssert.AreEqual(new[] { 4 },change.AddedSeeds);
+            CollectionAssert.AreEqual(new[] { 3 },change.ResolvedSeeds);
+        }
+
         static CitySeedReport PresetRow(int seed, CityDiagnosticLayout preset, int attempts, bool generated = true)
         {
             var report = Row(seed,generated);
