@@ -21,6 +21,7 @@ namespace CityHighways.Presentation
     [Serializable]
     public sealed class CitySeedBatchReport
     {
+        internal const int LegacyCustomSchema = 3, RiverCustomSchema = 4;
         public int schema = 1;
         public int firstSeed, requestedCount;
         public bool include3D;
@@ -41,7 +42,11 @@ namespace CityHighways.Presentation
         public int Generated => rows.Count(r => r.generated);
         public int FirstAttemptAccepted => rows.Count(r => r.generated && r.attemptCount == 1);
         public int TotalAttempts => rows.Sum(r => r.attemptCount);
-        public bool HasAttemptCounts => schema == 2 || schema == 3;
+        public bool HasAttemptCounts => schema == 2 || IsCustomSchema;
+        internal bool IsCustomSchema => schema == LegacyCustomSchema || schema == RiverCustomSchema;
+        internal bool HasValidCustomLayout => IsCustomSchema && customSettings != null &&
+            customSettings.TryValidate(out _) && generationProfile == customSettings.GenerationProfile &&
+            (schema == RiverCustomSchema) == customSettings.UsesRiverSettings;
         public List<CitySeedBatchRow> rows = new List<CitySeedBatchRow>();
         public int Completed => rows.Count;
         public int Failed => rows.Count(r => !r.passed);
@@ -70,8 +75,8 @@ namespace CityHighways.Presentation
             var snapshot = settings.Copy();
             if (!snapshot.TryValidate(out var error)) throw new ArgumentException(error,nameof(settings));
             var batch = Begin(first,count,include3D);
-            batch.schema = 3;
-            batch.generationProfile = CityDiagnosticSettings.ProfileId;
+            batch.schema = snapshot.UsesRiverSettings ? RiverCustomSchema : LegacyCustomSchema;
+            batch.generationProfile = snapshot.GenerationProfile;
             batch.customSettings = snapshot;
             return batch;
         }
@@ -81,8 +86,7 @@ namespace CityHighways.Presentation
         {
             if ((long)requested < firstSeed || (long)requested >= (long)firstSeed + requestedCount)
                 throw new ArgumentOutOfRangeException(nameof(requested));
-            if (schema == 3 && ProfileId == CityDiagnosticSettings.ProfileId &&
-                customSettings != null && customSettings.TryValidate(out _))
+            if (HasValidCustomLayout)
                 return CitySeedDiagnostics.RunCustom(requested,customSettings,include3D);
             if ((schema == 1 || schema == 2) && customSettings == null &&
                 CityGenerator.TryDiagnosticProfile(ProfileId,out var preset))
@@ -97,7 +101,7 @@ namespace CityHighways.Presentation
                 throw new InvalidOperationException("Unexpected seed or completed batch.");
             if ((HasAttemptCounts ? report.generationProfile != generationProfile :
                 !string.IsNullOrEmpty(report.generationProfile) && report.generationProfile != "standard") ||
-                (schema == 3 ? customSettings == null || !customSettings.SameParameters(report.customSettings) :
+                (IsCustomSchema ? !HasValidCustomLayout || !customSettings.SameParameters(report.customSettings) :
                     report.customSettings != null))
                 throw new InvalidOperationException("Unexpected generation profile or custom settings.");
             int attempts = HasAttemptCounts ? report.attempts?.Length ?? 0 : 0;

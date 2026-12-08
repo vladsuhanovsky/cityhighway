@@ -60,18 +60,27 @@ namespace CityHighways.Core
     public sealed class CityDiagnosticSettings
     {
         public const string ProfileId = "custom-v1";
+        public const int RiverVersion = 2, MaxTributaries = 2;
+        public const int MinMeanderPercent = 75, MaxMeanderPercent = 125;
         public int airports = 1, stations = 2, ports = 1;
         public int targetLocations = 24, minimumLocations = 20, spreadPercent = 80;
+        // Legacy JSON omits these fields and keeps the original river algorithm.
+        public int version, tributaries, meanderPercent;
+        public bool UsesRiverSettings => version == RiverVersion;
+        public string GenerationProfile => UsesRiverSettings ? "custom-v2" : ProfileId;
 
         public CityDiagnosticSettings Copy() => (CityDiagnosticSettings)MemberwiseClone();
 
         public bool SameParameters(CityDiagnosticSettings other) => other != null &&
             airports == other.airports && stations == other.stations && ports == other.ports &&
             targetLocations == other.targetLocations && minimumLocations == other.minimumLocations &&
-            spreadPercent == other.spreadPercent;
+            spreadPercent == other.spreadPercent && version == other.version &&
+            tributaries == other.tributaries && meanderPercent == other.meanderPercent;
 
         public string Describe() => FormattableString.Invariant(
-            $"A{airports}/S{stations}/P{ports}, locations {minimumLocations}–{targetLocations}, spread {spreadPercent}%");
+            $"A{airports}/S{stations}/P{ports}, locations {minimumLocations}–{targetLocations}, spread {spreadPercent}%") +
+            (UsesRiverSettings ? FormattableString.Invariant(
+                $", tributaries {tributaries}, river meander {meanderPercent}%") : "");
 
         public bool TryValidate(out string error)
         {
@@ -84,6 +93,13 @@ namespace CityHighways.Core
                 error = "Minimum must include all hubs and two center locations.";
             else if (spreadPercent < 60 || spreadPercent > 100)
                 error = "Spread must be 60–100 percent.";
+            else if (version != 0 && !UsesRiverSettings)
+                error = "Unsupported custom layout version.";
+            else if (UsesRiverSettings && (tributaries < 0 || tributaries > MaxTributaries ||
+                meanderPercent < MinMeanderPercent || meanderPercent > MaxMeanderPercent))
+                error = "Rivers: 0–2 tributaries and 75–125 percent meander.";
+            else if (version == 0 && (tributaries != 0 || meanderPercent != 0))
+                error = "River parameters require Custom v2.";
             else { error = null; return true; }
             return false;
         }
@@ -133,6 +149,7 @@ namespace CityHighways.Core
             /// <summary>Доля поля под город: 1 — во всё поле, меньше — компактный город посередине, вокруг поля и леса.</summary>
             public float Spread = 1f;
             public string Name;
+            public CityDiagnosticSettings RiverSettings;
         }
 
         static readonly Layout Standard = new Layout();
@@ -192,9 +209,10 @@ namespace CityHighways.Core
             {
                 Airports = snapshot.airports, Stations = snapshot.stations, Ports = snapshot.ports,
                 Centers = 2, MinCenters = 2, Target = snapshot.targetLocations, TargetJitter = 1,
-                MinSpots = snapshot.minimumLocations, Spread = snapshot.spreadPercent / 100f
+                MinSpots = snapshot.minimumLocations, Spread = snapshot.spreadPercent / 100f,
+                RiverSettings = snapshot.UsesRiverSettings ? snapshot : null
             };
-            return GenerateExperimental(seed,layout,CityDiagnosticSettings.ProfileId,trace);
+            return GenerateExperimental(seed,layout,snapshot.GenerationProfile,trace);
         }
 
         static GeneratedCity GenerateExperimental(int seed, Layout layout, string profile,
@@ -473,6 +491,8 @@ namespace CityHighways.Core
             // ---- Реки.
             float side = R() < 0.5f ? 1f : -1f;
             float y0 = cy + side * (55f + 70f * R()), amp = 35f + 50f * R(), freq = 2f + 2.5f * R(), phase = R() * 6.28f;
+            var riverSettings = layout.RiverSettings;
+            if (riverSettings != null) amp *= riverSettings.meanderPercent / 100f;
             var main = new List<P>();
             for (int i = 0; i <= 10; i++)
             {
@@ -481,7 +501,7 @@ namespace CityHighways.Core
                 main.Add(new P(t * W, Math.Min(Math.Max(y, 0.14f * H), 0.86f * H)));
             }
             var rivers = new List<List<P>> { main };
-            if (R() < 0.55f)
+            if (riverSettings == null && R() < 0.55f)
             {
                 bool top = R() < 0.5f;
                 float jx = cx + (R() - 0.5f) * 260f;
@@ -521,6 +541,35 @@ namespace CityHighways.Core
                     if (issues != null) trace.issues = issues.ToArray();
                 }
                 return null;
+            }
+            if (riverSettings != null && riverSettings.tributaries > 0)
+            {
+                bool top = R() < 0.5f;
+                for (int i = 0; i < riverSettings.tributaries; i++)
+                {
+                    float joinX = cx + (R() - 0.5f) * 100f;
+                    if (riverSettings.tributaries == 2) joinX += i == 0 ? -190f : 190f;
+                    var join = lines[0].OrderBy(p => Math.Abs(p.X - joinX)).First();
+                    float edgeY = top ? 0f : H;
+                    float edgeX = join.X + (R() - 0.5f) * 180f;
+                    float bend = (R() - 0.5f) * 80f * (riverSettings.meanderPercent / 100f);
+                    var tributary = new List<P>();
+                    for (int point = 0; point < 7; point++)
+                    {
+                        float t = point / 7f;
+                        tributary.Add(new P(edgeX + (join.X - edgeX) * t + (float)Math.Sin(t * Math.PI) * bend,
+                            edgeY + (join.Y - edgeY) * t));
+                    }
+                    tributary.Add(join);
+                    var line = Smooth(tributary);
+                    // Opposite banks and separate join ranges keep the two tributaries apart.
+                    for (int p = 1; p < line.Count; p++)
+                        for (int m = 1; m < lines[0].Count; m++)
+                            if (Intersect(line[p - 1], line[p], lines[0][m - 1], lines[0][m]))
+                                return Reject("tributary-crossing");
+                    lines.Add(line);
+                    top = !top;
+                }
             }
             var used = new HashSet<string>();
             bool Free(P p, string name, float minDistance)
