@@ -416,13 +416,17 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                     var baselinePlan = CitySeedDiagnostics.BuildFlatVisualPlan(current);
                     visualPlan = CitySeedDiagnostics.BuildFlatVisualPlan(current,visualBuildings,visualTrees,
                         visualCenter,visualResidential,visualIndustry);
-                    float Mean(CityPlanner.Plan p) => p.Buildings.Count == 0 ? 0f : p.Buildings.Average(b=>b.Height);
+                    int DistrictCount(CityPlanner.Plan p) => p.Buildings.Count(b=>b.District != null);
+                    int OutskirtsCount(CityPlanner.Plan p) => p.Buildings.Count(b=>b.District == null);
+                    float Mean(CityPlanner.Plan p) => p.Buildings.Where(b=>b.District != null)
+                        .Select(b=>b.Height).DefaultIfEmpty(0f).Average();
                     visualSummary = "Captured multipliers (buildings/trees/center/regular/industry): " +
                         string.Join(" / ",new[]{visualBuildings,visualTrees,visualCenter,visualResidential,visualIndustry}
                             .Select(v=>v.ToString("F2"))) +
-                        "\nBuildings: " + baselinePlan.Buildings.Count + " → " + visualPlan.Buildings.Count +
-                        "; trees: " + baselinePlan.Trees.Count + " → " + visualPlan.Trees.Count +
-                        "\nMean planned building height: " + Mean(baselinePlan).ToString("F3") + " → " +
+                        "\nDistrict buildings: " + DistrictCount(baselinePlan) + " → " + DistrictCount(visualPlan) +
+                        "; outskirts: " + OutskirtsCount(baselinePlan) + " → " + OutskirtsCount(visualPlan) +
+                        "\nTrees (including outskirts): " + baselinePlan.Trees.Count + " → " + visualPlan.Trees.Count +
+                        "\nMean planned district building height: " + Mean(baselinePlan).ToString("F3") + " → " +
                         Mean(visualPlan).ToString("F3") + " scene units.";
                 }
                 catch (Exception ex) { visualPlan = null; visualSummary = "Planning failed: " + ex.Message; }
@@ -431,7 +435,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             EditorGUILayout.HelpBox(visualSummary,MessageType.Info);
         if (visualPlan != null && GUILayout.Button("Clear visual overlay"))
         { visualPlan = null; visualSummary = null; }
-        EditorGUILayout.HelpBox("Gray rectangles: captured building footprint envelopes. Flat plan only; no terrain, authored replacements, meshes or runtime settings applied.",MessageType.Info);
+        EditorGUILayout.HelpBox("Gray rectangles: captured district building footprint envelopes (outskirts not included). Flat plan only; no terrain, authored replacements, meshes or runtime settings applied.",MessageType.Info);
     }
 
     void DrawPreview()
