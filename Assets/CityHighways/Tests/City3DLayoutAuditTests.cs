@@ -153,5 +153,28 @@ namespace CityHighways.Tests
             });
             Assert.GreaterOrEqual(gap,audit.bankHalfWidth,$"Seed {seed}, порт {port}");
         }
+
+        [Test(Description = "Устье на seed 62 не продолжает русло к дороге после слияния.")]
+        public void CustomRiverJoinDoesNotExtendTowardNearbyRoad()
+        {
+            const int seed = 62;
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                tributaries = 2, meanderPercent = CityDiagnosticSettings.MaxMeanderPercent };
+            var report = CitySeedDiagnostics.RunCustom(seed,settings,true);
+            Assert.IsTrue(report.Passed,string.Join(", ",report.issues));
+            Assert.AreEqual(seed,report.actualSeed);
+            var road = report.roads.Single(r => r.id == "r039");
+            var from = report.locations.Single(p => p.id == road.from);
+            var to = report.locations.Single(p => p.id == road.to);
+            var a = HubPlacement.World(from.x,from.y);
+            var b = HubPlacement.World(to.x,to.y);
+            var audit = report.layout3D;
+            float gap = audit.preparedRivers.Min(river =>
+            {
+                var points = river.points.Select(p => HubPlacement.World(p.x,p.y)).ToArray();
+                return Enumerable.Range(1,points.Length - 1).Min(i => City3DLayoutAudit.SegmentDistance(a,b,points[i - 1],points[i]));
+            });
+            Assert.GreaterOrEqual(gap,audit.waterHalfWidth + audit.roadHalfWidth);
+        }
     }
 }

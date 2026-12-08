@@ -54,6 +54,16 @@ namespace CityHighways.Presentation
         public int Fallback => rows.Count(r => r.generated && r.requestedSeed != r.actualSeed);
         public bool Complete => Completed == requestedCount;
 
+        public (string Code, int SeedCount)[] WarningSeedCounts() =>
+            rows.SelectMany(row => row.warningCodes ?? Array.Empty<string>())
+                .GroupBy(code => code,StringComparer.Ordinal)
+                .OrderBy(group => group.Key,StringComparer.Ordinal)
+                .Select(group => (group.Key,group.Count())).ToArray();
+
+        public IEnumerable<CitySeedBatchRow> FilterRowsByWarning(string code) =>
+            string.IsNullOrEmpty(code) ? rows :
+                rows.Where(row => Array.IndexOf(row.warningCodes ?? Array.Empty<string>(),code) >= 0);
+
         public static CitySeedBatchReport Begin(int first, int count, bool include3D)
         {
             if (!CitySeedBatch.IsValid(first, count)) throw new ArgumentOutOfRangeException(nameof(count));

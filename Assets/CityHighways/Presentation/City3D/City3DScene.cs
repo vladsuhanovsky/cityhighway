@@ -766,8 +766,11 @@ namespace CityHighways.Presentation
                 return best;
             }
 
+            // Служебное продолжение может перескочить зону слияния. Тогда проверяем исходный конец русла.
+            int tail = line.Count - 1;
+            if (tail > 1 && DistanceToOthers(line[tail]) > limit) tail--;
             // С конца назад — первая точка, которая ещё дальше limit: между ней и следующей и проходит обрез.
-            for (int i = line.Count - 1; i > 0; i--)
+            for (int i = tail; i > 0; i--)
             {
                 float inside = DistanceToOthers(line[i]);
                 if (inside > limit) return line;               // конец не в другой реке — не трогаем

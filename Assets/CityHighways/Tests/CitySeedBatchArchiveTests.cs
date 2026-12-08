@@ -45,6 +45,26 @@ namespace CityHighways.Tests
             Assert.AreEqual(0, CitySeedBatchArchive.Read(batch.Write(directory)).Completed);
         }
 
+        [Test(Description = "Считает карты по кодам 3D-предупреждений и фильтрует импортированный архив.")]
+        public void ArchivedWarningsCountSeedsAndFilterByExactCode()
+        {
+            var batch = CitySeedBatchReport.Begin(10,4,true);
+            batch.Add(Row(10,warnings: 2),null);
+            var mixed = Row(11,warnings: 1);
+            mixed.layout3D.warnings = mixed.layout3D.warnings.Append(
+                new City3DLayoutIssue { code = "bridge-without-water" }).ToArray();
+            batch.Add(mixed,null);
+            batch.Add(Row(12),null);
+            var restored = CitySeedBatchArchive.Read(batch.Write(directory));
+            Assert.IsFalse(restored.Complete);
+            CollectionAssert.AreEqual(new[] { ("bridge-without-water",1), ("river",2) },restored.WarningSeedCounts());
+            CollectionAssert.AreEqual(new[] { 10,11 },restored.FilterRowsByWarning("river").Select(r => r.requestedSeed));
+            CollectionAssert.AreEqual(new[] { 11 },restored.FilterRowsByWarning("bridge-without-water").Select(r => r.requestedSeed));
+            CollectionAssert.AreEqual(new[] { 10,11,12 },restored.FilterRowsByWarning(null).Select(r => r.requestedSeed));
+            Assert.IsEmpty(restored.FilterRowsByWarning("River"));
+            Assert.AreEqual(2,restored.rows[0].warnings);
+        }
+
         [TestCase("{}")]
         [TestCase("{")]
         [TestCase("{\"schema\":99,\"requestedCount\":1}")]
