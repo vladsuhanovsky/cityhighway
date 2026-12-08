@@ -240,6 +240,7 @@ namespace CityHighways.Presentation
             if (_game == null) return;
             foreach (var pair in _locationLabels) Ui.Show(pair.Value, locations && _game.IsLocationOpen(pair.Key));
             foreach (var pair in _districtLabels) Ui.Show(pair.Value, districts && _game.IsDistrictOpen(pair.Key));
+            PositionLocationLabels();
         }
 
         Color Fade(Color c) => _fade >= 0.999f ? c : new Color(c.r, c.g, c.b, c.a * _fade);
@@ -332,6 +333,8 @@ namespace CityHighways.Presentation
         readonly Dictionary<string, int> _districtIndex = new Dictionary<string, int>();
         readonly VisualElement _labels;
         readonly Dictionary<string, VisualElement> _locationLabels = new Dictionary<string, VisualElement>();
+        readonly List<string> _locationLabelOrder = new List<string>();
+        readonly List<Rect> _placedLocationLabels = new List<Rect>();
         readonly Dictionary<string, VisualElement> _districtLabels = new Dictionary<string, VisualElement>();
         VisualElement _ringLabel;
         int _openLocations = -1;
@@ -993,6 +996,7 @@ namespace CityHighways.Presentation
 
             _labels.Clear();
             _locationLabels.Clear();
+            _locationLabelOrder.Clear();
             _districtLabels.Clear();
             _roadBadges.Clear();
             _roadBadgeState.Clear();
@@ -1028,6 +1032,7 @@ namespace CityHighways.Presentation
             foreach (var location in game.Map.Locations)
             {
                 var label = Ui.Text(CityMapText.Name(location.Name), 12f, Ink, true);
+                label.AddToClassList("map-location-label");
                 label.style.whiteSpace = WhiteSpace.NoWrap;
                 label.style.unityTextOutlineWidth = 0.4f;
                 label.style.unityTextOutlineColor = new Color(0f, 0f, 0f, 0.8f);
@@ -1038,7 +1043,11 @@ namespace CityHighways.Presentation
                 holder.Add(label);
                 _labels.Add(holder);
                 _locationLabels[location.Id] = holder;
+                if (CalmRoads) label.RegisterCallback<GeometryChangedEvent>(_ => PositionLocationLabels());
             }
+            _locationLabelOrder.AddRange(game.Map.Locations
+                .OrderByDescending(location => FocusExempt?.Invoke(location.Id) == true)
+                .Select(location => location.Id));
 
             if (game.Map.Ring != null)
             {
@@ -1074,6 +1083,7 @@ namespace CityHighways.Presentation
             if (open != _openLocations)
             {
                 _openLocations = open;
+                PositionLocationLabels();
                 _staticLayer.MarkDirtyRepaint();
             }
         }
@@ -1330,12 +1340,7 @@ namespace CityHighways.Presentation
             _pan = _layout.Pan;
             _terrainLayer.style.backgroundColor = _use3D ? Color.clear : Color.Lerp(Land, Table, tilt);
 
-            foreach (var pair in _locationLabels)
-            {
-                var p = _layout.LocationPosition(pair.Key);
-                pair.Value.style.left = p.x - 100f;
-                pair.Value.style.top = p.y + BoardLayout.LocationRadius * LocationScale + 4f;
-            }
+            PositionLocationLabels();
 
             foreach (var pair in _districtLabels)
             {
@@ -1355,6 +1360,49 @@ namespace CityHighways.Presentation
             _terrainLayer.MarkDirtyRepaint();
             _staticLayer.MarkDirtyRepaint();
             Repaint();
+        }
+
+        void PositionLocationLabels()
+        {
+            if (_layout == null || _layout.Area.width <= 0f) return;
+            _placedLocationLabels.Clear();
+            float markerOffset = BoardLayout.LocationRadius * LocationScale + 4f;
+            foreach (string id in _locationLabelOrder)
+            {
+                var holder = _locationLabels[id];
+                var point = _layout.LocationPosition(id);
+                holder.style.left = point.x - 100f;
+                float top = point.y + markerOffset;
+                bool visible = true;
+                var label = holder[0];
+                float width = label.layout.width, height = label.layout.height;
+                if (CalmRoads && _showLocationLabels && _game.IsLocationOpen(id) && width > 0f && height > 0f)
+                {
+                    var bounds = new Rect(point.x - width / 2f - 1f,top,width + 2f,height + 1f);
+                    // Сначала пробуем ближайшие позиции, затем допускаем сдвиг на высоту одной строки.
+                    visible = false;
+                    for (int attempt = 0; attempt < 4; attempt++)
+                    {
+                        float gap = markerOffset + (attempt / 2) * (height + 3f);
+                        bounds.y = attempt % 2 == 0 ? point.y + gap : point.y - gap - height;
+                        if (!LocationLabelFits(bounds)) continue;
+                        _placedLocationLabels.Add(bounds);
+                        top = bounds.y;
+                        visible = true;
+                        break;
+                    }
+                }
+                holder.style.top = top;
+                holder.style.visibility = visible ? Visibility.Visible : Visibility.Hidden;
+            }
+        }
+
+        bool LocationLabelFits(Rect bounds)
+        {
+            if (!_layout.Area.Contains(bounds.min) || !_layout.Area.Contains(bounds.max)) return false;
+            foreach (var placed in _placedLocationLabels)
+                if (placed.Overlaps(bounds)) return false;
+            return true;
         }
 
         /// <summary>Плашки дорог: создать, показать или спрятать по RoadBadge; прозрачность — как у дороги (фокус).</summary>
