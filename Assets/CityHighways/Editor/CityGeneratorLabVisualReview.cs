@@ -1,31 +1,27 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using CityHighways.Core;
 using CityHighways.Presentation;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>Фиксированная выборка для визуальной проверки дорог, устьев и портов в отдельном процессе Unity.</summary>
 public static class CityGeneratorLabVisualReview
 {
     const int Width = 1440, Height = 810, Quality = 0;
+    static readonly int[] ReviewSeeds = { 62,109,114 };
 
     public static void Run()
     {
-        if (!Application.isBatchMode || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-            throw new InvalidOperationException("Запустите отдельный процесс Unity в batch mode с графическим устройством.");
-        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
-        string directory = Path.GetFullPath(Path.Combine(Application.dataPath,"..","artifacts",
-            "city-generator-lab-visual","review-" + Guid.NewGuid().ToString("N")));
-        var settings = new CityDiagnosticSettings
-        {
-            version = CityDiagnosticSettings.RiverVersion,
-            tributaries = 2,
-            meanderPercent = CityDiagnosticSettings.MaxMeanderPercent
-        };
-        foreach (int seed in new[] { 62,109,114 })
+        PrepareBatchScene();
+        string directory = OutputDirectory("review");
+        var settings = ReviewSettings();
+        foreach (int seed in ReviewSeeds)
         {
             var report = CitySeedDiagnostics.RunCustom(seed,settings,true);
             if (!report.Passed)
@@ -37,6 +33,66 @@ public static class CityGeneratorLabVisualReview
             CaptureCity(city,seed,report.layout3D,directory);
         }
         Debug.Log("Визуальная проверка City Generator Lab: " + directory);
+    }
+
+    public static void RunStartup()
+    {
+        int seed = ReadArgument("-cityLabSeed",ReviewSeeds[0]);
+        int quality = ReadArgument("-cityLabQuality",1);
+        if (!ReviewSeeds.Contains(seed) || quality < 0 || quality > 2)
+            throw new ArgumentException("Для проверки выберите seed 62, 109 или 114 и качество 0–2.");
+        PrepareBatchScene();
+        var settings = ReviewSettings();
+        var city = CityGenerator.GenerateCustomDiagnostic(seed,settings);
+        var hubIds = city.Hubs.Select(h => h.LocationId).ToArray();
+        string directory = OutputDirectory("startup");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory,"environment.json"),
+            JsonUtility.ToJson(City3DPerformanceEnvironment.Capture(),true));
+        File.WriteAllText(Path.Combine(directory,"layout-settings.json"),JsonUtility.ToJson(settings,true));
+        var summary = new StringBuilder("requested_seed,actual_seed,quality,run,phase,create_ms,stages_ms,buildings,trees\n");
+        for (int run = 1; run <= 4; run++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            using var scene = City3DScene.TryCreate(city.Map,quality,hubIds);
+            double elapsed = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
+            if (scene == null) throw new InvalidOperationException($"Не удалось построить 3D-город для seed {seed}.");
+            var timing = scene.GenerationTiming;
+            summary.AppendLine(FormattableString.Invariant(
+                $"{seed},{city.Seed},{quality},{run},{(run == 1 ? "first" : "repeat")},{elapsed:F3},{timing.TotalMilliseconds:F3},{scene.BuildingCount},{scene.TreeCount}"));
+            File.WriteAllText(Path.Combine(directory,$"build-{run}-stages.csv"),timing.ExportCsv(Application.unityVersion));
+            File.WriteAllText(Path.Combine(directory,$"build-{run}-hotspots.csv"),scene.HotspotTiming.ExportCsv(Application.unityVersion));
+        }
+        File.WriteAllText(Path.Combine(directory,"startup.csv"),summary.ToString());
+        Debug.Log("Время построения контрольной 3D-сцены: " + directory);
+    }
+
+    static int ReadArgument(string name,int defaultValue)
+    {
+        var args = Environment.GetCommandLineArgs();
+        int index = Array.IndexOf(args,name);
+        if (index < 0) return defaultValue;
+        if (index + 1 >= args.Length || !int.TryParse(args[index + 1],NumberStyles.Integer,
+            CultureInfo.InvariantCulture,out int value))
+            throw new ArgumentException("Укажите целое число после " + name + ".");
+        return value;
+    }
+
+    static CityDiagnosticSettings ReviewSettings() => new CityDiagnosticSettings
+    {
+        version = CityDiagnosticSettings.RiverVersion,
+        tributaries = 2,
+        meanderPercent = CityDiagnosticSettings.MaxMeanderPercent
+    };
+
+    static string OutputDirectory(string kind) => Path.GetFullPath(Path.Combine(Application.dataPath,"..","artifacts",
+        "city-generator-lab-visual",kind + "-" + Guid.NewGuid().ToString("N")));
+
+    static void PrepareBatchScene()
+    {
+        if (!Application.isBatchMode || SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+            throw new InvalidOperationException("Запустите отдельный процесс Unity в batch mode с графическим устройством.");
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
     }
 
     static void CaptureCity(GeneratedCity city,int seed,City3DLayoutReport audit,string directory)
