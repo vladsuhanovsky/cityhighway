@@ -176,7 +176,7 @@ namespace CityHighways.Presentation
             {
                 PrepareRiverLines();
                 // Места хабов — до рельефа: под ними земля выравнивается.
-                _hubPlaces = HubPlacement.Plan(_map, _hubSites, RiverWidth / 2f + BankWidth);
+                _hubPlaces = HubPlacement.Plan(_map, _hubSites, RiverWidth / 2f + BankWidth, _riverLines);
                 _relief = new ReliefField(_map, _riverLines, RiverWidth / 2f + BankWidth, _hubPlaces);
                 Relief.Use(_relief);
             }
@@ -1342,7 +1342,7 @@ namespace CityHighways.Presentation
             {
                 var others = _hubPlaces.Where(p => p.Key != locationId).Select(p => p.Key).ToList();
                 others.Add(locationId);
-                place = HubPlacement.Plan(_map, others, RiverWidth / 2f + BankWidth)[locationId];
+                place = HubPlacement.Plan(_map, others, RiverWidth / 2f + BankWidth, _riverLines)[locationId];
             }
             float yaw = place.Yaw;
             var origin = new Vector3(place.Origin.x, 0f, place.Origin.y);

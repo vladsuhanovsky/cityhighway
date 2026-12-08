@@ -20,6 +20,8 @@ namespace CityHighways.Presentation
         const float StationClearance = 0.08f;
         /// <summary>Расстояния от станции до центра комплекса: сначала ближние, дальше — если рядом тесно.</summary>
         static readonly float[] Distances = { 0.25f, 0.29f, 0.33f, 0.37f, 0.41f, 0.45f };
+        static readonly float[] DrySearchDistances = { 0.49f, 0.53f, 0.57f, 0.61f, 0.65f, 0.69f };
+        const float AccessHalfWidth = 0.018f;
 
         public struct Site
         {
@@ -30,6 +32,12 @@ namespace CityHighways.Presentation
             public float Yaw => -Direction * Mathf.Rad2Deg + 90f;
             public Vector2 Forward => new Vector2(Mathf.Cos(Direction), Mathf.Sin(Direction));
             public Vector2 Right => new Vector2(Mathf.Sin(Direction), -Mathf.Cos(Direction));
+
+            public Vector2[] Corners() => new[]
+            {
+                Origin - Right * HalfX + Forward * ZMin, Origin + Right * HalfX + Forward * ZMin,
+                Origin + Right * HalfX + Forward * ZMax, Origin - Right * HalfX + Forward * ZMax
+            };
 
             /// <summary>Точка мира в системе комплекса (x — поперёк, y — вдоль от станции).</summary>
             public Vector2 ToLocal(Vector2 world)
@@ -69,7 +77,8 @@ namespace CityHighways.Presentation
 
         /// <summary>Места для всех хабов по порядку: каждый следующий обходит уже поставленные.</summary>
         /// <param name="riverHalf">Полуширина воды с набережной.</param>
-        public static Dictionary<string, Site> Plan(CityMap map, IEnumerable<string> hubIds, float riverHalf)
+        public static Dictionary<string, Site> Plan(CityMap map, IEnumerable<string> hubIds, float riverHalf,
+            IReadOnlyList<List<Vector3>> preparedRivers = null)
         {
             var result = new Dictionary<string, Site>();
             if (hubIds == null) return result;
@@ -84,53 +93,87 @@ namespace CityHighways.Presentation
             foreach (var line in map.Rivers)
                 for (int i = 0; i + 1 < line.Count; i++)
                     river.Add((World(line[i].X, line[i].Y), World(line[i + 1].X, line[i + 1].Y)));
+            var renderedRiver = new List<(Vector2 a, Vector2 b)>();
+            foreach (var line in preparedRivers ?? City3DScene.PreparedRiverLines(map))
+                for (int i = 1; i < line.Count; i++)
+                    renderedRiver.Add((new Vector2(line[i - 1].x,line[i - 1].z), new Vector2(line[i].x,line[i].z)));
             foreach (var id in hubIds)
             {
                 if (result.ContainsKey(id)) continue;
                 var location = map.GetLocation(id);
                 if (location == null) continue;
-                result[id] = Find(map, location, roads, river, riverHalf, result.Values);
+                var site = Find(map, location, roads, river, riverHalf, result.Values, false).GetValueOrDefault();
+                // Устье в 3D может выйти за линию из карты. Перебираем площадки повторно только при наложении.
+                var corners = site.Corners();
+                foreach (var (a, b) in renderedRiver)
+                {
+                    if (City3DLayoutAudit.PolygonSegmentDistance(corners,a,b) >= riverHalf) continue;
+                    site = Find(map, location, roads, renderedRiver, riverHalf, result.Values, true) ?? site;
+                    break;
+                }
+                result[id] = site;
             }
             return result;
         }
 
-        static Site Find(CityMap map, Location location, List<(Vector2 a, Vector2 b)> roads, List<(Vector2 a, Vector2 b)> river,
-            float riverHalf, IEnumerable<Site> placed)
+        static Site? Find(CityMap map, Location location, List<(Vector2 a, Vector2 b)> roads, List<(Vector2 a, Vector2 b)> river,
+            float riverHalf, IEnumerable<Site> placed, bool requireDry)
         {
             var center = World(location.X, location.Y);
             var others = new List<Site>(placed);
             float gap = WidestGap(map, location, center);
-            Site best = default;
+            Site? best = null;
             float bestScore = float.MinValue;
             bool bestIsDry = false;
             const int Directions = 48;
-            foreach (float distance in Distances)
-            for (int k = 0; k < Directions; k++)
+            int steps = Distances.Length + (requireDry ? DrySearchDistances.Length : 0);
+            for (int step = 0; step < steps; step++)
             {
-                float direction = gap + Mathf.PI * 2f * k / Directions;
-                var site = new Site { Direction = direction };
-                site.Origin = center + site.Forward * distance;
-                float clearance = Clearance(site, map, location, roads, river, riverHalf, others, out float riverGap);
-                // Dry sites always beat partly submerged hub footprints.
-                // When no dry option exists, retain the least-bad previous
-                // behavior rather than returning an uninitialized site.
-                bool dry = riverGap >= 0.015f;
-                if (bestIsDry && !dry) continue;
-                if (dry && !bestIsDry)
+                bool extended = step >= Distances.Length;
+                if (extended && best.HasValue) break;
+                float distance = extended ? DrySearchDistances[step - Distances.Length] : Distances[step];
+                int directions = extended ? Directions * 4 : Directions;
+                for (int k = 0; k < directions; k++)
                 {
-                    bestIsDry = true;
-                    bestScore = float.MinValue;
-                }
-                // Запас важнее всего (до нужного), потом — ближе к станции и ближе к самому широкому промежутку.
-                float turn = Mathf.Abs(Mathf.DeltaAngle(0f, (direction - gap) * Mathf.Rad2Deg)) / 180f;
-                float score = Mathf.Min(clearance, RoadClearance) * 100f - (distance - Distances[0]) * 6f - turn * 0.6f;
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    best = site;
+                    float direction = gap + Mathf.PI * 2f * k / directions;
+                    var site = new Site { Direction = direction };
+                    site.Origin = center + site.Forward * distance;
+                    float clearance = Clearance(site, map, location, roads, river, riverHalf, others, out float riverGap);
+                    bool dry = riverGap >= 0.015f;
+                    if (bestIsDry && !dry) continue;
+                    if (requireDry && (!dry || clearance < City3DScene.RoadWidth / 2f ||
+                        !DryApproach(site, center, river, riverHalf))) continue;
+                    if (dry && !bestIsDry)
+                    {
+                        bestIsDry = true;
+                        bestScore = float.MinValue;
+                    }
+                    // При равном запасе предпочтительнее короткий подъезд и широкий просвет между дорогами.
+                    float turn = Mathf.Abs(Mathf.DeltaAngle(0f, (direction - gap) * Mathf.Rad2Deg)) / 180f;
+                    float score = Mathf.Min(clearance, RoadClearance) * 100f - (distance - Distances[0]) * 6f - turn * 0.6f;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        best = site;
+                    }
                 }
             }
             return best;
+        }
+
+        static bool DryApproach(Site site, Vector2 center, List<(Vector2 a, Vector2 b)> river, float riverHalf)
+        {
+            foreach (var corner in site.Corners())
+                if (Mathf.Abs(corner.x) > BoardLayout.WorldWidth / 2f ||
+                    Mathf.Abs(corner.y) > BoardLayout.WorldDepth / 2f) return false;
+
+            var entrance = site.Origin + site.Forward * ZMin;
+            var corners = site.Corners();
+            foreach (var (a, b) in river)
+                if (City3DLayoutAudit.SegmentDistance(center, entrance, a, b) < riverHalf + AccessHalfWidth ||
+                    City3DLayoutAudit.PolygonSegmentDistance(corners,a,b) < riverHalf)
+                    return false;
+            return true;
         }
 
         /// <summary>Наименьший запас до препятствий (отрицательный — пятно на препятствии).</summary>
