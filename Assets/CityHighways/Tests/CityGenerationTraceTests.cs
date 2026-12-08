@@ -266,6 +266,46 @@ namespace CityHighways.Tests
                 mildPoints.Max(p => p.y) - mildPoints.Min(p => p.y));
         }
 
+        [TestCase(0, 75, TestName = "Реки_без_притоков_на_16_seed")]
+        [TestCase(1, 100, TestName = "Реки_с_одним_притоком_на_16_seed")]
+        [TestCase(2, 125, TestName = "Реки_с_двумя_притоками_на_16_seed")]
+        public void CustomRiverCorpusPreservesValidRoadsAndRequiredHubs(int tributaries, int meander)
+        {
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                tributaries = tributaries, meanderPercent = meander };
+            const int first = 100, count = 16;
+            var batch = CitySeedBatchReport.BeginCustom(first,count,false,settings);
+            foreach (int seed in CitySeedBatch.Seeds(first,count))
+            {
+                var report = batch.RunSeed(seed);
+                Assert.IsTrue(report.Passed,$"Seed {seed}: {string.Join(", ",report.issues)}");
+                Assert.AreEqual(tributaries + 1,report.rivers.Length,$"Seed {seed}");
+                Assert.AreEqual(settings.airports,report.hubs.Count(h => h.EndsWith(":Airport",StringComparison.Ordinal)));
+                Assert.AreEqual(settings.stations,report.hubs.Count(h => h.EndsWith(":Station",StringComparison.Ordinal)));
+                Assert.AreEqual(settings.ports,report.hubs.Count(h => h.EndsWith(":Port",StringComparison.Ordinal)));
+                batch.Add(report,null);
+            }
+            CitySeedBatchArchive.Validate(batch);
+            Assert.AreEqual(count,batch.Generated);
+            TestContext.WriteLine($"Проверено карт: {batch.Generated}/{count}. " +
+                $"С первой попытки: {batch.FirstAttemptAccepted}. Максимум попыток: {batch.rows.Max(r => r.attemptCount)}.");
+        }
+
+        [Test]
+        public void CustomRiverRetriesCandidateWithIntersectingRoads()
+        {
+            const int seed = 431;
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                meanderPercent = CityDiagnosticSettings.MinMeanderPercent };
+            var report = CitySeedDiagnostics.RunCustom(seed,settings);
+            Assert.IsTrue(report.Passed,string.Join(", ",report.issues));
+            Assert.That(report.attempts.Length,Is.InRange(2,CityGenerator.StandardAttemptLimit));
+            Assert.AreEqual(seed,report.attempts[0].seed);
+            Assert.AreEqual("road-geometry",report.attempts[0].outcome);
+            Assert.IsTrue(report.attempts[0].issues.Any(issue => issue.StartsWith("road-crossing:",StringComparison.Ordinal)));
+            Assert.AreEqual(unchecked(seed + (report.attempts.Length - 1) * CityGenerator.AttemptSeedStride),report.actualSeed);
+        }
+
         [Test]
         public void LegacyCustomArchiveWithoutRiverFieldsRemainsVersionOne()
         {

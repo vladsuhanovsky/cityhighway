@@ -1,4 +1,5 @@
 name: Magnate river geometry validation
+run-name: Проверка русел, мостов и отступов от воды в режиме «Магнат»
 
 on:
   pull_request:
@@ -43,5 +44,5 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - name: Verify river sampling and water-safety wiring
+      - name: Проверить построение русел, мосты и отступы от воды
         run: node --test Tools/magnate_river_geometry.test.mjs

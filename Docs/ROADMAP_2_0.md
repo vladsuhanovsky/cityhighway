@@ -143,3 +143,15 @@ PR #267 CI follow-up: Edit Mode run 47935183843 on e432d92 reported 2,249 passed
 PR #267 merged (0f15be3) after Unity Edit Mode, Unity Play Mode and Magnate river geometry validation all passed on 4bb6e0c.
 
 Stage 7 river variation in City Generator Lab adds opt-in Custom v2 for a single seed or a batch. Choose exactly 0–2 tributaries and scale the main river's lateral amplitude and tributary bends to 75–125%. Every candidate uses the existing hub placement, bridge, road and water checks. The retry stride and 60-attempt cap per seed still apply. Infeasible configurations report failure with the candidate trace. Standard, Tutorial, fixed presets and Custom v1 retain their original river generation. Schema 4 batch archives store the Custom v2 parameters and restore them for seed reproduction and comparison. Schemas 1–3 remain readable with their original layouts. River settings stay in editor diagnostics and do not enter game setup, saves or replays. Broader seed-corpus validation and manual 2D/3D visual acceptance remain open.
+
+Этап 7, проверка PR #268 на расширенной выборке. Все три workflow прошли на d3d6528. На seed 431 при 0 притоков и извилистости 75% проверка графа обнаружила пересечение дорог r037 и r038. Теперь Custom v2 применяет эту проверку до выбора карты. Кандидат с ошибкой получает статус `road-geometry`, после чего генератор продолжает в пределах 60 попыток. Для seed 431 добавлена регрессия, для трёх профилей рек — проверки на seed 100–115 в Edit Mode.
+
+Контрольный прогон генератора и проверок карты, воды, дорог и хабов на seed 0–511 с остальными параметрами Custom по умолчанию:
+
+| Притоки | Извилистость | Прошли проверки | С первой попытки | Максимум попыток |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 75% | 512/512 | 511 | 2 |
+| 1 | 100% | 512/512 | 511 | 2 |
+| 2 | 125% | 512/512 | 510 | 2 |
+
+Результат относится к этой выборке и трём конфигурациям. Ручная приёмка 2D/3D и измерение производительности остаются открытыми.

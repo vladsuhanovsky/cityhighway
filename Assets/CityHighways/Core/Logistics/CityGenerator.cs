@@ -831,6 +831,11 @@ namespace CityHighways.Core
             map.SetExtras(lines.Select(r => (IReadOnlyList<MapPoint>)r.Select(p => new MapPoint(Math.Min(1f, Math.Max(0f, p.X / W)), Math.Min(1f, Math.Max(0f, p.Y / H)))).ToList()), 1f);
             var mapIssues = map.Validate(6);
             if (mapIssues.Count > 0) return Reject("map-validation", mapIssues.ToList());
+            if (riverSettings != null)
+            {
+                var geometryIssues = CityGraphGeometry.Check(map);
+                if (geometryIssues.Count > 0) return Reject("road-geometry", geometryIssues);
+            }
             var waterIssues = CheckWater(map);
             if (waterIssues.Count > 0) return Reject("water-validation", waterIssues);
             if (trace != null) trace.locations = n;
