@@ -71,7 +71,8 @@ test("Русло продолжается за краем карты после 
 test("Расстановка хабов и проверка отступов используют одно русло", () => {
   assert.match(hubs, /foreach \(var line in map\.Rivers\)/);
   assert.match(hubs, /river\.Add\(\(World\(line\[i\]\.X, line\[i\]\.Y\), World\(line\[i \+ 1\]\.X, line\[i \+ 1\]\.Y\)\)\)/);
-  assert.match(scene, /HubPlacement\.Plan\(_map, _hubSites, RiverWidth \/ 2f \+ BankWidth\)/);
+  assert.match(scene, /HubPlacement\.Plan\(_map, _hubSites, RiverWidth \/ 2f \+ BankWidth, _riverLines\)/);
+  assert.match(hubs, /preparedRivers \?\? City3DScene\.PreparedRiverLines\(map\)/);
 });
 
 test("Планировщик размещает здания с отступом от реки", () => {

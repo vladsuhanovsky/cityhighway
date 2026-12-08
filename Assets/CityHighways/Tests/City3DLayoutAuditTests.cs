@@ -131,5 +131,27 @@ namespace CityHighways.Tests
                 string.Join(", ",archived.rows.SelectMany(row => row.warningCodes).GroupBy(code => code)
                     .OrderBy(group => group.Key,StringComparer.Ordinal).Select(group => group.Key + ": " + group.Count())));
         }
+
+        [TestCase(109, TestName = "Порт_на_сухой_площадке_seed_109")]
+        [TestCase(114, TestName = "Порт_на_сухой_площадке_seed_114")]
+        public void CustomRiverPortFootprintsStayBeyondTheEmbankment(int seed)
+        {
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                tributaries = 2, meanderPercent = CityDiagnosticSettings.MaxMeanderPercent };
+            var report = CitySeedDiagnostics.RunCustom(seed,settings,true);
+            Assert.IsTrue(report.Passed,string.Join(", ",report.issues));
+            Assert.AreEqual(seed,report.actualSeed);
+            string port = report.hubs.Single(h => h.EndsWith(":Port",StringComparison.Ordinal)).Split(':')[0];
+            var audit = report.layout3D;
+            var footprint = audit.hubFootprints.Single(h => h.id == port).corners
+                .Select(p => HubPlacement.World(p.x,p.y)).ToArray();
+            float gap = audit.preparedRivers.Min(river =>
+            {
+                var points = river.points.Select(p => HubPlacement.World(p.x,p.y)).ToArray();
+                return Enumerable.Range(1,points.Length - 1).Min(i =>
+                    City3DLayoutAudit.PolygonSegmentDistance(footprint,points[i - 1],points[i]));
+            });
+            Assert.GreaterOrEqual(gap,audit.bankHalfWidth,$"Seed {seed}, порт {port}");
+        }
     }
 }

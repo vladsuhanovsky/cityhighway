@@ -56,16 +56,12 @@ namespace CityHighways.Presentation
             void Warn(string code, string id, float measured, float limit) =>
                 warnings.Add(new City3DLayoutIssue { code = code, id = id, measured = measured, limit = limit });
 
-            var sites = HubPlacement.Plan(map, hubIds, bank);
+            var sites = HubPlacement.Plan(map, hubIds, bank, lines);
             var footprints = new List<City3DHubFootprint>();
             foreach (var pair in sites.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 var site = pair.Value;
-                var corners = new[] {
-                    site.Origin - site.Right * HubPlacement.HalfX + site.Forward * HubPlacement.ZMin,
-                    site.Origin + site.Right * HubPlacement.HalfX + site.Forward * HubPlacement.ZMin,
-                    site.Origin + site.Right * HubPlacement.HalfX + site.Forward * HubPlacement.ZMax,
-                    site.Origin - site.Right * HubPlacement.HalfX + site.Forward * HubPlacement.ZMax };
+                var corners = site.Corners();
                 footprints.Add(new City3DHubFootprint { id = pair.Key, corners = corners.Select(MapPoint).ToArray() });
                 float gap = float.PositiveInfinity;
                 foreach (var seg in segments)
