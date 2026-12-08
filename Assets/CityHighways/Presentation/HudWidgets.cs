@@ -572,7 +572,10 @@ namespace CityHighways.Presentation
             _cameraRow.style.marginTop = 6f;
             _cameraRow.style.justifyContent = Justify.SpaceBetween;
             var cameraCaption = Ui.Text(LocalizationService.Language == "en" ? "Camera" : "Камера", 12f, Theme.TextDim, true);
+            cameraCaption.name = "minimap-camera-caption";
             cameraCaption.style.flexGrow = 1f;
+            cameraCaption.style.flexShrink = 0f;
+            cameraCaption.style.whiteSpace = WhiteSpace.NoWrap;
             cameraCaption.tooltip = LocalizationService.Language == "en" ? $"Drag with {DisplaySettings.RotateButtonText} to rotate and tilt; scroll to zoom. Q/E: rotate, R/F: tilt, Home: north up." : $"Тяните {DisplaySettings.RotateButtonText} — крутить и наклонять, колесо — приближать. Q/E — поворот, R/F — наклон, Home — север.";
             cameraCaption.pickingMode = PickingMode.Position;
             _cameraRow.Add(cameraCaption);
@@ -580,7 +583,8 @@ namespace CityHighways.Presentation
             {
                 var button = new IconButton(glyph, "", click, 12f);
                 button.tooltip = hint;
-                button.style.marginLeft = 4f;
+                button.style.marginLeft = 2f;
+                button.style.paddingLeft = button.style.paddingRight = 6f;
                 _cameraRow.Add(button);
                 return button;
             }
@@ -588,7 +592,7 @@ namespace CityHighways.Presentation
             _compass = new VisualElement();
             _compass.style.width = 30f;
             _compass.style.height = 30f;
-            _compass.style.marginLeft = 4f;
+            _compass.style.marginLeft = 2f;
             _compass.pickingMode = PickingMode.Position;
             _compass.tooltip = LocalizationService.Language == "en" ? "North up (Home)" : "Север сверху (Home)";
             _compass.generateVisualContent += DrawCompass;
