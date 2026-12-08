@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using CityHighways.Core;
 using NUnit.Framework;
@@ -16,11 +17,57 @@ namespace CityHighways.Tests
             const int seed = 42;
             var a = Create(difficulty, seats, opening, seed);
             var b = Create(difficulty, seats, opening, seed);
+            AssertCompletesDeterministically(a,b);
+        }
+
+        [TestCase(62, TestName = "Полная_партия_Магната_на_seed_62")]
+        [TestCase(109, TestName = "Полная_партия_Магната_на_seed_109")]
+        [TestCase(114, TestName = "Полная_партия_Магната_на_seed_114")]
+        public void CustomRiverCitiesSupportFullMagnateMatches(int seed)
+        {
+            LogisticsGame CreateMatch()
+            {
+                var settings = new CityDiagnosticSettings
+                {
+                    version = CityDiagnosticSettings.RiverVersion,
+                    tributaries = 2,
+                    meanderPercent = CityDiagnosticSettings.MaxMeanderPercent
+                };
+                var city = CityGenerator.GenerateCustomDiagnostic(seed,settings);
+                Assert.AreEqual(seed,city.Seed);
+                Assert.AreEqual(3,city.Map.Rivers.Count);
+                var config = MagnateConfig.For(MagnateDifficulty.Normal);
+                config.RandomFirstPlayer = true;
+                return new LogisticsGame(city,new[] { "Bot 1", "Bot 2", "Bot 3" },
+                    new[] { true,true,true },seed,config);
+            }
+
+            var a = CreateMatch();
+            var reports = AssertCompletesDeterministically(a,CreateMatch());
+            Assert.AreEqual(a.Config.Rounds,reports.Count);
+            int deliveries = reports.Sum(report => report.Moves.Count(move => move.Delivered != null));
+            int bridgeCrossings = 0;
+            foreach (var move in reports.SelectMany(report => report.Moves))
+                for (int i = 1; i < move.Stops.Count; i++)
+                {
+                    var road = a.Map.RoadsAt(move.Stops[i - 1]).FirstOrDefault(r => r.Connects(move.Stops[i]));
+                    Assert.IsNotNull(road,$"Переезд без дороги: {move.Stops[i - 1]} → {move.Stops[i]}");
+                    if (road.IsBridge) bridgeCrossings++;
+                }
+            Assert.Greater(deliveries,0,"За партию должен быть доставлен хотя бы один груз.");
+            Assert.Greater(bridgeCrossings,0,"За партию хотя бы одна фура должна проехать по мосту.");
+            TestContext.WriteLine($"Seed {seed}. Раунды перевозок {reports.Count}, доставки {deliveries}, " +
+                $"проезды по мостам {bridgeCrossings}.");
+        }
+
+        static List<RoundReport> AssertCompletesDeterministically(LogisticsGame a,LogisticsGame b)
+        {
             var rngA = new Random(71);
             var rngB = new Random(71);
-            int limit = 2 * seats * a.TotalRounds + 1;
+            int limit = 2 * a.Players.Count * a.TotalRounds + 1;
             int steps = 0;
             bool sawPlanning = false;
+            var reports = new List<RoundReport>();
             while (a.Phase != MagnatePhase.GameOver && steps < limit)
             {
                 Assert.AreEqual(a.Phase, b.Phase);
@@ -30,6 +77,16 @@ namespace CityHighways.Tests
                 Step(b, rngB);
                 AssertState(a, b);
                 AssertReferences(a);
+                if (a.LastReport != null && (reports.Count == 0 || reports[reports.Count - 1].Round != a.LastReport.Round))
+                {
+                    Assert.IsNotNull(b.LastReport);
+                    Assert.AreEqual(a.LastReport.Round,b.LastReport.Round);
+                    CollectionAssert.AreEqual(a.LastReport.Moves.Select(m =>
+                        (m.Truck,m.Delivered,m.StoppedBefore,m.Reason,m.Points,string.Join(",",m.Stops))),
+                        b.LastReport.Moves.Select(m =>
+                        (m.Truck,m.Delivered,m.StoppedBefore,m.Reason,m.Points,string.Join(",",m.Stops))));
+                    reports.Add(a.LastReport);
+                }
                 steps++;
             }
             Assert.IsTrue(sawPlanning);
@@ -41,6 +98,7 @@ namespace CityHighways.Tests
             a.FinishBuild();
             a.FinishPlanning();
             AssertState(a, b);
+            return reports;
         }
 
         static LogisticsGame Create(MagnateDifficulty difficulty, int seats, bool opening, int seed)
