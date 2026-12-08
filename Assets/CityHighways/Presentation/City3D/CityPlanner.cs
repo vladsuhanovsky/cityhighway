@@ -286,12 +286,17 @@ namespace CityHighways.Presentation
         /// <param name="hubCenters">Центры комплексов хабов в мире (x, z) — вокруг них тоже свободно.</param>
         public static Plan Build(CityMap map, float density = 1f, IEnumerable<string> hubSites = null,
             IEnumerable<Vector2> hubCenters = null, float buildingDensityMultiplier = 1f, float treeDensityMultiplier = 1f,
-            IEnumerable<ExclusionZone> exclusionZones = null)
+            IEnumerable<ExclusionZone> exclusionZones = null, float centerHeightMultiplier = 1f,
+            float residentialHeightMultiplier = 1f, float industrialDensityMultiplier = 1f,
+            bool useActiveRelief = true)
         {
             var plan = new Plan { Style = StyleOf(map) };
             // Default multipliers keep the original deterministic layout exactly intact.
-            float buildingDensity = density * Mathf.Clamp(buildingDensityMultiplier, 0.5f, 1.5f);
-            float treeDensity = density * Mathf.Clamp(treeDensityMultiplier, 0.5f, 1.5f);
+            float buildingDensity = density * CityGenerationTuning.DensityMultiplier(buildingDensityMultiplier);
+            float treeDensity = density * CityGenerationTuning.DensityMultiplier(treeDensityMultiplier);
+            float centerHeight = CityGenerationTuning.HeightMultiplier(centerHeightMultiplier);
+            float residentialHeight = CityGenerationTuning.HeightMultiplier(residentialHeightMultiplier);
+            float industrialDensity = CityGenerationTuning.DensityMultiplier(industrialDensityMultiplier);
             var zones = exclusionZones == null ? new List<ExclusionZone>() : exclusionZones.ToList();
             bool IsExcluded(Vector2 point, bool building, float radius = 0f)
             {
@@ -368,11 +373,13 @@ namespace CityHighways.Presentation
                 float e = Ring(p), u = Urban(e);
                 if (u > 0.15f && (ix % 4 == 0 || iy % 3 == 0)) continue;                  // улицы
                 float keep = (Mathf.Min(1f, u * 1.1f) + (e > 1.08f ? 0.06f : 0f)) * buildingDensity;
-                if (Hash(ix, iy, 1) > keep) continue;
+                float densityRoll = Hash(ix, iy, 1);
+                if (densityRoll > keep * Mathf.Max(1f,industrialDensity)) continue;
                 if (ringRoad && e > 0.97f && e < 1.05f) continue;                          // полоса МКАД
                 var location = NearestLocation(p);
                 var district = location == null ? null : map.GetDistrict(location.DistrictId);
                 var character = CharacterOf(district);
+                if (densityRoll > keep * (character == Character.Industrial ? industrialDensity : 1f)) continue;
 
                 // Высота: центр — башни, город — дома в 5–10 этажей, пригород — низкие.
                 float h = Mathf.Lerp(0.05f, 0.16f, u) * (0.75f + Hash(ix, iy, 11) * 0.6f);
@@ -411,6 +418,9 @@ namespace CityHighways.Presentation
                 }
                 // Стиль карты: Чунцин — китайская архитектура, Амстердам — европейская.
                 kind = Restyle(plan.Style, kind, character == Character.Center, Hash(ix, iy, 16), cell, ref w, ref d, ref h);
+                // Adjust before the existing height-dependent road and marker clearance.
+                if (character == Character.Center) h *= centerHeight;
+                else if (character == Character.Regular) h *= residentialHeight;
                 if (IsExcluded(p, true, Mathf.Max(w, d) * 0.5f)) continue;
 
                 // Отступы: чем выше здание, тем дальше от дорог; севернее здания (за ним на экране) — ещё дальше.
@@ -550,7 +560,7 @@ namespace CityHighways.Presentation
                 var location = NearestLocation(p);
                 float pick = Hash((int)p.x, (int)p.y, salt);
                 // На вершинах холмов — ельники.
-                bool hill = ToWorld(p).y > ReliefField.Amplitude * 0.55f;
+                bool hill = useActiveRelief && ToWorld(p).y > ReliefField.Amplitude * 0.55f;
                 // Амстердам — вязы и тополя вдоль каналов (тополей больше, елей в городе нет).
                 float poplars = plan.Style == CityStyle.European ? 0.35f : 0.15f;
                 var kind = (forest || hill) && plan.Style != CityStyle.European
@@ -581,7 +591,7 @@ namespace CityHighways.Presentation
                 if (forest || yard || bank) AddTree(p, forest ? 0.07f + Hash(ix, iy, 54) * 0.04f : 0.05f + Hash(ix, iy, 54) * 0.03f, 57, forest);
             }
             // Рощи на холмах вне города: чем выше, тем гуще.
-            if (Relief.Active)
+            if (useActiveRelief && Relief.Active)
             {
                 const float grove = 16f;
                 for (int iy = 0; iy <= Mathf.CeilToInt(FieldH / grove); iy++)
