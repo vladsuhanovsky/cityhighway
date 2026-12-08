@@ -3,6 +3,7 @@ using CityHighways.Core;
 
 // Keep scenario UI helpers internal while allowing EditMode regression tests.
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CityHighways.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CityHighways.PlayModeTests")]
 
 namespace CityHighways.Presentation
 {

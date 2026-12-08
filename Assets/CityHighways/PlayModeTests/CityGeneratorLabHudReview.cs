@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using CityHighways.Core;
@@ -8,6 +9,7 @@ using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Profiling;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
@@ -18,10 +20,13 @@ namespace CityHighways.PlayModeTests
     {
         const int Seed = 62, Width = 1280, Height = 720;
 
-        [UnityTest, Description("Проверяет штатный интерфейс «Магната» от начала стройки до первой перевозки.")]
+        [UnityTest, Description("Проверяет штатный интерфейс «Магната», подписи карты и экран результатов.")]
         public IEnumerator MagnateHudPlaysOpeningAndTransportRound()
         {
-            bool capture = Array.IndexOf(Environment.GetCommandLineArgs(),"-cityLabHudFrames") >= 0;
+            var args = Environment.GetCommandLineArgs();
+            bool captureFull = Array.IndexOf(args,"-cityLabFullHudFrames") >= 0;
+            bool capture = captureFull || Array.IndexOf(args,"-cityLabHudFrames") >= 0;
+            bool full = captureFull || !capture;
             if (capture) Assert.AreNotEqual(GraphicsDeviceType.Null,SystemInfo.graphicsDeviceType);
             Assert.IsNull(City3DScene.ActiveScene);
             var profile = new CityDiagnosticSettings
@@ -64,6 +69,8 @@ namespace CityHighways.PlayModeTests
             MagnateView view = null;
             Camera camera = null;
             RenderTexture world = null, hud = null;
+            string directory = null;
+            long memoryStart = 0, memoryEnd = 0;
             try
             {
                 DisplaySettings.Active = display;
@@ -84,7 +91,7 @@ namespace CityHighways.PlayModeTests
                 var root = doc.rootVisualElement;
                 var font = Fonts.Regular;
                 if (font != null) root.style.unityFontDefinition = new StyleFontDefinition(FontDefinition.FromFont(font));
-                view = new MagnateView(app,setup,game);
+                view = new MagnateView(app,setup,game,recordResults: false);
                 view.Root.style.width = Width;
                 view.Root.style.height = Height;
                 root.Add(view.Root);
@@ -98,6 +105,7 @@ namespace CityHighways.PlayModeTests
                 Assert.IsNotNull(view.Root.Q<Button>());
 
                 City3DFrameMonitor monitor = null;
+                var matchFrames = new List<float>();
                 if (capture)
                 {
                     view.Setup3D();
@@ -111,9 +119,13 @@ namespace CityHighways.PlayModeTests
                     monitor.BeginFreshWindow();
                     while (monitor.IsWarmingUp) yield return null;
                     monitor.ResetSamples();
+                    memoryStart = Profiler.GetTotalAllocatedMemoryLong();
+#if UNITY_EDITOR
+                    if (captureFull) monitor.FrameRecorded += matchFrames.Add;
+#endif
                 }
 
-                float deadline = Time.realtimeSinceStartup + 30f;
+                float deadline = Time.realtimeSinceStartup + (captureFull ? 150f : 30f);
                 while (game.LastReport == null && Time.realtimeSinceStartup < deadline)
                 {
                     Tick(view,app,capture ? Time.unscaledDeltaTime : .1f);
@@ -134,6 +146,32 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(3,game.Round);
                 Assert.AreNotEqual(MagnatePhase.GameOver,game.Phase);
                 Assert.AreEqual(capture,map.Layout.Perspective);
+                var visible = map.Query<Label>(className: "map-location-label").ToList()
+                    .Where(label => label.resolvedStyle.visibility == Visibility.Visible &&
+                        label.parent.resolvedStyle.display != DisplayStyle.None && label.worldBound.width > 0f).ToArray();
+                Assert.IsTrue(visible.Any(label => label.text == CityMapText.Name("Мостовая")));
+                Assert.IsTrue(visible.Any(label => label.text == CityMapText.Name("Заводская")));
+                for (int i = 0; i < visible.Length; i++)
+                    for (int j = i + 1; j < visible.Length; j++)
+                        Assert.IsFalse(visible[i].worldBound.Overlaps(visible[j].worldBound),
+                            $"Перекрываются подписи {visible[i].text} и {visible[j].text}.");
+
+                if (full)
+                {
+                    var results = view.Root.Q("magnate-match-results");
+                    Assert.IsNotNull(results);
+                    while (results.style.display.value != DisplayStyle.Flex && Time.realtimeSinceStartup < deadline)
+                    {
+                        Tick(view,app,capture ? Time.unscaledDeltaTime : .1f);
+                        yield return null;
+                    }
+                    Assert.AreEqual(DisplayStyle.Flex,results.style.display.value,"Экран итогов не открылся.");
+                    Assert.AreEqual(MagnatePhase.GameOver,game.Phase);
+                    Assert.AreEqual(game.TotalRounds,game.LastReport.Round);
+                    Assert.Greater(game.Players.Sum(player => player.Delivered),0);
+                    Debug.Log($"Результат партии через HUD: {string.Join(", ",game.Players.Select(player => player.Score))}. " +
+                        $"Доставки: {game.Players.Sum(player => player.Delivered)}.");
+                }
                 var caption = view.Root.Q<Label>("minimap-camera-caption");
                 Assert.IsNotNull(caption);
                 Assert.AreEqual(WhiteSpace.NoWrap,caption.style.whiteSpace.value);
@@ -147,14 +185,25 @@ namespace CityHighways.PlayModeTests
                     var info = City3DPerformanceEnvironment.Capture();
                     info.width = world.width;
                     info.height = world.height;
-                    var snapshot = monitor.Capture();
+                    var snapshot = captureFull ? City3DFrameMonitor.Summarize(matchFrames.ToArray()) : monitor.Capture();
                     var baseline = City3DPerformanceBaseline.Create(city.Map.Name,1,
-                        "magnate;seed=62;camera=central;viewport=1280x720;profile=custom-v2;workload=editor-playmode-hud-round",
+                        "magnate;seed=62;camera=central;viewport=1280x720;profile=custom-v2;workload=" +
+                        (captureFull ? "editor-playmode-hud-match" : "editor-playmode-hud-round"),
                         snapshot,captureEnvironment: info);
-                    string directory = Path.GetFullPath(Path.Combine(Application.dataPath,"..","artifacts",
-                        "city-generator-lab-visual","hud-frames-" + Guid.NewGuid().ToString("N")));
+                    memoryEnd = Profiler.GetTotalAllocatedMemoryLong();
+                    directory = Path.GetFullPath(Path.Combine(Application.dataPath,"..","artifacts",
+                        "city-generator-lab-visual",(captureFull ? "hud-match-frames-" : "hud-frames-") + Guid.NewGuid().ToString("N")));
                     Directory.CreateDirectory(directory);
                     File.WriteAllText(Path.Combine(directory,"frames.json"),baseline.ToJson());
+                    if (captureFull)
+                    {
+                        File.WriteAllLines(Path.Combine(directory,"frame-intervals.csv"),
+                            new[] { "milliseconds" }.Concat(matchFrames.Select(frame => frame.ToString("R",CultureInfo.InvariantCulture))));
+                        var scores = game.Players.Select(player => player.Score);
+                        File.WriteAllText(Path.Combine(directory,"match.csv"),
+                            "rounds,deliveries,score_1,score_2,score_3\n" +
+                            FormattableString.Invariant($"{game.LastReport.Round},{game.Players.Sum(player => player.Delivered)},{string.Join(",",scores)}\n"));
+                    }
                     WriteFrame(world,Path.Combine(directory,"world.png"));
                     WriteFrame(hud,Path.Combine(directory,"hud.png"));
                     Debug.Log("Начало партии с интерфейсом «Магната»: " + directory);
@@ -178,6 +227,12 @@ namespace CityHighways.PlayModeTests
             }
             yield return null;
             Assert.IsNull(City3DScene.ActiveScene);
+            if (captureFull)
+            {
+                yield return null;
+                File.WriteAllText(Path.Combine(directory,"memory.csv"),"phase,unity_allocated_bytes\n" +
+                    FormattableString.Invariant($"before_turns,{memoryStart}\nresults,{memoryEnd}\nafter_dispose,{Profiler.GetTotalAllocatedMemoryLong()}\n"));
+            }
         }
 
         static void Tick(MagnateView view,CityHighwaysApp app,float dt)

@@ -125,10 +125,16 @@ namespace CityHighways.Presentation
         /// <summary>Computes percentiles only when requested, never during Update.</summary>
         public Snapshot Capture()
         {
-            var result = new Snapshot { Frames = count };
-            if (count == 0) return result;
             var values = new float[count];
             Array.Copy(frameMs, values, count);
+            return Summarize(values);
+        }
+
+        internal static Snapshot Summarize(float[] values)
+        {
+            int count = values.Length;
+            var result = new Snapshot { Frames = count };
+            if (count == 0) return result;
             Array.Sort(values);
             double sum = 0d;
             foreach (float value in values) sum += value;
