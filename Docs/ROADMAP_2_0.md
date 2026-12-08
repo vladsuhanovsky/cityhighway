@@ -139,3 +139,23 @@ Stage 7 visual planning follow-up: #266 merged (f3df9e1), exact HEAD 9e020f0 pas
 
 
 PR #267 CI follow-up: Edit Mode run 47935183843 on e432d92 reported 2,249 passed / 2 failed of 2,251; Play Mode and river geometry passed. The two new assertions incorrectly included outlying villages in the district footprint count and expected regular-district height scaling on district-null outskirts. Preserve existing outskirts geometry and shadow-footprint policy. Check district footprint correspondence and unchanged outskirts explicitly; distinguish district and outskirts counts and district-only mean height in Lab. No new generation algorithm changes in this fix; fresh CI required.
+
+PR #267 merged (0f15be3) after Unity Edit Mode, Unity Play Mode and Magnate river geometry validation all passed on 4bb6e0c.
+
+Stage 7 river variation in City Generator Lab adds opt-in Custom v2 for a single seed or a batch. Choose exactly 0–2 tributaries and scale the main river's lateral amplitude and tributary bends to 75–125%. Every candidate uses the existing hub placement, bridge, road and water checks. The retry stride and 60-attempt cap per seed still apply. Infeasible configurations report failure with the candidate trace. Standard, Tutorial, fixed presets and Custom v1 retain their original river generation. Schema 4 batch archives store the Custom v2 parameters and restore them for seed reproduction and comparison. Schemas 1–3 remain readable with their original layouts. River settings stay in editor diagnostics and do not enter game setup, saves or replays. Broader seed-corpus validation and manual 2D/3D visual acceptance remain open.
+
+Этап 7, проверка PR #268 на расширенной выборке. Все три workflow прошли на d3d6528. На seed 431 при 0 притоков и извилистости 75% проверка графа обнаружила пересечение дорог r037 и r038. Теперь Custom v2 применяет эту проверку до выбора карты. Кандидат с ошибкой получает статус `road-geometry`, после чего генератор продолжает в пределах 60 попыток. Для seed 431 добавлена регрессия, для трёх профилей рек — проверки на seed 100–115 в Edit Mode.
+
+Контрольный прогон генератора и проверок карты, воды, дорог и хабов на seed 0–511 с остальными параметрами Custom по умолчанию:
+
+| Притоки | Извилистость | Прошли проверки | С первой попытки | Максимум попыток |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 75% | 512/512 | 511 | 2 |
+| 1 | 100% | 512/512 | 511 | 2 |
+| 2 | 125% | 512/512 | 510 | 2 |
+
+Результат относится к этой выборке и трём конфигурациям. Ручная приёмка 2D/3D и измерение производительности остаются открытыми.
+
+Этап 7, проверка 3D-геометрии Custom v2 в Unity 6000.6.8f1. По 16 карт (seed 100–115) для трёх профилей, всего 48. Проверка использует подготовленные линии воды и площадки хабов, которые рассчитывает 3D-рендерер. Она подтверждает, что устья входят в воду главной реки, у каждого хаба есть площадка, маркеры хабов вне воды и набережных, а мосты проходят над водой. JSON-отчёты и архивы пакетов доступны в артефакте Edit Mode в каталоге `city-3d-layout/custom-v2`. Повтор первого seed из каждого архива даёт тот же отчёт 3D-геометрии.
+
+У профилей 0/75% и 1/100% предупреждений нет. У профиля 2/125% на seed 109 и 114 площадка порта `g03` попала в полосу набережной. Расстояния до оси реки составили 0,139 и 0,130 единицы сцены соответственно при требуемом 0,155. Эти случаи сохранены как `hub-bank-overlap` для проверки расстановки портов. Проверка геометрии выполняется без построения мешей. Ручная визуальная приёмка и производительность на целевом устройстве остаются открытыми.

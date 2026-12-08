@@ -202,6 +202,139 @@ namespace CityHighways.Tests
             Assert.Throws<ArgumentOutOfRangeException>(()=>restored.RunSeed(104));
         }
 
+        [TestCase(0, 75)]
+        [TestCase(1, 100)]
+        [TestCase(2, 125)]
+        public void CustomRiverBatchReproducesValidatedGeometry(int tributaries, int meander)
+        {
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                tributaries = tributaries, meanderPercent = meander };
+            var batch = CitySeedBatchReport.BeginCustom(42,1,false,settings);
+            settings.meanderPercent = 1;
+            var report = batch.RunSeed(42);
+            Assert.IsTrue(report.Passed,string.Join("; ",report.issues));
+            Assert.AreEqual("custom-v2",report.generationProfile);
+            Assert.AreEqual(tributaries + 1,report.rivers.Length);
+            Assert.That(report.attempts.Length,Is.InRange(1,CityGenerator.StandardAttemptLimit));
+            Assert.IsTrue(report.attempts.All(a => a.profile == "custom-v2"));
+            Assert.AreEqual(1,report.hubs.Count(h => h.EndsWith(":Airport",StringComparison.Ordinal)));
+            Assert.AreEqual(2,report.hubs.Count(h => h.EndsWith(":Station",StringComparison.Ordinal)));
+            Assert.AreEqual(1,report.hubs.Count(h => h.EndsWith(":Port",StringComparison.Ordinal)));
+            foreach (var river in report.rivers.Skip(1))
+            {
+                var confluence = river.points.Last();
+                Assert.IsTrue(report.rivers[0].points.Any(p => p.x == confluence.x && p.y == confluence.y));
+                Assert.That(river.points[0].y,Is.EqualTo(0f).Or.EqualTo(1f));
+            }
+            batch.Add(report,null);
+            var restored = JsonUtility.FromJson<CitySeedBatchReport>(JsonUtility.ToJson(batch));
+            CitySeedBatchArchive.Validate(restored);
+            Assert.AreEqual(4,restored.schema);
+            Assert.AreEqual(tributaries,restored.customSettings.tributaries);
+            Assert.AreEqual(meander,restored.customSettings.meanderPercent);
+            Assert.AreEqual(CitySeedDiagnostics.LayoutJson(report),CitySeedDiagnostics.LayoutJson(restored.RunSeed(42)));
+        }
+
+        [TestCase(1,0,100)]
+        [TestCase(0,1,100)]
+        [TestCase(2,-1,100)]
+        [TestCase(2,3,100)]
+        [TestCase(2,0,74)]
+        [TestCase(2,0,126)]
+        public void InvalidRiverOptionsDoNotConsumeAttempts(int version, int tributaries, int meander)
+        {
+            var settings = new CityDiagnosticSettings { version = version, tributaries = tributaries, meanderPercent = meander };
+            var result = CitySeedDiagnostics.RunCustom(42,settings);
+            Assert.IsFalse(result.generated);
+            Assert.IsEmpty(result.attempts);
+            Assert.Throws<ArgumentException>(() => CitySeedBatchReport.BeginCustom(42,1,false,settings));
+        }
+
+        [Test]
+        public void RiverMeanderChangesMainRiverForTheSameCandidate()
+        {
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                meanderPercent = CityDiagnosticSettings.MinMeanderPercent };
+            var mild = CitySeedDiagnostics.RunCustom(42,settings);
+            settings.meanderPercent = CityDiagnosticSettings.MaxMeanderPercent;
+            var strong = CitySeedDiagnostics.RunCustom(42,settings);
+            Assert.IsTrue(mild.Passed && strong.Passed);
+            Assert.AreEqual(mild.actualSeed,strong.actualSeed);
+            var mildPoints = mild.rivers.Single().points;
+            var strongPoints = strong.rivers.Single().points;
+            Assert.Greater(strongPoints.Max(p => p.y) - strongPoints.Min(p => p.y),
+                mildPoints.Max(p => p.y) - mildPoints.Min(p => p.y));
+        }
+
+        [TestCase(0, 75, TestName = "Реки_без_притоков_на_16_seed")]
+        [TestCase(1, 100, TestName = "Реки_с_одним_притоком_на_16_seed")]
+        [TestCase(2, 125, TestName = "Реки_с_двумя_притоками_на_16_seed")]
+        public void CustomRiverCorpusPreservesValidRoadsAndRequiredHubs(int tributaries, int meander)
+        {
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                tributaries = tributaries, meanderPercent = meander };
+            const int first = 100, count = 16;
+            var batch = CitySeedBatchReport.BeginCustom(first,count,false,settings);
+            foreach (int seed in CitySeedBatch.Seeds(first,count))
+            {
+                var report = batch.RunSeed(seed);
+                Assert.IsTrue(report.Passed,$"Seed {seed}: {string.Join(", ",report.issues)}");
+                Assert.AreEqual(tributaries + 1,report.rivers.Length,$"Seed {seed}");
+                Assert.AreEqual(settings.airports,report.hubs.Count(h => h.EndsWith(":Airport",StringComparison.Ordinal)));
+                Assert.AreEqual(settings.stations,report.hubs.Count(h => h.EndsWith(":Station",StringComparison.Ordinal)));
+                Assert.AreEqual(settings.ports,report.hubs.Count(h => h.EndsWith(":Port",StringComparison.Ordinal)));
+                batch.Add(report,null);
+            }
+            CitySeedBatchArchive.Validate(batch);
+            Assert.AreEqual(count,batch.Generated);
+            TestContext.WriteLine($"Проверено карт: {batch.Generated}/{count}. " +
+                $"С первой попытки: {batch.FirstAttemptAccepted}. Максимум попыток: {batch.rows.Max(r => r.attemptCount)}.");
+        }
+
+        [Test]
+        public void CustomRiverRetriesCandidateWithIntersectingRoads()
+        {
+            const int seed = 431;
+            var settings = new CityDiagnosticSettings { version = CityDiagnosticSettings.RiverVersion,
+                meanderPercent = CityDiagnosticSettings.MinMeanderPercent };
+            var report = CitySeedDiagnostics.RunCustom(seed,settings);
+            Assert.IsTrue(report.Passed,string.Join(", ",report.issues));
+            Assert.That(report.attempts.Length,Is.InRange(2,CityGenerator.StandardAttemptLimit));
+            Assert.AreEqual(seed,report.attempts[0].seed);
+            Assert.AreEqual("road-geometry",report.attempts[0].outcome);
+            Assert.IsTrue(report.attempts[0].issues.Any(issue => issue.StartsWith("road-crossing:",StringComparison.Ordinal)));
+            Assert.AreEqual(unchecked(seed + (report.attempts.Length - 1) * CityGenerator.AttemptSeedStride),report.actualSeed);
+        }
+
+        [Test]
+        public void LegacyCustomArchiveWithoutRiverFieldsRemainsVersionOne()
+        {
+            var legacy = CitySeedBatchReport.BeginCustom(42,1,false,new CityDiagnosticSettings());
+            string json = JsonUtility.ToJson(legacy).Replace(",\"version\":0,\"tributaries\":0,\"meanderPercent\":0","");
+            StringAssert.DoesNotContain("\"version\"",json);
+            var restored = JsonUtility.FromJson<CitySeedBatchReport>(json);
+            CitySeedBatchArchive.Validate(restored);
+            Assert.AreEqual("custom-v1",restored.ProfileId);
+            Assert.AreEqual(CitySeedDiagnostics.LayoutJson(legacy.RunSeed(42)),
+                CitySeedDiagnostics.LayoutJson(restored.RunSeed(42)));
+            restored.schema = 4;
+            Assert.Throws<System.IO.InvalidDataException>(() => CitySeedBatchArchive.Validate(restored));
+        }
+
+        [Test]
+        public void RiverArchiveRejectsMixedParametersAndWrongProfile()
+        {
+            var settings = new CityDiagnosticSettings { version = 2, tributaries = 2, meanderPercent = 100 };
+            var batch = CitySeedBatchReport.BeginCustom(42,1,false,settings);
+            settings.tributaries = 1;
+            Assert.IsFalse(batch.SameLayout(CitySeedBatchReport.BeginCustom(42,1,false,settings)));
+            var report = batch.RunSeed(42);
+            report.customSettings.meanderPercent++;
+            Assert.Throws<InvalidOperationException>(() => batch.Add(report,null));
+            batch.generationProfile = "custom-v1";
+            Assert.Throws<System.IO.InvalidDataException>(() => CitySeedBatchArchive.Validate(batch));
+        }
+
         [Test]
         public void UnknownDiagnosticPresetIsRejected()
         {

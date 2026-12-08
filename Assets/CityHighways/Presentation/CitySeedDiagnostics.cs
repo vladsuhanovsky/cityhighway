@@ -71,7 +71,7 @@ namespace CityHighways.Presentation
             CityDiagnosticLayout preset = CityDiagnosticLayout.Standard, CityDiagnosticSettings custom = null)
         {
             var report = new CitySeedReport { requestedSeed = seed, unityVersion = Application.unityVersion,
-                utc = DateTime.UtcNow.ToString("O"), generationProfile = custom != null ? CityDiagnosticSettings.ProfileId :
+                utc = DateTime.UtcNow.ToString("O"), generationProfile = custom != null ? custom.GenerationProfile :
                     tutorial ? "tutorial" : CityGenerator.DiagnosticProfileId(preset), customSettings = custom };
             var attempts = new List<CityGenerationAttempt>();
             var watch = Stopwatch.StartNew();

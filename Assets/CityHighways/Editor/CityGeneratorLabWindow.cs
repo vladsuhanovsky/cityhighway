@@ -101,6 +101,8 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             EditorGUILayout.LabelField("Requested locations (minimum / target)",c.minimumLocations + " / " + c.targetLocations);
             EditorGUILayout.LabelField("Requested airports / stations / ports",c.airports + " / " + c.stations + " / " + c.ports);
             EditorGUILayout.LabelField("Requested spread",c.spreadPercent + "%");
+            if (c.UsesRiverSettings)
+                EditorGUILayout.LabelField("Requested tributaries / meander",c.tributaries + " / " + c.meanderPercent + "%");
             if (GUILayout.Button("Reuse selected custom settings and requested seed"))
             {
                 customSettings = c.Copy();
@@ -149,6 +151,20 @@ public sealed class CityGeneratorLabWindow : EditorWindow
         customSettings.targetLocations = EditorGUILayout.IntField("Target locations (16–45)",customSettings.targetLocations);
         customSettings.minimumLocations = EditorGUILayout.IntField("Minimum locations (12–target)",customSettings.minimumLocations);
         customSettings.spreadPercent = EditorGUILayout.IntSlider("City spread (%)",customSettings.spreadPercent,60,100);
+        bool varyRivers = EditorGUILayout.Toggle("Customize rivers (Custom v2)",customSettings.UsesRiverSettings);
+        if (varyRivers != customSettings.UsesRiverSettings)
+        {
+            customSettings.version = varyRivers ? CityDiagnosticSettings.RiverVersion : 0;
+            customSettings.tributaries = varyRivers ? 1 : 0;
+            customSettings.meanderPercent = varyRivers ? 100 : 0;
+        }
+        if (varyRivers)
+        {
+            customSettings.tributaries = EditorGUILayout.IntSlider("Tributaries",customSettings.tributaries,
+                0,CityDiagnosticSettings.MaxTributaries);
+            customSettings.meanderPercent = EditorGUILayout.IntSlider("River meander (%)",customSettings.meanderPercent,
+                CityDiagnosticSettings.MinMeanderPercent,CityDiagnosticSettings.MaxMeanderPercent);
+        }
         EditorGUILayout.HelpBox("All hub counts are exact. Location count may be below target but never below minimum. Spread controls placement, not map dimensions. Geometry limits are unchanged.",MessageType.Info);
         if (GUILayout.Button("Reset custom defaults")) customSettings = new CityDiagnosticSettings();
         bool valid = customSettings.TryValidate(out var error);
@@ -283,7 +299,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
             seed = lastBatch.firstSeed;
             count = lastBatch.requestedCount;
             include3D = lastBatch.include3D;
-            useCustomLayout = lastBatch.schema == 3;
+            useCustomLayout = lastBatch.customSettings != null;
             if (useCustomLayout) customSettings = lastBatch.customSettings.Copy();
             else CityGenerator.TryDiagnosticProfile(lastBatch.ProfileId,out layoutPreset);
         }
@@ -334,7 +350,7 @@ public sealed class CityGeneratorLabWindow : EditorWindow
                 if (GUILayout.Button("Reproduce", GUILayout.Width(90)))
                 {
                     seed = row.requestedSeed;
-                    useCustomLayout = lastBatch.schema == 3;
+                    useCustomLayout = lastBatch.customSettings != null;
                     if (useCustomLayout) customSettings = lastBatch.customSettings.Copy();
                     else if (!CityGenerator.TryDiagnosticProfile(lastBatch.ProfileId,out layoutPreset))
                     { summary = "Unknown archived layout; reproduction refused."; EditorGUILayout.EndHorizontal(); return; }

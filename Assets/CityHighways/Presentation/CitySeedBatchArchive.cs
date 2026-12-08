@@ -28,10 +28,8 @@ namespace CityHighways.Presentation
 
         public static void Validate(CitySeedBatchReport batch)
         {
-            if (batch == null || (batch.schema != 1 && batch.schema != 2 && batch.schema != 3) ||
-                (batch.schema != 3 && (batch.customParameters?.Length ?? 0) != 0) ||
-                (batch.schema == 3 && (batch.generationProfile != CityDiagnosticSettings.ProfileId ||
-                    batch.customSettings == null || !batch.customSettings.TryValidate(out _))) ||
+            if (batch == null || (batch.schema != 1 && batch.schema != 2 && !batch.IsCustomSchema) ||
+                (batch.IsCustomSchema ? !batch.HasValidCustomLayout : (batch.customParameters?.Length ?? 0) != 0) ||
                 (batch.schema == 1 && !string.IsNullOrEmpty(batch.generationProfile) && batch.generationProfile != "standard") ||
                 (batch.schema == 2 && !CityGenerator.TryDiagnosticProfile(batch.generationProfile,out _)) || !CitySeedBatch.IsValid(batch.firstSeed, batch.requestedCount) ||
                 batch.rows == null || batch.rows.Count > batch.requestedCount ||

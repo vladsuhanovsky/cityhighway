@@ -14,7 +14,7 @@ const alignmentTests = source("Assets/CityHighways/Tests/Magnate3DRiverAlignment
 const formerTests = source("Assets/CityHighways/Tests/MagnateGeneratorTests.cs");
 const workflow = source(".github/workflows/magnate-river-validation.yml");
 
-test("dense polyline is identified using actual 1400x780 field scale", () => {
+test("Плотность точек русла проверяется в масштабе поля 1400 × 780", () => {
   assert.match(policy, /MapWidth = 1400f/);
   assert.match(policy, /MapHeight = 780f/);
   assert.match(policy, /DenseMaxStepPixels = 45f/);
@@ -22,7 +22,7 @@ test("dense polyline is identified using actual 1400x780 field scale", () => {
   assert.match(policy, /public static bool IsAlreadySmoothed\(IReadOnlyList<MapPoint> river\)/);
 });
 
-test("classification refuses a sparse, gapped or malformed river", () => {
+test("Редкое, разорванное или некорректное русло требует обработки", () => {
   assert.match(policy, /river\.Count < DenseMinimumPoints/);
   assert.match(policy, /squared > maxStep2/);
   assert.match(policy, /float\.IsNaN\(a\.X\)/);
@@ -31,12 +31,12 @@ test("classification refuses a sparse, gapped or malformed river", () => {
   assert.match(policyTests, /DegenerateOrMalformedPathIsNotSafeToClassifyAsPreSmoothed/);
 });
 
-test("generator saves the original densely sampled centerlines into map", () => {
+test("Генератор сохраняет в карте все точки сглаженного русла", () => {
   assert.match(generator, /var lines = rivers\.Select\(r => Smooth\(r\)\)\.ToList\(\)/);
   assert.match(generator, /map\.SetExtras\(lines\.Select/);
 });
 
-test("water validation never silently changes an already smoothed centerline", () => {
+test("Проверка воды использует сохранённое сглаженное русло", () => {
   const check = generator.slice(generator.indexOf("public static List<string> CheckWater("),
     generator.indexOf("// ================================================================== Геометрия"));
   assert.match(check, /CityRiverPolyline\.IsAlreadySmoothed\(r\) \? points : Smooth\(points\)/);
@@ -44,7 +44,7 @@ test("water validation never silently changes an already smoothed centerline", (
   assert.match(check, /if \(d < WaterHalfWidth \+ 10f\)/);
 });
 
-test("3D water uses exactly stored dense curve rather than re-smoothing it", () => {
+test("В 3D вода следует сохранённому сглаженному руслу", () => {
   const prepare = scene.slice(scene.indexOf("void PrepareRiverLines()"),
     scene.indexOf("const float JoinDepth"));
   assert.match(prepare, /bool preSmoothed = CityRiverPolyline\.IsAlreadySmoothed\(line\)/);
@@ -52,14 +52,14 @@ test("3D water uses exactly stored dense curve rather than re-smoothing it", () 
   assert.match(prepare, /minStep = preSmoothed \? 0\.00001f : MinRiverStep/);
 });
 
-test("sparse hand-authored rivers still retain their original smoothing behavior", () => {
+test("Реки с редкими точками на ручных картах сглаживаются как прежде", () => {
   assert.match(scene, /const float MinRiverStep = 0\.15f/);
   assert.match(scene, /var smooth = preSmoothed \? raw : Smooth\(raw, 5\)/);
   assert.match(policyTests, /SparseAuthoredMapMustKeepLegacySmoothing/);
   assert.match(policyTests, /ExistingSparseCityRiversAreStillIdentifiedAsHandAuthored/);
 });
 
-test("extension beyond map edges happens after centerline preparation", () => {
+test("Русло продолжается за краем карты после подготовки линии", () => {
   const prepare = scene.slice(scene.indexOf("void PrepareRiverLines()"),
     scene.indexOf("const float JoinDepth"));
   const smoothing = prepare.indexOf("var smooth = preSmoothed ? raw : Smooth(raw, 5)");
@@ -68,30 +68,30 @@ test("extension beyond map edges happens after centerline preparation", () => {
   assert.match(prepare, /startAtEdge \? 30f : half \* 0\.6f/);
 });
 
-test("scene hub placement reads the same map river geometry as safety validation", () => {
+test("Расстановка хабов и проверка отступов используют одно русло", () => {
   assert.match(hubs, /foreach \(var line in map\.Rivers\)/);
   assert.match(hubs, /river\.Add\(\(World\(line\[i\]\.X, line\[i\]\.Y\), World\(line\[i \+ 1\]\.X, line\[i \+ 1\]\.Y\)\)\)/);
   assert.match(scene, /HubPlacement\.Plan\(_map, _hubSites, RiverWidth \/ 2f \+ BankWidth\)/);
 });
 
-test("city planner avoids river when placing buildings", () => {
+test("Планировщик размещает здания с отступом от реки", () => {
   assert.match(planner, /Nearest\(p, river\) < 24f/);
   assert.match(planner, /NearHub\(p\)/);
 });
 
-test("river relief derives its valley from the final 3D mesh centerline", () => {
+test("Рельеф строит речную долину по итоговой линии воды в 3D", () => {
   assert.match(scene, /new ReliefField\(_map, _riverLines,/);
   assert.match(relief, /foreach \(var line in riverLines\)/);
 });
 
-test("regression tests verify stations, hubs and multiple random seeds", () => {
+test("Регрессионные тесты охватывают вокзалы, хабы и несколько seed", () => {
   assert.match(policyTests, /MagnateRiversAreAlreadyDenseAndPassWaterChecks/);
   assert.match(alignmentTests, /GeneratedHubSitesRemainOutsideSavedRiverFootprint/);
   assert.match(alignmentTests, /StationMarkersAreDryOnSaved3DWorldLine/);
   assert.match(formerTests, /WaterCheck_FindsStationInRiver/);
 });
 
-test("CI checks generator, 3D water and shared policy when they change", () => {
+test("CI запускает проверку при изменениях генератора, воды в 3D и правил сглаживания", () => {
   for (const file of ["CityRiverPolyline.cs", "CityGenerator.cs",
       "City3DScene.cs", "Magnate3DRiverAlignmentTests.cs",
       "CityRiverPolylineTests.cs", "magnate_river_geometry.test.mjs"]) {
@@ -99,7 +99,7 @@ test("CI checks generator, 3D water and shared policy when they change", () => {
   }
 });
 
-test("hub placement prioritizes completely dry building footprints", () => {
+test("При расстановке хабов приоритет получают площадки целиком на суше", () => {
   assert.match(hubs, /bool bestIsDry = false/);
   assert.match(hubs, /bool dry = riverGap >= 0\.015f/);
   assert.match(hubs, /if \(bestIsDry && !dry\) continue/);
