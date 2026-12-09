@@ -186,23 +186,91 @@ public sealed class AiBalanceLabWindow : EditorWindow
             prefix = mode.ToString();
             summary = $"завершено {result.completed} из {options.matches}";
         }
-        string directory = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "artifacts", "balance-lab"));
+        string directory = ArtifactDirectory();
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, $"{prefix}-{options.firstSeed}-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, JsonUtility.ToJson(report, true));
         Debug.Log($"Лаборатория ИИ и баланса: {summary}. Отчёт: {path}");
     }
 
-    static T EnumValue<T>(string[] args, string name, T fallback) where T : struct
+    public static void RunSmartMatrix()
     {
-        string value = Value(args, name, fallback.ToString());
+        const int maxCells = 32;
+        var args = Environment.GetCommandLineArgs();
+        var maps = MatrixValues(args, "-balanceMaps", "berlin,paris", value => value);
+        var scenarios = MatrixValues(args, "-balanceScenarios", "Standard,Elections",
+            value => ParseEnum<ScenarioKind>("-balanceScenarios", value));
+        var seats = MatrixValues(args, "-balanceSeats", "2,4,5", value => ParseInt("-balanceSeats", value));
+        var variants = MatrixValues(args, "-balanceVariants", "CompactNetworks,OwnRoads",
+            value => ParseEnum<BalanceSmartVariant>("-balanceVariants", value));
+        int seed = IntValue(args, "-balanceSeed", 500);
+        int blocks = IntValue(args, "-balanceMatches", 8);
+        int limit = IntValue(args, "-balanceActions", BalanceSimulation.MaxActions);
+        if (seats.Any(count => count < 2 || count > 5) || blocks < 1 ||
+            blocks > BalanceSimulation.MaxMatches / seats.Max() || seed < 0 ||
+            seed > int.MaxValue - (blocks - 1) || limit < 1 || limit > BalanceSimulation.MaxActions)
+            throw new ArgumentOutOfRangeException(nameof(args), "Параметры серии или диапазон seed вне допустимых пределов.");
+        long cellCount = (long)maps.Length * scenarios.Length * seats.Length * variants.Length;
+        if (cellCount > maxCells)
+            throw new ArgumentException($"В матрице допускается до {maxCells} сочетаний.");
+
+        var boards = maps.ToDictionary(id => id, id => LoadMap(new BalanceRunOptions { mapId = id }));
+        string directory = Path.Combine(ArtifactDirectory(), $"Matrix-{seed}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        string summary = Path.Combine(directory, "summary.csv");
+        File.WriteAllText(summary, "map,scenario,players,variant,first_seed,blocks,completed_blocks,completed_matches,win_share,mean_score,lower95,upper95,interval,report\n");
+        int completed = 0;
+        foreach (string map in maps)
+        foreach (var scenario in scenarios)
+        foreach (int players in seats)
+        foreach (var variant in variants)
+        {
+            var options = new BalanceRunOptions
+            {
+                mapId = map, scenario = scenario, policy = BalancePolicy.Smart, players = players,
+                firstSeed = seed, matches = blocks, actionLimit = limit
+            };
+            var report = BalanceSimulation.RunSmartComparison(options, boards[map], variant);
+            string fileName = $"{map}-{scenario}-{players}-{variant}.json";
+            File.WriteAllText(Path.Combine(directory, fileName), JsonUtility.ToJson(report, true));
+            string interval = !report.hasScoreInterval ? "unavailable" :
+                report.scoreLower95 > 0 ? "above-zero" : report.scoreUpper95 < 0 ? "below-zero" : "includes-zero";
+            string lower = report.hasScoreInterval ? report.scoreLower95.ToString("R", CultureInfo.InvariantCulture) : "";
+            string upper = report.hasScoreInterval ? report.scoreUpper95.ToString("R", CultureInfo.InvariantCulture) : "";
+            string share = report.completedBlocks > 0 ? report.meanSmartWinShare.ToString("R", CultureInfo.InvariantCulture) : "";
+            string mean = report.completedBlocks > 0 ? report.meanScoreDifference.ToString("R", CultureInfo.InvariantCulture) : "";
+            File.AppendAllText(summary, FormattableString.Invariant(
+                $"{map},{scenario},{players},{variant},{seed},{blocks},{report.completedBlocks},{report.completedMatches},{share},{mean},{lower},{upper},{interval},{fileName}\n"));
+            completed += report.completedMatches;
+        }
+        Debug.Log($"Матрица ИИ: сочетаний {cellCount}, завершено партий {completed}. Отчёты: {directory}");
+    }
+
+    static string ArtifactDirectory() =>
+        Path.GetFullPath(Path.Combine(Application.dataPath, "..", "artifacts", "balance-lab"));
+
+    static T[] MatrixValues<T>(string[] args, string name, string fallback, Func<string, T> parse)
+    {
+        var values = Value(args, name, fallback).Split(',').Select(value => value.Trim()).ToArray();
+        if (values.Any(string.IsNullOrEmpty))
+            throw new ArgumentException($"Пустое значение в {name}.");
+        return values.Select(parse).Distinct().ToArray();
+    }
+
+    static T EnumValue<T>(string[] args, string name, T fallback) where T : struct
+        => ParseEnum<T>(name, Value(args, name, fallback.ToString()));
+
+    static T ParseEnum<T>(string name, string value) where T : struct
+    {
         if (Enum.TryParse(value, true, out T parsed) && Enum.IsDefined(typeof(T), parsed)) return parsed;
         throw new ArgumentException($"Некорректное значение {name}: {value}");
     }
 
     static int IntValue(string[] args, string name, int fallback)
+        => ParseInt(name, Value(args, name, fallback.ToString(CultureInfo.InvariantCulture)));
+
+    static int ParseInt(string name, string value)
     {
-        string value = Value(args, name, fallback.ToString(CultureInfo.InvariantCulture));
         if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)) return parsed;
         throw new ArgumentException($"Некорректное значение {name}: {value}");
     }
