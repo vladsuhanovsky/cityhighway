@@ -610,6 +610,8 @@ namespace CityHighways.Presentation
                     Save();
                     UpdatePreview(string.Format(LocalizationService.Get("menu.settings.dynamic.ui_scale"), Mathf.RoundToInt(scales[i] * 100f)));
                 })));
+            AddComponentScale(s, "minimap", _display.minimapScale, scale => _display.minimapScale = scale);
+            AddComponentScale(s, "tooltip", _display.mapTooltipScale, scale => _display.mapTooltipScale = scale);
             bool english = LocalizationService.Language == "en";
             s.Add(Row(english ? "Alternative player colors" : "Альтернативные цвета игроков",
                 english ? "Use a palette with more distinct hues in the next match or replay." : "Более различимые оттенки в следующей партии или повторе.",
@@ -626,6 +628,54 @@ namespace CityHighways.Presentation
                     Save();
                 })));
             s.Add(Note(LocalizationService.Get("menu.settings.detail.107")));
+            AddThemeProfile(s);
+        }
+
+        void AddComponentScale(VisualElement section, string component, float value, Action<float> changed)
+        {
+            var scales = DisplaySettings.UiScales;
+            var labels = scales.Select(scale => $"{Mathf.RoundToInt(scale * 100f)}%").ToList();
+            section.Add(Row(LocalizationService.Get("menu.settings.scale." + component), null,
+                new Segmented(labels, DisplaySettings.UiScaleIndex(value), index =>
+                {
+                    changed(scales[index]);
+                    _display.Save();
+                    UpdatePreview(null);
+                })));
+        }
+
+        void AddThemeProfile(VisualElement section)
+        {
+            section.Add(SubHead(LocalizationService.Get("menu.settings.theme.title")));
+            var text = new TextField(LocalizationService.Get("menu.settings.theme.json"))
+            {
+                multiline = true,
+                maxLength = InterfaceThemeProfile.MaximumLength + 1
+            };
+            text.style.minHeight = 86f;
+            text.style.maxHeight = 134f;
+            section.Add(text);
+            var actions = Ui.Row();
+            var copy = Ui.Button(LocalizationService.Get("menu.settings.theme.copy"), () =>
+            {
+                GUIUtility.systemCopyBuffer = InterfaceThemeProfile.Export(_display);
+                UpdatePreview(LocalizationService.Get("menu.settings.theme.copied"));
+            }, ButtonKind.Secondary, 13f);
+            copy.style.marginRight = 6f;
+            actions.Add(copy);
+            actions.Add(Ui.Button(LocalizationService.Get("menu.settings.theme.apply"), () =>
+            {
+                if (!InterfaceThemeProfile.TryApply(text.value, _display))
+                {
+                    UpdatePreview(LocalizationService.Get("menu.settings.theme.invalid"));
+                    return;
+                }
+                Save();
+                _backgroundChanged?.Invoke();
+                Rebuild();
+                UpdatePreview(LocalizationService.Get("menu.settings.theme.applied"));
+            }, ButtonKind.Secondary, 13f));
+            section.Add(actions);
         }
 
         // ================================================================== Строки и мелочи
@@ -728,6 +778,8 @@ namespace CityHighways.Presentation
             _preview.Palette = _display.menuPalette;
             _preview.Light = _display.menuLight;
             _preview.UiScale = _display.uiScale;
+            _preview.MinimapScale = _display.minimapScale;
+            _preview.MapTooltipScale = _display.mapTooltipScale;
             _preview.Quality = _display.quality;
             _preview.Refresh();
             if (note != null) _previewNote.text = note;

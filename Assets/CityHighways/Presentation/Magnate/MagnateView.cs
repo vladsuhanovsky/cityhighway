@@ -124,7 +124,7 @@ namespace CityHighways.Presentation
             _mapArea.Add(_map);
 
             // Мини-карта: грузы на хабах (цвет вида) и фуры (цвет компании).
-            _minimap = new MiniMapView(_map, 200f, 150f);
+            _minimap = new MiniMapView(_map, 200f, 150f, app.Display?.minimapScale ?? 1f);
             _minimap.style.position = Position.Absolute;
             _minimap.style.left = 14f;
             _minimap.style.bottom = 14f;
@@ -176,7 +176,7 @@ namespace CityHighways.Presentation
             Ui.Show(_banner, false);
             _mapArea.Add(_banner);
 
-            _tooltip = Ui.Text("", 13f, Theme.Text);
+            _tooltip = Ui.Text("", 13f * DisplaySettings.NormalizeUiScale(app.Display?.mapTooltipScale ?? 1f), Theme.Text);
             _tooltip.name = "magnate-map-tooltip";
             _tooltip.style.position = Position.Absolute;
             _tooltip.style.backgroundColor = new Color(0.08f, 0.10f, 0.13f, 0.95f);

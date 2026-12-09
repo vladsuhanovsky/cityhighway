@@ -52,6 +52,8 @@ namespace CityHighways.Presentation
         public bool showOwnerMarkers;
         /// <summary>Доступность: масштаб интерфейса, 0,9–1,3.</summary>
         public float uiScale = 1f;
+        public float minimapScale = 1f;
+        public float mapTooltipScale = 1f;
         /// <summary>Уровень качества Unity (Project Settings → Quality); −1 — не трогать.</summary>
         public int quality = -1;
 
@@ -69,6 +71,13 @@ namespace CityHighways.Presentation
         }
 
         public static float NormalizeUiScale(float value) => UiScales[UiScaleIndex(value)];
+
+        void NormalizeScales()
+        {
+            uiScale = NormalizeUiScale(uiScale);
+            minimapScale = NormalizeUiScale(minimapScale);
+            mapTooltipScale = NormalizeUiScale(mapTooltipScale);
+        }
 
         // ---- Управление камерой (Настройки → Управление)
         /// <summary>Скорость поворота и наклона камеры: 0 — медленно, 1 — обычно, 2 — быстро.</summary>
@@ -221,7 +230,7 @@ namespace CityHighways.Presentation
             if (!json.Contains("\"musicVolume\""))
                 settings.musicVolume = MusicSoundscape.DefaultVolume;
             settings.musicVolume = MusicSoundscape.SafeVolume(settings.musicVolume);
-            settings.uiScale = NormalizeUiScale(settings.uiScale);
+            settings.NormalizeScales();
             settings.NormalizeCameraKeys();
             return settings;
         }
@@ -230,13 +239,13 @@ namespace CityHighways.Presentation
         public void CopyFrom(DisplaySettings other)
         {
             JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(other), this);
-            uiScale = NormalizeUiScale(uiScale);
+            NormalizeScales();
             NormalizeCameraKeys();
         }
 
         public void Save()
         {
-            uiScale = NormalizeUiScale(uiScale);
+            NormalizeScales();
             PlayerPrefs.SetString(PrefsKey, JsonUtility.ToJson(this));
             PlayerPrefs.Save();
         }
@@ -245,7 +254,7 @@ namespace CityHighways.Presentation
         {
             AudioListener.volume = Mathf.Clamp01(volume);
             Ui.ReducedMotion = reducedMotion;
-            uiScale = NormalizeUiScale(uiScale);
+            NormalizeScales();
             if (Panel != null) Panel.scale = uiScale;
             if (quality >= 0 && quality < QualitySettings.names.Length && QualitySettings.GetQualityLevel() != quality)
                 QualitySettings.SetQualityLevel(quality, true);
