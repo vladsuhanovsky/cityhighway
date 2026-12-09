@@ -60,6 +60,7 @@ namespace CityHighways.Presentation
         bool _awaitingHandoff, _resultsShown;
         RoundReport _animating;
         float _animationTime;
+        float _tooltipHeight;
         RoundReport _shownReport;
         int _roundShown;
         List<string> _preview;
@@ -176,6 +177,7 @@ namespace CityHighways.Presentation
             _mapArea.Add(_banner);
 
             _tooltip = Ui.Text("", 13f, Theme.Text);
+            _tooltip.name = "magnate-map-tooltip";
             _tooltip.style.position = Position.Absolute;
             _tooltip.style.backgroundColor = new Color(0.08f, 0.10f, 0.13f, 0.95f);
             _tooltip.style.whiteSpace = WhiteSpace.Normal;
@@ -459,6 +461,7 @@ namespace CityHighways.Presentation
 
         void StartTurn()
         {
+            ClearMapTooltip();
             if (_game.Phase == MagnatePhase.GameOver)
             {
                 ShowResults();
@@ -1097,9 +1100,9 @@ namespace CityHighways.Presentation
             }
         }
 
-        void OnRoadHover(Road road, Vector2 position)
+        internal void OnRoadHover(Road road, Vector2 position)
         {
-            if (road == null) { Ui.Show(_tooltip, false); return; }
+            if (road == null || _modal != null) { ClearMapTooltip(); return; }
             var owner = _game.Board.GetRoadOwner(road.Id);
             string who = !owner.HasValue ? LocalizationService.Get("magnate.ui.029") : owner == _game.PublicOwner ? LocalizationService.Get("magnate.ui.030")
                 : (En ? $"company {_game.Players[owner.Value].Name}" : $"компания {_game.Players[owner.Value].Name}") + (owner == _game.CurrentPlayerIndex ? LocalizationService.Get("magnate.ui.031") : En ? $" · toll −{_game.Config.TollPerRoad}" : $" · проезд −{_game.Config.TollPerRoad}");
@@ -1109,25 +1112,31 @@ namespace CityHighways.Presentation
                           (_game.IsWide(road) ? LocalizationService.Get("magnate.ui.040") : LocalizationService.Get("magnate.ui.041")) : $"{_game.Map.LocationName(road.A)} — {_game.Map.LocationName(road.B)}\n{kind}, длина {road.Length} · {who}\n" + $"Пропускает {_game.Capacity(road)} фур за раунд · в прошлом раунде: {_game.LastTraffic(road.Id)}" + (_game.IsWide(road) ? LocalizationService.Get("magnate.ui.040") : LocalizationService.Get("magnate.ui.041"));
             var closing = _game.Events.FirstOrDefault(e => e.Road == road.Id);
             if (_game.IsClosed(road.Id)) text += En ? $"\nClosed: {(closing != null ? EventTitle(closing) : "event")}" : $"\nЗакрыта: {closing?.Title ?? "событие"}";
-            if (HumanTurn && _game.Phase == MagnatePhase.Build)
-            {
-                if (!owner.HasValue)
-                    text += _game.OpeningRoadsLeft > 0 ? (En ? $"\nBuy: {_game.BuildCost(road)} build points" : $"\nКупить: {_game.BuildCost(road)} очков стройки") : LocalizationService.Get("magnate.ui.042");
-                else if (owner == _game.CurrentPlayerIndex && !_game.IsHighway(road.Id) && !_game.IsOpeningRound)
-                    text += En ? $"\nUpgrade to highway: {_game.UpgradeCost(road)}" : $"\nУлучшить до магистрали: {_game.UpgradeCost(road)}";
-            }
+            bool construction = HumanTurn && _game.Phase == MagnatePhase.Build;
+            bool buy = construction && !owner.HasValue;
+            bool upgrade = construction && owner == _game.CurrentPlayerIndex && !_game.IsHighway(road.Id);
+            string blocker = buy || upgrade ? _game.GetRoadConstructionBlocker(road) : null;
+            _map.SetConstructionPreview(buy ? road.Id : null, buy && blocker == null, false);
+            if (blocker != null)
+                text += "\n" + LocalizationService.TranslateGameError(blocker);
+            else if (buy)
+                text += En ? $"\nBuy: {_game.BuildCost(road)} build points" : $"\nКупить: {_game.BuildCost(road)} очков стройки";
+            else if (upgrade)
+                text += En ? $"\nUpgrade to highway: {_game.UpgradeCost(road)}" : $"\nУлучшить до магистрали: {_game.UpgradeCost(road)}";
             ShowTooltip(text, position);
         }
 
-        void OnLocationHover(Location location, Vector2 position)
+        internal void OnLocationHover(Location location, Vector2 position)
         {
             _preview = null;
             if (location == null)
             {
-                Ui.Show(_tooltip, false);
+                if (_map.HoverRoad == null) ClearMapTooltip();
                 RefreshHighlights();
                 return;
             }
+            if (_modal != null) { ClearMapTooltip(); return; }
+            _map.SetConstructionPreview(null, false, false);
             var hub = _game.HubAt(location.Id);
             string text = Place(location.Name) + " · " + Place(_game.Map.DistrictName(location.DistrictId));
             if (hub != null)
@@ -1136,7 +1145,11 @@ namespace CityHighways.Presentation
                         (En ? $" · level {hub.Level}" : $" · уровень {hub.Level}") + (hub.Owner >= 0 ? (En ? $" · owner {_game.Players[hub.Owner].Name} (invested {_game.HubInvestment(location.Id, hub.Owner)})" : $" · владелец {_game.Players[hub.Owner].Name} (вложено {_game.HubInvestment(location.Id, hub.Owner)})") : LocalizationService.Get("magnate.ui.039"));
                 foreach (var cargo in _game.WaitingAt(location.Id))
                     text += En ? $"\n• {LocalizationService.Get("rules.magnate.cargo." + cargo.Kind + ".name")} → {Place(_game.Map.LocationName(cargo.To))}: {cargo.Value} pts" : $"\n• {LogisticsGame.KindTitle(cargo.Kind)} → {_game.Map.LocationName(cargo.To)}: {cargo.Value} очк.";
-                if (HumanTurn && _game.Phase == MagnatePhase.Build && !_game.IsOpeningRound && hub.Level < 5)
+                bool construction = HumanTurn && _game.Phase == MagnatePhase.Build;
+                string blocker = construction ? _game.GetHubUpgradeBlocker(hub) : null;
+                if (blocker != null)
+                    text += "\n" + LocalizationService.TranslateGameError(blocker);
+                else if (construction)
                 {
                     int me = _game.CurrentPlayerIndex, cost = _game.HubUpgradeCost(hub);
                     int mine = _game.HubInvestment(location.Id, me) + cost;
@@ -1171,17 +1184,35 @@ namespace CityHighways.Presentation
 
         void ShowTooltip(string text, Vector2 position)
         {
-            _tooltip.text = text;
-            _tooltip.style.left = Mathf.Min(position.x + 16f, _mapArea.layout.width - 330f);
-            _tooltip.style.top = Mathf.Min(position.y + 16f, _mapArea.layout.height - 160f);
+            var bounds = _mapArea.contentRect.size;
+            if (bounds.x <= 0f || bounds.y <= 0f) return;
+            float width = GameFxTuning.TooltipWidth(bounds.x);
+            if (_tooltip.text != text || _tooltip.style.width.value.value != width)
+            {
+                _tooltip.text = text;
+                _tooltip.style.width = width;
+                var size = _tooltip.MeasureTextSize(text, width - 20f, VisualElement.MeasureMode.AtMost,
+                    0f, VisualElement.MeasureMode.Undefined);
+                _tooltipHeight = size.y + 12f;
+            }
+            var local = _mapArea.WorldToLocal(_map.LocalToWorld(position));
+            var placement = GameFxTuning.TooltipPosition(local, bounds, width, _tooltipHeight);
+            _tooltip.style.left = placement.x;
+            _tooltip.style.top = placement.y;
             Ui.Show(_tooltip, true);
+        }
+
+        void ClearMapTooltip()
+        {
+            _map.SetConstructionPreview(null, false, false);
+            Ui.Show(_tooltip, false);
         }
 
         void OnRoadClicked(Road road, Vector2 position)
         {
             if (!HumanTurn || _game.Phase != MagnatePhase.Build) return;
             var error = _game.BuildOrUpgrade(road.Id);
-            if (error != null) { Toast(error); _app.Sound.Play(Sfx.Error, 0.5f); }
+            if (error != null) { Toast(LocalizationService.TranslateGameError(error)); _app.Sound.Play(Sfx.Error, 0.5f); }
             else _app.Sound.Play(Sfx.Clack, 0.8f);
             OnRoadHover(road, position);
         }
@@ -1193,7 +1224,7 @@ namespace CityHighways.Presentation
             {
                 if (_game.HubAt(location.Id) == null) return;
                 var error = _game.UpgradeHub(location.Id);
-                if (error != null) { Toast(error); _app.Sound.Play(Sfx.Error, 0.5f); }
+                if (error != null) { Toast(LocalizationService.TranslateGameError(error)); _app.Sound.Play(Sfx.Error, 0.5f); }
                 else _app.Sound.Play(Sfx.Bell, 0.6f);
                 OnLocationHover(location, position);
                 return;

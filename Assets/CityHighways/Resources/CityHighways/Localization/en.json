@@ -6509,6 +6509,34 @@
       "value": "Contract {0} is listed twice."
     },
     {
+      "key": "magnate.error.build.points",
+      "value": "You need {0} build points."
+    },
+    {
+      "key": "magnate.error.build.highway_cost",
+      "value": "A highway costs {0} build points."
+    },
+    {
+      "key": "magnate.error.build.hub_cost",
+      "value": "Level {0} costs {1} build points."
+    },
+    {
+      "key": "magnate.error.build.opening_limit",
+      "value": "You reached the road limit for the opening round."
+    },
+    {
+      "key": "magnate.error.build.opening_highway",
+      "value": "Highways are unavailable in the opening round."
+    },
+    {
+      "key": "magnate.error.build.opening_hub",
+      "value": "Only roads can be built in the opening round. Hubs unlock in round two."
+    },
+    {
+      "key": "magnate.error.build.max_hub",
+      "value": "The hub is already at its maximum level."
+    },
+    {
       "key": "menu.settings.music",
       "value": "Background music"
     },

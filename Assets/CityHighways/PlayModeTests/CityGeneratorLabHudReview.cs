@@ -29,6 +29,92 @@ namespace CityHighways.PlayModeTests
         [UnityTest, Description("Проходит полный матч на карте 114, проверяет русскую мини-карту и экран итогов при 1280 × 800.")]
         public IEnumerator MagnateHudPlaysPortMapInRussian() => PlayMatch(114, "ru");
 
+        [UnityTest, Description("Проверяет стоимость стройки, причины отказа и границы подсказки «Магната» в компактном HUD.")]
+        public IEnumerator MagnateConstructionPreviewUsesCurrentRules()
+        {
+            const int seed = 62;
+            var city = CityGenerator.Generate(seed);
+            var setup = new GameSetup
+            {
+                practice = true, sound = false, magnateTutorialDone = true,
+                players = new List<PlayerSlot> { new PlayerSlot("Player", false), new PlayerSlot("Bot", true) }
+            };
+            var game = new LogisticsGame(city, new[] { "Player", "Bot" },
+                new[] { false, true }, seed, new MagnateConfig { RandomFirstPlayer = false });
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Magnate construction preview");
+            owner.SetActive(false);
+            var app = owner.AddComponent<CityHighwaysApp>();
+            app.enabled = false;
+            var doc = owner.AddComponent<UIDocument>();
+            doc.panelSettings = settings;
+            string language = LocalizationService.Language;
+            try
+            {
+                LocalizationService.SetLanguage("en", savePreference: false);
+                owner.SetActive(true);
+                var view = new MagnateView(app, setup, game, recordResults: false);
+                view.Root.style.width = 720;
+                view.Root.style.height = 510;
+                doc.rootVisualElement.Add(view.Root);
+                view.Begin();
+                yield return null;
+                var map = view.Root.Q<MapView>();
+                var tooltip = view.Root.Q<Label>("magnate-map-tooltip");
+                var edge = map.contentRect.size - Vector2.one;
+                var road = city.Map.Roads.First(candidate => !game.IsBuilt(candidate.Id) &&
+                    game.GetRoadConstructionBlocker(candidate) == null);
+                int points = game.CurrentPlayer.BuildPoints;
+                view.OnRoadHover(road, edge);
+                StringAssert.Contains($"Buy: {game.BuildCost(road)} build points", tooltip.text);
+                Assert.AreEqual(road.Id, map.PreviewRoadId);
+                Assert.IsTrue(map.PreviewAllowed);
+                Assert.AreEqual(points, game.CurrentPlayer.BuildPoints);
+                Assert.IsFalse(game.IsBuilt(road.Id));
+                yield return null;
+                Assert.That(tooltip.worldBound.width, Is.GreaterThan(0f));
+                Assert.IsTrue(tooltip.parent.worldBound.Contains(tooltip.worldBound.min));
+                Assert.IsTrue(tooltip.parent.worldBound.Contains(tooltip.worldBound.max));
+
+                game.CurrentPlayer.BuildPoints = 0;
+                var blocker = game.GetRoadConstructionBlocker(road);
+                view.OnRoadHover(road, edge);
+                StringAssert.Contains($"You need {game.BuildCost(road)} build points.", tooltip.text);
+                Assert.IsFalse(map.PreviewAllowed);
+                Assert.AreEqual(blocker, game.BuildOrUpgrade(road.Id));
+                Assert.IsFalse(game.IsBuilt(road.Id));
+
+                game.CurrentPlayer.BuildPoints = points;
+                Assert.IsNull(game.BuildOrUpgrade(road.Id));
+                view.OnRoadHover(road, edge);
+                StringAssert.Contains("Highways are unavailable in the opening round.", tooltip.text);
+                Assert.IsNull(map.PreviewRoadId);
+                var other = city.Map.Roads.First(candidate => !game.IsBuilt(candidate.Id));
+                view.OnRoadHover(other, edge);
+                StringAssert.Contains("You reached the road limit", tooltip.text);
+                Assert.IsFalse(map.PreviewAllowed);
+                var hub = game.Hubs.First();
+                view.OnLocationHover(city.Map.GetLocation(hub.LocationId), edge);
+                StringAssert.Contains("Hubs unlock in round two.", tooltip.text);
+                Assert.IsNull(map.PreviewRoadId);
+                Assert.AreEqual(game.GetHubUpgradeBlocker(hub), game.UpgradeHub(hub.LocationId));
+                LocalizationService.SetLanguage("ru", savePreference: false);
+                view.OnLocationHover(city.Map.GetLocation(hub.LocationId), edge);
+                StringAssert.Contains("Хабы — со второго раунда.", tooltip.text);
+                view.OnLocationHover(null, edge);
+                Assert.AreEqual(DisplayStyle.None, tooltip.style.display.value);
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
         static IEnumerator PlayMatch(int seed, string language)
         {
             var args = Environment.GetCommandLineArgs();

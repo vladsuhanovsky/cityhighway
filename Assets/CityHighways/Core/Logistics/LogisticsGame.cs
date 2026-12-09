@@ -371,28 +371,36 @@ namespace CityHighways.Core
             return null;
         }
 
+        /// <summary>Проверка покупки дороги или улучшения своей дороги без изменения партии.</summary>
+        public string GetRoadConstructionBlocker(Road road)
+        {
+            if (road == null) return "Нет такой дороги.";
+            if (Phase != MagnatePhase.Build) return "Сейчас не стройка.";
+            int player = CurrentPlayerIndex;
+            if (Board.GetRoadOwner(road.Id) != player) return CanBuild(player, road);
+            if (IsHighway(road.Id)) return "Это уже магистраль.";
+            if (IsOpeningRound) return "В раунде стройки магистрали не строятся.";
+            int cost = UpgradeCost(road);
+            return _players[player].BuildPoints < cost ? $"Магистраль стоит {cost} очков стройки." : null;
+        }
+
         /// <summary>Купить дорогу; своя дорога — улучшить до магистрали.</summary>
         public string BuildOrUpgrade(string roadId)
         {
             var road = Map.GetRoad(roadId);
-            if (road == null) return "Нет такой дороги.";
+            var error = GetRoadConstructionBlocker(road);
+            if (error != null) return error;
             int p = CurrentPlayerIndex;
             var player = _players[p];
-            if (Phase != MagnatePhase.Build) return "Сейчас не стройка.";
             if (Board.GetRoadOwner(roadId) == p)
             {
-                if (IsHighway(roadId)) return "Это уже магистраль.";
-                if (IsOpeningRound) return "В раунде стройки магистрали не строятся.";
                 int cost = UpgradeCost(road);
-                if (player.BuildPoints < cost) return $"Магистраль стоит {cost} очков стройки.";
                 player.BuildPoints -= cost;
                 Board.LogisticsSetHighway(roadId);
                 Emit($"{player.Name}: магистраль {Map.LocationName(road.A)} — {Map.LocationName(road.B)}.");
                 Changed();
                 return null;
             }
-            var error = CanBuild(p, road);
-            if (error != null) return error;
             player.BuildPoints -= BuildCost(road);
             Board.LogisticsSetOwner(roadId, p);
             if (IsOpeningRound) _openingBuilt++;
@@ -401,20 +409,25 @@ namespace CityHighways.Core
             return null;
         }
 
-        /// <summary>
-        /// Развить хаб на уровень: склады (2), краны и погрузчики (3), территория (4), комплекс (5). Первый, кто
-        /// развивает городской хаб, становится его владельцем; чужой хаб развивать нельзя.
-        /// </summary>
-        public string UpgradeHub(string locationId)
+        /// <summary>Проверка развития хаба без изменения партии.</summary>
+        public string GetHubUpgradeBlocker(Hub hub)
         {
-            var hub = HubAt(locationId);
             if (hub == null) return "Здесь нет хаба.";
             if (Phase != MagnatePhase.Build) return "Хабы развиваются в стройку.";
             if (IsOpeningRound) return "В раунде стройки — только дороги. Хабы — со второго раунда.";
-            int p = CurrentPlayerIndex;
             if (hub.Level >= 5) return "Хаб уже максимального уровня.";
             int cost = HubUpgradeCost(hub);
-            if (_players[p].BuildPoints < cost) return $"Уровень {hub.Level + 1} стоит {cost} очков стройки.";
+            return CurrentPlayer.BuildPoints < cost ? $"Уровень {hub.Level + 1} стоит {cost} очков стройки." : null;
+        }
+
+        /// <summary>Развить хаб. Владельцем становится компания с наибольшим вложением; при равенстве владелец сохраняется.</summary>
+        public string UpgradeHub(string locationId)
+        {
+            var hub = HubAt(locationId);
+            var error = GetHubUpgradeBlocker(hub);
+            if (error != null) return error;
+            int p = CurrentPlayerIndex;
+            int cost = HubUpgradeCost(hub);
             _players[p].BuildPoints -= cost;
             if (!_hubInvested.TryGetValue(locationId, out var invested)) _hubInvested[locationId] = invested = new int[_players.Count];
             invested[p] += cost;
