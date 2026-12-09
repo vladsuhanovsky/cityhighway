@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CityHighways.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -526,6 +527,10 @@ namespace CityHighways.Presentation
     {
         readonly MapView _map;
         readonly VisualElement _canvas;
+        readonly Button _searchToggle;
+        readonly VisualElement _searchPanel;
+        readonly TextField _searchField;
+        readonly ScrollView _searchResults;
         readonly Vector2[] _corners = new Vector2[4];
         Game _game;
         bool _dragging;
@@ -605,6 +610,23 @@ namespace CityHighways.Presentation
             Add(_cameraRow);
             Ui.Show(_cameraRow, false);
 
+            _searchToggle = Ui.Button(LocalizationService.Get("game.map.search"), () =>
+                ShowSearch(_searchPanel.style.display.value != DisplayStyle.Flex), ButtonKind.Ghost, 12f);
+            _searchToggle.name = "minimap-search-toggle";
+            _searchToggle.style.marginTop = 4f;
+            _searchToggle.SetEnabled(false);
+            Add(_searchToggle);
+            _searchPanel = Ui.Column();
+            _searchField = new TextField { name = "minimap-search-field", maxLength = 72 };
+            _searchField.tooltip = LocalizationService.Get("game.map.search.hint");
+            _searchField.RegisterValueChangedCallback(_ => RefreshSearch());
+            _searchPanel.Add(_searchField);
+            _searchResults = new ScrollView { name = "minimap-search-results" };
+            _searchResults.style.maxHeight = 144f;
+            _searchPanel.Add(_searchResults);
+            Ui.Show(_searchPanel, false);
+            Add(_searchPanel);
+
             _canvas.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button != 0) return;
@@ -668,7 +690,78 @@ namespace CityHighways.Presentation
         public void SetGame(Game game)
         {
             _game = game;
+            _searchToggle.SetEnabled(game != null);
+            ShowSearch(false);
             Refresh();
+        }
+
+        void ShowSearch(bool visible)
+        {
+            Ui.Show(_searchPanel, visible);
+            if (visible)
+            {
+                RefreshSearch();
+                _searchField.Focus();
+            }
+            else
+            {
+                _searchField.SetValueWithoutNotify("");
+                _searchResults.Clear();
+            }
+        }
+
+        void RefreshSearch()
+        {
+            _searchResults.Clear();
+            string query = _searchField.value;
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                _searchResults.Add(Ui.Text(LocalizationService.Get("game.map.search.hint"), 12f, Theme.TextDim));
+                return;
+            }
+            var matches = FindOpenLocations(_game, query);
+            if (matches.Length == 0)
+                _searchResults.Add(Ui.Text(LocalizationService.Get("game.map.search.empty"), 12f, Theme.TextDim));
+            foreach (var location in matches)
+            {
+                string district = CityMapText.Name(_game.Map.DistrictName(location.DistrictId));
+                var button = Ui.Button(CityMapText.Name(location.Name) + "\n" + district, () =>
+                {
+                    if (_game?.IsLocationOpen(location.Id) != true) return;
+                    _map.CenterOn(new Vector2(location.X, location.Y));
+                    ShowSearch(false);
+                    _searchToggle.Focus();
+                }, ButtonKind.Ghost, 12f);
+                button.name = "minimap-search-location-" + location.Id;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                _searchResults.Add(button);
+            }
+        }
+
+        internal static Location[] FindOpenLocations(Game game, string query)
+        {
+            if (game == null || string.IsNullOrWhiteSpace(query)) return Array.Empty<Location>();
+            string term = NormalizeSearch(query.Trim());
+            return game.Map.Locations
+                .Where(location => game.IsLocationOpen(location.Id))
+                .Select(location => (location, rank: Math.Min(
+                    MatchRank(NormalizeSearch(location.Name), term),
+                    MatchRank(NormalizeSearch(CityMapText.Name(location.Name)), term))))
+                .Where(match => match.rank < 3)
+                .OrderBy(match => match.rank)
+                .ThenBy(match => match.location.Id, StringComparer.Ordinal)
+                .Take(5)
+                .Select(match => match.location)
+                .ToArray();
+        }
+
+        static string NormalizeSearch(string name) => (name ?? "").Replace('ё', 'е').Replace('Ё', 'Е');
+
+        static int MatchRank(string name, string term)
+        {
+            if (name.Equals(term, StringComparison.OrdinalIgnoreCase)) return 0;
+            if (name.StartsWith(term, StringComparison.OrdinalIgnoreCase)) return 1;
+            return name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 ? 2 : 3;
         }
 
         /// <summary>Свой рисунок поверх мини-карты: (painter, перевод координат карты 0..1 в мини-карту).</summary>

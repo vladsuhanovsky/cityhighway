@@ -429,6 +429,18 @@
       "value": "Minimap"
     },
     {
+      "key": "game.map.search",
+      "value": "Find on map"
+    },
+    {
+      "key": "game.map.search.hint",
+      "value": "Enter a place name"
+    },
+    {
+      "key": "game.map.search.empty",
+      "value": "No places found"
+    },
+    {
       "key": "game.settings.display_hint",
       "value": "Screen mode and resolution are available from the main menu under Settings."
     },

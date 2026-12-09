@@ -429,6 +429,18 @@
       "value": "Мини-карта"
     },
     {
+      "key": "game.map.search",
+      "value": "Поиск по карте"
+    },
+    {
+      "key": "game.map.search.hint",
+      "value": "Введите название места"
+    },
+    {
+      "key": "game.map.search.empty",
+      "value": "Места не найдены"
+    },
+    {
       "key": "game.settings.display_hint",
       "value": "Режим экрана и разрешение — в главном меню, раздел «Настройки»."
     },
