@@ -31,6 +31,9 @@ namespace CityHighways.Presentation
         readonly System.Random _botRandom = new System.Random(17);
 
         public VisualElement Root { get; }
+#if CITY_HIGHWAYS_STANDALONE_SMOKE
+        internal LogisticsGame StandaloneSmokeGame => _game;
+#endif
         bool _gamepadFocusActive;
         readonly GamepadFocusReturn _gamepadFocusReturn = new GamepadFocusReturn();
         readonly Label _gamepadGuide;
@@ -1261,7 +1264,9 @@ namespace CityHighways.Presentation
             var again = Ui.Button(LocalizationService.Get("magnate.ui.045"), () => _app.StartGame(_setup), ButtonKind.Primary, 16f);
             again.style.marginRight = 10f;
             buttons.Add(again);
-            buttons.Add(Ui.Button(LocalizationService.Get("magnate.ui.046"), () => _app.ShowMenu(), ButtonKind.Secondary, 16f));
+            var menu = Ui.Button(LocalizationService.Get("magnate.ui.046"), _app.ShowMenu, ButtonKind.Secondary, 16f);
+            menu.name = "magnate-results-menu";
+            buttons.Add(menu);
             card.Add(buttons);
             _results.Add(card);
             Ui.Show(_results, true);
