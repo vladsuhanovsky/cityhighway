@@ -40,6 +40,10 @@ Improve gameplay dashboards, map search and contextual action previews; preserve
 
 Unify deterministic headless simulations for mode/map/scenario/player count/AI policy; record win rates, duration, deadlocks, economy and confidence intervals. Add bot difficulty/personality only with measured fair behavior. Do not promise balance from a few seeded wins.
 
+## Approved priority interlude — first-launch player book (P1)
+
+Product decision 2026-12-09, [issue #291](https://github.com/vladsuhanovsky/cityhighway/issues/291): after the current AI lab PR, prioritize a short illustrated-style book over the main menu at first use, with welcome, Classic, Cooperative, Logistics Magnate and a final tutorial-selection page. Use a separate versioned per-profile acknowledgement, allow explicit dismissal and reopening from Training, never mark tutorial completion from reading the book. Route each selection into practice, preserving ordinary saves. Classic and Magnate have dedicated training maps; Cooperative currently practices on Moscow, so a suitable dedicated training map/scenario and objective validation remain implementation work. Include localization, compact layouts, reduced motion, controller/keyboard focus, profile isolation, and Edit/Play Mode tests. This is planned, not implemented. Resume Stage 9 measured difficulty selection afterward; earlier acceptance gates remain open.
+
 ## Stage 10 — Logistics Magnate 2.0 (P1)
 
 Prototype production chains and traffic/capacity decisions on the existing turn model; evaluate fleet upgrades, dynamic city and later multimodal logistics as distinct experiments. Maintain understandable turn duration, resource choices and readability. Gate large rule changes on playtests, backwards compatible saves/replays and AI support.
@@ -52,9 +56,9 @@ Playtest existing three difficulties, twelve missions and new maps first. Scenar
 
 Actual LAN/Steam/UGS acceptance; explicit identity and reconnect after restart, conflict handling and idempotent cloud writes, authoritative validation; difficulty/scenario/official-map record separation. Host migration only after protocol design. No live DB/schema changes in this batch.
 
-## Stage 13 — custom maps and Workshop (P2)
+## Stage 13 — withdrawn (custom maps and Workshop)
 
-Finish strict data-only versioned import/export; immutable content identity, isolated local-only setup/save/replay/rewards, geometry/editor/preview and safe package paths. Native subscription, update and publish only after real AppID, Steamworks.NET and Partner ISteamUGC setup and review. Current PR's validator is a foundation, not a runnable mod system.
+Product decision 2026-12-09: custom maps and Steam Workshop are excluded from the roadmap and release scope. Preserve historical numbering; no further modding development or Workshop integration is planned. Do not remove existing compatibility code or invalidate existing data as part of this decision.
 
 ## Stage 14 — experiments (P2)
 
@@ -62,7 +66,7 @@ Daily fixed-seed challenge first (evaluate existing related systems, separate lo
 
 ## Stage 15 — commercial release (P0, begin external blockers in parallel)
 
-Real registered AppID rather than 480, package dependency and native callbacks, published achievements, cloud quotas and privacy/recovery; standalone Windows release builds; Deck/controller; actual multiplayer and cloud service QA; closed playtest, demo/store assets and release notes. Workshop is optional for initial launch. No final signoff until all required gates pass.
+Real registered AppID rather than 480, package dependency and native callbacks, published achievements, cloud quotas and privacy/recovery; standalone Windows release builds; Deck/controller; actual multiplayer and cloud service QA; closed playtest, demo/store assets and release notes. Workshop and custom maps are outside product scope, including the initial launch. No final signoff until all required gates pass.
 
 ## Proposed measurements (not current performance claims)
 
