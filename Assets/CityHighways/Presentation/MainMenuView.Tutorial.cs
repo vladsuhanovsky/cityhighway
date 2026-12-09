@@ -46,16 +46,11 @@ namespace CityHighways.Presentation
         {
             if (_tutorialCards == null) return;
             _tutorialCards.Clear();
-            var profileName = Profiles.Active?.name;
 
             _tutorialCards.Add(TutorialCard(GameMode.Magnate, MagnateTutorialDone,
                 string.Format(LocalizationService.Get("menu.tutorial.dynamic.magnate"), GameSetup.TutorialMagnateRounds),
                 new[] { LocalizationService.Get("menu.tutorial.003"), LocalizationService.Get("menu.tutorial.004"), LocalizationService.Get("menu.tutorial.005"), LocalizationService.Get("menu.tutorial.006") },
-                LocalizationService.Get("menu.tutorial.007"), () =>
-                {
-                    var setup = GameSetup.CreateMagnatePractice(GameSetup.Load(), profileName);
-                    _app.StartGame(setup);
-                }, null, null));
+                LocalizationService.Get("menu.tutorial.007"), () => _app.StartTraining(GameMode.Magnate), null, null));
 
             _tutorialCards.Add(TutorialCard(GameMode.Classic, TutorialCoach.IsDone,
                 LocalizationService.Get("menu.tutorial.008"),
@@ -149,7 +144,7 @@ namespace CityHighways.Presentation
         void StartCoopPractice()
         {
             Ui.Show(_overlay, false);
-            _app.StartGame(GameSetup.CreateCoopTraining(GameSetup.Load(), Profiles.Active?.name));
+            _app.StartTraining(GameMode.Coop);
         }
 
         // ================================================================== Знакомство с кооперативом

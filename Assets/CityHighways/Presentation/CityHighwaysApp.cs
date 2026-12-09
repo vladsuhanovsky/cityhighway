@@ -361,6 +361,11 @@ namespace CityHighways.Presentation
         {
             if (setup == null) return;
             if (setup.IsCampaign && !CampaignStorage.CanEnter(setup)) return;
+            if (setup.tutorial)
+            {
+                LaunchClassicTraining(setup);
+                return;
+            }
             if (setup.magnate)
             {
                 StartMagnate(setup);
@@ -400,7 +405,7 @@ namespace CityHighways.Presentation
             throw new InvalidOperationException("Не удалось сгенерировать город без ошибок на воде.");
         }
 
-        public void StartMagnate(GameSetup setup) => StartMagnate(setup, requestedSeed: null, recordResults: true);
+        public void StartMagnate(GameSetup setup) => StartMagnate(setup, requestedSeed: null, recordResults: !setup.practice);
 
         void StartMagnate(GameSetup setup, int? requestedSeed, bool recordResults)
         {
@@ -466,10 +471,13 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Обучающая партия: настройки и сохранение игрока не трогает.</summary>
-        public void StartTutorial()
+        public void StartTutorial() => StartTraining(GameMode.Classic);
+
+        public void StartTraining(GameMode mode) =>
+            StartGame(GameSetup.CreateTraining(mode, GameSetup.Load(), Profiles.Active?.name));
+
+        void LaunchClassicTraining(GameSetup setup)
         {
-            var local = GameSetup.Load();
-            var setup = GameSetup.CreateTutorial(Profiles.Active?.name, local.sound);
             Sound.Enabled = setup.sound;
             CloseNet();
             Tweener.Clear();
