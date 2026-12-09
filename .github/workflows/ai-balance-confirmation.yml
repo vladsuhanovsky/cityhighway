@@ -1,0 +1,26 @@
+name: AI balance report validation
+on:
+  pull_request:
+    paths:
+      - "Tools/ai_balance_confirmation*"
+      - "Docs/AI_BALANCE_CONFIRMATION_PLAN.json"
+      - ".github/workflows/ai-balance-confirmation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Tools/ai_balance_confirmation*"
+      - "Docs/AI_BALANCE_CONFIRMATION_PLAN.json"
+      - ".github/workflows/ai-balance-confirmation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  report-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - run: node --test Tools/ai_balance_confirmation.test.mjs

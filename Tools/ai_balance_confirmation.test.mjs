@@ -3,21 +3,30 @@ import {signP,holm,parseMatrix,analyze} from "./ai_balance_confirmation.mjs";
 function assert(ok, message) { if (!ok) throw new Error(message); }
 function fixture(first, score=8, variant="CompactNetworks", count=8) {
   const players=2, file=`berlin-Standard-2-${variant}.json`, complete=count;
-  const report={format:"cityhighways-balance-paired",version:1,options:{mode:0,policy:1,mapId:"berlin",players,firstSeed:first,matches:count,scenario:0,actionLimit:5000},challengerPolicy:`Smart-${variant}`,opponentPolicy:"Smart",adjustedParameter:variant==="Standard"?"":"Lambda",adjustedValue:variant==="Standard"?0:1.1,cancelled:false,completedBlocks:count,completedMatches:count*players,meanScoreDifference:score,meanSmartWinShare:score>0?.75:score<0?.25:.5,blocks:Array.from({length:count},(_,i)=>({seed:first+i,complete:true,scoreDifference:score,smartWinShare:score>0?.75:score<0?.25:.5,rotations:Array.from({length:players},()=>({seed:first+i,status:"completed"}))}))};
-  const csv="map,scenario,players,variant,first_seed,blocks,completed_blocks,completed_matches,win_share,mean_score,lower95,upper95,interval,report\n"+`berlin,Standard,2,${variant},${first},${count},${complete},${count*players},0.75,${score},0,0,includes-zero,${file}\n`;
+  const report={format:"cityhighways-balance-paired",version:1,options:{mode:0,policy:1,mapId:"berlin",players,firstSeed:first,matches:count,scenario:0,actionLimit:5000},challengerPolicy:`Smart-${variant}`,opponentPolicy:"Smart",adjustedParameter:variant==="Standard"?"":"Lambda",adjustedValue:variant==="Standard"?0:1.1,cancelled:false,completedBlocks:count,completedMatches:count*players,hasScoreInterval:count>=2,scoreLower95:score,scoreUpper95:score,meanScoreDifference:score,meanSmartWinShare:score>0?1:score<0?0:.5,blocks:Array.from({length:count},(_,i)=>({seed:first+i,complete:true,scoreDifference:score,smartWinShare:score>0?1:score<0?0:.5,rotations:Array.from({length:players},(_,rotation)=>({seed:first+i,status:"completed",actions:30,turns:20,tied:score===0,seats:Array.from({length:players},(_,seat)=>({seat,policy:seat===rotation?`Smart-${variant}`:"Smart",score:100+(seat===rotation?score:0),won:score===0||(score>0?seat===rotation:seat!==rotation)}))}))}))};
+  const csv="map,scenario,players,variant,first_seed,blocks,completed_blocks,completed_matches,win_share,mean_score,lower95,upper95,interval,report\n"+`berlin,Standard,2,${variant},${first},${count},${complete},${count*players},${report.meanSmartWinShare},${score},${count>=2?score:""},${count>=2?score:""},${count<2?"unavailable":score>0?"above-zero":score<0?"below-zero":"includes-zero"},${file}\n`;
   return {csv,report,file};
 }
 function makeMatrix(first,score=8,variant="CompactNetworks") {const f=fixture(first,score,variant);return parseMatrix(f.csv,()=>f.report,String(first));}
+function controlledMatrix(first,score=8) {
+  const candidate=fixture(first,score), control=fixture(first,0,"Standard");
+  return parseMatrix(candidate.csv+control.csv.split("\n")[1]+"\n",file=>file===candidate.file?candidate.report:control.report,String(first));
+}
+const plan={version:1,id:"test",maps:["berlin"],scenarios:["Standard"],seats:[2],variants:["Standard","CompactNetworks"],firstSeeds:[1,20,40],blocks:8,actionLimit:5000,minimumMeanScoreEffect:5};
 function runChecks() {
   let n=0;
   function check(condition,message){assert(condition,message);n++;}
   function throws(fn,message){let failed=false;try{fn();}catch(e){failed=true;}check(failed,message);}
   check(signP([0,0])===1,"all ties");
-  check(signP([1,1,1])===.25,"exact sign test");
-  check(signP([1,-1,1,-1])===1,"balanced signs");
+  check(Math.abs(signP([1,1,1])-.25)<1e-12,"exact sign test");
+  check(Math.abs(signP([1,-1,1,-1])-1)<1e-12,"balanced signs");
   const ps=[{key:"a",p:.01},{key:"b",p:.04},{key:"c",p:.03}];holm(ps);check(ps[0].adjustedP===.03&&ps[1].adjustedP===.06&&ps[2].adjustedP===.06,"Holm monotone");
   check(analyze([makeMatrix(1),makeMatrix(20)]).rows[0].status==="insufficient","two ranges insufficient");
-  check(analyze([makeMatrix(1),makeMatrix(20),makeMatrix(40)]).rows[0].status==="candidate","consistent effect");
+  check(analyze([makeMatrix(1),makeMatrix(20),makeMatrix(40)]).rows[0].status==="control-missing","missing control");
+  const controlled=[controlledMatrix(1),controlledMatrix(20),controlledMatrix(40)];
+  check(analyze(controlled).rows[0].status==="exploratory-candidate","unplanned candidate");
+  check(analyze(controlled,5,plan).rows[0].status==="candidate","planned candidate");
+  throws(()=>analyze(controlled,5,{...plan,firstSeeds:[1,20,41]}),"plan range mismatch");
   check(analyze([makeMatrix(1),makeMatrix(20,-8),makeMatrix(40)]).rows[0].status==="effect-not-replicated","opposite effect");
   check(analyze([makeMatrix(1,1),makeMatrix(20,1),makeMatrix(40,1)]).rows[0].status==="effect-not-replicated","small effect");
   throws(()=>analyze([makeMatrix(1),makeMatrix(5)]),"overlap");
@@ -25,6 +34,11 @@ function runChecks() {
   const f=fixture(1); f.report.completedMatches=1; throws(()=>parseMatrix(f.csv,()=>f.report,"broken"),"inconsistent totals");
   const incomplete=makeMatrix(20);incomplete.cells.values().next().value.full=false;
   check(analyze([makeMatrix(1),incomplete,makeMatrix(40)]).rows[0].status==="incomplete","incomplete range");
+  const corrupt=fixture(1); corrupt.report.blocks[0].rotations[0].seats[0].score++; throws(()=>parseMatrix(corrupt.csv,()=>corrupt.report,"rotation"),"rotation mismatch");
+  const csvBad=fixture(1); throws(()=>parseMatrix(csvBad.csv.replace(",above-zero,",",below-zero,"),()=>csvBad.report,"csv"),"CSV mismatch");
+  const badScenario=fixture(1); badScenario.report.options.scenario=4; throws(()=>parseMatrix(badScenario.csv,()=>badScenario.report,"scenario"),"scenario mismatch");
+  const failedControl=controlledMatrix(20);failedControl.cells.get("berlin/Standard/2/Standard").complete[0].score=1; check(analyze([controlledMatrix(1),failedControl,controlledMatrix(40)],5,plan).rows[0].status==="control-failed","failed control");
+  check(signP(Array.from({length:2048},(_,i)=>i%2?1:-1))>.999999,"large balanced sample");
   return n;
 }
-test("confirmation checks (12 synthetic assertions)",()=>{assert(runChecks()===12,"missing checks");});
+test("confirmation checks (20 synthetic assertions)",()=>{assert(runChecks()===20,"missing checks");});
