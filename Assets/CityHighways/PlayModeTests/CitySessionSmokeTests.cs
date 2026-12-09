@@ -13,6 +13,63 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
+        public IEnumerator PlayerBookModalFirstRunBlocksBackgroundAndReopensForAnotherProfile()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("First run modal smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var home = new Button { name = "home-action" };
+                var disabled = new Button();
+                disabled.SetEnabled(false);
+                root.Add(home);
+                root.Add(disabled);
+                var first = new PlayerProfile { name = "First" };
+                var second = new PlayerProfile { name = "Second" };
+                PlayerBookModal modal = null;
+                modal = new PlayerBookModal(root, () =>
+                {
+                    PlayerBookView.TryAcknowledge(modal.Profile, () => true);
+                    modal.Close();
+                }, _ => Assert.Fail("Unexpected launch"));
+                Assert.IsTrue(modal.TryOpenFirstRun(first));
+                Assert.IsFalse(home.enabledInHierarchy);
+                Assert.IsFalse(modal.TryOpenFirstRun(second));
+                yield return null;
+                Assert.IsNotNull(root.Q("player-book-overlay"));
+                var close = root.Q<Button>("gamepad-player-book-close");
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = close;
+                    close.SendEvent(submit);
+                }
+                Assert.IsFalse(modal.IsOpen);
+                Assert.IsTrue(home.enabledInHierarchy);
+                Assert.IsFalse(disabled.enabledSelf);
+                Assert.IsFalse(modal.TryOpenFirstRun(first));
+                Assert.IsTrue(modal.TryOpenFirstRun(second));
+                modal.Close(); // external navigation does not acknowledge
+                Assert.IsTrue(PlayerBookView.NeedsIntroduction(second));
+                modal.Open(first); // manual reopen
+                Assert.IsTrue(modal.IsOpen);
+                modal.Close();
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PlayerBookNavigationAndTrainingButtonsDispatchSelectedMode()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

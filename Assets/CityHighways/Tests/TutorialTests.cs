@@ -8,6 +8,40 @@ namespace CityHighways.Tests
     /// <summary>Обучающая партия: карта центра, упрощённые правила, партия доигрывается.</summary>
     public class TutorialTests
     {
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        [TestCase(GameMode.Magnate)]
+        public void TrainingRoute_CreatesOnlyIntendedPractice(GameMode mode)
+        {
+            var stored = GameSetup.CreateDefault();
+            stored.sound = false;
+            string original = UnityEngine.JsonUtility.ToJson(stored);
+            var setup = GameSetup.CreateTraining(mode, stored, "Learner");
+            Assert.AreEqual("Learner", setup.players[0].name);
+            Assert.IsFalse(setup.sound);
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(setup));
+            Assert.AreEqual(mode == GameMode.Magnate, setup.magnate);
+            Assert.AreEqual(mode == GameMode.Classic, setup.tutorial);
+            Assert.AreEqual(mode == GameMode.Coop, setup.IsCoopTraining);
+            Assert.AreEqual(mode == GameMode.Coop, setup.cooperative);
+            Assert.AreEqual(original, UnityEngine.JsonUtility.ToJson(stored));
+            if (mode == GameMode.Magnate)
+                Assert.IsTrue(setup.magnateTutorialMap && setup.forceMagnateTutorial);
+            else
+                Assert.IsNotEmpty(CityHighwaysApp.LoadMap(setup.mapResourcePath).Locations);
+        }
+
+        [Test]
+        public void PlayerBook_FailedPersistenceDoesNotAcknowledgeProfile()
+        {
+            var profile = new PlayerProfile();
+            Assert.IsFalse(PlayerBookView.TryAcknowledge(profile, () => false));
+            Assert.IsTrue(PlayerBookView.NeedsIntroduction(profile));
+            Assert.IsTrue(PlayerBookView.TryAcknowledge(profile, () => true));
+            Assert.IsFalse(PlayerBookView.NeedsIntroduction(profile));
+            Assert.IsTrue(PlayerBookView.TryAcknowledge(profile, () => throw new System.Exception("Already saved")));
+        }
+
         [Test]
         public void PlayerBook_AcknowledgementIsVersionedAndProfileLocal()
         {

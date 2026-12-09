@@ -1015,6 +1015,11 @@ namespace CityHighways.Presentation
                     }
                 }
             }
+            if (_playerBookOverlay != null && !ReferenceEquals(_playerBook.Profile, Profiles.Active))
+            {
+                ClosePlayerBook(false);
+                MaybeShowPlayerBook();
+            }
             if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookOverlay ?? Root);
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,

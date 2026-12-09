@@ -122,6 +122,7 @@ namespace CityHighways.Presentation
             var setup = new GameSetup
             {
                 tutorial = true,
+                magnate = false,
                 sound = sound,
                 hideCardsBetweenTurns = false,
                 turnSeconds = 0,
@@ -216,6 +217,18 @@ namespace CityHighways.Presentation
             config.CoopStartStagger = 3;
             config.CoopCrisisEveryRounds = 4;
             return config;
+        }
+
+        /// <summary>Single source of truth for the three onboarding routes.</summary>
+        public static GameSetup CreateTraining(GameMode mode, GameSetup stored, string playerName)
+        {
+            switch (mode)
+            {
+                case GameMode.Classic: return CreateTutorial(playerName, stored?.sound ?? true);
+                case GameMode.Coop: return CreateCoopTraining(stored, playerName);
+                case GameMode.Magnate: return CreateMagnatePractice(stored, playerName);
+                default: throw new ArgumentOutOfRangeException(nameof(mode));
+            }
         }
 
         public static GameSetup CreateDefault()
