@@ -264,6 +264,12 @@ namespace CityHighways.Presentation
 
         public void Refresh() => MarkDirtyRepaint();
 
+        internal void SetViewport(Vector2Int viewport)
+        {
+            style.height = style.width.value.value * viewport.y / viewport.x;
+            Refresh();
+        }
+
         bool Night => Light == 2 || (Light == 0 && MenuBackground.IsNightNow());
 
         void Draw(MeshGenerationContext context)

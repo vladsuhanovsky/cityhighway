@@ -137,6 +137,42 @@
       "value": "Доступность"
     },
     {
+      "key": "menu.settings.preview_format",
+      "value": "Формат предпросмотра"
+    },
+    {
+      "key": "menu.settings.camera_key.rotate_left",
+      "value": "Повернуть камеру влево"
+    },
+    {
+      "key": "menu.settings.camera_key.rotate_right",
+      "value": "Повернуть камеру вправо"
+    },
+    {
+      "key": "menu.settings.camera_key.tilt_up",
+      "value": "Наклонить к горизонту"
+    },
+    {
+      "key": "menu.settings.camera_key.tilt_down",
+      "value": "Наклонить к виду сверху"
+    },
+    {
+      "key": "menu.settings.camera_key.north_up",
+      "value": "Развернуть карту на север"
+    },
+    {
+      "key": "menu.settings.camera_key.reset",
+      "value": "Вернуть клавиши камеры"
+    },
+    {
+      "key": "menu.settings.camera_key.conflict",
+      "value": "Эта клавиша уже назначена другому действию камеры."
+    },
+    {
+      "key": "menu.settings.camera_key.saved",
+      "value": "Клавиши камеры сохранены."
+    },
+    {
       "key": "menu.settings.preview",
       "value": "Предпросмотр"
     },

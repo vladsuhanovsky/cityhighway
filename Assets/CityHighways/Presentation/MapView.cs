@@ -778,36 +778,45 @@ namespace CityHighways.Presentation
             }
         }
 
+        bool _northResetHeld;
+
         /// <summary>
-        /// Keyboard: Q/E rotate, R/F tilt, Home reset.
+        /// Keyboard: configurable rotation, tilt and north-up bindings.
         /// Gamepad: LB/RB rotate, X/Y tilt, LT/RT zoom, L3 reset view.
         /// The gamepad controls avoid both sticks and the D-pad, which belong
         /// to the existing UI Toolkit navigation action map.
         /// </summary>
         void CameraKeys(float dt)
         {
-            if (panel == null) return;
-            if (panel.focusController?.focusedElement is TextField) return;
+            var display = DisplaySettings.Active;
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            var northKey = keyboard?[DisplaySettings.CameraKey(display, CameraAction.NorthUp)];
+            bool northHeld = northKey?.isPressed == true;
+            bool northPressed = northKey?.wasPressedThisFrame == true || (northHeld && !_northResetHeld);
+            _northResetHeld = northHeld;
+            if (panel == null || _game == null || !Interactive) return;
+            if (GamepadTextEntry.EnclosingField(panel.focusController?.focusedElement as VisualElement) != null) return;
 
             if (CanRotate)
             {
-                var keyboard = UnityEngine.InputSystem.Keyboard.current;
-                if (keyboard != null)
+                if (keyboard != null && !keyboard.ctrlKey.isPressed && !keyboard.altKey.isPressed &&
+                    !keyboard.leftMetaKey.isPressed && !keyboard.rightMetaKey.isPressed)
                 {
-                    float turn = (keyboard.eKey.isPressed ? 1f : 0f) - (keyboard.qKey.isPressed ? 1f : 0f);
-                    float lean = (keyboard.rKey.isPressed ? 1f : 0f) - (keyboard.fKey.isPressed ? 1f : 0f);
+                    float turn = (keyboard[DisplaySettings.CameraKey(display, CameraAction.RotateRight)].isPressed ? 1f : 0f)
+                        - (keyboard[DisplaySettings.CameraKey(display, CameraAction.RotateLeft)].isPressed ? 1f : 0f);
+                    float lean = (keyboard[DisplaySettings.CameraKey(display, CameraAction.TiltUp)].isPressed ? 1f : 0f)
+                        - (keyboard[DisplaySettings.CameraKey(display, CameraAction.TiltDown)].isPressed ? 1f : 0f);
                     if (Mathf.Abs(turn) > 0f || Mathf.Abs(lean) > 0f)
                     {
                         float speed = DisplaySettings.Active?.CameraSpeedFactor ?? 1f;
                         SetAngles(_yawTarget + turn * 90f * speed * dt,
                             PitchTarget + lean * 40f * speed * dt, true);
                     }
-                    if (keyboard.homeKey.wasPressedThisFrame) ResetCamera();
+                    if (northPressed) ResetCamera();
                 }
             }
 
             // Hidden/modal interactions must not accidentally steer the camera.
-            if (_game == null || !Interactive) return;
             var pad = UnityEngine.InputSystem.Gamepad.current;
             if (pad == null) return;
             var motion = GamepadCameraMotion.Read(

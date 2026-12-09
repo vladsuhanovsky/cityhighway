@@ -3,6 +3,8 @@ using CityHighways.Core;
 using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 
@@ -10,6 +12,105 @@ namespace CityHighways.PlayModeTests
 {
     public class CitySessionSmokeTests
     {
+        [UnityTest, Description("Проверяет переназначенные клавиши камеры, защиту поля ввода и форматы предпросмотра.")]
+        public IEnumerator CameraBindingsAndPreviewUseSelectedSettings()
+        {
+            var old = DisplaySettings.FromJson("{\"volume\":0.8}");
+            Assert.AreEqual(Key.Q, DisplaySettings.CameraKey(old, CameraAction.RotateLeft));
+            Assert.AreEqual(Key.Home, DisplaySettings.CameraKey(old, CameraAction.NorthUp));
+            Assert.IsFalse(old.TryAssignCameraKey(CameraAction.RotateLeft, Key.E));
+            Assert.IsFalse(old.TryAssignCameraKey(CameraAction.RotateLeft, Key.Escape));
+            Assert.IsTrue(old.TryAssignCameraKey(CameraAction.RotateLeft, Key.A));
+            Assert.IsTrue(old.TryAssignCameraKey(CameraAction.NorthUp, Key.N));
+            var display = DisplaySettings.FromJson(JsonUtility.ToJson(old));
+            Assert.AreEqual(Key.A, DisplaySettings.CameraKey(display, CameraAction.RotateLeft));
+            Assert.AreEqual(Key.N, DisplaySettings.CameraKey(display, CameraAction.NorthUp));
+            var invalid = DisplaySettings.FromJson("{\"cameraKeys\":[1,1,1,1,1]}");
+            Assert.AreEqual(Key.Q, DisplaySettings.CameraKey(invalid, CameraAction.RotateLeft));
+            old.ResetCameraKeys();
+            Assert.AreEqual(Key.Q, DisplaySettings.CameraKey(old, CameraAction.RotateLeft));
+
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Camera keyboard bindings");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            var previousDisplay = DisplaySettings.Active;
+            var previousUpdateMode = InputSystem.settings.updateMode;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                InputSystem.settings.updateMode = InputSettings.UpdateMode.ProcessEventsManually;
+                DisplaySettings.Active = display;
+                owner.SetActive(true);
+                var map = new MapView { Use3D = true };
+                map.style.width = 800f;
+                map.style.height = 600f;
+                var root = document.rootVisualElement;
+                root.Add(map);
+                var city = CityHighwaysApp.LoadMap("CityHighways/Maps/moscow");
+                map.SetGame(new Game(city, new[] { "A", "B" }, new GameConfig(), 42));
+                var minimap = new MiniMapView(map, 200f, 150f);
+                root.Add(minimap);
+                var field = new TextField();
+                root.Add(field);
+                yield return null;
+                map.RefreshLayout();
+
+                StringAssert.Contains("A/E", minimap.Q<Label>("minimap-camera-caption").tooltip);
+                float initialYaw = map.Yaw;
+                yield return Press(Key.Q);
+                Assert.AreEqual(initialYaw, map.Yaw, .001f);
+                yield return Press(Key.A);
+                Assert.Less(map.Yaw, initialYaw);
+                yield return Press(Key.N);
+                for (int step = 0; step < 15; step++) map.Tick(.1f);
+                Assert.AreEqual(initialYaw, map.Yaw, .05f);
+                float northYaw = map.Yaw;
+                field.Focus();
+                yield return null;
+                yield return Press(Key.A);
+                Assert.AreEqual(northYaw, map.Yaw, .001f);
+
+                var menu = new MenuSettingsPage(null, new GameSetup(), display, () => { }, null);
+                root.Add(menu.Root);
+                var controls = menu.Root.Q("gamepad-settings-category-controls");
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = controls;
+                    controls.SendEvent(submit);
+                }
+                Assert.AreEqual("A", menu.Root.Q<DropdownField>("camera-key-rotate_left").value);
+                var preview = menu.Root.Q<SettingsPreview>();
+                var formats = menu.Root.Q<Segmented>("settings-preview-formats");
+                formats.Select(1, true);
+                Assert.AreEqual(195f, preview.style.height.value.value, .01f);
+                formats.Select(2, true);
+                Assert.AreEqual(131.625f, preview.style.height.value.value, .01f);
+
+                IEnumerator Press(Key key)
+                {
+                    yield return null;
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                    InputSystem.Update();
+                    Assert.AreSame(keyboard, Keyboard.current);
+                    Assert.IsTrue(keyboard[key].isPressed);
+                    map.Tick(.1f);
+                }
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                InputSystem.settings.updateMode = previousUpdateMode;
+                DisplaySettings.Active = previousDisplay;
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
         [UnityTest, Description("Ищет открытое место, показывает его район и перемещает камеру без изменения партии.")]
         public IEnumerator MinimapSearchFindsAnOpenPlaceAndMovesTheCamera()
         {

@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    internal enum CameraAction { RotateLeft, RotateRight, TiltUp, TiltDown, NorthUp }
+
     /// <summary>Настройки экрана и громкости. Хранятся в PlayerPrefs, применяются при запуске.</summary>
     [Serializable]
     public class DisplaySettings
@@ -68,7 +71,7 @@ namespace CityHighways.Presentation
         public static float NormalizeUiScale(float value) => UiScales[UiScaleIndex(value)];
 
         // ---- Управление камерой (Настройки → Управление)
-        /// <summary>Скорость поворота и наклона камеры (мышь и клавиши Q/E, R/F): 0 — медленно, 1 — обычно, 2 — быстро.</summary>
+        /// <summary>Скорость поворота и наклона камеры: 0 — медленно, 1 — обычно, 2 — быстро.</summary>
         public int cameraSpeed = 1;
         /// <summary>Скорость приближения колесом: 0 — плавно, 1 — обычно, 2 — быстро.</summary>
         public int zoomSpeed = 1;
@@ -81,6 +84,31 @@ namespace CityHighways.Presentation
         /// сдвиг приближенной карты — правой или средней кнопкой. Выключено — как раньше: левая тянет карту, правая крутит.
         /// </summary>
         public bool leftDragRotates = true;
+
+        static readonly Key[] DefaultCameraKeys = { Key.Q, Key.E, Key.R, Key.F, Key.Home };
+        [SerializeField] Key[] cameraKeys = (Key[])DefaultCameraKeys.Clone();
+
+        internal static Key CameraKey(DisplaySettings display, CameraAction action) =>
+            (display?.cameraKeys ?? DefaultCameraKeys)[(int)action];
+
+        internal static bool IsAssignableCameraKey(Key key) => key >= Key.A && key <= Key.Z || key == Key.Home;
+
+        internal bool TryAssignCameraKey(CameraAction action, Key key)
+        {
+            int current = Array.IndexOf(cameraKeys, key);
+            if (!IsAssignableCameraKey(key) || (current >= 0 && current != (int)action)) return false;
+            cameraKeys[(int)action] = key;
+            return true;
+        }
+
+        internal void ResetCameraKeys() => cameraKeys = (Key[])DefaultCameraKeys.Clone();
+
+        void NormalizeCameraKeys()
+        {
+            if (cameraKeys == null || cameraKeys.Length != DefaultCameraKeys.Length ||
+                !cameraKeys.All(IsAssignableCameraKey) || cameraKeys.Distinct().Count() != cameraKeys.Length)
+                ResetCameraKeys();
+        }
 
         /// <summary>Чем крутится поле — для подсказок.</summary>
         public static string RotateButtonText => Active == null || Active.leftDragRotates ? "левой кнопкой мыши" : "правой кнопкой мыши";
@@ -194,6 +222,7 @@ namespace CityHighways.Presentation
                 settings.musicVolume = MusicSoundscape.DefaultVolume;
             settings.musicVolume = MusicSoundscape.SafeVolume(settings.musicVolume);
             settings.uiScale = NormalizeUiScale(settings.uiScale);
+            settings.NormalizeCameraKeys();
             return settings;
         }
 
@@ -202,6 +231,7 @@ namespace CityHighways.Presentation
         {
             JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(other), this);
             uiScale = NormalizeUiScale(uiScale);
+            NormalizeCameraKeys();
         }
 
         public void Save()
