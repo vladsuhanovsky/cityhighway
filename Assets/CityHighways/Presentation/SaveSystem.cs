@@ -27,9 +27,12 @@ namespace CityHighways.Presentation
         static string PathFor(GameSetup setup) => setup != null && setup.IsCampaign
             ? CampaignStorage.CheckpointPath(setup.campaignOwner) : SavePath;
 
+        // Practice flags are transient: never serialize them into an ordinary checkpoint.
+        public static bool AllowsCheckpoint(GameSetup setup) => setup == null || (!setup.practice && !setup.tutorial);
+
         public static void Save(GameSetup setup, Game game, float playSeconds)
         {
-            if (game == null || game.Phase == GamePhase.GameOver) return;
+            if (!AllowsCheckpoint(setup) || game == null || game.Phase == GamePhase.GameOver) return;
             try
             {
                 var file = new SaveFile
@@ -72,6 +75,7 @@ namespace CityHighways.Presentation
 
         public static void Delete(GameSetup setup = null)
         {
+            if (!AllowsCheckpoint(setup)) return;
             try
             {
                 string path = PathFor(setup);

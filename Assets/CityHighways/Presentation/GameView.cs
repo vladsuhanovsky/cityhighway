@@ -1239,7 +1239,7 @@ namespace CityHighways.Presentation
             if (_coach != null) _coach.Panel.RemoveFromHierarchy();
             _coach = _setup.tutorial ? new TutorialCoach(_game, _map) : null;
             if (_coach != null) _fx.Add(_coach.Panel);
-            bool showTutorial = !skipTutorialPrompt && !Online && !_setup.tutorial &&
+            bool showTutorial = !skipTutorialPrompt && !Online && !_setup.tutorial && !_setup.practice &&
                 HumanCount > 0 && PlayerPrefs.GetInt(TutorialPrefsKey, 0) == 0;
             Action start = () =>
             {
@@ -1759,7 +1759,9 @@ namespace CityHighways.Presentation
                     if (_campaignSaved) SaveSystem.Delete(_setup);
                     return; // no ordinary wallet, achievements, stats, replay or cloud records
                 }
-                if (!Online && !_setup.tutorial) SaveSystem.Delete();
+                // Practice must not delete an existing ordinary checkpoint or award match progression.
+                if (_setup.practice) return;
+                if (!Online && !_setup.tutorial) SaveSystem.Delete(_setup);
                 // Сначала профили (они знают, какие достижения открыла партия), потом запись в статистику.
                 _profileCredits = Profiles.CreditAfterGame(_game, _setup, Online ? _net.LocalSeat : (int?)null);
                 if (!_setup.tutorial)

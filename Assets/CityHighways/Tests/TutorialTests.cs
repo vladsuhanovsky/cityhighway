@@ -49,6 +49,15 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void TrainingSetups_DoNotWriteOrDeleteOrdinaryCheckpoint()
+        {
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(GameSetup.CreateTutorial("A", true)));
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(GameSetup.CreateCoopPractice(GameSetup.CreateDefault(), "A")));
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(GameSetup.CreateMagnatePractice(GameSetup.CreateDefault(), "A")));
+            Assert.IsTrue(SaveSystem.AllowsCheckpoint(GameSetup.CreateDefault()));
+        }
+
+        [Test]
         public void TutorialMap_IsValid_AndConnected()
         {
             var map = TestCities.Tutorial();
