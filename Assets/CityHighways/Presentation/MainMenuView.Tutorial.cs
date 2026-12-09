@@ -31,6 +31,10 @@ namespace CityHighways.Presentation
             intro.style.whiteSpace = WhiteSpace.Normal;
             intro.style.marginBottom = 16f;
             page.Add(intro);
+            var book = Ui.Button(LocalizationService.Get("menu.player_book.open"), () => ShowPlayerBook(0), ButtonKind.Secondary, 15f);
+            book.name = "gamepad-player-book-open";
+            book.style.marginBottom = 12f;
+            page.Add(book);
             _tutorialCards = Ui.Row();
             _tutorialCards.style.alignItems = Align.Stretch;
             page.Add(_tutorialCards);
