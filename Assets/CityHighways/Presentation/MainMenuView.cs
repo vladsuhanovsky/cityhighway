@@ -151,6 +151,7 @@ namespace CityHighways.Presentation
 
             ShowPage(Page.Home);
             Refresh();
+            MaybeShowPlayerBook();
         }
 
         /// <summary>Друг пригласил нас в лобби Steam — открываем «Сетевую игру» и входим.</summary>
@@ -178,6 +179,8 @@ namespace CityHighways.Presentation
 
         void ShowPage(Page page)
         {
+            // External navigation (including Steam invites) must not be blocked or acknowledge the book.
+            if (page != Page.Home && _playerBookOverlay != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             _page = page;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -213,6 +216,7 @@ namespace CityHighways.Presentation
             }
             // Controller users must not remain focused on a hidden old page.
             if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
+            if (page == Page.Home) MaybeShowPlayerBook();
         }
 
         VisualElement _profileCorner;
@@ -978,7 +982,8 @@ namespace CityHighways.Presentation
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame &&
                 !GamepadTextEntry.TryExit(Root))
             {
-                if (_settingsPopupOpen) ToggleSettingsPopup();
+                if (_playerBookOverlay != null) ClosePlayerBook(true);
+                else if (_settingsPopupOpen) ToggleSettingsPopup();
                 else Ui.GoBack(Root);
             }
 
@@ -1004,12 +1009,13 @@ namespace CityHighways.Presentation
                     _gamepadActive = true;
                     if (!GamepadTextEntry.TryExit(Root))
                     {
-                        if (_settingsPopupOpen) ToggleSettingsPopup();
+                        if (_playerBookOverlay != null) ClosePlayerBook(true);
+                        else if (_settingsPopupOpen) ToggleSettingsPopup();
                         else Ui.GoBack(Root);
                     }
                 }
             }
-            if (_gamepadActive) UiGamepadFocus.EnsureFocus(Root);
+            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookOverlay ?? Root);
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",

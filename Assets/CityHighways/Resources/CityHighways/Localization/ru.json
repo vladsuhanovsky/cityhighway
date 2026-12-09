@@ -7091,6 +7091,82 @@
     {
       "key": "character.photo.failed",
       "value": "Не удалось сохранить фото."
+    },
+    {
+      "key": "menu.player_book.heading",
+      "value": "CITY HIGHWAYS • КНИГА ИГРОКА"
+    },
+    {
+      "key": "menu.player_book.open",
+      "value": "Открыть книгу игрока"
+    },
+    {
+      "key": "menu.player_book.back",
+      "value": "Назад"
+    },
+    {
+      "key": "menu.player_book.next",
+      "value": "Далее"
+    },
+    {
+      "key": "menu.player_book.later",
+      "value": "Прочитать позже"
+    },
+    {
+      "key": "menu.player_book.close",
+      "value": "В главное меню"
+    },
+    {
+      "key": "menu.player_book.start_classic",
+      "value": "Обучение: Соревнование"
+    },
+    {
+      "key": "menu.player_book.start_coop",
+      "value": "Обучение: Кооператив"
+    },
+    {
+      "key": "menu.player_book.start_magnate",
+      "value": "Обучение: Логистический магнат"
+    },
+    {
+      "key": "menu.player_book.welcome.title",
+      "value": "Добро пожаловать в City Highways"
+    },
+    {
+      "key": "menu.player_book.welcome.body",
+      "value": "Стройте дороги, развивайте город и выбирайте свой способ игры. Эта короткая книга познакомит вас с тремя режимами."
+    },
+    {
+      "key": "menu.player_book.classic.title",
+      "value": "Соревнование"
+    },
+    {
+      "key": "menu.player_book.classic.body",
+      "value": "Стройте дороги, выполняйте контракты, получайте плату за проезд и очки. Соревнуйтесь с другими игроками: побеждает обладатель лучшего итогового результата."
+    },
+    {
+      "key": "menu.player_book.coop.title",
+      "value": "Кооператив"
+    },
+    {
+      "key": "menu.player_book.coop.body",
+      "value": "Создавайте общую сеть дорог, выполняйте заказы города и сдерживайте кризис. Вы побеждаете или проигрываете всей командой."
+    },
+    {
+      "key": "menu.player_book.magnate.title",
+      "value": "Логистический магнат"
+    },
+    {
+      "key": "menu.player_book.magnate.body",
+      "value": "Развивайте транспортные маршруты и доставляйте грузы на фурах. Планируйте эффективные поездки, получайте доход и соревнуйтесь за лучший результат."
+    },
+    {
+      "key": "menu.player_book.training.title",
+      "value": "Выберите обучение"
+    },
+    {
+      "key": "menu.player_book.training.body",
+      "value": "Попробуйте любой режим в тренировочной партии с ботами. Книгу всегда можно открыть снова в разделе «Обучение»."
     }
   ]
 }

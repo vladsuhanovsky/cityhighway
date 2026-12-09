@@ -7091,6 +7091,82 @@
     {
       "key": "character.photo.failed",
       "value": "Could not save photo."
+    },
+    {
+      "key": "menu.player_book.heading",
+      "value": "CITY HIGHWAYS • PLAYER BOOK"
+    },
+    {
+      "key": "menu.player_book.open",
+      "value": "Open the player book"
+    },
+    {
+      "key": "menu.player_book.back",
+      "value": "Previous"
+    },
+    {
+      "key": "menu.player_book.next",
+      "value": "Next"
+    },
+    {
+      "key": "menu.player_book.later",
+      "value": "Read later"
+    },
+    {
+      "key": "menu.player_book.close",
+      "value": "Return to menu"
+    },
+    {
+      "key": "menu.player_book.start_classic",
+      "value": "Train: Competition"
+    },
+    {
+      "key": "menu.player_book.start_coop",
+      "value": "Train: Cooperative"
+    },
+    {
+      "key": "menu.player_book.start_magnate",
+      "value": "Train: Logistics Magnate"
+    },
+    {
+      "key": "menu.player_book.welcome.title",
+      "value": "Welcome to City Highways"
+    },
+    {
+      "key": "menu.player_book.welcome.body",
+      "value": "Build roads, develop the city and choose how to play. This short guide introduces the three modes."
+    },
+    {
+      "key": "menu.player_book.classic.title",
+      "value": "Competition"
+    },
+    {
+      "key": "menu.player_book.classic.body",
+      "value": "Build roads, complete contracts and earn tolls and points. Compete against other players; the best final score wins."
+    },
+    {
+      "key": "menu.player_book.coop.title",
+      "value": "Cooperative"
+    },
+    {
+      "key": "menu.player_book.coop.body",
+      "value": "Build a shared network, fulfill city orders and keep the crisis under control. Work together to win or lose as a team."
+    },
+    {
+      "key": "menu.player_book.magnate.title",
+      "value": "Logistics Magnate"
+    },
+    {
+      "key": "menu.player_book.magnate.body",
+      "value": "Develop transport routes and deliver goods by truck. Plan efficient trips, earn income and compete for the best result."
+    },
+    {
+      "key": "menu.player_book.training.title",
+      "value": "Choose your training"
+    },
+    {
+      "key": "menu.player_book.training.body",
+      "value": "Try any mode in a practice game with bots. You can reopen this book from Training at any time."
     }
   ]
 }
