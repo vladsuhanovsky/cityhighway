@@ -149,7 +149,7 @@ namespace CityHighways.Presentation
         void StartCoopPractice()
         {
             Ui.Show(_overlay, false);
-            _app.StartGame(GameSetup.CreateCoopPractice(GameSetup.Load(), Profiles.Active?.name));
+            _app.StartGame(GameSetup.CreateCoopTraining(GameSetup.Load(), Profiles.Active?.name));
         }
 
         // ================================================================== Знакомство с кооперативом

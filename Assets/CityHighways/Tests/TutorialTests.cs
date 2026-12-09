@@ -58,6 +58,66 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void CoopTraining_UsesDedicatedMapAndIsolatedRules()
+        {
+            var setup = GameSetup.CreateCoopTraining(GameSetup.CreateDefault(), "A");
+            Assert.IsTrue(setup.IsCoopTraining);
+            Assert.IsTrue(setup.practice);
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(setup));
+            Assert.AreEqual(3, setup.players.Count);
+            Assert.IsTrue(setup.players.Skip(1).All(p => p.isBot && p.botLevel == BotLevel.Smart && p.character == 0));
+            Assert.AreEqual(GameSetup.CoopTrainingMap, setup.mapResourcePath);
+            var map = CityHighwaysApp.LoadMap(setup.mapResourcePath);
+            var config = setup.CreateConfig();
+            Assert.IsEmpty(map.Validate(config.MaxRoadLength));
+            Assert.AreEqual(6, map.Districts.Count);
+            Assert.AreEqual(12, map.Locations.Count);
+            Assert.AreEqual(17, map.Roads.Count);
+            Assert.AreEqual(15, map.Contracts.Count);
+            Assert.GreaterOrEqual(map.Contracts.Count, config.InitialContractsDealt * 3 + config.CoopOrdersToWin(3) + config.CoopOpenOrdersFor(3));
+            var reached = new System.Collections.Generic.HashSet<string> { map.Locations[0].Id };
+            var queue = new System.Collections.Generic.Queue<string>(reached);
+            while (queue.Count > 0)
+            {
+                var at = queue.Dequeue();
+                foreach (var road in map.RoadsAt(at))
+                {
+                    var next = road.A == at ? road.B : road.A;
+                    if (reached.Add(next)) queue.Enqueue(next);
+                }
+            }
+            Assert.AreEqual(map.Locations.Count, reached.Count);
+            Assert.AreEqual(3, config.CoopOrdersToWin(3));
+            Assert.IsFalse(config.EventsEnabled || config.LuckEnabled || config.TradesEnabled || config.UpgradeEnabled);
+            var ordinary = GameSetup.CreateCoopPractice(null, "A");
+            Assert.IsFalse(ordinary.IsCoopTraining);
+            Assert.AreEqual(5, ordinary.CreateConfig().CoopOrdersToWin(3));
+            Assert.AreNotEqual(ordinary.mapResourcePath, setup.mapResourcePath);
+        }
+
+        [Test]
+        public void CoopTraining_FixedSeedSmartTeamCanFinishAndWin()
+        {
+            var setup = GameSetup.CreateCoopTraining(null, "A");
+            var map = CityHighwaysApp.LoadMap(setup.mapResourcePath);
+            var game = new Game(map, setup.PlayerNames(), setup.CreateConfig(), GameSetup.CoopTrainingSeed);
+            Assert.AreEqual(2, game.CityOrders.Count);
+            Assert.AreEqual(3, game.OrdersTarget);
+            var bots = Enumerable.Range(0, 3).Select(i => new SmartBot(GameSetup.CoopTrainingSeed + i)).ToArray();
+            int steps = 0;
+            while (game.Phase != GamePhase.GameOver)
+            {
+                var result = bots[game.ActingPlayerIndex].Act(game);
+                Assert.IsTrue(result.Success, result.Error);
+                Assert.Less(++steps, 1000, "Training must terminate");
+            }
+            Assert.IsTrue(game.Result.Cooperative);
+            Assert.IsTrue(game.Result.TeamWon, game.CoopOutcome);
+            Assert.GreaterOrEqual(game.OrdersDone, game.OrdersTarget);
+            Assert.AreEqual(0, game.Result.Ranking.Sum(s => s.TollsPaid));
+        }
+
+        [Test]
         public void TutorialMap_IsValid_AndConnected()
         {
             var map = TestCities.Tutorial();
