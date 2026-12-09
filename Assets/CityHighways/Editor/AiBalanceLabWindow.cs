@@ -15,7 +15,9 @@ public sealed class AiBalanceLabWindow : EditorWindow
     CoopDifficultyKind coop;
     MagnateDifficulty magnate = MagnateDifficulty.Normal;
     int mapIndex, players = 3, seed = 42, matches = 8, actionLimit = BalanceSimulation.MaxActions;
+    bool paired;
     BalanceRunReport report;
+    BalancePairedReport pairedReport;
     string problem;
     Vector2 scroll;
 
@@ -39,29 +41,39 @@ public sealed class AiBalanceLabWindow : EditorWindow
         }
         players = EditorGUILayout.IntSlider("Игроки", players, 2, 5);
         seed = EditorGUILayout.IntField("Первый seed", seed);
-        matches = EditorGUILayout.IntSlider("Партий", matches, 1, BalanceSimulation.MaxMatches);
+        bool canPair = mode == BalanceMode.Classic && policy == BalancePolicy.Mixed;
+        if (canPair) paired = EditorGUILayout.Toggle("Повторить seed с каждого места", paired);
+        bool rotate = canPair && paired;
+        int max = rotate ? BalanceSimulation.MaxMatches / players : BalanceSimulation.MaxMatches;
+        matches = EditorGUILayout.IntSlider(rotate ? "Блоков seed" : "Партий", Mathf.Min(matches, max), 1, max);
         actionLimit = EditorGUILayout.IntField("Лимит действий", actionLimit);
         if (GUILayout.Button("Запустить серию"))
         {
             problem = null;
             report = null;
+            pairedReport = null;
             try
             {
-                report = Run(new BalanceRunOptions
+                var options = new BalanceRunOptions
                 {
                     mode = mode, policy = mode == BalanceMode.Magnate ? BalancePolicy.Logistics : policy,
                     scenario = mode == BalanceMode.Magnate ? ScenarioKind.Standard : scenario,
                     coopDifficulty = coop, magnateDifficulty = magnate,
                     mapId = Path.GetFileName(GameSetup.Maps[mapIndex].Path),
                     players = players, firstSeed = seed, matches = matches, actionLimit = actionLimit
-                }, (done, total) => EditorUtility.DisplayCancelableProgressBar("Лаборатория ИИ и баланса",
-                    $"Завершено прогонов: {done} из {total}", (float)done / total));
+                };
+                bool Cancel(int done, int total) => EditorUtility.DisplayCancelableProgressBar("Лаборатория ИИ и баланса",
+                    $"Обработано: {done} из {total}", (float)done / total);
+                var map = LoadMap(options);
+                if (rotate) pairedReport = BalanceSimulation.RunPaired(options, map, Cancel);
+                else report = BalanceSimulation.Run(options, map, Cancel);
             }
             catch (Exception error) { problem = error.Message; }
             finally { EditorUtility.ClearProgressBar(); }
         }
         if (!string.IsNullOrEmpty(problem)) EditorGUILayout.HelpBox(problem, MessageType.Error);
         if (report != null) DrawReport();
+        if (pairedReport != null) DrawPairedReport();
         EditorGUILayout.EndScrollView();
     }
 
@@ -76,13 +88,35 @@ public sealed class AiBalanceLabWindow : EditorWindow
         foreach (var row in report.seatWins.Select((rate, index) => (rate, index)))
             DrawRate($"Место {row.index + 1}", row.rate);
         if (report.teamWins != null) DrawRate("Команда", report.teamWins);
+        DrawExport(report, "balance-run");
+    }
+
+    void DrawPairedReport()
+    {
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("Итоги перестановок по местам", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField($"Полных блоков: {pairedReport.completedBlocks} из {pairedReport.options.matches}" +
+            (pairedReport.cancelled ? " · серия остановлена" : ""));
+        EditorGUILayout.LabelField($"Завершено отдельных партий: {pairedReport.completedMatches}");
+        if (pairedReport.completedBlocks > 0)
+        {
+            EditorGUILayout.LabelField($"Доля побед умного бота: {pairedReport.meanSmartWinShare:P1}");
+            EditorGUILayout.LabelField($"Разница очков с соперниками: {pairedReport.meanScoreDifference:+0.0;-0.0;0.0}");
+            if (pairedReport.hasScoreInterval)
+                EditorGUILayout.LabelField($"95% бутстреп-интервал: {pairedReport.scoreLower95:0.0} … {pairedReport.scoreUpper95:0.0}");
+        }
+        DrawExport(pairedReport, "balance-paired-run");
+    }
+
+    void DrawExport(object data, string fileName)
+    {
         if (GUILayout.Button("Сохранить JSON"))
         {
-            string path = EditorUtility.SaveFilePanel("Сохранить результаты", "", "balance-run", "json");
+            string path = EditorUtility.SaveFilePanel("Сохранить результаты", "", fileName, "json");
             if (!string.IsNullOrEmpty(path))
             {
                 problem = null;
-                try { File.WriteAllText(path, JsonUtility.ToJson(report, true)); }
+                try { File.WriteAllText(path, JsonUtility.ToJson(data, true)); }
                 catch (Exception error) { problem = error.Message; }
             }
         }
@@ -92,7 +126,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
         EditorGUILayout.LabelField(caption, rate.trials == 0 ? "Нет завершённых партий" :
             $"{rate.wins}/{rate.trials} ({rate.rate:P0}), 95% ДИ {rate.lower95:P0}–{rate.upper95:P0}");
 
-    static BalanceRunReport Run(BalanceRunOptions options, Func<int, int, bool> cancel = null)
+    static CityMap LoadMap(BalanceRunOptions options)
     {
         CityMap map = null;
         if (options.mode != BalanceMode.Magnate)
@@ -101,7 +135,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
             if (choice == null) throw new ArgumentException("Неизвестная карта: " + options.mapId);
             map = CityHighwaysApp.LoadMap(choice.Path);
         }
-        return BalanceSimulation.Run(options, map, cancel);
+        return map;
     }
 
     public static void RunBatch()
@@ -122,12 +156,29 @@ public sealed class AiBalanceLabWindow : EditorWindow
             matches = IntValue(args, "-balanceMatches", defaults.matches),
             actionLimit = IntValue(args, "-balanceActions", defaults.actionLimit)
         };
-        var report = Run(options);
+        bool rotate = Array.IndexOf(args, "-balancePaired") >= 0;
+        var map = LoadMap(options);
+        object report;
+        string prefix, summary;
+        if (rotate)
+        {
+            var result = BalanceSimulation.RunPaired(options, map);
+            report = result;
+            prefix = "Paired";
+            summary = $"полных блоков {result.completedBlocks} из {options.matches}, завершено партий {result.completedMatches}";
+        }
+        else
+        {
+            var result = BalanceSimulation.Run(options, map);
+            report = result;
+            prefix = mode.ToString();
+            summary = $"завершено {result.completed} из {options.matches}";
+        }
         string directory = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "artifacts", "balance-lab"));
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, $"{mode}-{options.firstSeed}-{Guid.NewGuid():N}.json");
+        string path = Path.Combine(directory, $"{prefix}-{options.firstSeed}-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, JsonUtility.ToJson(report, true));
-        Debug.Log($"Лаборатория ИИ и баланса: завершено {report.completed} из {options.matches}. Отчёт: {path}");
+        Debug.Log($"Лаборатория ИИ и баланса: {summary}. Отчёт: {path}");
     }
 
     static T EnumValue<T>(string[] args, string name, T fallback) where T : struct

@@ -75,6 +75,27 @@ namespace CityHighways.Core
         public BalanceMatchResult[] matches;
     }
 
+    [Serializable]
+    public sealed class BalancePairedBlock
+    {
+        public int seed;
+        public bool complete;
+        public double smartWinShare, scoreDifference;
+        public BalanceMatchResult[] rotations;
+    }
+
+    [Serializable]
+    public sealed class BalancePairedReport
+    {
+        public string format = "cityhighways-balance-paired";
+        public int version = 1;
+        public BalanceRunOptions options;
+        public bool cancelled, hasScoreInterval;
+        public int completedBlocks, completedMatches;
+        public double meanSmartWinShare, meanScoreDifference, scoreLower95, scoreUpper95;
+        public BalancePairedBlock[] blocks;
+    }
+
     /// <summary>Прогоны правил без сцены, профиля или сетевых служб.</summary>
     public static class BalanceSimulation
     {
@@ -122,6 +143,78 @@ namespace CityHighways.Core
             };
         }
 
+        /// <summary>Один умный бот играет с каждого места при одинаковом seed партии.</summary>
+        public static BalancePairedReport RunPaired(BalanceRunOptions options, CityMap map, Func<int, int, bool> cancel = null)
+        {
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            var input = options.Snapshot();
+            Validate(input, map);
+            if (input.mode != BalanceMode.Classic || input.policy != BalancePolicy.Mixed)
+                throw new ArgumentException("Парное сравнение доступно для классики со смешанными ботами.");
+            if (input.matches > MaxMatches / input.players)
+                throw new ArgumentOutOfRangeException(nameof(options), "С учётом перестановок разрешено до 64 партий.");
+
+            var blocks = new List<BalancePairedBlock>(input.matches);
+            for (int index = 0; index < input.matches; index++)
+            {
+                if (cancel?.Invoke(index, input.matches) == true) break;
+                int seed = input.firstSeed + index;
+                var rotations = Enumerable.Range(0, input.players)
+                    .Select(seat => RunClassic(input, map, seed, seat)).ToArray();
+                var block = new BalancePairedBlock { seed = seed, rotations = rotations,
+                    complete = rotations.All(row => row.status == Completed) };
+                if (block.complete)
+                {
+                    for (int seat = 0; seat < rotations.Length; seat++)
+                    {
+                        var results = rotations[seat].seats;
+                        var smart = results[seat];
+                        if (smart.won) block.smartWinShare += 1d / results.Count(player => player.won);
+                        block.scoreDifference += smart.score - results.Where(player => player.seat != seat).Average(player => player.score);
+                    }
+                    block.smartWinShare /= rotations.Length;
+                    block.scoreDifference /= rotations.Length;
+                }
+                blocks.Add(block);
+            }
+
+            var completed = blocks.Where(block => block.complete).ToArray();
+            var report = new BalancePairedReport
+            {
+                options = input,
+                cancelled = blocks.Count != input.matches,
+                completedBlocks = completed.Length,
+                completedMatches = blocks.Sum(block => block.rotations.Count(row => row.status == Completed)),
+                blocks = blocks.ToArray()
+            };
+            if (completed.Length == 0) return report;
+            report.meanSmartWinShare = completed.Average(block => block.smartWinShare);
+            double[] differences = completed.Select(block => block.scoreDifference).ToArray();
+            report.meanScoreDifference = differences.Average();
+            if (differences.Length >= 2)
+            {
+                (report.scoreLower95, report.scoreUpper95) = BootstrapScoreInterval(differences);
+                report.hasScoreInterval = true;
+            }
+            return report;
+        }
+
+        static (double lower, double upper) BootstrapScoreInterval(double[] differences)
+        {
+            const int sampleCount = 2000;
+            var means = new double[sampleCount];
+            var rng = new Random(71);
+            for (int i = 0; i < means.Length; i++)
+            {
+                double sum = 0;
+                for (int draw = 0; draw < differences.Length; draw++)
+                    sum += differences[rng.Next(differences.Length)];
+                means[i] = sum / differences.Length;
+            }
+            Array.Sort(means);
+            return (means[(int)((sampleCount - 1) * .025)], means[(int)((sampleCount - 1) * .975)]);
+        }
+
         static void Validate(BalanceRunOptions input, CityMap map)
         {
             if (!Enum.IsDefined(typeof(BalanceMode), input.mode) || !Enum.IsDefined(typeof(BalancePolicy), input.policy) ||
@@ -144,14 +237,15 @@ namespace CityHighways.Core
 
         static string[] Names(int players) => Enumerable.Range(1, players).Select(index => "Bot " + index).ToArray();
 
-        static BalanceMatchResult RunClassic(BalanceRunOptions input, CityMap map, int seed)
+        static BalanceMatchResult RunClassic(BalanceRunOptions input, CityMap map, int seed, int smartSeat = -1)
         {
             var config = Scenarios.Apply(new GameConfig(), input.scenario);
             if (input.mode == BalanceMode.Cooperative)
                 config = CooperativeDifficulty.Apply(config, input.coopDifficulty);
             var game = new Game(map, Names(input.players), config, seed);
+            if (smartSeat < 0) smartSeat = seed % input.players;
             var policies = Enumerable.Range(0, input.players).Select(seat => input.policy == BalancePolicy.Mixed
-                ? (seat == seed % input.players ? BalancePolicy.Smart : BalancePolicy.Random) : input.policy).ToArray();
+                ? (seat == smartSeat ? BalancePolicy.Smart : BalancePolicy.Random) : input.policy).ToArray();
             var bots = policies.Select((policy, seat) =>
             {
                 int botSeed = unchecked(seed * 397 + seat + 71);

@@ -168,6 +168,45 @@ namespace CityHighways.Tests
             Assert.Throws<System.ArgumentException>(() => BalanceSimulation.Run(
                 new BalanceRunOptions { mode = BalanceMode.Magnate, policy = BalancePolicy.Random }, null));
         }
+
+        [Test, Description("Повторяет одинаковые seed на всех местах и считает интервал по блокам.")]
+        public void PairedRunsRotateTheSmartBotAndAreDeterministic()
+        {
+            var map = TestCities.Moscow();
+            var options = new BalanceRunOptions { policy = BalancePolicy.Mixed, firstSeed = 62, matches = 2 };
+            var report = BalanceSimulation.RunPaired(options, map);
+            Assert.AreEqual(JsonUtility.ToJson(report), JsonUtility.ToJson(BalanceSimulation.RunPaired(options, map)));
+            Assert.AreEqual(2, report.completedBlocks);
+            Assert.AreEqual(6, report.completedMatches);
+            Assert.IsTrue(report.hasScoreInterval);
+            Assert.LessOrEqual(report.scoreLower95, report.meanScoreDifference);
+            Assert.GreaterOrEqual(report.scoreUpper95, report.meanScoreDifference);
+            foreach (var block in report.blocks)
+            {
+                CollectionAssert.AreEqual(new[] { block.seed, block.seed, block.seed }, block.rotations.Select(row => row.seed));
+                CollectionAssert.AreEqual(new[] { 0, 1, 2 }, block.rotations.Select(row => row.seats.Single(seat => seat.policy == "Smart").seat));
+                double mean = block.rotations.Average(row =>
+                    row.seats.Single(seat => seat.policy == "Smart").score -
+                    row.seats.Where(seat => seat.policy == "Random").Average(seat => seat.score));
+                Assert.AreEqual(mean, block.scoreDifference, 1e-9);
+            }
+        }
+
+        [Test, Description("Сохраняет незавершённый блок, исключает его из оценок и ограничивает общее число перестановок.")]
+        public void PairedIncompleteBlocksDoNotContributeToTheEstimate()
+        {
+            var map = TestCities.Moscow();
+            var options = new BalanceRunOptions { policy = BalancePolicy.Mixed, players = 5, matches = 2, actionLimit = 1 };
+            var report = BalanceSimulation.RunPaired(options, map, (processed, _) => processed == 1);
+            Assert.IsTrue(report.cancelled);
+            Assert.AreEqual(0, report.completedBlocks);
+            Assert.AreEqual(0, report.completedMatches);
+            Assert.IsFalse(report.hasScoreInterval);
+            Assert.AreEqual(5, report.blocks.Single().rotations.Length);
+            Assert.IsTrue(report.blocks.Single().rotations.All(row => row.status == "action-limit"));
+            options.matches = 13;
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => BalanceSimulation.RunPaired(options, map));
+        }
     }
 
     public class SaveTests
