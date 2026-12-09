@@ -104,6 +104,72 @@ namespace CityHighways.Tests
         }
     }
 
+    public class BalanceLabTests
+    {
+        [TestCase(BalanceMode.Classic, BalancePolicy.Mixed, TestName = "Лаборатория_воспроизводит_классику")]
+        [TestCase(BalanceMode.Cooperative, BalancePolicy.Smart, TestName = "Лаборатория_воспроизводит_кооператив")]
+        [TestCase(BalanceMode.Magnate, BalancePolicy.Logistics, TestName = "Лаборатория_воспроизводит_Магната")]
+        public void SeriesIsDeterministicAndReportsEconomy(BalanceMode mode, BalancePolicy policy)
+        {
+            var options = new BalanceRunOptions { mode = mode, policy = policy, firstSeed = 62, matches = 2 };
+            CityMap map = mode == BalanceMode.Magnate ? null : TestCities.Moscow();
+            var report = BalanceSimulation.Run(options, map);
+            Assert.AreEqual(JsonUtility.ToJson(report), JsonUtility.ToJson(BalanceSimulation.Run(options, map)));
+            Assert.AreEqual(2, report.completed);
+            Assert.AreEqual(0, report.actionLimitReached + report.noProgress + report.rejectedActions + report.generationFailed);
+            Assert.AreEqual(3, report.matches[0].seats.Length);
+            Assert.Greater(report.meanActions, 0);
+            if (mode == BalanceMode.Cooperative)
+            {
+                Assert.That(report.seatWins, Is.Empty);
+                Assert.AreEqual(2, report.teamWins.trials);
+                Assert.AreEqual(report.matches.Count(match => match.teamWon), report.teamWins.wins);
+            }
+            else
+            {
+                Assert.IsTrue(report.seatWins.All(rate => rate.trials == 2 &&
+                    rate.lower95 <= rate.rate + 1e-12 && rate.rate <= rate.upper95 + 1e-12));
+                Assert.IsTrue(report.matches.All(match => match.seats.Any(seat => seat.won)));
+            }
+            if (mode == BalanceMode.Classic)
+            {
+                Assert.AreEqual("Smart", report.matches[0].seats[2].policy);
+                Assert.AreEqual("Smart", report.matches[1].seats[0].policy);
+                Assert.IsTrue(report.matches.All(match => match.seats.Sum(seat => seat.tollsPaid) ==
+                    match.seats.Sum(seat => seat.tollsEarned)));
+            }
+            if (mode == BalanceMode.Magnate)
+            {
+                Assert.AreEqual("generated", report.options.mapId);
+                Assert.Greater(report.matches.Sum(match => match.seats.Sum(seat => seat.deliveries)), 0);
+            }
+        }
+
+        [Test, Description("Отмечает лимит действий и сохраняет прерванную серию без побед из незавершённых партий.")]
+        public void BoundedAndCancelledRunsDoNotCountAsCompleted()
+        {
+            var options = new BalanceRunOptions { policy = BalancePolicy.Random, matches = 3, actionLimit = 1 };
+            var report = BalanceSimulation.Run(options, TestCities.Moscow(), (processed, _) => processed == 1);
+            Assert.IsTrue(report.cancelled);
+            Assert.AreEqual(1, report.matches.Length);
+            Assert.AreEqual(1, report.actionLimitReached);
+            Assert.AreEqual(1, report.matches[0].actions);
+            Assert.AreEqual(0, report.completed);
+            Assert.IsTrue(report.seatWins.All(rate => rate.trials == 0));
+            Assert.AreNotSame(options, report.options);
+        }
+
+        [Test, Description("Отклоняет переполнение диапазона seed и несовместимую с режимом политику.")]
+        public void InvalidRunOptionsAreRejectedBeforeSimulation()
+        {
+            var map = TestCities.Moscow();
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => BalanceSimulation.Run(
+                new BalanceRunOptions { firstSeed = int.MaxValue, matches = 2 }, map));
+            Assert.Throws<System.ArgumentException>(() => BalanceSimulation.Run(
+                new BalanceRunOptions { mode = BalanceMode.Magnate, policy = BalancePolicy.Random }, null));
+        }
+    }
+
     public class SaveTests
     {
         [Test]
