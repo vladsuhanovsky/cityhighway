@@ -123,6 +123,10 @@ namespace CityHighways.Presentation
             (@"^Бесплатно — только дороги длиной до (\d+)\.$", "game.error.dynamic.016", false),
             (@"^Контракта (\d+) нет среди предложенных\.$", "game.error.dynamic.017", false),
             (@"^Контракт (\d+) указан дважды\.$", "game.error.dynamic.018", false),
+            (@"^Нужно очков стройки: (\d+)\.$", "magnate.error.build.points", false),
+            (@"^Магистраль стоит (\d+) очков стройки\.$", "magnate.error.build.highway_cost", false),
+            (@"^Уровень (\d+) стоит (\d+) очков стройки\.$", "magnate.error.build.hub_cost", false),
+            (@"^В раунде стройки — [^.]+ на компанию\. Остальное — со второго раунда\.$", "magnate.error.build.opening_limit", false),
         };
 
         static string LocalizedErrorResource(string name)

@@ -93,6 +93,7 @@ namespace CityHighways.Presentation
         {
             var card = ModalElement(modal);
             if (card == null) return;
+            ClearMapTooltip();
             ClosePopup(false);
             var previous = ModalElement(_modal);
             if (previous != null) previous.style.display = DisplayStyle.None;

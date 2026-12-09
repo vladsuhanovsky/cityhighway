@@ -6509,6 +6509,34 @@
       "value": "Контракт {0} указан дважды."
     },
     {
+      "key": "magnate.error.build.points",
+      "value": "Нужно очков стройки: {0}."
+    },
+    {
+      "key": "magnate.error.build.highway_cost",
+      "value": "Магистраль стоит {0} очков стройки."
+    },
+    {
+      "key": "magnate.error.build.hub_cost",
+      "value": "Уровень {0} стоит {1} очков стройки."
+    },
+    {
+      "key": "magnate.error.build.opening_limit",
+      "value": "Лимит дорог в раунде стройки исчерпан."
+    },
+    {
+      "key": "magnate.error.build.opening_highway",
+      "value": "В раунде стройки магистрали не строятся."
+    },
+    {
+      "key": "magnate.error.build.opening_hub",
+      "value": "В раунде стройки — только дороги. Хабы — со второго раунда."
+    },
+    {
+      "key": "magnate.error.build.max_hub",
+      "value": "Хаб уже максимального уровня."
+    },
+    {
       "key": "menu.settings.music",
       "value": "Фоновая музыка"
     },
