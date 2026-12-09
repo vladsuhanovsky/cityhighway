@@ -400,7 +400,9 @@ namespace CityHighways.Presentation
             throw new InvalidOperationException("Не удалось сгенерировать город без ошибок на воде.");
         }
 
-        public void StartMagnate(GameSetup setup)
+        public void StartMagnate(GameSetup setup) => StartMagnate(setup, requestedSeed: null, recordResults: true);
+
+        void StartMagnate(GameSetup setup, int? requestedSeed, bool recordResults)
         {
             if (!setup.practice) setup.Save();
             Sound.Enabled = setup.sound;
@@ -415,7 +417,7 @@ namespace CityHighways.Presentation
 
             var loading = LoadingScreen.Magnate();
             _root.Add(loading.Root);
-            int seed = Environment.TickCount & 0x7FFFFFFF;
+            int seed = requestedSeed ?? (Environment.TickCount & 0x7FFFFFFF);
             var names = setup.players.Select(p => p.name).ToList();
             var bots = setup.players.Select(p => p.isBot).ToList();
             GeneratedCity city = null;
@@ -445,7 +447,7 @@ namespace CityHighways.Presentation
                 }),
                 (LocalizationService.Language == "en" ? "Drawing the map and roads…" : "Рисуем карту и дороги…", () =>
                 {
-                    view = new MagnateView(this, setup, game);
+                    view = new MagnateView(this, setup, game, recordResults);
                     _root.Insert(0, view.Root);
                     view.Begin();
                 }),

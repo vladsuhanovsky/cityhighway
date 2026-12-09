@@ -16,7 +16,7 @@ namespace CityHighways.Presentation
         int next, count;
         float warmupUntil;
 
-#if UNITY_EDITOR
+#if UNITY_EDITOR || CITY_HIGHWAYS_STANDALONE_SMOKE
         public event Action<float> FrameRecorded;
 #endif
         public int SampleCount => count;
@@ -117,7 +117,7 @@ namespace CityHighways.Presentation
             frameMs[next] = milliseconds;
             next = (next + 1) % Capacity;
             if (count < Capacity) count++;
-#if UNITY_EDITOR
+#if UNITY_EDITOR || CITY_HIGHWAYS_STANDALONE_SMOKE
             FrameRecorded?.Invoke(milliseconds);
 #endif
         }
