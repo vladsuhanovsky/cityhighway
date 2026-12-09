@@ -10,6 +10,75 @@ namespace CityHighways.PlayModeTests
 {
     public class CitySessionSmokeTests
     {
+        [UnityTest, Description("Ищет открытое место, показывает его район и перемещает камеру без изменения партии.")]
+        public IEnumerator MinimapSearchFindsAnOpenPlaceAndMovesTheCamera()
+        {
+            var city = CityHighwaysApp.LoadMap("CityHighways/Maps/paris");
+            var game = new Game(city, new[] { "A", "B" }, new GameConfig(), 42);
+            string before = JsonUtility.ToJson(game.CreateSave());
+            string previousLanguage = LocalizationService.Language;
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Minimap search HUD");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            owner.SetActive(true);
+            try
+            {
+                LocalizationService.SetLanguage("en", savePreference: false);
+                var map = new MapView();
+                map.style.width = 800;
+                map.style.height = 600;
+                var minimap = new MiniMapView(map, 200f, 150f);
+                document.rootVisualElement.Add(map);
+                document.rootVisualElement.Add(minimap);
+                map.SetGame(game);
+                minimap.SetGame(game);
+                yield return null;
+                map.RefreshLayout();
+
+                var matches = MiniMapView.FindOpenLocations(game, "  eIfFeL ");
+                Assert.That(matches, Has.Length.EqualTo(1));
+                Assert.AreEqual("p23", matches[0].Id);
+                Assert.That(MiniMapView.FindOpenLocations(game, "Эйфелева"), Is.EqualTo(matches));
+                var closed = System.Linq.Enumerable.First(city.Locations, location => !game.IsLocationOpen(location.Id));
+                CollectionAssert.DoesNotContain(MiniMapView.FindOpenLocations(game, closed.Name), closed);
+
+                var toggle = minimap.Q<Button>("minimap-search-toggle");
+                Assert.AreEqual("Find on map", toggle.text);
+                Submit(toggle);
+                var field = minimap.Q<TextField>("minimap-search-field");
+                var results = minimap.Q<ScrollView>("minimap-search-results");
+                field.value = "xxxx";
+                Assert.AreEqual("No places found", results.Q<Label>().text);
+                field.value = "  eiFFel ";
+                var station = results.Q<Button>("minimap-search-location-p23");
+                Assert.IsNotNull(station);
+                StringAssert.StartsWith("Eiffel Tower\n", station.text);
+                Assert.AreEqual(1f, map.Zoom);
+                Submit(station);
+                Assert.Greater(map.Zoom, 1f);
+                Assert.AreEqual("", field.value);
+                Assert.AreEqual(before, JsonUtility.ToJson(game.CreateSave()));
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(previousLanguage, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+
+            static void Submit(Button target)
+            {
+                using var submit = NavigationSubmitEvent.GetPooled();
+                submit.target = target;
+                target.SendEvent(submit);
+            }
+        }
+
         [UnityTest]
         public IEnumerator LocalCityWalkCanPauseReverseAndReleaseWithoutChangingTheMatch()
         {
