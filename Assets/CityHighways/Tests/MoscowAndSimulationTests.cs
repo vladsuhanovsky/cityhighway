@@ -207,6 +207,34 @@ namespace CityHighways.Tests
             options.matches = 13;
             Assert.Throws<System.ArgumentOutOfRangeException>(() => BalanceSimulation.RunPaired(options, map));
         }
+
+        [Test, Description("Штатные умные боты в контрольной серии дают нулевую разницу и равную долю побед по местам.")]
+        public void StandardSmartComparisonIsNeutralAfterRotations()
+        {
+            var options = new BalanceRunOptions { policy = BalancePolicy.Smart, matches = 2, firstSeed = 62 };
+            var report = BalanceSimulation.RunSmartComparison(options, TestCities.Moscow(), BalanceSmartVariant.Standard);
+            Assert.AreEqual(2, report.completedBlocks);
+            Assert.AreEqual(0d, report.meanScoreDifference, 1e-9);
+            Assert.AreEqual(1d / options.players, report.meanSmartWinShare, 1e-9);
+            Assert.AreEqual("Smart-Standard", report.challengerPolicy);
+            Assert.IsTrue(report.blocks.All(block => block.rotations.All(row =>
+                row.seats.Count(seat => seat.policy == "Smart") == options.players - 1)));
+        }
+
+        [TestCase(BalanceSmartVariant.CompactNetworks, "Lambda", 1.1f, TestName = "Лаборатория_проверяет_штраф_за_длину_сети")]
+        [TestCase(BalanceSmartVariant.OwnRoads, "ForeignCost", 3.5f, TestName = "Лаборатория_проверяет_цену_чужих_дорог")]
+        public void SmartCandidateRunsAreReproducibleAndRecordTheirParameter(BalanceSmartVariant variant, string parameter, float value)
+        {
+            var options = new BalanceRunOptions { policy = BalancePolicy.Smart, players = 2, matches = 1, firstSeed = 62 };
+            var map = TestCities.Moscow();
+            var report = BalanceSimulation.RunSmartComparison(options, map, variant);
+            Assert.AreEqual(JsonUtility.ToJson(report), JsonUtility.ToJson(BalanceSimulation.RunSmartComparison(options, map, variant)));
+            Assert.AreEqual(1, report.completedBlocks);
+            Assert.AreEqual(parameter, report.adjustedParameter);
+            Assert.AreEqual(value, report.adjustedValue);
+            CollectionAssert.AreEqual(new[] { 0, 1 }, report.blocks.Single().rotations.Select(row =>
+                row.seats.Single(seat => seat.policy == report.challengerPolicy).seat));
+        }
     }
 
     public class SaveTests
