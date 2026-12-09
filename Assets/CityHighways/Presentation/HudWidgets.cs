@@ -535,10 +535,11 @@ namespace CityHighways.Presentation
         Game _game;
         bool _dragging;
 
-        public MiniMapView(MapView map, float width, float height)
+        public MiniMapView(MapView map, float width, float height, float scale = 1f)
         {
             _map = map;
-            style.width = width;
+            scale = DisplaySettings.NormalizeUiScale(scale);
+            style.width = Mathf.Max(Mathf.Min(200f, width), width * scale);
             style.flexDirection = FlexDirection.Column;
             style.backgroundColor = Theme.PanelGlass;
             Ui.Radius(this, 10f);
@@ -546,8 +547,8 @@ namespace CityHighways.Presentation
             Ui.Padding(this, 6f, 6f);
             Ui.Shadow(this, 10f);
 
-            _canvas = new VisualElement();
-            _canvas.style.height = height;
+            _canvas = new VisualElement { name = "minimap-canvas" };
+            _canvas.style.height = height * scale;
             _canvas.style.backgroundColor = new Color(0.12f, 0.20f, 0.14f);
             Ui.Radius(_canvas, 6f);
             _canvas.generateVisualContent += Draw;

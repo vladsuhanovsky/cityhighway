@@ -48,6 +48,8 @@ namespace CityHighways.PlayModeTests
             owner.SetActive(false);
             var app = owner.AddComponent<CityHighwaysApp>();
             app.enabled = false;
+            var display = new DisplaySettings { minimapScale = 1.3f, mapTooltipScale = 1.3f };
+            typeof(CityHighwaysApp).GetProperty(nameof(CityHighwaysApp.Display)).SetValue(app, display);
             var doc = owner.AddComponent<UIDocument>();
             doc.panelSettings = settings;
             string language = LocalizationService.Language;
@@ -63,6 +65,10 @@ namespace CityHighways.PlayModeTests
                 yield return null;
                 var map = view.Root.Q<MapView>();
                 var tooltip = view.Root.Q<Label>("magnate-map-tooltip");
+                var minimap = view.Root.Q<MiniMapView>();
+                Assert.AreEqual(260f, minimap.layout.width, .01f);
+                Assert.AreEqual(195f, minimap.Q("minimap-canvas").layout.height, .01f);
+                Assert.AreEqual(16.9f, tooltip.style.fontSize.value.value, .01f);
                 var edge = map.contentRect.size - Vector2.one;
                 var road = city.Map.Roads.First(candidate => !game.IsBuilt(candidate.Id) &&
                     game.GetRoadConstructionBlocker(candidate) == null);

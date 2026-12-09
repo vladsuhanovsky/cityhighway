@@ -243,6 +243,8 @@ namespace CityHighways.Presentation
         public int Palette;
         public int Light;
         public float UiScale = 1f;
+        public float MinimapScale = 1f;
+        public float MapTooltipScale = 1f;
         public int Quality = -1;
         float _time;
 
@@ -364,7 +366,7 @@ namespace CityHighways.Presentation
             // Мини-карта в углу.
             if (Minimap)
             {
-                float mw = 54f, mh = 36f;
+                float mw = 54f * MinimapScale, mh = 36f * MinimapScale;
                 var corner = new Vector2(r.width - mw - 12f, r.height - mh - 12f);
                 p.fillColor = new Color(0.05f, 0.07f, 0.10f, 0.85f);
                 Rect(p, corner.x, corner.y, mw, mh);
@@ -379,9 +381,9 @@ namespace CityHighways.Presentation
                 p.Stroke();
                 p.strokeColor = new Color(0.95f, 0.75f, 0.25f);
                 p.lineWidth = 1.5f;
-                Line(p, corner + new Vector2(8f, 26f), corner + new Vector2(22f, 12f));
-                Line(p, corner + new Vector2(22f, 12f), corner + new Vector2(36f, 22f));
-                Line(p, corner + new Vector2(36f, 22f), corner + new Vector2(48f, 8f));
+                Line(p, corner + new Vector2(8f, 26f) * MinimapScale, corner + new Vector2(22f, 12f) * MinimapScale);
+                Line(p, corner + new Vector2(22f, 12f) * MinimapScale, corner + new Vector2(36f, 22f) * MinimapScale);
+                Line(p, corner + new Vector2(36f, 22f) * MinimapScale, corner + new Vector2(48f, 8f) * MinimapScale);
             }
 
             // Плашка интерфейса в выбранном масштабе.
@@ -393,6 +395,13 @@ namespace CityHighways.Presentation
             p.fillColor = new Color(1f, 1f, 1f, 0.75f);
             Rect(p, 30f * s, boardTop + 12f * s, 56f * s, 3f * s);
             Rect(p, 30f * s, boardTop + 17f * s, 38f * s, 3f * s);
+
+            var hint = Board(.48f, .52f);
+            float hintScale = s * MapTooltipScale;
+            p.fillColor = new Color(0.08f, 0.10f, 0.13f, 0.95f);
+            Rect(p, hint.x, hint.y, 52f * hintScale, 14f * hintScale);
+            p.fillColor = new Color(1f, 1f, 1f, 0.75f);
+            Rect(p, hint.x + 5f * hintScale, hint.y + 5f * hintScale, 31f * hintScale, 3f * hintScale);
         }
 
         static void Rect(Painter2D p, float x, float y, float w, float h)

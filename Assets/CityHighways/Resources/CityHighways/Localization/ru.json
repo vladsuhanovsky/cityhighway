@@ -137,6 +137,42 @@
       "value": "Доступность"
     },
     {
+      "key": "menu.settings.scale.minimap",
+      "value": "Размер мини-карты"
+    },
+    {
+      "key": "menu.settings.scale.tooltip",
+      "value": "Текст подсказок карты"
+    },
+    {
+      "key": "menu.settings.theme.title",
+      "value": "Оформление интерфейса"
+    },
+    {
+      "key": "menu.settings.theme.json",
+      "value": "JSON оформления"
+    },
+    {
+      "key": "menu.settings.theme.copy",
+      "value": "Скопировать"
+    },
+    {
+      "key": "menu.settings.theme.copied",
+      "value": "Оформление скопировано."
+    },
+    {
+      "key": "menu.settings.theme.apply",
+      "value": "Применить JSON"
+    },
+    {
+      "key": "menu.settings.theme.invalid",
+      "value": "Проверьте формат и значения оформления."
+    },
+    {
+      "key": "menu.settings.theme.applied",
+      "value": "Оформление применено."
+    },
+    {
       "key": "menu.settings.preview_format",
       "value": "Формат предпросмотра"
     },

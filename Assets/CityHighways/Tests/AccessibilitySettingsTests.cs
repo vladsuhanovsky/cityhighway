@@ -44,6 +44,56 @@ namespace CityHighways.Tests
             copy.CopyFrom(new DisplaySettings { uiScale = 1.08f, reducedMotion = true });
             Assert.AreEqual(1.1f, copy.uiScale, 0.0001f);
             Assert.IsTrue(copy.reducedMotion);
+            Assert.AreEqual(1f, old.minimapScale);
+            Assert.AreEqual(1f, old.mapTooltipScale);
+            var resized = DisplaySettings.FromJson("{\"minimapScale\":1.28,\"mapTooltipScale\":0.92}");
+            Assert.AreEqual(1.3f, resized.minimapScale);
+            Assert.AreEqual(.9f, resized.mapTooltipScale);
+        }
+
+        [Test, Description("Применяет настройки оформления и сохраняет остальные параметры экрана и звука.")]
+        public void ThemeRoundTripChangesOnlyVisualPreferences()
+        {
+            var source = new DisplaySettings
+            {
+                menuPalette = 2, menuLight = 1, uiScale = 1.2f, minimapScale = .9f, mapTooltipScale = 1.3f,
+                menuKeyArt = false, showMinimap = false, reducedMotion = true,
+                accessiblePlayerColors = true, showOwnerMarkers = true
+            };
+            var target = new DisplaySettings { width = 1280, height = 800, volume = .4f, fullscreen = false };
+            Assert.IsTrue(InterfaceThemeProfile.TryApply(InterfaceThemeProfile.Export(source), target));
+            Assert.AreEqual(InterfaceThemeProfile.Export(source), InterfaceThemeProfile.Export(target));
+            Assert.AreEqual(1280, target.width);
+            Assert.AreEqual(800, target.height);
+            Assert.AreEqual(.4f, target.volume);
+            Assert.IsFalse(target.fullscreen);
+        }
+
+        [Test, Description("Отклоняет неподдерживаемые темы без частичного применения.")]
+        public void InvalidThemeDoesNotMutateSettings()
+        {
+            var settings = new DisplaySettings { menuPalette = 1, minimapScale = 1.2f };
+            string before = JsonUtility.ToJson(settings);
+            string valid = InterfaceThemeProfile.Export(settings);
+            var wrongPalette = JsonUtility.FromJson<InterfaceThemeProfile>(valid);
+            wrongPalette.menuPalette = 99;
+            var wrongScale = JsonUtility.FromJson<InterfaceThemeProfile>(valid);
+            wrongScale.mapTooltipScale = 20f;
+            var unknownOption = JsonUtility.FromJson<InterfaceThemeProfile>(valid);
+            unknownOption.visualOptions = new[] { "city3DQuality" };
+            var duplicates = JsonUtility.FromJson<InterfaceThemeProfile>(valid);
+            duplicates.visualOptions = new[] { "showMinimap", "showMinimap" };
+            foreach (string invalid in new[]
+            {
+                "{}", "не JSON", new string(' ', InterfaceThemeProfile.MaximumLength + 1),
+                valid.Replace("cityhighways-interface-theme", "other-format"),
+                JsonUtility.ToJson(wrongPalette), JsonUtility.ToJson(wrongScale),
+                JsonUtility.ToJson(unknownOption), JsonUtility.ToJson(duplicates)
+            })
+            {
+                Assert.IsFalse(InterfaceThemeProfile.TryApply(invalid, settings));
+                Assert.AreEqual(before, JsonUtility.ToJson(settings));
+            }
         }
 
         [Test]

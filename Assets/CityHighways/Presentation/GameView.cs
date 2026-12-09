@@ -453,7 +453,7 @@ namespace CityHighways.Presentation
             _mapArea.Add(_map);
 
             // Мини-карта в левом нижнем углу поля.
-            _minimap = new MiniMapView(_map, 236f, 150f);
+            _minimap = new MiniMapView(_map, 236f, 150f, app.Display?.minimapScale ?? 1f);
             _minimap.style.position = Position.Absolute;
             _minimap.style.left = 14f;
             _minimap.style.bottom = 14f;
@@ -1064,7 +1064,7 @@ namespace CityHighways.Presentation
             Ui.Radius(_tooltip, 8f);
             Ui.Border(_tooltip, 1f, Theme.Line);
             Ui.Padding(_tooltip, 10f, 12f);
-            _tooltipText = Ui.Text("", 13f);
+            _tooltipText = Ui.Text("", 13f * DisplaySettings.NormalizeUiScale(app.Display?.mapTooltipScale ?? 1f));
             _tooltip.Add(_tooltipText);
             Ui.Show(_tooltip, false);
             _fx.Add(_tooltip);
@@ -1710,19 +1710,26 @@ namespace CityHighways.Presentation
         /// <summary>Подсказка рядом с курсором над картой, не вылезая за край поля.</summary>
         void ShowMapTooltip(string text, Vector2 position)
         {
-            _tooltipText.text = text;
             var local = _fx.WorldToLocal(_map.LocalToWorld(position));
             var mapBounds = _map.worldBound;
             var mapMax = _fx.WorldToLocal(new Vector2(mapBounds.xMax, mapBounds.yMax));
             // Leave a minimum margin on compact windows; avoid a tooltip wider
             // than the available map viewport.
             float tooltipWidth = GameFxTuning.TooltipWidth(mapMax.x);
-            _tooltip.style.width = tooltipWidth;
-            var tooltipPosition = GameFxTuning.TooltipPosition(local, mapMax, tooltipWidth, 130f);
+            if (_tooltipText.text != text || _tooltip.style.width.value.value != tooltipWidth)
+            {
+                _tooltipText.text = text;
+                _tooltip.style.width = tooltipWidth;
+                _mapTooltipHeight = _tooltipText.MeasureTextSize(text, tooltipWidth - 26f,
+                    VisualElement.MeasureMode.AtMost, 0f, VisualElement.MeasureMode.Undefined).y + 22f;
+            }
+            var tooltipPosition = GameFxTuning.TooltipPosition(local, mapMax, tooltipWidth, _mapTooltipHeight);
             _tooltip.style.left = tooltipPosition.x;
             _tooltip.style.top = tooltipPosition.y;
             Ui.Show(_tooltip, true);
         }
+
+        float _mapTooltipHeight;
 
 
 

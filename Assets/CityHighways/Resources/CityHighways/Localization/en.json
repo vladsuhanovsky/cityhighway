@@ -137,6 +137,42 @@
       "value": "Accessibility"
     },
     {
+      "key": "menu.settings.scale.minimap",
+      "value": "Minimap size"
+    },
+    {
+      "key": "menu.settings.scale.tooltip",
+      "value": "Map tooltip text"
+    },
+    {
+      "key": "menu.settings.theme.title",
+      "value": "Interface theme"
+    },
+    {
+      "key": "menu.settings.theme.json",
+      "value": "Theme JSON"
+    },
+    {
+      "key": "menu.settings.theme.copy",
+      "value": "Copy"
+    },
+    {
+      "key": "menu.settings.theme.copied",
+      "value": "Theme copied."
+    },
+    {
+      "key": "menu.settings.theme.apply",
+      "value": "Apply JSON"
+    },
+    {
+      "key": "menu.settings.theme.invalid",
+      "value": "Check the theme format and values."
+    },
+    {
+      "key": "menu.settings.theme.applied",
+      "value": "Theme applied."
+    },
+    {
       "key": "menu.settings.preview_format",
       "value": "Preview aspect ratio"
     },
