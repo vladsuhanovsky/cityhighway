@@ -31,6 +31,7 @@ namespace CityHighways.Presentation
         public string campaignId = "";
         // Local onboarding acknowledgement, independent of achievements and tutorial completion.
         public int playerBookVersion;
+        public bool coopTrainingCompleted;
 
         public bool IsSteam => !string.IsNullOrEmpty(steamId);
 

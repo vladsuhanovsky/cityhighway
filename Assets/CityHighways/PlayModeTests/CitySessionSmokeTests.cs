@@ -12,6 +12,68 @@ namespace CityHighways.PlayModeTests
 {
     public class CitySessionSmokeTests
     {
+        [UnityTest]
+        public IEnumerator PlayerBookNavigationAndTrainingButtonsDispatchSelectedMode()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Player book smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                GameMode? selected = null;
+                int page = 0;
+                bool closed = false;
+                void Show(int index)
+                {
+                    page = PlayerBookView.ClampPage(index);
+                    root.Clear();
+                    root.Add(PlayerBookView.Build(page, Show, () => closed = true, mode => selected = mode));
+                }
+                Show(0);
+                yield return null;
+                Assert.IsFalse(root.Q<Button>("gamepad-player-book-back").enabledSelf);
+                for (int i = 1; i < PlayerBookView.PageCount; i++)
+                {
+                    Submit(root.Q<Button>("gamepad-player-book-next"));
+                    yield return null;
+                    Assert.AreEqual(i, page);
+                }
+                Assert.AreEqual(DisplayStyle.None, root.Q<Button>("gamepad-player-book-next").style.display.value);
+                foreach (var choice in new[] { (GameMode.Classic, "classic"), (GameMode.Coop, "coop"), (GameMode.Magnate, "magnate") })
+                {
+                    Submit(root.Q<Button>("gamepad-player-book-start-" + choice.Item2));
+                    Assert.AreEqual(choice.Item1, selected);
+                }
+                Submit(root.Q<Button>("gamepad-player-book-back"));
+                yield return null;
+                Assert.AreEqual(3, page);
+                Submit(root.Q<Button>("gamepad-player-book-close"));
+                Assert.IsTrue(closed);
+
+                static void Submit(Button button)
+                {
+                    Assert.IsNotNull(button);
+                    using (var submit = NavigationSubmitEvent.GetPooled())
+                    {
+                        submit.target = button;
+                        button.SendEvent(submit);
+                    }
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
         [UnityTest, Description("Проверяет переназначенные клавиши камеры, защиту поля ввода и форматы предпросмотра.")]
         public IEnumerator CameraBindingsAndPreviewUseSelectedSettings()
         {

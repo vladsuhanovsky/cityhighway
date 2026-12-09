@@ -7167,6 +7167,66 @@
     {
       "key": "menu.player_book.training.body",
       "value": "Try any mode in a practice game with bots. You can reopen this book from Training at any time."
+    },
+    {
+      "key": "game.coop_training.begin",
+      "value": "Let's start"
+    },
+    {
+      "key": "game.coop_training.hide",
+      "value": "Collapse coach"
+    },
+    {
+      "key": "game.coop_training.show",
+      "value": "Show coach"
+    },
+    {
+      "key": "game.coop_training.step",
+      "value": "COOPERATIVE · STEP {0} OF {1}"
+    },
+    {
+      "key": "game.coop_training.progress",
+      "value": "Orders: {0}/{1} · Crisis: {2}/{3}"
+    },
+    {
+      "key": "game.coop_training.welcome.title",
+      "value": "Save the city together"
+    },
+    {
+      "key": "game.coop_training.welcome.body",
+      "value": "You and two allied companies need to fulfill three city orders. Roads built by any company help the entire team."
+    },
+    {
+      "key": "game.coop_training.contract.title",
+      "value": "Choose a contract"
+    },
+    {
+      "key": "game.coop_training.contract.body",
+      "value": "Keep the offered personal contract and confirm your choice. Then watch the shared city orders on the right."
+    },
+    {
+      "key": "game.coop_training.road.title",
+      "value": "Build your first road"
+    },
+    {
+      "key": "game.coop_training.road.body",
+      "value": "Draw resource cards if needed. Choose a free road that helps connect the districts of a city order. Allied roads count too."
+    },
+    {
+      "key": "game.coop_training.order.title",
+      "value": "Complete a city order"
+    },
+    {
+      "key": "game.coop_training.order.body",
+      "value": "The right panel shows open orders and rounds remaining. Connect the districts through the shared network: completed orders reduce the crisis, overdue orders increase it."
+    },
+    {
+      "key": "game.coop_training.finish.title",
+      "value": "Lead the team to victory"
+    },
+    {
+      "key": "game.coop_training.finish.body",
+      "value": "Build paths for the remaining orders. Travel on allied roads is free. Win together by completing the required orders before the crisis reaches its limit."
     }
   ]
 }

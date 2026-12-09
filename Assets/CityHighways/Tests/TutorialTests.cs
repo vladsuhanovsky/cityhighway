@@ -57,6 +57,32 @@ namespace CityHighways.Tests
             Assert.IsTrue(SaveSystem.AllowsCheckpoint(GameSetup.CreateDefault()));
         }
 
+        [TestCase(false, GamePhase.SetupContracts, 0, 0, 0)]
+        [TestCase(true, GamePhase.SetupContracts, 0, 0, 1)]
+        [TestCase(true, GamePhase.AwaitingAction, 0, 0, 2)]
+        [TestCase(true, GamePhase.AwaitingAction, 1, 0, 3)]
+        [TestCase(true, GamePhase.AwaitingAction, 0, 1, 4)]
+        [TestCase(true, GamePhase.GameOver, 3, 3, -1)]
+        public void CoopTrainingCoach_FollowsActualGameState(bool introduced, GamePhase phase, int roads, int orders, int expected)
+        {
+            Assert.AreEqual(expected, CoopTrainingCoach.StageFor(introduced, phase, roads, orders));
+        }
+
+        [Test]
+        public void CoopTrainingCompletion_RequiresVictoryAndIsLocalToProfile()
+        {
+            var a = new PlayerProfile { name = "A" };
+            var b = new PlayerProfile { name = "B" };
+            Assert.IsFalse(CoopTrainingCoach.RecordCompletion(a, false));
+            Assert.IsFalse(a.coopTrainingCompleted);
+            Assert.IsTrue(CoopTrainingCoach.RecordCompletion(a, true));
+            Assert.IsFalse(CoopTrainingCoach.RecordCompletion(a, true));
+            Assert.IsFalse(b.coopTrainingCompleted);
+            Assert.IsEmpty(a.achievements);
+            Assert.AreEqual(0, a.wallet);
+            Assert.IsTrue(UnityEngine.JsonUtility.FromJson<PlayerProfile>(UnityEngine.JsonUtility.ToJson(a)).coopTrainingCompleted);
+        }
+
         [Test]
         public void CoopTraining_UsesDedicatedMapAndIsolatedRules()
         {
