@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "stage9-confirmation-v1",
+  "maps": [
+    "berlin",
+    "paris"
+  ],
+  "scenarios": [
+    "Standard",
+    "Elections"
+  ],
+  "seats": [
+    2,
+    5
+  ],
+  "variants": [
+    "Standard",
+    "CompactNetworks",
+    "OwnRoads"
+  ],
+  "firstSeeds": [
+    2400,
+    3400,
+    4400
+  ],
+  "blocks": 12,
+  "actionLimit": 5000,
+  "minimumMeanScoreEffect": 5
+}
