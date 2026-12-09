@@ -4,7 +4,8 @@
     "references": [
         "CityHighways.Core",
         "CityHighways.Presentation",
-        "UnityEngine.TestRunner"
+        "UnityEngine.TestRunner",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

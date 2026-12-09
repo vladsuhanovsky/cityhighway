@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
@@ -105,7 +106,14 @@ namespace CityHighways.Presentation
             Ui.Radius(previewCard, 12f);
             Ui.Padding(previewCard, 14f, 14f);
             previewCard.Add(Ui.SectionTitle(LocalizationService.Get("menu.settings.preview")));
-            _preview = new SettingsPreview(312f, 250f);
+            _preview = new SettingsPreview(312f, 175.5f);
+            var viewports = new[] { new Vector2Int(1920, 1080), new Vector2Int(1280, 800), new Vector2Int(2560, 1080) };
+            var formats = new Segmented(new[] { "16:9", "16:10", "64:27" }, 0, index =>
+                _preview.SetViewport(viewports[index]));
+            formats.name = "settings-preview-formats";
+            formats.tooltip = LocalizationService.Get("menu.settings.preview_format");
+            formats.style.marginBottom = 8f;
+            previewCard.Add(formats);
             previewCard.Add(_preview);
             _previewNote = Ui.Text("", 12f, Theme.TextDim);
             _previewNote.style.whiteSpace = WhiteSpace.Normal;
@@ -147,6 +155,7 @@ namespace CityHighways.Presentation
         void AddCategory(Category category, MenuIcon.Glyph glyph, string caption)
         {
             var item = Ui.Row();
+            item.name = "gamepad-settings-category-" + category.ToString().ToLowerInvariant();
             item.pickingMode = PickingMode.Position;
             item.style.alignItems = Align.Center;
             item.style.height = 54f;
@@ -170,12 +179,14 @@ namespace CityHighways.Presentation
                 item.style.translate = new Translate(new Length(0f), new Length(0f));
                 if (_category != category) item.style.backgroundColor = Color.clear;
             });
-            item.RegisterCallback<ClickEvent>(_ =>
+            void SelectCategory()
             {
                 Ui.ButtonClicked?.Invoke();
                 _category = category;
                 Rebuild();
-            });
+            }
+            item.RegisterCallback<ClickEvent>(_ => SelectCategory());
+            GamepadSelectable.Attach(item, SelectCategory);
             _items[category] = (item, icon, label);
             _nav.Add(item);
         }
@@ -502,15 +513,60 @@ namespace CityHighways.Presentation
                 (LocalizationService.Get("menu.settings.detail.092"), LocalizationService.Get("menu.settings.detail.093")),
             }) s.Add(KeyRow(keys, action));
             s.Add(SubHead(LocalizationService.Get("menu.settings.detail.094")));
+            AddCameraBindings(s);
             foreach (var (keys, action) in new[]
             {
-                ("Q / E", LocalizationService.Get("menu.settings.detail.095")),
-                ("R / F", LocalizationService.Get("menu.settings.detail.096")),
-                ("Home", LocalizationService.Get("menu.settings.detail.097")),
                 ("Esc", LocalizationService.Get("menu.settings.detail.098")),
                 ("← / →, Enter", LocalizationService.Get("menu.settings.detail.099")),
                 ("F3", LocalizationService.Get("menu.settings.detail.100")),
             }) s.Add(KeyRow(keys, action));
+        }
+
+        void AddCameraBindings(VisualElement section)
+        {
+            var keys = Enumerable.Range((int)Key.A, (int)Key.Z - (int)Key.A + 1)
+                .Select(code => (Key)code).Append(Key.Home).ToArray();
+            var labels = keys.Select(key => key.ToString()).ToList();
+            var fields = new Dictionary<CameraAction, DropdownField>();
+            foreach (var (action, key) in new[]
+            {
+                (CameraAction.RotateLeft, "rotate_left"),
+                (CameraAction.RotateRight, "rotate_right"),
+                (CameraAction.TiltUp, "tilt_up"),
+                (CameraAction.TiltDown, "tilt_down"),
+                (CameraAction.NorthUp, "north_up")
+            })
+            {
+                string caption = LocalizationService.Get("menu.settings.camera_key." + key);
+                var field = new DropdownField(labels, Array.IndexOf(keys, DisplaySettings.CameraKey(_display, action)))
+                {
+                    name = "camera-key-" + key,
+                    tooltip = caption
+                };
+                field.style.width = 100f;
+                field.RegisterValueChangedCallback(change =>
+                {
+                    int index = labels.IndexOf(change.newValue);
+                    if (index < 0 || !_display.TryAssignCameraKey(action, keys[index]))
+                    {
+                        field.SetValueWithoutNotify(DisplaySettings.CameraKey(_display, action).ToString());
+                        UpdatePreview(LocalizationService.Get("menu.settings.camera_key.conflict"));
+                        return;
+                    }
+                    _display.Save();
+                    UpdatePreview(LocalizationService.Get("menu.settings.camera_key.saved"));
+                });
+                fields.Add(action, field);
+                section.Add(Row(caption, null, field));
+            }
+            section.Add(Ui.Button(LocalizationService.Get("menu.settings.camera_key.reset"), () =>
+            {
+                _display.ResetCameraKeys();
+                foreach (var pair in fields)
+                    pair.Value.SetValueWithoutNotify(DisplaySettings.CameraKey(_display, pair.Key).ToString());
+                _display.Save();
+                UpdatePreview(LocalizationService.Get("menu.settings.camera_key.saved"));
+            }, ButtonKind.Secondary, 13f));
         }
 
         /// <summary>Строка справки: клавиша в рамке и что она делает.</summary>

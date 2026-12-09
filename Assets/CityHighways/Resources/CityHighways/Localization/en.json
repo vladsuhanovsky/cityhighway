@@ -137,6 +137,42 @@
       "value": "Accessibility"
     },
     {
+      "key": "menu.settings.preview_format",
+      "value": "Preview aspect ratio"
+    },
+    {
+      "key": "menu.settings.camera_key.rotate_left",
+      "value": "Rotate camera left"
+    },
+    {
+      "key": "menu.settings.camera_key.rotate_right",
+      "value": "Rotate camera right"
+    },
+    {
+      "key": "menu.settings.camera_key.tilt_up",
+      "value": "Tilt toward the horizon"
+    },
+    {
+      "key": "menu.settings.camera_key.tilt_down",
+      "value": "Tilt toward top-down"
+    },
+    {
+      "key": "menu.settings.camera_key.north_up",
+      "value": "Turn the map north up"
+    },
+    {
+      "key": "menu.settings.camera_key.reset",
+      "value": "Reset camera keys"
+    },
+    {
+      "key": "menu.settings.camera_key.conflict",
+      "value": "This key is already assigned to another camera action."
+    },
+    {
+      "key": "menu.settings.camera_key.saved",
+      "value": "Camera keys saved."
+    },
+    {
       "key": "menu.settings.preview",
       "value": "Preview"
     },

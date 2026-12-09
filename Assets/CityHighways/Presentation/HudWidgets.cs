@@ -581,7 +581,16 @@ namespace CityHighways.Presentation
             cameraCaption.style.flexGrow = 1f;
             cameraCaption.style.flexShrink = 0f;
             cameraCaption.style.whiteSpace = WhiteSpace.NoWrap;
-            cameraCaption.tooltip = LocalizationService.Language == "en" ? $"Drag with {DisplaySettings.RotateButtonText} to rotate and tilt; scroll to zoom. Q/E: rotate, R/F: tilt, Home: north up." : $"Тяните {DisplaySettings.RotateButtonText} — крутить и наклонять, колесо — приближать. Q/E — поворот, R/F — наклон, Home — север.";
+            string left = DisplaySettings.CameraKey(DisplaySettings.Active, CameraAction.RotateLeft).ToString();
+            string right = DisplaySettings.CameraKey(DisplaySettings.Active, CameraAction.RotateRight).ToString();
+            string up = DisplaySettings.CameraKey(DisplaySettings.Active, CameraAction.TiltUp).ToString();
+            string down = DisplaySettings.CameraKey(DisplaySettings.Active, CameraAction.TiltDown).ToString();
+            string north = DisplaySettings.CameraKey(DisplaySettings.Active, CameraAction.NorthUp).ToString();
+            bool english = LocalizationService.Language == "en";
+            string dragButton = DisplaySettings.Active?.leftDragRotates == false ? "right mouse button" : "left mouse button";
+            cameraCaption.tooltip = english
+                ? $"Drag with the {dragButton} to rotate and tilt, scroll to zoom. {left}/{right}: rotate, {up}/{down}: tilt, {north}: north up."
+                : $"Тяните {DisplaySettings.RotateButtonText} — крутить и наклонять, колесо — приближать. {left}/{right} — поворот, {up}/{down} — наклон, {north} — север.";
             cameraCaption.pickingMode = PickingMode.Position;
             _cameraRow.Add(cameraCaption);
             IconButton CameraButton(IconButton.Glyph glyph, string hint, Action click)
@@ -593,20 +602,20 @@ namespace CityHighways.Presentation
                 _cameraRow.Add(button);
                 return button;
             }
-            CameraButton(IconButton.Glyph.RotateLeft, (LocalizationService.Language == "en" ? "Rotate left (Q)" : "Повернуть влево (Q)"), () => _map.RotateBy(-45f));
+            CameraButton(IconButton.Glyph.RotateLeft, english ? $"Rotate left ({left})" : $"Повернуть влево ({left})", () => _map.RotateBy(-45f));
             _compass = new VisualElement();
             _compass.style.width = 30f;
             _compass.style.height = 30f;
             _compass.style.marginLeft = 2f;
             _compass.pickingMode = PickingMode.Position;
-            _compass.tooltip = LocalizationService.Language == "en" ? "North up (Home)" : "Север сверху (Home)";
+            _compass.tooltip = english ? $"North up ({north})" : $"Север сверху ({north})";
             _compass.generateVisualContent += DrawCompass;
             _compass.RegisterCallback<ClickEvent>(_ => _map.ResetCamera());
             GamepadSelectable.Attach(_compass, _map.ResetCamera);
             _cameraRow.Add(_compass);
-            CameraButton(IconButton.Glyph.RotateRight, (LocalizationService.Language == "en" ? "Rotate right (E)" : "Повернуть вправо (E)"), () => _map.RotateBy(45f));
-            CameraButton(IconButton.Glyph.TiltDown, (LocalizationService.Language == "en" ? "Tilt toward top-down (F)" : "Ближе к виду сверху (F)"), () => _map.TiltBy(-10f));
-            CameraButton(IconButton.Glyph.TiltUp, (LocalizationService.Language == "en" ? "Tilt toward horizon (R)" : "Ближе к горизонту (R)"), () => _map.TiltBy(10f));
+            CameraButton(IconButton.Glyph.RotateRight, english ? $"Rotate right ({right})" : $"Повернуть вправо ({right})", () => _map.RotateBy(45f));
+            CameraButton(IconButton.Glyph.TiltDown, english ? $"Tilt toward top-down ({down})" : $"Ближе к виду сверху ({down})", () => _map.TiltBy(-10f));
+            CameraButton(IconButton.Glyph.TiltUp, english ? $"Tilt toward horizon ({up})" : $"Ближе к горизонту ({up})", () => _map.TiltBy(10f));
             Add(_cameraRow);
             Ui.Show(_cameraRow, false);
 
