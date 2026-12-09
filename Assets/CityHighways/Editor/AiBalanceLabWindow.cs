@@ -16,6 +16,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
     MagnateDifficulty magnate = MagnateDifficulty.Normal;
     int mapIndex, players = 3, seed = 42, matches = 8, actionLimit = BalanceSimulation.MaxActions;
     bool paired;
+    BalanceSmartVariant variant;
     BalanceRunReport report;
     BalancePairedReport pairedReport;
     string problem;
@@ -41,9 +42,13 @@ public sealed class AiBalanceLabWindow : EditorWindow
         }
         players = EditorGUILayout.IntSlider("Игроки", players, 2, 5);
         seed = EditorGUILayout.IntField("Первый seed", seed);
-        bool canPair = mode == BalanceMode.Classic && policy == BalancePolicy.Mixed;
+        bool canPair = mode == BalanceMode.Classic && (policy == BalancePolicy.Mixed || policy == BalancePolicy.Smart);
         if (canPair) paired = EditorGUILayout.Toggle("Повторить seed с каждого места", paired);
         bool rotate = canPair && paired;
+        bool compareSmart = rotate && policy == BalancePolicy.Smart;
+        if (compareSmart)
+            variant = (BalanceSmartVariant)EditorGUILayout.Popup("Вариант против штатного", (int)variant,
+                new[] { "Штатный (контроль)", "Короткие сети", "Свои дороги" });
         int max = rotate ? BalanceSimulation.MaxMatches / players : BalanceSimulation.MaxMatches;
         matches = EditorGUILayout.IntSlider(rotate ? "Блоков seed" : "Партий", Mathf.Min(matches, max), 1, max);
         actionLimit = EditorGUILayout.IntField("Лимит действий", actionLimit);
@@ -65,7 +70,8 @@ public sealed class AiBalanceLabWindow : EditorWindow
                 bool Cancel(int done, int total) => EditorUtility.DisplayCancelableProgressBar("Лаборатория ИИ и баланса",
                     $"Обработано: {done} из {total}", (float)done / total);
                 var map = LoadMap(options);
-                if (rotate) pairedReport = BalanceSimulation.RunPaired(options, map, Cancel);
+                if (compareSmart) pairedReport = BalanceSimulation.RunSmartComparison(options, map, variant, Cancel);
+                else if (rotate) pairedReport = BalanceSimulation.RunPaired(options, map, Cancel);
                 else report = BalanceSimulation.Run(options, map, Cancel);
             }
             catch (Exception error) { problem = error.Message; }
@@ -100,7 +106,8 @@ public sealed class AiBalanceLabWindow : EditorWindow
         EditorGUILayout.LabelField($"Завершено отдельных партий: {pairedReport.completedMatches}");
         if (pairedReport.completedBlocks > 0)
         {
-            EditorGUILayout.LabelField($"Доля побед умного бота: {pairedReport.meanSmartWinShare:P1}");
+            EditorGUILayout.LabelField($"{pairedReport.challengerPolicy} против {pairedReport.opponentPolicy}");
+            EditorGUILayout.LabelField($"Доля побед сравниваемого бота: {pairedReport.meanSmartWinShare:P1}");
             EditorGUILayout.LabelField($"Разница очков с соперниками: {pairedReport.meanScoreDifference:+0.0;-0.0;0.0}");
             if (pairedReport.hasScoreInterval)
                 EditorGUILayout.LabelField($"95% бутстреп-интервал: {pairedReport.scoreLower95:0.0} … {pairedReport.scoreUpper95:0.0}");
@@ -157,12 +164,17 @@ public sealed class AiBalanceLabWindow : EditorWindow
             actionLimit = IntValue(args, "-balanceActions", defaults.actionLimit)
         };
         bool rotate = Array.IndexOf(args, "-balancePaired") >= 0;
+        bool hasVariant = Array.IndexOf(args, "-balanceVariant") >= 0;
+        if (hasVariant && (!rotate || options.policy != BalancePolicy.Smart))
+            throw new ArgumentException("-balanceVariant требует -balancePaired и политику Smart.");
         var map = LoadMap(options);
         object report;
         string prefix, summary;
         if (rotate)
         {
-            var result = BalanceSimulation.RunPaired(options, map);
+            var result = options.policy == BalancePolicy.Smart
+                ? BalanceSimulation.RunSmartComparison(options, map, EnumValue(args, "-balanceVariant", BalanceSmartVariant.Standard))
+                : BalanceSimulation.RunPaired(options, map);
             report = result;
             prefix = "Paired";
             summary = $"полных блоков {result.completedBlocks} из {options.matches}, завершено партий {result.completedMatches}";

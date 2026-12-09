@@ -6,6 +6,7 @@ namespace CityHighways.Core
 {
     public enum BalanceMode { Classic, Cooperative, Magnate }
     public enum BalancePolicy { Random, Smart, Mixed, Logistics }
+    public enum BalanceSmartVariant { Standard, CompactNetworks, OwnRoads }
 
     [Serializable]
     public sealed class BalanceRunOptions
@@ -90,6 +91,9 @@ namespace CityHighways.Core
         public string format = "cityhighways-balance-paired";
         public int version = 1;
         public BalanceRunOptions options;
+        public string challengerPolicy = "Smart", opponentPolicy = "Random";
+        public string adjustedParameter;
+        public float adjustedValue;
         public bool cancelled, hasScoreInterval;
         public int completedBlocks, completedMatches;
         public double meanSmartWinShare, meanScoreDifference, scoreLower95, scoreUpper95;
@@ -144,23 +148,38 @@ namespace CityHighways.Core
         }
 
         /// <summary>Один умный бот играет с каждого места при одинаковом seed партии.</summary>
-        public static BalancePairedReport RunPaired(BalanceRunOptions options, CityMap map, Func<int, int, bool> cancel = null)
+        public static BalancePairedReport RunPaired(BalanceRunOptions options, CityMap map, Func<int, int, bool> cancel = null) =>
+            RunPairedCore(options, map, null, cancel);
+
+        /// <summary>Сравнивает лабораторный вариант SmartBot со штатными умными ботами.</summary>
+        public static BalancePairedReport RunSmartComparison(BalanceRunOptions options, CityMap map,
+            BalanceSmartVariant variant, Func<int, int, bool> cancel = null)
+        {
+            if (!Enum.IsDefined(typeof(BalanceSmartVariant), variant))
+                throw new ArgumentOutOfRangeException(nameof(variant));
+            return RunPairedCore(options, map, variant, cancel);
+        }
+
+        static BalancePairedReport RunPairedCore(BalanceRunOptions options, CityMap map,
+            BalanceSmartVariant? variant, Func<int, int, bool> cancel)
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             var input = options.Snapshot();
             Validate(input, map);
-            if (input.mode != BalanceMode.Classic || input.policy != BalancePolicy.Mixed)
-                throw new ArgumentException("Парное сравнение доступно для классики со смешанными ботами.");
+            var requiredPolicy = variant.HasValue ? BalancePolicy.Smart : BalancePolicy.Mixed;
+            if (input.mode != BalanceMode.Classic || input.policy != requiredPolicy)
+                throw new ArgumentException($"Для сравнения выберите классический режим и политику {requiredPolicy}.");
             if (input.matches > MaxMatches / input.players)
                 throw new ArgumentOutOfRangeException(nameof(options), "С учётом перестановок разрешено до 64 партий.");
 
+            var adjustment = Adjustment(variant);
             var blocks = new List<BalancePairedBlock>(input.matches);
             for (int index = 0; index < input.matches; index++)
             {
                 if (cancel?.Invoke(index, input.matches) == true) break;
                 int seed = input.firstSeed + index;
                 var rotations = Enumerable.Range(0, input.players)
-                    .Select(seat => RunClassic(input, map, seed, seat)).ToArray();
+                    .Select(seat => RunClassic(input, map, seed, seat, variant)).ToArray();
                 var block = new BalancePairedBlock { seed = seed, rotations = rotations,
                     complete = rotations.All(row => row.status == Completed) };
                 if (block.complete)
@@ -182,6 +201,10 @@ namespace CityHighways.Core
             var report = new BalancePairedReport
             {
                 options = input,
+                challengerPolicy = variant.HasValue ? VariantName(variant.Value) : "Smart",
+                opponentPolicy = variant.HasValue ? "Smart" : "Random",
+                adjustedParameter = adjustment.parameter,
+                adjustedValue = adjustment.value,
                 cancelled = blocks.Count != input.matches,
                 completedBlocks = completed.Length,
                 completedMatches = blocks.Sum(block => block.rotations.Count(row => row.status == Completed)),
@@ -237,7 +260,17 @@ namespace CityHighways.Core
 
         static string[] Names(int players) => Enumerable.Range(1, players).Select(index => "Bot " + index).ToArray();
 
-        static BalanceMatchResult RunClassic(BalanceRunOptions input, CityMap map, int seed, int smartSeat = -1)
+        static string VariantName(BalanceSmartVariant variant) => "Smart-" + variant;
+
+        static (string parameter, float value) Adjustment(BalanceSmartVariant? variant)
+        {
+            if (variant == BalanceSmartVariant.CompactNetworks) return (nameof(SmartBot.Lambda), 1.1f);
+            if (variant == BalanceSmartVariant.OwnRoads) return (nameof(SmartBot.ForeignCost), 3.5f);
+            return (null, 0f);
+        }
+
+        static BalanceMatchResult RunClassic(BalanceRunOptions input, CityMap map, int seed, int smartSeat = -1,
+            BalanceSmartVariant? variant = null)
         {
             var config = Scenarios.Apply(new GameConfig(), input.scenario);
             if (input.mode == BalanceMode.Cooperative)
@@ -249,7 +282,15 @@ namespace CityHighways.Core
             var bots = policies.Select((policy, seat) =>
             {
                 int botSeed = unchecked(seed * 397 + seat + 71);
-                return policy == BalancePolicy.Smart ? (IBot)new SmartBot(botSeed) : new RandomBot(botSeed);
+                if (policy == BalancePolicy.Random) return (IBot)new RandomBot(botSeed);
+                var bot = new SmartBot(botSeed);
+                if (seat == smartSeat)
+                {
+                    var adjustment = Adjustment(variant);
+                    if (adjustment.parameter == nameof(SmartBot.Lambda)) bot.Lambda = adjustment.value;
+                    if (adjustment.parameter == nameof(SmartBot.ForeignCost)) bot.ForeignCost = adjustment.value;
+                }
+                return bot;
             }).ToArray();
             var row = new BalanceMatchResult { seed = seed, mapName = map.Name, status = ActionLimit };
             while (game.Phase != GamePhase.GameOver && row.actions < input.actionLimit)
@@ -271,7 +312,8 @@ namespace CityHighways.Core
             var winners = new HashSet<int>(game.Result.Winners.Select(score => score.PlayerIndex));
             row.seats = game.Result.Ranking.OrderBy(score => score.PlayerIndex).Select(score => new BalanceSeatResult
             {
-                seat = score.PlayerIndex, policy = policies[score.PlayerIndex].ToString(),
+                seat = score.PlayerIndex, policy = variant.HasValue && score.PlayerIndex == smartSeat
+                    ? VariantName(variant.Value) : policies[score.PlayerIndex].ToString(),
                 won = winners.Contains(score.PlayerIndex), score = score.Total, influence = score.Influence,
                 contractsCompleted = score.CompletedContracts, contractsFailed = score.FailedContracts,
                 tollsPaid = score.TollsPaid, tollsEarned = score.TollsEarned, jamCost = score.JamFees
