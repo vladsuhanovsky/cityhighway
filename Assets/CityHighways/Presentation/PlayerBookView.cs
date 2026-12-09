@@ -21,11 +21,23 @@ namespace CityHighways.Presentation
 
         public static int ClampPage(int index) => Mathf.Clamp(index, 0, PageCount - 1);
 
-        static readonly string[] Pages = { "welcome", "classic", "coop", "magnate", "training" };
+        // Keep every translation reference explicit so the catalog audit can verify all pages.
+        static (string title, string body) PageText(int index)
+        {
+            switch (index)
+            {
+                case 0: return (LocalizationService.Get("menu.player_book.welcome.title"), LocalizationService.Get("menu.player_book.welcome.body"));
+                case 1: return (LocalizationService.Get("menu.player_book.classic.title"), LocalizationService.Get("menu.player_book.classic.body"));
+                case 2: return (LocalizationService.Get("menu.player_book.coop.title"), LocalizationService.Get("menu.player_book.coop.body"));
+                case 3: return (LocalizationService.Get("menu.player_book.magnate.title"), LocalizationService.Get("menu.player_book.magnate.body"));
+                default: return (LocalizationService.Get("menu.player_book.training.title"), LocalizationService.Get("menu.player_book.training.body"));
+            }
+        }
 
         public static VisualElement Build(int index, Action<int> navigate, Action dismiss, Action<GameMode> start)
         {
             index = ClampPage(index);
+            var pageText = PageText(index);
             var card = Ui.Card(22f);
             card.name = "player-book";
             card.style.width = 680f;
@@ -52,21 +64,21 @@ namespace CityHighways.Presentation
                 index == 4 ? MenuIcon.Glyph.Cap : MenuIcon.Glyph.Document, 54f, Theme.Gold);
             icon.style.alignSelf = Align.Center;
             body.Add(icon);
-            var title = Ui.Text(LocalizationService.Get("menu.player_book." + Pages[index] + ".title"), 25f, Theme.Gold, true);
+            var title = Ui.Text(pageText.title, 25f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             title.style.unityTextAlign = TextAnchor.MiddleCenter;
             title.style.marginTop = 12f;
             body.Add(title);
-            var text = Ui.Text(LocalizationService.Get("menu.player_book." + Pages[index] + ".body"), 16f, Theme.Text);
+            var text = Ui.Text(pageText.body, 16f, Theme.Text);
             text.style.whiteSpace = WhiteSpace.Normal;
             text.style.marginTop = 10f;
             text.style.marginBottom = 14f;
             body.Add(text);
             if (index == PageCount - 1)
             {
-                AddTraining(body, GameMode.Classic, "classic", start);
-                AddTraining(body, GameMode.Coop, "coop", start);
-                AddTraining(body, GameMode.Magnate, "magnate", start);
+                AddTraining(body, GameMode.Classic, "classic", LocalizationService.Get("menu.player_book.start_classic"), start);
+                AddTraining(body, GameMode.Coop, "coop", LocalizationService.Get("menu.player_book.start_coop"), start);
+                AddTraining(body, GameMode.Magnate, "magnate", LocalizationService.Get("menu.player_book.start_magnate"), start);
             }
             scroll.Add(body);
             card.Add(scroll);
@@ -79,7 +91,7 @@ namespace CityHighways.Presentation
             back.name = "gamepad-player-book-back";
             back.SetEnabled(index > 0);
             footer.Add(back);
-            var skip = Ui.Button(LocalizationService.Get(index == PageCount - 1 ? "menu.player_book.close" : "menu.player_book.later"), dismiss, ButtonKind.Ghost, 14f);
+            var skip = Ui.Button(index == PageCount - 1 ? LocalizationService.Get("menu.player_book.close") : LocalizationService.Get("menu.player_book.later"), dismiss, ButtonKind.Ghost, 14f);
             skip.name = "gamepad-player-book-close";
             footer.Add(skip);
             var next = Ui.Button(LocalizationService.Get("menu.player_book.next"), () => navigate(index + 1), ButtonKind.Primary, 14f);
@@ -90,9 +102,9 @@ namespace CityHighways.Presentation
             return card;
         }
 
-        static void AddTraining(VisualElement body, GameMode mode, string key, Action<GameMode> start)
+        static void AddTraining(VisualElement body, GameMode mode, string key, string caption, Action<GameMode> start)
         {
-            var button = Ui.Button(LocalizationService.Get("menu.player_book.start_" + key), () => start(mode), ButtonKind.Primary, 15f);
+            var button = Ui.Button(caption, () => start(mode), ButtonKind.Primary, 15f);
             button.name = "gamepad-player-book-start-" + key;
             button.style.marginTop = 6f;
             body.Add(button);

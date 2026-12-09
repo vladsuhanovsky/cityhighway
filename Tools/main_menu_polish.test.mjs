@@ -331,3 +331,17 @@ test("style edits are not rejected by layout NUnit tests", () => {
   assert.match(s, /IndependentEditorChangesFlowIntoRuntimeMetrics/);
   assert.match(s, /ShippedStyleCanBeOpenedAsAResourcesAsset/);
 });
+
+test("player book uses explicit RU/EN keys for all pages and training actions", () => {
+    const source = get("Assets/CityHighways/Presentation/PlayerBookView.cs") +
+        get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    const keys = [...new Set([...source.matchAll(/LocalizationService\.Get\(\s*"(menu\.player_book\.[^"]+)"/g)].map(match => match[1]))].sort();
+    const expected = ["heading", "open", "back", "next", "later", "close", "start_classic", "start_coop", "start_magnate",
+        ...["welcome", "classic", "coop", "magnate", "training"].flatMap(page => [page + ".title", page + ".body"])]
+        .map(key => "menu.player_book." + key).sort();
+    assert.deepEqual(keys, expected);
+    for (const key of keys) {
+        assert.ok(translated(ru, key), "missing RU " + key);
+        assert.ok(translated(en, key), "missing EN " + key);
+    }
+});
