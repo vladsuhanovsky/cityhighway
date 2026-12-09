@@ -15,7 +15,7 @@ namespace CityHighways.Presentation
     /// Весь интерфейс собирается кодом, поэтому достаточно повесить компонент
     /// на пустой объект в сцене и нажать Play.
     /// </summary>
-    public sealed class CityHighwaysApp : MonoBehaviour
+    public sealed partial class CityHighwaysApp : MonoBehaviour
     {
         [Tooltip("Необязательно. Panel Settings с темой (Assets → Create → UI Toolkit → Panel Settings Asset). " +
                  "Если пусто, настройки создаются кодом.")]
@@ -67,7 +67,14 @@ namespace CityHighways.Presentation
             var usedFont = font != null ? font : Fonts.Regular != null ? Fonts.Regular : LoadBuiltinFont();
             if (usedFont != null) _root.style.unityFontDefinition = new StyleFontDefinition(FontDefinition.FromFont(usedFont));
 
+#if CITY_HIGHWAYS_STANDALONE_SMOKE
+            Display = new DisplaySettings { fullscreen = false, width = 1280, height = 800, city3DQuality = 1, volume = 0f };
+            Application.runInBackground = true;
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = 60;
+#else
             Display = DisplaySettings.Load();
+#endif
             DisplaySettings.Active = Display;
             DisplaySettings.Panel = settings;
             Display.Apply();
@@ -85,6 +92,9 @@ namespace CityHighways.Presentation
             SteamAchievementSync.Reset();
             ShowMenu();
 
+#if CITY_HIGHWAYS_STANDALONE_SMOKE
+            yield return RunStandaloneSmoke();
+#else
             // Steam: приглашение друга (оверлей) или запуск игры с +connect_lobby.
             var steam = NetPlatforms.Steam;
             if (steam != null && steam.Available)
@@ -93,6 +103,7 @@ namespace CityHighways.Presentation
                 ulong pending = steam.TakePendingJoin();
                 if (pending != 0) OnSteamJoinRequested(pending);
             }
+#endif
         }
 
         void OnSteamJoinRequested(ulong lobby)

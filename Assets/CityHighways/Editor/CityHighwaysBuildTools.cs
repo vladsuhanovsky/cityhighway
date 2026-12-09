@@ -18,6 +18,34 @@ public static class CityHighwaysBuildTools
     const string ScenePath = "Assets/CityHighways/Scenes/CityHighways.unity";
     const string IconPath = "Assets/CityHighways/Art/Icon.png";
     const string WindowsBuildPath = "Builds/CityHighways/CityHighways.exe";
+    const string SmokeBuildPath = "Builds/StandaloneSmoke/CityHighwaysSmoke.exe";
+
+    public static void BuildStandaloneSmoke()
+    {
+        string previousCompany = PlayerSettings.companyName;
+        string previousProduct = PlayerSettings.productName;
+        try
+        {
+            PlayerSettings.companyName = "CityHighways Test";
+            PlayerSettings.productName = "City Highways Standalone Smoke";
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = SmokeBuildPath,
+                target = BuildTarget.StandaloneWindows64,
+                extraScriptingDefines = new[] { "CITY_HIGHWAYS_STANDALONE_SMOKE" },
+                options = BuildOptions.None
+            });
+            if (report.summary.result != BuildResult.Succeeded)
+                throw new BuildFailedException($"Проверочная сборка Windows: {report.summary.result}");
+            Debug.Log("Проверочная сборка Windows: " + Path.GetFullPath(SmokeBuildPath));
+        }
+        finally
+        {
+            PlayerSettings.companyName = previousCompany;
+            PlayerSettings.productName = previousProduct;
+        }
+    }
 
     [MenuItem("City Highways/1. Настроить проект для сборки")]
     public static void SetupProject()

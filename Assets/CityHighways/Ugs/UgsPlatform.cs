@@ -28,11 +28,13 @@ namespace CityHighways.Ugs
     /// </summary>
     public sealed class UgsPlatform : IUgsPlatform
     {
+#if !CITY_HIGHWAYS_STANDALONE_SMOKE
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
         {
             NetPlatforms.Ugs = new UgsPlatform();
         }
+#endif
 
         static Task _signIn;
         // Пауза для фоновых проверок после сетевой ошибки: растёт 1 → 2 → 4 … 15 минут, сбрасывается при успехе.

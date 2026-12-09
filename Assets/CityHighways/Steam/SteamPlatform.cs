@@ -16,6 +16,7 @@ namespace CityHighways.Steam
     /// </summary>
     public sealed class SteamPlatform : ISteamPlatform, IAccountBoundSteamAchievements
     {
+#if !CITY_HIGHWAYS_STANDALONE_SMOKE
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
         {
@@ -23,6 +24,7 @@ namespace CityHighways.Steam
             NetPlatforms.Steam = platform;
             NetPlatforms.SteamAchievements = platform;
         }
+#endif
 
         bool _tried;
         bool _initialized;
