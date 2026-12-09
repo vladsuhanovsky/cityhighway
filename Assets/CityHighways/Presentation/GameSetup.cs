@@ -76,6 +76,8 @@ namespace CityHighways.Presentation
 
         /// <summary>Тренировочная партия из раздела «Обучение»: её настройки не сохраняются поверх настроек игрока.</summary>
         [NonSerialized] public bool practice;
+        [NonSerialized] public bool coopTraining;
+        public bool IsCoopTraining => practice && cooperative && !magnate && coopTraining;
         /// <summary>Показать обучение магната в этой партии, даже если оно уже пройдено.</summary>
         [NonSerialized] public bool forceMagnateTutorial;
         /// <summary>Обучение магната — на маленькой учебной карте (CityGenerator.GenerateTutorial), партия короче.</summary>
@@ -151,6 +153,7 @@ namespace CityHighways.Presentation
         /// <summary>Настройки партии: участки из меню, правила выбранного сценария и режим (кооператив).</summary>
         public GameConfig CreateConfig()
         {
+            if (IsCoopTraining) return CoopTrainingConfig();
             var config = Scenarios.Apply(new GameConfig { RoadPiecesOverride = roadPieces },
                 scenario >= 0 && scenario < Scenarios.All.Count ? (ScenarioKind)scenario : ScenarioKind.Standard);
             return cooperative ? CooperativeDifficulty.Apply(config, CooperativeDifficulty.Normalize(coopDifficulty)) : config;
@@ -186,6 +189,33 @@ namespace CityHighways.Presentation
             setup.players.Add(new PlayerSlot("Борис", true) { character = 0 });
             setup.players.Add(new PlayerSlot("Даша", true) { character = 0 });
             return setup;
+        }
+
+        public const string CoopTrainingMap = "CityHighways/Maps/coop_training";
+        public const int CoopTrainingSeed = 2027;
+
+        /// <summary>Separate short cooperative lesson; ordinary and existing practice settings stay unchanged.</summary>
+        public static GameSetup CreateCoopTraining(GameSetup stored, string playerName)
+        {
+            var setup = CreateCoopPractice(stored, playerName);
+            setup.coopTraining = true;
+            setup.coopDifficulty = (int)CoopDifficultyKind.Easy;
+            setup.mapResourcePath = CoopTrainingMap;
+            return setup;
+        }
+
+        public static GameConfig CoopTrainingConfig()
+        {
+            var config = CooperativeDifficulty.Apply(TutorialConfig(), CoopDifficultyKind.Easy);
+            config.StartingHandSize = 6;
+            config.RoadPiecesOverride = 16;
+            config.InitialContractsDealt = 1;
+            config.InitialContractsMinKeep = 1;
+            config.CoopOrdersToWinByPlayers = new[] { 0, 0, 3, 3, 3, 3 };
+            config.CoopOrderRoundsBase = 8;
+            config.CoopStartStagger = 3;
+            config.CoopCrisisEveryRounds = 4;
+            return config;
         }
 
         public static GameSetup CreateDefault()

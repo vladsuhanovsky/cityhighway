@@ -19,9 +19,9 @@ namespace CityHighways.Presentation
 
         VisualElement _tutorialCards;
 
-        static bool CoopBriefingDone => PlayerPrefs.GetInt(CoopBriefingKey, 0) == 1;
         bool MagnateTutorialDone => GameSetup.Load().magnateTutorialDone;
-        bool AnyTutorialDone => TutorialCoach.IsDone || MagnateTutorialDone || CoopBriefingDone;
+        bool CoopTrainingDone => Profiles.Active?.coopTrainingCompleted == true;
+        bool AnyTutorialDone => TutorialCoach.IsDone || MagnateTutorialDone || CoopTrainingDone;
 
         VisualElement BuildTutorial()
         {
@@ -62,7 +62,7 @@ namespace CityHighways.Presentation
                 new[] { LocalizationService.Get("menu.tutorial.009"), LocalizationService.Get("menu.tutorial.010"), LocalizationService.Get("menu.tutorial.011"), LocalizationService.Get("menu.tutorial.012") },
                 LocalizationService.Get("menu.tutorial.007"), _app.StartTutorial, null, null));
 
-            _tutorialCards.Add(TutorialCard(GameMode.Coop, CoopBriefingDone,
+            _tutorialCards.Add(TutorialCard(GameMode.Coop, CoopTrainingDone,
                 LocalizationService.Get("menu.tutorial.013"),
                 new[] { LocalizationService.Get("menu.tutorial.014"), LocalizationService.Get("menu.tutorial.015"), LocalizationService.Get("menu.tutorial.016"), LocalizationService.Get("menu.tutorial.017") },
                 LocalizationService.Get("menu.tutorial.018"), () => ShowCoopBriefing(0),
@@ -149,7 +149,7 @@ namespace CityHighways.Presentation
         void StartCoopPractice()
         {
             Ui.Show(_overlay, false);
-            _app.StartGame(GameSetup.CreateCoopPractice(GameSetup.Load(), Profiles.Active?.name));
+            _app.StartGame(GameSetup.CreateCoopTraining(GameSetup.Load(), Profiles.Active?.name));
         }
 
         // ================================================================== Знакомство с кооперативом

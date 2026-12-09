@@ -1,0 +1,329 @@
+{
+  "name": "Учебный город: Кооператив",
+  "districts": [
+    {
+      "id": "northwest",
+      "name": "Северо-запад"
+    },
+    {
+      "id": "north",
+      "name": "Северный район"
+    },
+    {
+      "id": "west",
+      "name": "Западный район"
+    },
+    {
+      "id": "center",
+      "name": "Центральный район"
+    },
+    {
+      "id": "southwest",
+      "name": "Юго-запад"
+    },
+    {
+      "id": "south",
+      "name": "Южный район"
+    }
+  ],
+  "locations": [
+    {
+      "id": "library",
+      "name": "Библиотека",
+      "district": "northwest",
+      "x": 0.13,
+      "y": 0.18
+    },
+    {
+      "id": "market",
+      "name": "Рынок",
+      "district": "northwest",
+      "x": 0.37,
+      "y": 0.18
+    },
+    {
+      "id": "station",
+      "name": "Северная станция",
+      "district": "north",
+      "x": 0.63,
+      "y": 0.18
+    },
+    {
+      "id": "depot",
+      "name": "Депо",
+      "district": "north",
+      "x": 0.87,
+      "y": 0.18
+    },
+    {
+      "id": "park",
+      "name": "Сквер",
+      "district": "west",
+      "x": 0.13,
+      "y": 0.5
+    },
+    {
+      "id": "school",
+      "name": "Школа",
+      "district": "west",
+      "x": 0.37,
+      "y": 0.5
+    },
+    {
+      "id": "hall",
+      "name": "Ратуша",
+      "district": "center",
+      "x": 0.63,
+      "y": 0.5
+    },
+    {
+      "id": "hospital",
+      "name": "Больница",
+      "district": "center",
+      "x": 0.87,
+      "y": 0.5
+    },
+    {
+      "id": "workshop",
+      "name": "Мастерская",
+      "district": "southwest",
+      "x": 0.13,
+      "y": 0.82
+    },
+    {
+      "id": "warehouse",
+      "name": "Склад",
+      "district": "southwest",
+      "x": 0.37,
+      "y": 0.82
+    },
+    {
+      "id": "housing",
+      "name": "Жилой квартал",
+      "district": "south",
+      "x": 0.63,
+      "y": 0.82
+    },
+    {
+      "id": "terminal",
+      "name": "Грузовой терминал",
+      "district": "south",
+      "x": 0.87,
+      "y": 0.82
+    }
+  ],
+  "roads": [
+    {
+      "id": "croad1",
+      "from": "library",
+      "to": "market",
+      "length": 1,
+      "resource": "asphalt"
+    },
+    {
+      "id": "croad2",
+      "from": "library",
+      "to": "park",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad3",
+      "from": "market",
+      "to": "station",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad4",
+      "from": "market",
+      "to": "school",
+      "length": 1,
+      "resource": "concrete"
+    },
+    {
+      "id": "croad5",
+      "from": "station",
+      "to": "depot",
+      "length": 2,
+      "resource": "any"
+    },
+    {
+      "id": "croad6",
+      "from": "station",
+      "to": "hall",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad7",
+      "from": "depot",
+      "to": "hospital",
+      "length": 1,
+      "resource": "gravel"
+    },
+    {
+      "id": "croad8",
+      "from": "park",
+      "to": "school",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad9",
+      "from": "park",
+      "to": "workshop",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad10",
+      "from": "school",
+      "to": "hall",
+      "length": 2,
+      "resource": "asphalt"
+    },
+    {
+      "id": "croad11",
+      "from": "school",
+      "to": "warehouse",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad12",
+      "from": "hall",
+      "to": "hospital",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad13",
+      "from": "hall",
+      "to": "housing",
+      "length": 1,
+      "resource": "concrete"
+    },
+    {
+      "id": "croad14",
+      "from": "hospital",
+      "to": "terminal",
+      "length": 1,
+      "resource": "any"
+    },
+    {
+      "id": "croad15",
+      "from": "workshop",
+      "to": "warehouse",
+      "length": 2,
+      "resource": "any"
+    },
+    {
+      "id": "croad16",
+      "from": "warehouse",
+      "to": "housing",
+      "length": 1,
+      "resource": "gravel"
+    },
+    {
+      "id": "croad17",
+      "from": "housing",
+      "to": "terminal",
+      "length": 1,
+      "resource": "any"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "corder1",
+      "from": "northwest",
+      "to": "north",
+      "points": 4
+    },
+    {
+      "id": "corder2",
+      "from": "northwest",
+      "to": "west",
+      "points": 4
+    },
+    {
+      "id": "corder3",
+      "from": "northwest",
+      "to": "center",
+      "points": 5
+    },
+    {
+      "id": "corder4",
+      "from": "northwest",
+      "to": "southwest",
+      "points": 5
+    },
+    {
+      "id": "corder5",
+      "from": "northwest",
+      "to": "south",
+      "points": 6
+    },
+    {
+      "id": "corder6",
+      "from": "north",
+      "to": "west",
+      "points": 5
+    },
+    {
+      "id": "corder7",
+      "from": "north",
+      "to": "center",
+      "points": 4
+    },
+    {
+      "id": "corder8",
+      "from": "north",
+      "to": "southwest",
+      "points": 6
+    },
+    {
+      "id": "corder9",
+      "from": "north",
+      "to": "south",
+      "points": 5
+    },
+    {
+      "id": "corder10",
+      "from": "west",
+      "to": "center",
+      "points": 4
+    },
+    {
+      "id": "corder11",
+      "from": "west",
+      "to": "southwest",
+      "points": 4
+    },
+    {
+      "id": "corder12",
+      "from": "west",
+      "to": "south",
+      "points": 5
+    },
+    {
+      "id": "corder13",
+      "from": "center",
+      "to": "southwest",
+      "points": 5
+    },
+    {
+      "id": "corder14",
+      "from": "center",
+      "to": "south",
+      "points": 4
+    },
+    {
+      "id": "corder15",
+      "from": "southwest",
+      "to": "south",
+      "points": 4
+    }
+  ],
+  "goals": []
+}

@@ -1087,7 +1087,7 @@ namespace CityHighways.Presentation
             try
             {
                 var map = CityHighwaysApp.LoadMap(_setup.mapResourcePath);
-                int seed = UnityEngine.Random.Range(0, int.MaxValue);
+                int seed = _setup.IsCoopTraining ? GameSetup.CoopTrainingSeed : UnityEngine.Random.Range(0, int.MaxValue);
                 if (_setup.IsCampaign)
                 {
                     var mission = CampaignCatalog.Find(_setup.campaignMission);
@@ -1195,7 +1195,7 @@ namespace CityHighways.Presentation
 
             _bots = new IBot[_game.Players.Count];
             for (int i = 0; i < _bots.Length; i++)
-                if (IsRealBot(i)) _bots[i] = _setup.players[i].CreateBot(UnityEngine.Random.Range(0, int.MaxValue));
+                if (IsRealBot(i)) _bots[i] = _setup.players[i].CreateBot(_setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue));
 
             _map.TiltEnabled = _app.Display == null || _app.Display.tiltedBoard;
             _map.SetGame(_game);
@@ -1239,6 +1239,9 @@ namespace CityHighways.Presentation
             if (_coach != null) _coach.Panel.RemoveFromHierarchy();
             _coach = _setup.tutorial ? new TutorialCoach(_game, _map) : null;
             if (_coach != null) _fx.Add(_coach.Panel);
+            _coopCoach?.Panel.RemoveFromHierarchy();
+            _coopCoach = _setup.IsCoopTraining ? new CoopTrainingCoach(_game) : null;
+            if (_coopCoach != null) _mapArea.Add(_coopCoach.Panel);
             bool showTutorial = !skipTutorialPrompt && !Online && !_setup.tutorial && !_setup.practice &&
                 HumanCount > 0 && PlayerPrefs.GetInt(TutorialPrefsKey, 0) == 0;
             Action start = () =>
@@ -1760,7 +1763,15 @@ namespace CityHighways.Presentation
                     return; // no ordinary wallet, achievements, stats, replay or cloud records
                 }
                 // Practice must not delete an existing ordinary checkpoint or award match progression.
-                if (_setup.practice) return;
+                if (_setup.practice)
+                {
+                    if (_setup.IsCoopTraining && _game.CoopWon && _setup.players.Count > 0)
+                    {
+                        var learner = Profiles.Find(_setup.players[0].name);
+                        if (CoopTrainingCoach.RecordCompletion(learner, true)) Profiles.TrySaveLocal();
+                    }
+                    return;
+                }
                 if (!Online && !_setup.tutorial) SaveSystem.Delete(_setup);
                 // Сначала профили (они знают, какие достижения открыла партия), потом запись в статистику.
                 _profileCredits = Profiles.CreditAfterGame(_game, _setup, Online ? _net.LocalSeat : (int?)null);
@@ -2379,6 +2390,7 @@ namespace CityHighways.Presentation
             RefreshStatus();
             RefreshHand();
             _coach?.Update();
+            _coopCoach?.Update();
             RefreshOverlays();
             using (HudMapMarker.Auto()) RefreshMap();
             RefreshDrawerInfo();
@@ -3091,6 +3103,7 @@ namespace CityHighways.Presentation
         int _lastWhisperShown;
         /// <summary>Наставник обучающей партии (null — обычная партия).</summary>
         TutorialCoach _coach;
+        CoopTrainingCoach _coopCoach;
         int _lastFinalWarningShown;
         int _lastCoopNewsShown;
         CoopPanel _coopPanel;
