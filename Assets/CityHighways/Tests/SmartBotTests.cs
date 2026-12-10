@@ -107,6 +107,34 @@ namespace CityHighways.Tests
                 legacy.Lambda, legacy.ForeignCost);
         }
 
+        [TestCase(ClassicBotPersonality.ReserveBuilder, 4, true)]
+        [TestCase(ClassicBotPersonality.Expansionist, 0, true)]
+        [TestCase(ClassicBotPersonality.RiskAverse, 2, false)]
+        public void AdditionalPersonalitiesPreserveUnrelatedSettings(ClassicBotPersonality personality, int reserve, bool luck)
+        {
+            var bot = ClassicBotFactory.CreateExperimental(42, personality);
+            var expected = new SmartBot(42) { PieceReserve = reserve, UseLuck = luck };
+            AssertSameSettings(expected, bot, expected.Lambda, expected.ForeignCost);
+        }
+
+        [TestCase(ClassicBotSkillTrial.Full, true, true)]
+        [TestCase(ClassicBotSkillTrial.NoTrades, false, true)]
+        [TestCase(ClassicBotSkillTrial.NoUpgrades, true, false)]
+        public void CapabilityTrialIsIndependentOfPersonality(ClassicBotSkillTrial trial, bool trades, bool upgrades)
+        {
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.CompactNetworks, trial);
+            var expected = new SmartBot(42) { UseTrades = trades, UseUpgrades = upgrades };
+            AssertSameSettings(expected, bot, ClassicBotFactory.CompactNetworkLambda, expected.ForeignCost);
+            AssertSameSettings(new SmartBot(42), (SmartBot)ClassicBotFactory.Create(42, ClassicBotDifficulty.Standard), 0.7f, 2.5f);
+        }
+
+        [Test]
+        public void UnknownSkillTrialIsRejected()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, (ClassicBotSkillTrial)999));
+        }
+
         [Test]
         public void InvalidFactoryIdentifiersAreRejected()
         {
