@@ -1,0 +1,75 @@
+name: Magnate 2.0 follow-up matrix
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/magnate-followup-matrix.yml"
+      - "Assets/CityHighways/Core/Logistics/LogisticsGame.cs"
+      - "Assets/CityHighways/Tests/MagnateSessionRegressionTests.cs"
+      - "Tools/magnate_followup_matrix.mjs"
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: "Enter stage10-magnate-followup-v1 to run the 160-game matrix"
+        required: true
+        type: string
+permissions:
+  contents: read
+  checks: write
+concurrency:
+  group: cityhighways-unity-license
+  queue: max
+  cancel-in-progress: false
+jobs:
+  matrix:
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'magnate-2-fleet-and-production-queue') || (github.event_name == 'workflow_dispatch' && inputs.plan == 'stage10-magnate-followup-v1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ runner.os }}-6000.6.8f1-${{ hashFiles('Packages/packages-lock.json') }}
+          restore-keys: |
+            Library-${{ runner.os }}-6000.6.8f1-
+      - uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_LICENSE_FILE: ${{ secrets.UNITY_LICENSE_FILE }}
+          UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}
+        with:
+          projectPath: .
+          unityVersion: 6000.6.8f1
+          testMode: editmode
+          cliVersion: v0.1.76
+          artifactsPath: artifacts/magnate-followup-test-results
+          customParameters: -testFilter CityHighways.Tests.MagnateSessionRegressionTests.RunOptInMagnateFollowupMatrix -cityHighwaysMagnateFollowup
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          checkName: Magnate follow-up 160 games
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Validate full matrix and compute descriptive comparisons
+        run: node Tools/magnate_followup_matrix.mjs artifacts/magnate-followup/matrix.json "$RUNNER_TEMP/magnate-followup-summary.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magnate-followup-summary-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/magnate-followup-summary.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: magnate-followup-raw-attempt-${{ github.run_attempt }}
+          path: |
+            artifacts/magnate-followup/
+            artifacts/magnate-followup-test-results/
+          if-no-files-found: warn
+          retention-days: 30
