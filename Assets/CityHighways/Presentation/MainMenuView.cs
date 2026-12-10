@@ -1367,7 +1367,33 @@ namespace CityHighways.Presentation
             }, ButtonKind.Secondary, 14f);
             kind.style.width = 170f;
             kind.style.marginRight = 8f;
-            row.Add(kind);
+            var kindColumn = Ui.Column();
+            kindColumn.style.width = 178f;
+            kindColumn.style.flexShrink = 0f;
+            kindColumn.Add(kind);
+            if (_setup.ShowsClassicBotPersonality(slot))
+            {
+                Button styleButton = null;
+                Label styleHint = null;
+                styleButton = Ui.Button(ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality), () =>
+                {
+                    slot.classicPersonality = ClassicBotPersonalityText.Next(slot.EffectiveClassicPersonality);
+                    styleButton.text = ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality);
+                    styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
+                    styleHint.text = styleButton.tooltip;
+                }, ButtonKind.Secondary, 12f);
+                styleButton.name = "classic-bot-style-" + index;
+                styleButton.style.width = 170f;
+                styleButton.style.marginTop = 4f;
+                styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
+                kindColumn.Add(styleButton);
+                styleHint = Ui.Text(styleButton.tooltip, 11f);
+                styleHint.style.whiteSpace = WhiteSpace.Normal;
+                styleHint.style.width = 170f;
+                styleHint.style.marginTop = 2f;
+                kindColumn.Add(styleHint);
+            }
+            row.Add(kindColumn);
 
             // Персонаж: кнопка открывает окно выбора с карточкой персонажа (MainMenuView.CharacterPicker).
             var character = Ui.Button(CharacterLabel(slot), () => OpenCharacterPicker(index), ButtonKind.Secondary, 14f);
