@@ -223,6 +223,11 @@ namespace CityHighways.Tests
 
         [TestCase(BalanceSmartVariant.CompactNetworks, "Lambda", 1.1f, TestName = "Лаборатория_проверяет_штраф_за_длину_сети")]
         [TestCase(BalanceSmartVariant.OwnRoads, "ForeignCost", 3.5f, TestName = "Лаборатория_проверяет_цену_чужих_дорог")]
+        [TestCase(BalanceSmartVariant.ReserveBuilder, "PieceReserve", 4f)]
+        [TestCase(BalanceSmartVariant.Expansionist, "PieceReserve", 0f)]
+        [TestCase(BalanceSmartVariant.RiskAverse, "UseLuck", 0f)]
+        [TestCase(BalanceSmartVariant.NoTrades, "UseTrades", 0f)]
+        [TestCase(BalanceSmartVariant.NoUpgrades, "UseUpgrades", 0f)]
         public void SmartCandidateRunsAreReproducibleAndRecordTheirParameter(BalanceSmartVariant variant, string parameter, float value)
         {
             var options = new BalanceRunOptions { policy = BalancePolicy.Smart, players = 2, matches = 1, firstSeed = 62 };
