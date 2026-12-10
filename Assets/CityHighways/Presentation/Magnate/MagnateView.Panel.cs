@@ -1027,20 +1027,28 @@ namespace CityHighways.Presentation
                 row.Add(text);
                 _popupBody.Add(Pad(row));
             }
+            bool priority = _game.Config.TrafficPolicy == MagnateTrafficPolicy.PriorityAdmission;
+            string jamRule = En
+                ? (priority ? $"Excess trucks wait in turn order and lose {_game.Config.JamPenalty} points; admitted trucks can travel." : $"Excess trucks cause a traffic jam: all must wait and each loses {_game.Config.JamPenalty} points.")
+                : (priority ? $"Лишние фуры ждут согласно очереди хода и теряют {_game.Config.JamPenalty} очк.; допущенные фуры едут." : $"Больше фур — пробка: все они стоят, каждая −{_game.Config.JamPenalty}.");
             var more = Hint(En
-                ? $"Road capacity per round: street {_game.Config.CapacityStreet}, wide road or bridge {_game.Config.CapacityWide}, highway {_game.Config.CapacityHighway}. Excess trucks cause a traffic jam: all must wait and each loses {_game.Config.JamPenalty} points. " +
+                ? $"Road capacity per round: street {_game.Config.CapacityStreet}, wide road or bridge {_game.Config.CapacityWide}, highway {_game.Config.CapacityHighway}. {jamRule} " +
                   "Grey roads belong to the city and are free for everyone. Trucks travel faster on their own roads of length two or more. " +
                   "Upgrade a hub during construction; whoever invests the most construction points owns it. " +
                   "Trailing companies move and load first, with a construction bonus for the company in last place. If a rival takes a shipment, your truck tries another at the same hub. " +
                   "Reputation increases for timely deliveries and city orders, and decreases due to traffic jams and lost cargo; higher reputation increases delivery scores (up to ×1.5)."
                 : $"Пропускная способность за раунд: улица {_game.Config.CapacityStreet}, широкая дорога и мост {_game.Config.CapacityWide}, " +
-                  $"магистраль {_game.Config.CapacityHighway}. Больше фур — пробка: все они стоят, каждая −{_game.Config.JamPenalty}. " +
+                  $"магистраль {_game.Config.CapacityHighway}. {jamRule} " +
                   "Серые дороги — городские: общие и бесплатные. Свои дороги от 2 участков фура проходит на участок быстрее. " +
                   "Хаб можно развить кликом в фазе стройки; владелец — кто вложил в него больше очков. " +
                   "Первыми ходят и грузятся отстающие, компании с наименьшим счётом — +1 очко стройки. Если груз забрал соперник, фура возьмёт другой с того же хаба. " +
                   "Репутация растёт за доставки вовремя и заказы мэрии, падает за пробки и потери; с уровнем растут очки за доставку (до ×1,5).");
             more.style.marginTop = 8f;
             _popupBody.Add(Pad(more));
+            if (_setup.IsMagnateEconomyPreview)
+                _popupBody.Add(Pad(Hint(En
+                    ? "Magnate 2.0 practice: deliver input cargo to a processor to generate a second public shipment. If its hub is full, the output waits up to two extra rounds. Every three final deliveries in a district increase its destination weight by one (maximum weight three). No new truck classes, no rewards or statistics."
+                    : "Тест Магната 2.0: доставьте сырьё на переработку, чтобы появился второй общедоступный груз. Если хаб заполнен, продукция ждёт до двух дополнительных раундов. Каждые три конечные доставки в район увеличивают вес выбора получателя на один (максимум три). Новых классов фур, наград и записи статистики нет.")));
         }
 
         void FillLog()
