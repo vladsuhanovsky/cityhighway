@@ -1430,7 +1430,7 @@ namespace CityHighways.Presentation
                 styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
                 styleHint.text = styleButton.tooltip;
             }, ButtonKind.Secondary, 12f);
-            styleButton.name = "classic-bot-style-" + index;
+            styleButton.name = "gamepad-classic-bot-style-" + index;
             styleButton.style.width = 170f;
             styleButton.style.whiteSpace = WhiteSpace.Normal;
             Ui.Padding(styleButton, 6f, 6f);
