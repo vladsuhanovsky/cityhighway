@@ -35,7 +35,8 @@ namespace CityHighways.Presentation
             this.botLevel = botLevel;
         }
 
-        public IBot CreateBot(int seed) => botLevel == BotLevel.Random ? (IBot)new RandomBot(seed) : new SmartBot(seed);
+        public IBot CreateBot(int seed) => ClassicBotFactory.Create(seed,
+            botLevel == BotLevel.Random ? ClassicBotDifficulty.Training : ClassicBotDifficulty.Standard);
     }
 
     /// <summary>Настройки партии из главного меню. Запоминаются между запусками (PlayerPrefs).</summary>
