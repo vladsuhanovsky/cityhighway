@@ -15,7 +15,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
     CoopDifficultyKind coop;
     MagnateDifficulty magnate = MagnateDifficulty.Normal;
     MagnateTrafficPolicy trafficPolicy;
-    bool productionChains;
+    bool productionChains, productionBacklog, fleetUpgrades, specializedProduction, dynamicCityDemand;
     int mapIndex, players = 3, seed = 42, matches = 8, actionLimit = BalanceSimulation.MaxActions;
     bool paired;
     BalanceSmartVariant variant;
@@ -36,6 +36,12 @@ public sealed class AiBalanceLabWindow : EditorWindow
             magnate = (MagnateDifficulty)EditorGUILayout.EnumPopup("Сложность", magnate);
             trafficPolicy = (MagnateTrafficPolicy)EditorGUILayout.EnumPopup("Эксперимент: движение", trafficPolicy);
             productionChains = EditorGUILayout.Toggle("Эксперимент: производственные цепочки", productionChains);
+            using (new EditorGUI.DisabledScope(!productionChains))
+                productionBacklog = EditorGUILayout.Toggle("Очередь готовой продукции", productionBacklog);
+            using (new EditorGUI.DisabledScope(!productionChains))
+                specializedProduction = EditorGUILayout.Toggle("Специализация переработки", specializedProduction);
+            dynamicCityDemand = EditorGUILayout.Toggle("Динамический спрос районов", dynamicCityDemand);
+            fleetUpgrades = EditorGUILayout.Toggle("Эксперимент: модернизация фур", fleetUpgrades);
             EditorGUILayout.HelpBox("Только симуляция: эти настройки не меняют обычные партии. Допуск резервирует пропускную способность по очереди хода; цепочки добавляют второй этап доставки.", MessageType.Info);
         }
         else
@@ -73,6 +79,10 @@ public sealed class AiBalanceLabWindow : EditorWindow
                     coopDifficulty = coop, magnateDifficulty = magnate,
                     magnateTrafficPolicy = mode == BalanceMode.Magnate ? trafficPolicy : MagnateTrafficPolicy.LegacyGridlock,
                     magnateProductionChains = mode == BalanceMode.Magnate && productionChains,
+                    magnateProductionBacklog = mode == BalanceMode.Magnate && productionChains && productionBacklog,
+                    magnateFleetUpgrades = mode == BalanceMode.Magnate && fleetUpgrades,
+                    magnateSpecializedProduction = mode == BalanceMode.Magnate && productionChains && specializedProduction,
+                    magnateDynamicCityDemand = mode == BalanceMode.Magnate && dynamicCityDemand,
                     mapId = Path.GetFileName(GameSetup.Maps[mapIndex].Path),
                     players = players, firstSeed = seed, matches = matches, actionLimit = actionLimit
                 };
@@ -107,6 +117,12 @@ public sealed class AiBalanceLabWindow : EditorWindow
             EditorGUILayout.LabelField($"Проезды: {completed.Sum(m => m.actualTraversals)} из {completed.Sum(m => m.intendedTraversals)} запланированных");
             EditorGUILayout.LabelField($"Перегрузка дорог (дорога × раунд): {completed.Sum(m => m.overloadedRoadRounds)}");
             EditorGUILayout.LabelField($"Остановки: пробки {completed.Sum(m => m.jamStops)}, крупногабарит {completed.Sum(m => m.oversizedStops)}");
+            EditorGUILayout.LabelField($"Очередь: отложено {completed.Sum(m => m.productionOutputsDeferred)}, остаток {completed.Sum(m => m.productionOutputsPending)}");
+            EditorGUILayout.LabelField($"Районы: развито {completed.Sum(m => m.developedDistricts)}, уровней {completed.Sum(m => m.districtGrowthLevels)}, доставок в развитые {completed.Sum(m => m.deliveriesToDevelopedDistricts)}");
+            if (report.options.magnateProductionChains)
+                foreach (CargoKind kind in Enum.GetValues(typeof(CargoKind)))
+                    EditorGUILayout.LabelField($"{LogisticsGame.KindTitle(kind)}: выпущено {completed.Sum(m => m.productionReleasedByKind[(int)kind])}, завершено {completed.Sum(m => m.productionCompletedByKind[(int)kind])}");
+            EditorGUILayout.LabelField($"Парк: улучшений {completed.Sum(m => m.fleetUpgradesPurchased)}, потрачено очков стройки {completed.Sum(m => m.fleetUpgradeSpending)}");
             EditorGUILayout.LabelField($"Цепочки: начато {completed.Sum(m => m.productionStarted)}, доставлено сырья {completed.Sum(m => m.productionInputsDelivered)}, выпущено {completed.Sum(m => m.productionOutputsReleased)}, завершено {completed.Sum(m => m.productionCompleted)}, не выпущено {completed.Sum(m => m.productionOutputsDiscarded)}");
         }
         foreach (var row in report.seatWins.Select((rate, index) => (rate, index)))
@@ -178,6 +194,10 @@ public sealed class AiBalanceLabWindow : EditorWindow
             magnateDifficulty = EnumValue(args, "-balanceMagnate", defaults.magnateDifficulty),
             magnateTrafficPolicy = EnumValue(args, "-balanceMagnateTraffic", defaults.magnateTrafficPolicy),
             magnateProductionChains = Array.IndexOf(args, "-balanceMagnateProduction") >= 0,
+            magnateProductionBacklog = Array.IndexOf(args, "-balanceMagnateBacklog") >= 0,
+            magnateFleetUpgrades = Array.IndexOf(args, "-balanceMagnateFleet") >= 0,
+            magnateSpecializedProduction = Array.IndexOf(args, "-balanceMagnateSpecialized") >= 0,
+            magnateDynamicCityDemand = Array.IndexOf(args, "-balanceMagnateDynamicDemand") >= 0,
             players = IntValue(args, "-balancePlayers", defaults.players),
             firstSeed = IntValue(args, "-balanceSeed", defaults.firstSeed),
             matches = IntValue(args, "-balanceMatches", defaults.matches),

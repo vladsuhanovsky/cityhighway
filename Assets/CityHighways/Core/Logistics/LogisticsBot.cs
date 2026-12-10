@@ -54,6 +54,15 @@ namespace CityHighways.Core
                     .FirstOrDefault();
                 if (hub != null && player.BuildPoints >= game.HubUpgradeCost(hub) + 2) game.UpgradeHub(hub.LocationId);
             }
+            // Lab policy: buy at most one upgrade after ordinary infrastructure spending,
+            // with four delivery rounds still available and two points left in reserve.
+            if (game.Config.FleetUpgrades && game.Round <= game.TotalRounds - 4 &&
+                player.BuildPoints >= MagnateConfig.FleetUpgradeCost + 2)
+            {
+                var candidate = game.Trucks.Where(t => game.GetFleetUpgradeBlocker(t.Id) == null)
+                    .OrderByDescending(t => game.WaitingAt(t.Location).Count()).ThenBy(t => t.Id).FirstOrDefault();
+                if (candidate != null) game.UpgradeTruck(candidate.Id);
+            }
             game.FinishBuild();
         }
 
@@ -63,12 +72,14 @@ namespace CityHighways.Core
             var planned = new Dictionary<string, int>();
             void Count(Truck truck)
             {
-                int budget = game.Config.TruckSpeed;
+                bool upgraded = game.Config.FleetUpgrades && truck.SpeedUpgraded;
+                int budget = upgraded ? game.SpeedOf(truck) : game.Config.TruckSpeed;
                 foreach (var id in truck.Route)
                 {
                     var road = game.Map.GetRoad(id);
-                    if (road.Length > budget) break;
-                    budget -= road.Length;
+                    int cost = upgraded ? game.StepCost(road, me) : road.Length;
+                    if (cost > budget) break;
+                    budget -= cost;
                     planned[id] = (planned.TryGetValue(id, out var n) ? n : 0) + 1;
                 }
             }
@@ -91,7 +102,7 @@ namespace CityHighways.Core
                     if (route == null) continue;
                     if (cargo.Kind == CargoKind.Hazard && game.CurrentPlayer.Influence < game.Config.HazardBribe
                         && game.RouteEntersBribeZone(truck.Location, route)) continue;
-                    int rounds = game.RouteRounds(route, cargo.Kind);
+                    int rounds = game.RouteRounds(route, cargo.Kind, me, truck);
                     float score = game.ValueIfDelivered(cargo, rounds, me) / (float)rounds;
                     // Заказ мэрии на этот вид — груз ценнее.
                     foreach (var contract in game.Contracts)
