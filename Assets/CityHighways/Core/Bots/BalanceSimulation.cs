@@ -6,7 +6,7 @@ namespace CityHighways.Core
 {
     public enum BalanceMode { Classic, Cooperative, Magnate }
     public enum BalancePolicy { Random, Smart, Mixed, Logistics }
-    public enum BalanceSmartVariant { Standard, CompactNetworks, OwnRoads }
+    public enum BalanceSmartVariant { Standard = 0, CompactNetworks = 1, OwnRoads = 2, ReserveBuilder = 3, Expansionist = 4, RiskAverse = 5, NoTrades = 6, NoUpgrades = 7 }
 
     [Serializable]
     public sealed class BalanceRunOptions
@@ -266,6 +266,11 @@ namespace CityHighways.Core
         {
             if (variant == BalanceSmartVariant.CompactNetworks) return (nameof(SmartBot.Lambda), ClassicBotFactory.CompactNetworkLambda);
             if (variant == BalanceSmartVariant.OwnRoads) return (nameof(SmartBot.ForeignCost), ClassicBotFactory.OwnRoadForeignCost);
+            if (variant == BalanceSmartVariant.ReserveBuilder) return (nameof(SmartBot.PieceReserve), ClassicBotFactory.ReserveBuilderPieces);
+            if (variant == BalanceSmartVariant.Expansionist) return (nameof(SmartBot.PieceReserve), ClassicBotFactory.ExpansionistPieces);
+            if (variant == BalanceSmartVariant.RiskAverse) return (nameof(SmartBot.UseLuck), 0f);
+            if (variant == BalanceSmartVariant.NoTrades) return (nameof(SmartBot.UseTrades), 0f);
+            if (variant == BalanceSmartVariant.NoUpgrades) return (nameof(SmartBot.UseUpgrades), 0f);
             return (null, 0f);
         }
 
@@ -287,6 +292,16 @@ namespace CityHighways.Core
                     return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.CompactNetworks);
                 if (seat == smartSeat && variant == BalanceSmartVariant.OwnRoads)
                     return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.OwnRoads);
+                if (seat == smartSeat && variant == BalanceSmartVariant.ReserveBuilder)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.ReserveBuilder);
+                if (seat == smartSeat && variant == BalanceSmartVariant.Expansionist)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.Expansionist);
+                if (seat == smartSeat && variant == BalanceSmartVariant.RiskAverse)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.RiskAverse);
+                if (seat == smartSeat && variant == BalanceSmartVariant.NoTrades)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.NoTrades);
+                if (seat == smartSeat && variant == BalanceSmartVariant.NoUpgrades)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.NoUpgrades);
                 return ClassicBotFactory.Create(botSeed, ClassicBotDifficulty.Standard);
             }).ToArray();
             var row = new BalanceMatchResult { seed = seed, mapName = map.Name, status = ActionLimit };
