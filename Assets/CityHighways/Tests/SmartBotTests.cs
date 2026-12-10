@@ -75,6 +75,8 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected.LuckHand, actual.LuckHand);
             Assert.AreEqual(expected.UseTrades, actual.UseTrades);
             Assert.AreEqual(expected.UseUpgrades, actual.UseUpgrades);
+            Assert.AreEqual(expected.MinimumContractsOnly, actual.MinimumContractsOnly);
+            Assert.AreEqual(expected.PreferBlindResources, actual.PreferBlindResources);
         }
 
         [Test]
@@ -128,6 +130,16 @@ namespace CityHighways.Tests
             AssertSameSettings(new SmartBot(42), (SmartBot)ClassicBotFactory.Create(42, ClassicBotDifficulty.Standard), 0.7f, 2.5f);
         }
 
+        [TestCase(ClassicBotSkillTrial.MinimumContracts, true, false)]
+        [TestCase(ClassicBotSkillTrial.BlindResources, false, true)]
+        public void DecisionTrialsChangeOnlyTheirOwnToggle(ClassicBotSkillTrial trial, bool minimum, bool blind)
+        {
+            var expected = new SmartBot(42) { MinimumContractsOnly = minimum, PreferBlindResources = blind };
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, trial);
+            AssertSameSettings(expected, bot, 0.7f, 2.5f);
+            AssertSameSettings(new SmartBot(42), (SmartBot)ClassicBotFactory.Create(42, ClassicBotDifficulty.Standard), 0.7f, 2.5f);
+        }
+
         [Test]
         public void UnknownSkillTrialIsRejected()
         {
@@ -147,6 +159,8 @@ namespace CityHighways.Tests
         [TestCase(ClassicBotPersonality.ReserveBuilder, ClassicBotSkillTrial.Full)]
         [TestCase(ClassicBotPersonality.Expansionist, ClassicBotSkillTrial.NoTrades)]
         [TestCase(ClassicBotPersonality.RiskAverse, ClassicBotSkillTrial.NoUpgrades)]
+        [TestCase(ClassicBotPersonality.Balanced, ClassicBotSkillTrial.MinimumContracts)]
+        [TestCase(ClassicBotPersonality.Balanced, ClassicBotSkillTrial.BlindResources)]
         public void ExperimentalActionsRemainReplayAndSaveCompatible(ClassicBotPersonality personality, ClassicBotSkillTrial trial)
         {
             var map = TestCities.Moscow();
