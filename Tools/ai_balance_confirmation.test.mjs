@@ -119,7 +119,7 @@ test("read-only Unity reports are staged without modification; combine validates
 test("exploratory trial metadata is validated without widening the frozen plan",()=>{
   for(const [variant,parameter,value] of [
     ["ReserveBuilder","PieceReserve",4],["Expansionist","PieceReserve",0],
-    ["RiskAverse","UseLuck",0],["NoTrades","UseTrades",0],["NoUpgrades","UseUpgrades",0]
+    ["RiskAverse","UseLuck",0],["NoTrades","UseTrades",0],["NoUpgrades","UseUpgrades",0],["MinimumContracts","MinimumContractsOnly",1],["BlindResources","PreferBlindResources",1]
   ]) {
     const matrices=[1,20,40].map(first=>{
       const candidate=fixture(first,8,variant), control=fixture(first,0,"Standard");
