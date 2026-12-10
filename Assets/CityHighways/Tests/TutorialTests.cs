@@ -8,6 +8,80 @@ namespace CityHighways.Tests
     /// <summary>Обучающая партия: карта центра, упрощённые правила, партия доигрывается.</summary>
     public class TutorialTests
     {
+        [Test]
+        public void BookLesson_ClassicFindsValidAndThenFreeRoute()
+        {
+            var lesson = new BookLesson(GameMode.Classic);
+            Assert.AreEqual(-1, lesson.BestRoute);
+            Assert.IsTrue(lesson.EditRoad(1));
+            Assert.AreEqual(BookLesson.Upper, lesson.BestRoute);
+            Assert.AreEqual(new GameConfig().TollPerRoad, lesson.RouteToll(lesson.BestRoute));
+            Assert.IsTrue(lesson.Complete);
+            lesson.Reset(1);
+            Assert.IsFalse(lesson.Complete);
+            lesson.EditRoad(3);
+            lesson.EditRoad(4);
+            Assert.AreEqual(BookLesson.Lower, lesson.BestRoute);
+            Assert.AreEqual(0, lesson.RouteToll(lesson.BestRoute));
+            Assert.IsTrue(lesson.Complete);
+            lesson.EditRoad(4); // lower becomes a rival road
+            Assert.IsFalse(lesson.Complete);
+        }
+
+        [Test]
+        public void BookLesson_CoopNeedsAllyAndExpiryRaisesCrisis()
+        {
+            var lesson = new BookLesson(GameMode.Coop);
+            Assert.IsFalse(lesson.AllyTurn());
+            Assert.IsTrue(lesson.EditRoad(3));
+            Assert.IsFalse(lesson.EditRoad(4));
+            int initial = lesson.Crisis;
+            Assert.IsTrue(lesson.AllyTurn());
+            Assert.IsTrue(lesson.OrderDone);
+            Assert.Less(lesson.Crisis, initial);
+            Assert.IsFalse(lesson.AllyTurn());
+            lesson.Reset(1);
+            Assert.IsTrue(lesson.WaitRound());
+            Assert.IsFalse(lesson.Failed);
+            Assert.IsTrue(lesson.WaitRound());
+            Assert.IsTrue(lesson.Failed);
+            Assert.AreEqual(lesson.CrisisMax, lesson.Crisis);
+            Assert.IsFalse(lesson.EditRoad(3));
+            lesson.Reset(1);
+            Assert.IsTrue(lesson.EditRoad(3));
+            Assert.IsTrue(lesson.WaitRound());
+            Assert.IsTrue(lesson.AllyTurn());
+            Assert.IsTrue(lesson.Complete);
+        }
+
+        [Test]
+        public void BookLesson_MagnateDispatchAndRouteComparison()
+        {
+            var lesson = new BookLesson(GameMode.Magnate);
+            Assert.IsFalse(lesson.Dispatch());
+            lesson.EditRoad(3);
+            lesson.EditRoad(4);
+            Assert.IsTrue(lesson.Dispatch());
+            Assert.IsFalse(lesson.Dispatch());
+            lesson.AdvanceTravel(.5f);
+            Assert.IsTrue(lesson.Driving);
+            Assert.IsFalse(lesson.Delivered);
+            lesson.AdvanceTravel(.5f);
+            Assert.IsTrue(lesson.Delivered);
+            Assert.IsFalse(lesson.Dispatch());
+            lesson.Reset(1);
+            Assert.Less(lesson.RouteSegments(BookLesson.Upper), lesson.RouteSegments(BookLesson.Lower));
+            Assert.Less(lesson.RouteRounds(BookLesson.Upper), lesson.RouteRounds(BookLesson.Lower));
+            Assert.Greater(lesson.RouteToll(BookLesson.Upper), lesson.RouteToll(BookLesson.Lower));
+            Assert.IsTrue(lesson.SelectRoute(BookLesson.Lower));
+            Assert.AreEqual(0, lesson.RouteToll(lesson.SelectedRoute));
+            Assert.IsTrue(lesson.Dispatch());
+            Assert.IsFalse(lesson.SelectRoute(BookLesson.Upper));
+            lesson.Reset(0);
+            Assert.IsFalse(lesson.Driving || lesson.Delivered);
+            Assert.AreEqual(0f, lesson.Travel);
+        }
+
         [TestCase(GameMode.Classic)]
         [TestCase(GameMode.Coop)]
         [TestCase(GameMode.Magnate)]

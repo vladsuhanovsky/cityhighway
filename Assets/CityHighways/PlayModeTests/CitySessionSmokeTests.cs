@@ -72,6 +72,128 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator BookLessonTruckAnimationCanBeResetAndDetached()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Truck animation smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            bool oldMotion = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = false;
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var lesson = BookLessonView.Build(GameMode.Magnate);
+                root.Add(lesson);
+                yield return null;
+                var status = root.Q<Label>("book-lesson-status");
+                string initial = status.text;
+                Submit("road-3"); Submit("road-4"); Submit("dispatch");
+                Assert.AreEqual(LocalizationService.Get("game.book_lesson.magnate_driving"), status.text);
+                Submit("reset");
+                Assert.AreEqual(initial, status.text);
+                Submit("road-3"); Submit("road-4"); Submit("dispatch");
+                lesson.RemoveFromHierarchy();
+                yield return null;
+                root.Add(lesson);
+                yield return null;
+                Assert.AreEqual(initial, status.text);
+                Submit("road-3"); Submit("road-4"); Submit("dispatch");
+                float deadline = Time.realtimeSinceStartup + 6f;
+                while (status.text == LocalizationService.Get("game.book_lesson.magnate_driving") &&
+                    Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.AreEqual(GameColors.Success, status.style.color.value);
+
+                void Submit(string name)
+                {
+                    var button = root.Q<Button>("gamepad-book-lesson-" + name);
+                    Assert.IsNotNull(button, name);
+                    Assert.IsTrue(button.enabledSelf, name);
+                    using (var submit = NavigationSubmitEvent.GetPooled())
+                    {
+                        submit.target = button;
+                        button.SendEvent(submit);
+                    }
+                }
+            }
+            finally
+            {
+                Ui.ReducedMotion = oldMotion;
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator BookLessonsPlayBothExercisesAndResetWithReducedMotion()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Interactive book lessons");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            bool oldMotion = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = true;
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+                {
+                    root.Clear();
+                    root.Add(BookLessonView.Build(mode));
+                    yield return null;
+                    var status = root.Q<Label>("book-lesson-status");
+                    string initial = status.text;
+                    if (mode == GameMode.Classic) Submit("road-1");
+                    else
+                    {
+                        Submit("road-3");
+                        if (mode == GameMode.Coop) Submit("ally");
+                        else { Submit("road-4"); Submit("dispatch"); }
+                    }
+                    Assert.AreNotEqual(initial, status.text);
+                    Assert.AreEqual(GameColors.Success, status.style.color.value);
+                    Submit("reset");
+                    Assert.AreEqual(initial, status.text);
+                    Submit("next");
+                    if (mode == GameMode.Classic) { Submit("road-3"); Submit("road-4"); }
+                    else if (mode == GameMode.Coop) { Submit("wait"); Submit("wait"); Assert.AreEqual(GameColors.Danger, status.style.color.value); Submit("reset"); Submit("road-3"); Submit("ally"); }
+                    else { Submit("lower"); Submit("dispatch"); }
+                    Assert.AreEqual(GameColors.Success, status.style.color.value);
+                    Submit("next");
+                    Assert.AreEqual(initial, status.text);
+                }
+
+                void Submit(string name)
+                {
+                    var button = root.Q<Button>("gamepad-book-lesson-" + name);
+                    Assert.IsNotNull(button, name);
+                    Assert.IsTrue(button.enabledSelf, name);
+                    using (var submit = NavigationSubmitEvent.GetPooled())
+                    {
+                        submit.target = button;
+                        button.SendEvent(submit);
+                    }
+                }
+            }
+            finally
+            {
+                Ui.ReducedMotion = oldMotion;
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator BookExamplesConnectRoadsAndResetWithoutGame()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

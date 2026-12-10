@@ -7315,6 +7315,170 @@
     {
       "key": "menu.settings.open_book",
       "value": "Открыть книгу"
+    },
+    {
+      "key": "game.book_lesson.exercise",
+      "value": "Упражнение {0} из {1}"
+    },
+    {
+      "key": "game.book_lesson.step",
+      "value": "Шаг {0} из {1}"
+    },
+    {
+      "key": "game.book_lesson.ally",
+      "value": "Ход союзника"
+    },
+    {
+      "key": "game.book_lesson.wait",
+      "value": "Пропустить раунд"
+    },
+    {
+      "key": "game.book_lesson.upper",
+      "value": "Верхний путь"
+    },
+    {
+      "key": "game.book_lesson.lower",
+      "value": "Нижний путь"
+    },
+    {
+      "key": "game.book_lesson.dispatch",
+      "value": "Отправить фуру"
+    },
+    {
+      "key": "game.book_lesson.free",
+      "value": "Свободна"
+    },
+    {
+      "key": "game.book_lesson.own",
+      "value": "Ваша"
+    },
+    {
+      "key": "game.book_lesson.allied",
+      "value": "Союзник"
+    },
+    {
+      "key": "game.book_lesson.highway",
+      "value": "Магистраль"
+    },
+    {
+      "key": "game.book_lesson.rival",
+      "value": "Чужая"
+    },
+    {
+      "key": "game.book_lesson.previous",
+      "value": "Первое упражнение"
+    },
+    {
+      "key": "game.book_lesson.next",
+      "value": "Следующее упражнение"
+    },
+    {
+      "key": "game.book_lesson.classic_goal1",
+      "value": "Соедините А и Б: нажмите на недостающую дорогу В–Г, чтобы выполнить контракт."
+    },
+    {
+      "key": "game.book_lesson.classic_goal2",
+      "value": "Найдите допустимый маршрут без платы за проезд. Нажимайте на дороги, чтобы менять владельца."
+    },
+    {
+      "key": "game.book_lesson.coop_goal1",
+      "value": "Постройте свою дорогу, затем передайте ход союзнику, чтобы соединить районы."
+    },
+    {
+      "key": "game.book_lesson.coop_goal2",
+      "value": "Выполните общий заказ до истечения срока. Попробуйте пропустить раунд и оценить последствия."
+    },
+    {
+      "key": "game.book_lesson.magnate_goal1",
+      "value": "Постройте обе дороги между хабами, затем отправьте фуру."
+    },
+    {
+      "key": "game.book_lesson.magnate_goal2",
+      "value": "Сравните два маршрута: выберите путь и отправьте фуру."
+    },
+    {
+      "key": "game.book_lesson.no_route",
+      "value": "Допустимого маршрута пока нет"
+    },
+    {
+      "key": "game.book_lesson.classic_metrics",
+      "value": "Пример контракта: +{0} · проезд −{1} · чистые очки контракта {2}"
+    },
+    {
+      "key": "game.book_lesson.success",
+      "value": "Цель выполнена! Можно продолжить эксперимент или выбрать следующее упражнение."
+    },
+    {
+      "key": "game.book_lesson.classic_build",
+      "value": "Нажимайте на дороги: свободная → ваша → чужая → чужая магистраль. В маршруте нужна хотя бы одна своя дорога."
+    },
+    {
+      "key": "game.book_lesson.classic_optimize",
+      "value": "Контракт выполнен, но вы платите за проезд. Найдите бесплатный путь."
+    },
+    {
+      "key": "game.book_lesson.classic_takeaway",
+      "value": "Запомните: при выполнении контракта игра выбирает самый дешёвый допустимый путь. Здесь путь пересчитывается до фиксации; последующие улучшения закреплённый контракт не меняют."
+    },
+    {
+      "key": "game.book_lesson.coop_metrics",
+      "value": "Заказ {0}/1 · кризис {1}/{2} · срок {3} раундов"
+    },
+    {
+      "key": "game.book_lesson.coop_failed",
+      "value": "Срок заказа истёк: кризис вырос. Сбросьте пример и успейте выполнить заказ."
+    },
+    {
+      "key": "game.book_lesson.coop_done",
+      "value": "Общий заказ выполнен! Кризис снижен."
+    },
+    {
+      "key": "game.book_lesson.coop_ask",
+      "value": "Ваша дорога готова. Передайте ход союзнику."
+    },
+    {
+      "key": "game.book_lesson.coop_build",
+      "value": "Нажмите А–Д, чтобы построить свою часть общей сети."
+    },
+    {
+      "key": "game.book_lesson.coop_takeaway",
+      "value": "Запомните: дороги союзников засчитываются, проезд бесплатный. Выполненные заказы снижают кризис, просроченные повышают. Здесь показан один заказ, а не полный раунд игры."
+    },
+    {
+      "key": "game.book_lesson.magnate_metrics",
+      "value": "{0} · эффективных участков {1} · раундов {2} · пример груза +{3} · проезд −{4} · ожидаемый итог {5}"
+    },
+    {
+      "key": "game.book_lesson.magnate_done",
+      "value": "Груз доставлен! Сравните чистый результат и время в другом упражнении."
+    },
+    {
+      "key": "game.book_lesson.magnate_driving",
+      "value": "Фура в пути…"
+    },
+    {
+      "key": "game.book_lesson.magnate_ready",
+      "value": "Маршрут готов. Выберите путь, если доступно, и отправьте фуру."
+    },
+    {
+      "key": "game.book_lesson.magnate_build",
+      "value": "Соедините обе дороги, чтобы отправить фуру."
+    },
+    {
+      "key": "game.book_lesson.magnate_takeaway",
+      "value": "Запомните: свои дороги сокращают время и плату за проезд. Пример использует обычную скорость и условную награду за груз, без пробок, репутации, событий и затрат на стройку."
+    },
+    {
+      "key": "game.book_lesson.road_length",
+      "value": "Длина дороги: {0} участков"
+    },
+    {
+      "key": "game.book_lesson.compare",
+      "value": "Верхний: {0} раундов, проезд {1}  |  Нижний: {2} раундов, проезд {3}"
+    },
+    {
+      "key": "game.book_lesson.earned",
+      "value": "получено {0} очков"
     }
   ]
 }

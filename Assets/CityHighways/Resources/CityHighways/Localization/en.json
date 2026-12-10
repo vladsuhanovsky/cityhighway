@@ -7315,6 +7315,170 @@
     {
       "key": "menu.settings.open_book",
       "value": "Open book"
+    },
+    {
+      "key": "game.book_lesson.exercise",
+      "value": "Exercise {0} of {1}"
+    },
+    {
+      "key": "game.book_lesson.step",
+      "value": "Step {0} of {1}"
+    },
+    {
+      "key": "game.book_lesson.ally",
+      "value": "Ally's turn"
+    },
+    {
+      "key": "game.book_lesson.wait",
+      "value": "Wait one round"
+    },
+    {
+      "key": "game.book_lesson.upper",
+      "value": "Upper route"
+    },
+    {
+      "key": "game.book_lesson.lower",
+      "value": "Lower route"
+    },
+    {
+      "key": "game.book_lesson.dispatch",
+      "value": "Dispatch truck"
+    },
+    {
+      "key": "game.book_lesson.free",
+      "value": "Free"
+    },
+    {
+      "key": "game.book_lesson.own",
+      "value": "Yours"
+    },
+    {
+      "key": "game.book_lesson.allied",
+      "value": "Ally"
+    },
+    {
+      "key": "game.book_lesson.highway",
+      "value": "Highway"
+    },
+    {
+      "key": "game.book_lesson.rival",
+      "value": "Rival"
+    },
+    {
+      "key": "game.book_lesson.previous",
+      "value": "First exercise"
+    },
+    {
+      "key": "game.book_lesson.next",
+      "value": "Next exercise"
+    },
+    {
+      "key": "game.book_lesson.classic_goal1",
+      "value": "Connect A and B: click the missing C–D road to complete the contract."
+    },
+    {
+      "key": "game.book_lesson.classic_goal2",
+      "value": "Find a valid route with no tolls. Click a road to cycle its owner."
+    },
+    {
+      "key": "game.book_lesson.coop_goal1",
+      "value": "Build your road, then let your ally connect the remaining district."
+    },
+    {
+      "key": "game.book_lesson.coop_goal2",
+      "value": "Finish the shared order before the deadline. Try waiting to see what happens."
+    },
+    {
+      "key": "game.book_lesson.magnate_goal1",
+      "value": "Build both roads between the hubs, then dispatch the truck."
+    },
+    {
+      "key": "game.book_lesson.magnate_goal2",
+      "value": "Compare two routes: select a path and dispatch the truck."
+    },
+    {
+      "key": "game.book_lesson.no_route",
+      "value": "No valid route yet"
+    },
+    {
+      "key": "game.book_lesson.classic_metrics",
+      "value": "Example contract: +{0} · toll −{1} · net contract points {2}"
+    },
+    {
+      "key": "game.book_lesson.success",
+      "value": "Objective achieved! You can keep experimenting or try the next exercise."
+    },
+    {
+      "key": "game.book_lesson.classic_build",
+      "value": "Click roads to cycle free → yours → rival → rival highway. A valid route needs at least one of your roads."
+    },
+    {
+      "key": "game.book_lesson.classic_optimize",
+      "value": "Contract valid, but you still pay tolls. Can you make a free route?"
+    },
+    {
+      "key": "game.book_lesson.classic_takeaway",
+      "value": "Remember: the game chooses the cheapest valid route when the contract is completed. This example recalculates before completion; later upgrades do not change a locked contract."
+    },
+    {
+      "key": "game.book_lesson.coop_metrics",
+      "value": "Order {0}/1 · crisis {1}/{2} · deadline {3} rounds"
+    },
+    {
+      "key": "game.book_lesson.coop_failed",
+      "value": "Order expired: crisis increased. Reset and complete it in time."
+    },
+    {
+      "key": "game.book_lesson.coop_done",
+      "value": "Shared order complete! Crisis reduced."
+    },
+    {
+      "key": "game.book_lesson.coop_ask",
+      "value": "Your road is ready. Let your ally take a turn."
+    },
+    {
+      "key": "game.book_lesson.coop_build",
+      "value": "Click A–E to build your part of the shared network."
+    },
+    {
+      "key": "game.book_lesson.coop_takeaway",
+      "value": "Remember: allied roads count and tolls are free. Completed orders reduce crisis; expired orders raise it. This lesson models one order, not a full round simulation."
+    },
+    {
+      "key": "game.book_lesson.magnate_metrics",
+      "value": "{0} · effective segments {1} · {2} rounds · example cargo +{3} · toll −{4} · projected net {5}"
+    },
+    {
+      "key": "game.book_lesson.magnate_done",
+      "value": "Cargo delivered! Compare the net reward and travel time in the other exercise."
+    },
+    {
+      "key": "game.book_lesson.magnate_driving",
+      "value": "Truck on the way…"
+    },
+    {
+      "key": "game.book_lesson.magnate_ready",
+      "value": "Route connected. Select a route if available and dispatch the truck."
+    },
+    {
+      "key": "game.book_lesson.magnate_build",
+      "value": "Connect both roads to unlock dispatch."
+    },
+    {
+      "key": "game.book_lesson.magnate_takeaway",
+      "value": "Remember: owned roads can reduce travel distance and tolls. The example uses normal speed and an illustrative cargo reward; it excludes traffic, reputation, events and construction costs."
+    },
+    {
+      "key": "game.book_lesson.road_length",
+      "value": "Road length: {0} segments"
+    },
+    {
+      "key": "game.book_lesson.compare",
+      "value": "Upper: {0} rounds, toll {1}  |  Lower: {2} rounds, toll {3}"
+    },
+    {
+      "key": "game.book_lesson.earned",
+      "value": "earned {0} points"
     }
   ]
 }
