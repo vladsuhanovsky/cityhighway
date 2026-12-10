@@ -85,6 +85,46 @@ namespace CityHighways.Tests
             RunRange(plan, seed, "balance-exploration", 896);
         }
 
+        static Plan ReadDecisionsPlan()
+        {
+            var path = Path.Combine(Application.dataPath, "..", "Docs", "AI_BALANCE_DECISIONS_PLAN.json");
+            var plan = JsonUtility.FromJson<Plan>(File.ReadAllText(path));
+            Assert.AreEqual(1, plan.version);
+            Assert.AreEqual("stage9-decisions-v1", plan.id);
+            Assert.AreEqual("exploratory", plan.purpose);
+            Assert.AreEqual(5, plan.minimumMeanScoreEffect);
+            CollectionAssert.AreEqual(new[] { "moscow", "paris" }, plan.maps);
+            CollectionAssert.AreEqual(new[] { "Standard" }, plan.scenarios);
+            CollectionAssert.AreEqual(new[] { 2, 5 }, plan.seats);
+            CollectionAssert.AreEqual(new[] { "Standard", "MinimumContracts", "BlindResources" }, plan.variants);
+            CollectionAssert.AreEqual(new[] { 9400, 10400, 11400 }, plan.firstSeeds);
+            Assert.AreEqual(12, plan.blocks);
+            Assert.AreEqual(BalanceSimulation.MaxActions, plan.actionLimit);
+            return plan;
+        }
+
+        [Test]
+        public void DecisionPlanIsSeparateAndFrozen()
+        {
+            var plan = ReadDecisionsPlan();
+            Assert.AreEqual(504, plan.maps.Length * plan.scenarios.Length * plan.variants.Length * plan.blocks * plan.seats.Sum());
+            foreach (var previous in new[] { ReadPlan(), ReadExplorationPlan() })
+                Assert.IsFalse(plan.firstSeeds.Any(a => previous.firstSeeds.Any(b => a < b + previous.blocks && b < a + plan.blocks)));
+        }
+
+        [Test, Timeout(900000)]
+        public void RunOneOptInDecisionRange()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int index = Array.IndexOf(args, "-cityHighwaysDecisionSeed");
+            if (index < 0) Assert.Ignore("Decision calibration is opt-in; use the dedicated workflow.");
+            Assert.IsTrue(index + 1 < args.Length, "Missing decision seed");
+            Assert.IsTrue(int.TryParse(args[index + 1], out int seed), "Invalid decision seed");
+            var plan = ReadDecisionsPlan();
+            CollectionAssert.Contains(plan.firstSeeds, seed);
+            RunRange(plan, seed, "balance-decisions", 504);
+        }
+
         // Full seed range is intentionally much larger than an ordinary unit test.
         // CI measured 196 s for seed 4400; keep the Unity timeout explicit and bounded.
         [Test, Timeout(900000)]
