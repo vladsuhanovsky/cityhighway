@@ -44,7 +44,9 @@ namespace CityHighways.Tests
             Assert.AreEqual(1008, plan.maps.Length * plan.scenarios.Length * plan.variants.Length * plan.blocks * plan.seats.Sum());
         }
 
-        [Test]
+        // Full seed range is intentionally much larger than an ordinary unit test.
+        // CI measured 196 s for seed 4400; keep the Unity timeout explicit and bounded.
+        [Test, Timeout(900000)]
         public void RunOneOptInConfirmationRange()
         {
             var args = Environment.GetCommandLineArgs();

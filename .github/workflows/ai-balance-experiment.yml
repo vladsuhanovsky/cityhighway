@@ -62,17 +62,22 @@ jobs:
         with:
           node-version: "24"
       - name: Validate and seal raw evidence
-        run: node Tools/ai_balance_experiment_ci.mjs seal artifacts/balance-confirmation/Matrix-${{ matrix.seed }} ${{ matrix.seed }}
+        shell: bash
+        env:
+          MATRIX_SEED: ${{ matrix.seed }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ai-balance-sealed"
+          node Tools/ai_balance_experiment_ci.mjs seal "artifacts/balance-confirmation/Matrix-$MATRIX_SEED" "$RUNNER_TEMP/ai-balance-sealed/Matrix-$MATRIX_SEED-attempt-$GITHUB_RUN_ATTEMPT" "$MATRIX_SEED"
       - uses: actions/upload-artifact@v4
         with:
-          name: Matrix-${{ matrix.seed }}
-          path: artifacts/balance-confirmation/Matrix-${{ matrix.seed }}/
+          name: Matrix-${{ matrix.seed }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ai-balance-sealed/Matrix-${{ matrix.seed }}-attempt-${{ github.run_attempt }}/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: experiment-logs-${{ matrix.seed }}
+          name: experiment-logs-${{ matrix.seed }}-attempt-${{ github.run_attempt }}
           path: |
             artifacts/experiment-test-results/
             artifacts/balance-confirmation/
@@ -92,12 +97,12 @@ jobs:
           node-version: "24"
       - uses: actions/download-artifact@v4
         with:
-          pattern: Matrix-*
+          pattern: Matrix-*-attempt-${{ github.run_attempt }}
           path: matrices
       - run: node Tools/ai_balance_experiment_ci.mjs combine matrices confirmation.json
       - uses: actions/upload-artifact@v4
         with:
-          name: ai-balance-confirmation
+          name: ai-balance-confirmation-attempt-${{ github.run_attempt }}
           path: confirmation.json
           if-no-files-found: error
           retention-days: 30

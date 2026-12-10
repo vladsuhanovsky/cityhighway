@@ -1,4 +1,8 @@
 import test from "node:test";
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,chmodSync,rmSync,existsSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {sealRange,combineRanges,rangeDirectory} from "./ai_balance_experiment_ci.mjs";
 import {signP,holm,parseMatrix,analyze,validatePlan,verifyMatrix} from "./ai_balance_confirmation.mjs";
 function assert(ok, message) { if (!ok) throw new Error(message); }
 function fixture(first, score=8, variant="CompactNetworks", count=8) {
@@ -72,4 +76,42 @@ test("secondary economy metrics are paired and missing metrics stay null",()=>{
   f.report.blocks[0].rotations[0].seats[0].tollsPaid=-1;
   let rejected=false;try{parseMatrix(f.csv,()=>f.report,"corrupt");}catch{rejected=true;}
   assert(rejected,"negative toll accepted");
+});
+
+test("read-only Unity reports are staged without modification; combine validates same-attempt evidence",()=>{
+  const root=mkdtempSync(join(tmpdir(),"balance-ci-contract-"));
+  const context={plan,head:"a".repeat(40),planHash:"b".repeat(64),runId:"123",attempt:"2"};
+  const sealed=join(root,"sealed");mkdirSync(sealed);
+  const sources=[];
+  function rejects(fn,message){let failed=false;try{fn();}catch{failed=true;}assert(failed,message);}
+  try{
+    for(const seed of plan.firstSeeds){
+      const raw=join(root,"raw-"+seed);mkdirSync(raw);sources.push(raw);
+      const candidate=fixture(seed,8),control=fixture(seed,0,"Standard");
+      const csv=candidate.csv+control.csv.split("\n")[1]+"\n";
+      writeFileSync(join(raw,"summary.csv"),csv);
+      writeFileSync(join(raw,candidate.file),JSON.stringify(candidate.report));
+      writeFileSync(join(raw,control.file),JSON.stringify(control.report));
+      chmodSync(raw,0o555);
+      const dir=rangeDirectory(sealed,seed,context.attempt);
+      const manifest=sealRange(raw,dir,seed,context);
+      assert(manifest.games===32,"wrong staged game count");
+      assert(!existsSync(join(raw,"manifest.json")) && readFileSync(join(raw,"summary.csv"),"utf8")===csv,"raw evidence changed");
+      rejects(()=>sealRange(raw,dir,seed,context),"existing evidence overwritten");
+    }
+    const result=combineRanges(sealed,context);
+    assert(result.provenance.games===96 && !result.controlFailed && result.rows.some(r=>r.status==="candidate"),"wrong combined evidence");
+    rejects(()=>combineRanges(sealed,{...context,attempt:"1"}),"different attempt accepted");
+    rejects(()=>combineRanges(sealed,{...context,head:"c".repeat(40)}),"different commit accepted");
+    const dir=rangeDirectory(sealed,plan.firstSeeds[0],context.attempt),file=join(dir,"summary.csv");
+    const original=readFileSync(file);
+    writeFileSync(file,Buffer.concat([original,Buffer.from("\n")]));
+    rejects(()=>combineRanges(sealed,context),"tampered evidence accepted");
+    writeFileSync(file,original);
+    writeFileSync(join(dir,"unexpected.txt"),"extra");
+    rejects(()=>combineRanges(sealed,context),"unexpected evidence accepted");
+  }finally{
+    for(const raw of sources)chmodSync(raw,0o755);
+    rmSync(root,{recursive:true,force:true});
+  }
 });
