@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "id": "stage9-exploration-v1",
+  "purpose": "exploratory",
+  "maps": [
+    "amsterdam",
+    "chongqing"
+  ],
+  "scenarios": [
+    "Standard"
+  ],
+  "seats": [
+    3,
+    4
+  ],
+  "variants": [
+    "Standard",
+    "CompactNetworks",
+    "OwnRoads",
+    "ReserveBuilder",
+    "Expansionist",
+    "RiskAverse",
+    "NoTrades",
+    "NoUpgrades"
+  ],
+  "firstSeeds": [
+    5400,
+    6400,
+    7400
+  ],
+  "blocks": 8,
+  "actionLimit": 5000,
+  "minimumMeanScoreEffect": 5
+}
