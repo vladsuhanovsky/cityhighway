@@ -23,3 +23,7 @@ This branch is independent of the experiment infrastructure changes and starts f
 5. Approve only calibrated levels; keep cooperative scenario difficulty and Magnate AI outside this classic policy change.
 
 No changes to the game rules, default bot coefficients, Magnate policy, UI, or persistence schema.
+
+## Follow-up — calibration trials
+
+See [CLASSIC_AI_CALIBRATION_TRIALS.md](CLASSIC_AI_CALIBRATION_TRIALS.md) for five new experimental variants, report/export verification, replay coverage and the next exploratory matrix. The rollout gates above remain in force; none of the new variants is a calibrated difficulty level.
