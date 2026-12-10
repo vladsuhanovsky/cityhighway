@@ -572,6 +572,154 @@ namespace CityHighways.Tests
             Assert.AreEqual(96, reports.Sum(r => r.completed));
         }
 
+        [TestCase(2, false)]
+        [TestCase(5, false)]
+        [TestCase(2, true)]
+        [TestCase(5, true)]
+        public void MixedFleetStartsWithEqualClassCountsAndNoExtraRandomDraws(int seats, bool enabled)
+        {
+            LogisticsGame CreateFleet(bool mixed)
+            {
+                var config = new MagnateConfig { SpecializedFleet = mixed };
+                var names = Enumerable.Range(0, seats).Select(i => "Bot " + i).ToArray();
+                return new LogisticsGame(CityGenerator.Generate(42), names, Enumerable.Repeat(true, seats).ToArray(), 42, config);
+            }
+            var control = CreateFleet(false);
+            var game = CreateFleet(enabled);
+            CollectionAssert.AreEqual(control.Trucks.Select(t => (t.Id, t.Owner, t.Location)),
+                game.Trucks.Select(t => (t.Id, t.Owner, t.Location)));
+            CollectionAssert.AreEqual(control.AllCargo.OrderBy(c=>c.Id).Select(c=>(c.Id,c.Kind,c.From,c.To,c.Value)),
+                game.AllCargo.OrderBy(c=>c.Id).Select(c=>(c.Id,c.Kind,c.From,c.To,c.Value)));
+            for (int p = 0; p < seats; p++)
+                CollectionAssert.AreEqual(enabled
+                    ? new[] { MagnateTruckClass.Standard, MagnateTruckClass.Express, MagnateTruckClass.HeavyHauler }
+                    : new[] { MagnateTruckClass.Standard, MagnateTruckClass.Standard, MagnateTruckClass.Standard },
+                    game.Trucks.Where(t => t.Owner == p).Select(t => t.VehicleClass));
+        }
+
+        [Test]
+        public void MixedFleetSpeedAndRestrictionsPreserveRoadRequirements()
+        {
+            var game = new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false },
+                42, new MagnateConfig { SpecializedFleet = true, OpeningBuildRound = false, EventChance = 0 });
+            var standard = game.Trucks.First(t => t.Owner == 0 && t.VehicleClass == MagnateTruckClass.Standard);
+            var express = game.Trucks.First(t => t.Owner == 0 && t.VehicleClass == MagnateTruckClass.Express);
+            var heavy = game.Trucks.First(t => t.Owner == 0 && t.VehicleClass == MagnateTruckClass.HeavyHauler);
+            Assert.AreEqual(game.SpeedOf(CargoKind.Regular), game.SpeedOfForTruck(CargoKind.Regular, standard));
+            Assert.AreEqual(game.SpeedOf(CargoKind.Perishable) + 1, game.SpeedOfForTruck(CargoKind.Perishable, express));
+            Assert.AreEqual(game.SpeedOf((CargoKind?)null) + 1, game.SpeedOfForTruck(null, express));
+            Assert.AreEqual(game.SpeedOf(CargoKind.Heavy) + 2, game.SpeedOfForTruck(CargoKind.Heavy, heavy));
+            Assert.AreEqual(game.SpeedOf(CargoKind.Regular) - 1, game.SpeedOfForTruck(CargoKind.Regular, heavy));
+            Assert.IsFalse(game.CanCarry(express, CargoKind.Heavy));
+            Assert.IsFalse(game.CanCarry(express, CargoKind.Oversized));
+            Assert.IsTrue(game.CanCarry(standard, CargoKind.Heavy));
+            Assert.IsTrue(game.CanCarry(heavy, CargoKind.Heavy));
+            var narrow = game.Map.Roads.First(r => game.IsBuilt(r.Id) && !game.IsWide(r));
+            Assert.IsFalse(game.Allowed(narrow, CargoKind.Heavy));
+            game.Config.SpecializedFleet = false;
+            Assert.IsTrue(game.CanCarry(express, CargoKind.Heavy));
+            Assert.AreEqual(game.SpeedOf(CargoKind.Heavy), game.SpeedOfForTruck(CargoKind.Heavy, heavy));
+        }
+
+        [Test]
+        public void ExpressRejectsHeavyCargoWithoutChangingPlanAndHaulerDeliversIt()
+        {
+            var config = new MagnateConfig { SpecializedFleet = true, OpeningBuildRound = false,
+                TrucksPerPlayer = 3, TruckSpeed = 100, SpawnChance = 1, EventChance = 0 };
+            var game = new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 42, config);
+            var express = game.Trucks.First(t => t.Owner == 0 && t.VehicleClass == MagnateTruckClass.Express);
+            var heavy = game.Trucks.First(t => t.Owner == 0 && t.VehicleClass == MagnateTruckClass.HeavyHauler);
+            var road = game.Map.Roads.Where(r => game.IsPublic(r.Id) && game.Allowed(r, CargoKind.Heavy))
+                .OrderBy(r=>r.Length).ThenBy(r=>r.Id, StringComparer.Ordinal).First();
+            var cargo = game.AllCargo.OrderBy(c=>c.Id, StringComparer.Ordinal).First();
+            cargo.Kind = CargoKind.Heavy;
+            cargo.From = road.A;
+            cargo.To = road.B;
+            express.Location = heavy.Location = road.A;
+            game.FinishBuild();
+            Assert.IsNotNull(game.PlanTruck(express.Id, cargo.Id, cargo.To));
+            Assert.IsNull(express.PlannedCargo);
+            Assert.AreEqual(0, express.Route.Count);
+            Assert.AreEqual(-1, cargo.Truck);
+            Assert.IsNull(game.PlanTruck(heavy.Id, cargo.Id, cargo.To));
+            game.FinishPlanning();
+            game.FinishBuild();
+            game.FinishPlanning();
+            Assert.AreEqual(road.B, heavy.Location);
+            Assert.AreEqual(road.A, express.Location);
+            Assert.AreEqual(1, game.FleetDeliveriesByClass[(int)MagnateTruckClass.HeavyHauler]);
+            Assert.AreEqual(1, game.FleetHeavyDeliveriesByClass[(int)MagnateTruckClass.HeavyHauler]);
+            Assert.AreEqual(0, game.FleetHeavyDeliveriesByClass[(int)MagnateTruckClass.Express]);
+            Assert.AreEqual(1, game.FleetDeliveriesByClass.Sum());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MixedFleetSimulationsRepeatAndConserveClassDeliveries(bool mixed)
+        {
+            var options = new BalanceRunOptions
+            {
+                mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, players = 3, firstSeed = 42, matches = 2,
+                magnateTrafficPolicy = MagnateTrafficPolicy.PriorityAdmission, magnateProductionChains = true,
+                magnateProductionBacklog = true, magnateSpecializedProduction = true, magnateDynamicCityDemand = true,
+                magnateSpecializedFleet = mixed
+            };
+            var a = BalanceSimulation.Run(options, null);
+            var b = BalanceSimulation.Run(options, null);
+            Assert.AreEqual(2, a.completed);
+            Assert.AreEqual(UnityEngine.JsonUtility.ToJson(a), UnityEngine.JsonUtility.ToJson(b));
+            foreach (var row in a.matches)
+            {
+                Assert.AreEqual(row.seats.Sum(s => s.deliveries), row.fleetDeliveriesByClass.Sum());
+                Assert.AreEqual(0, row.fleetHeavyDeliveriesByClass[(int)MagnateTruckClass.Express]);
+                for (int i = 0; i < 3; i++)
+                    Assert.LessOrEqual(row.fleetHeavyDeliveriesByClass[i] + row.fleetPerishableDeliveriesByClass[i], row.fleetDeliveriesByClass[i]);
+                if (!mixed) Assert.AreEqual(0, row.fleetDeliveriesByClass.Skip(1).Sum());
+            }
+        }
+
+        [Test]
+        public void MixedFleetOptionCannotLeakIntoClassic()
+        {
+            Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(
+                new BalanceRunOptions { magnateSpecializedFleet = true }, TestCities.Small()));
+        }
+
+        [Test, Timeout(1800000)]
+        public void RunOptInMagnateMixedFleetMatrix()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cityHighwaysMagnateMixedFleet") < 0)
+                Assert.Ignore("The Magnate mixed fleet matrix is opt-in; use the dedicated workflow.");
+            var reports = new List<BalanceRunReport>();
+            foreach (var difficulty in new[] { MagnateDifficulty.Normal, MagnateDifficulty.Hard })
+            foreach (int players in new[] { 2, 5 })
+            foreach (bool mixed in new[] { false, true })
+            {
+                var report = BalanceSimulation.Run(new BalanceRunOptions
+                {
+                    mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateDifficulty = difficulty,
+                    players = players, firstSeed = 15000, matches = 8,
+                    magnateTrafficPolicy = MagnateTrafficPolicy.PriorityAdmission,
+                    magnateProductionChains = true, magnateProductionBacklog = true,
+                    magnateSpecializedProduction = true, magnateDynamicCityDemand = true,
+                    magnateSpecializedFleet = mixed
+                }, null);
+                reports.Add(report);
+                TestContext.WriteLine($"{difficulty}/{players}/mixed={mixed}: {report.completed}/8 complete.");
+            }
+            var matrix = new MagnateExperimentMatrix
+            {
+                planId = "stage10-magnate-mixed-fleet-v1", reports = reports.ToArray()
+            };
+            var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(UnityEngine.Application.dataPath,
+                "..", "artifacts", "magnate-mixed-fleet"));
+            System.IO.Directory.CreateDirectory(folder);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "matrix.json"),
+                UnityEngine.JsonUtility.ToJson(matrix, true));
+            Assert.AreEqual(8, reports.Count);
+            Assert.AreEqual(64, reports.Sum(r => r.completed));
+        }
+
         static List<RoundReport> AssertCompletesDeterministically(LogisticsGame a,LogisticsGame b)
         {
             var rngA = new Random(71);
