@@ -138,12 +138,17 @@ namespace CityHighways.Presentation
                 actions.Add(button);
                 return button;
             }
-            AddAction(LocalizationService.Get("magnate.menu.002"), ButtonKind.Secondary, () =>
+            // The old interactive lesson/book still describes legacy traffic.
+            // The preview uses the active-rule summary below instead.
+            if (!_setup.IsMagnateEconomyPreview)
             {
-                ClosePopup(false);
-                StartCoach();
-            });
-            AddAction(LocalizationService.Get("magnate.menu.003"), ButtonKind.Secondary, () => OpenModal("rules"));
+                AddAction(LocalizationService.Get("magnate.menu.002"), ButtonKind.Secondary, () =>
+                {
+                    ClosePopup(false);
+                    StartCoach();
+                });
+                AddAction(LocalizationService.Get("magnate.menu.003"), ButtonKind.Secondary, () => OpenModal("rules"));
+            }
             AddAction(LocalizationService.Get("magnate.menu.004"), ButtonKind.Ghost, () =>
             {
                 ClosePopup(false);

@@ -409,6 +409,7 @@ namespace CityHighways.Presentation
 
         void StartMagnate(GameSetup setup, int? requestedSeed, bool recordResults)
         {
+            if (setup.IsMagnateEconomyPreview) recordResults = false;
             if (!setup.practice) setup.Save();
             Sound.Enabled = setup.sound;
             CloseNet();
@@ -437,17 +438,7 @@ namespace CityHighways.Presentation
                 }),
                 (LocalizationService.Language == "en" ? "Placing airports, stations and ports…" : "Расставляем аэропорты, вокзалы и порты…", () =>
                 {
-                    var config = MagnateConfig.For((MagnateDifficulty)Mathf.Clamp(setup.magnateDifficulty, 0, 3));
-                    // Против ботов первый ход — по жребию. Кроме партии с обучением: наставник ведёт с хода игрока.
-                    bool coach = setup.forceMagnateTutorial || (!setup.magnateTutorialDone && bots.Any(b => !b));
-                    config.RandomFirstPlayer = bots.Any(b => b) && !coach;
-                    // Раунд стройки — во всех партиях, кроме обучения: наставник с первого раунда ведёт к маршрутам.
-                    config.OpeningBuildRound = !coach && !setup.magnateTutorialMap;
-                    if (setup.magnateTutorialMap)
-                    {
-                        config.Rounds = GameSetup.TutorialMagnateRounds;
-                        config.TrucksPerPlayer = GameSetup.TutorialMagnateTrucks;
-                    }
+                    var config = setup.CreateMagnateConfig();
                     game = new LogisticsGame(city, names, bots, seed, config);
                 }),
                 (LocalizationService.Language == "en" ? "Drawing the map and roads…" : "Рисуем карту и дороги…", () =>
