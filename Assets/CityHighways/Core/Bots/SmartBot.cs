@@ -252,10 +252,6 @@ namespace CityHighways.Core
         /// </summary>
         ActionResult? TryPropose(Game game, Analysis a)
         {
-            // Research trial: prefer the hidden resource deck when legal, otherwise
-            // retain the original face-up selection and luck fallback.
-            if (PreferBlindResources && game.DeckCount + game.DiscardCount > 0)
-                return game.DrawCardFromDeck();
             var me = a.Me;
             int deficit = ResourceInfo.Building.Sum(x => Math.Max(0, a.Need[(int)x] - me.CardCount(x)));
             if (!a.HasGoals || deficit == 0 || deficit > 2) return null;
@@ -604,6 +600,10 @@ namespace CityHighways.Core
 
         ActionResult DrawBestCard(Game game, Analysis a, bool isSecond)
         {
+            // Research trial: prefer the hidden resource deck when legal, otherwise
+            // retain the original face-up selection and luck fallback.
+            if (PreferBlindResources && game.DeckCount + game.DiscardCount > 0)
+                return game.DrawCardFromDeck();
             var me = a.Me;
             int deficit = ResourceInfo.Building.Sum(r => Math.Max(0, a.Need[(int)r] - me.CardCount(r)));
             Func<Resource, int> surplus = r => me.CardCount(r) - a.Need[(int)r];
