@@ -54,6 +54,15 @@ namespace CityHighways.Core
                     .FirstOrDefault();
                 if (hub != null && player.BuildPoints >= game.HubUpgradeCost(hub) + 2) game.UpgradeHub(hub.LocationId);
             }
+            // Lab policy: buy at most one upgrade after ordinary infrastructure spending,
+            // with four delivery rounds still available and two points left in reserve.
+            if (game.Config.FleetUpgrades && game.Round <= game.TotalRounds - 4 &&
+                player.BuildPoints >= MagnateConfig.FleetUpgradeCost + 2)
+            {
+                var candidate = game.Trucks.Where(t => game.GetFleetUpgradeBlocker(t.Id) == null)
+                    .OrderByDescending(t => game.WaitingAt(t.Location).Count()).ThenBy(t => t.Id).FirstOrDefault();
+                if (candidate != null) game.UpgradeTruck(candidate.Id);
+            }
             game.FinishBuild();
         }
 
@@ -63,12 +72,14 @@ namespace CityHighways.Core
             var planned = new Dictionary<string, int>();
             void Count(Truck truck)
             {
-                int budget = game.Config.TruckSpeed;
+                bool precise = game.Config.SpecializedFleet || (game.Config.FleetUpgrades && truck.SpeedUpgraded);
+                int budget = precise ? game.SpeedOf(truck) : game.Config.TruckSpeed;
                 foreach (var id in truck.Route)
                 {
                     var road = game.Map.GetRoad(id);
-                    if (road.Length > budget) break;
-                    budget -= road.Length;
+                    int cost = precise ? game.StepCost(road, me) : road.Length;
+                    if (cost > budget) break;
+                    budget -= cost;
                     planned[id] = (planned.TryGetValue(id, out var n) ? n : 0) + 1;
                 }
             }
@@ -86,12 +97,12 @@ namespace CityHighways.Core
                 float bestScore = 0f;
                 foreach (var cargo in game.WaitingAt(truck.Location))
                 {
-                    if (taken.Contains(cargo.Id)) continue;
+                    if (taken.Contains(cargo.Id) || !game.CanCarry(truck, cargo.Kind)) continue;
                     var route = game.FindRoute(me, truck.Location, cargo.To, cargo.Kind, true, planned);
                     if (route == null) continue;
                     if (cargo.Kind == CargoKind.Hazard && game.CurrentPlayer.Influence < game.Config.HazardBribe
                         && game.RouteEntersBribeZone(truck.Location, route)) continue;
-                    int rounds = game.RouteRounds(route, cargo.Kind);
+                    int rounds = game.RouteRounds(route, cargo.Kind, me, truck);
                     float score = game.ValueIfDelivered(cargo, rounds, me) / (float)rounds;
                     // Заказ мэрии на этот вид — груз ценнее.
                     foreach (var contract in game.Contracts)
@@ -113,11 +124,17 @@ namespace CityHighways.Core
                 foreach (var hub in game.Hubs)
                 {
                     if (hub.LocationId == truck.Location) continue;
-                    var waiting = game.WaitingAt(hub.LocationId).Where(c => !taken.Contains(c.Id)).ToList();
+                    var waiting = game.WaitingAt(hub.LocationId).Where(c => !taken.Contains(c.Id) && game.CanCarry(truck, c.Kind)).ToList();
                     if (waiting.Count == 0) continue;
                     if (game.Trucks.Any(t => t.Owner == me && t != truck && t.Target == hub.LocationId && t.Cargo == null)) continue;
                     var route = game.FindRoute(me, truck.Location, hub.LocationId, null, true, planned);
                     if (route == null) continue;
+                    if (game.Config.SpecializedFleet)
+                    {
+                        // Avoid sending a specialized truck to cargo with no legal delivery route.
+                        waiting = waiting.Where(c => game.FindRoute(me, hub.LocationId, c.To, c.Kind) != null).ToList();
+                        if (waiting.Count == 0) continue;
+                    }
                     float score = waiting.Max(c => c.Value) - game.RouteLength(route) * 0.6f + (float)rng.NextDouble() * 0.3f;
                     if (score > bestHubScore) { bestHubScore = score; bestHub = hub.LocationId; }
                 }

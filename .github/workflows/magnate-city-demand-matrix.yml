@@ -1,0 +1,78 @@
+name: Magnate 2.0 city demand matrix
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/magnate-city-demand-matrix.yml"
+      - "Assets/CityHighways/Core/Logistics/LogisticsGame.cs"
+      - "Assets/CityHighways/Tests/MagnateSessionRegressionTests.cs"
+      - "Tools/magnate_city_demand_matrix.mjs"
+      - "Tools/magnate_city_demand_matrix.test.mjs"
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: "Enter stage10-magnate-city-demand-v1 to run the 96-game matrix"
+        required: true
+        type: string
+permissions:
+  contents: read
+  checks: write
+concurrency:
+  group: cityhighways-unity-license
+  queue: max
+  cancel-in-progress: false
+jobs:
+  matrix:
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'magnate-2-specialization-city-demand') || (github.event_name == 'workflow_dispatch' && inputs.plan == 'stage10-magnate-city-demand-v1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ runner.os }}-6000.6.8f1-${{ hashFiles('Packages/packages-lock.json') }}
+          restore-keys: |
+            Library-${{ runner.os }}-6000.6.8f1-
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Check matrix validation contract
+        run: node --test Tools/magnate_city_demand_matrix.test.mjs
+      - uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_LICENSE_FILE: ${{ secrets.UNITY_LICENSE_FILE }}
+          UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}
+        with:
+          projectPath: .
+          unityVersion: 6000.6.8f1
+          testMode: editmode
+          cliVersion: v0.1.76
+          artifactsPath: artifacts/magnate-city-demand-test-results
+          customParameters: -testFilter CityHighways.Tests.MagnateSessionRegressionTests.RunOptInMagnateCityDemandMatrix -cityHighwaysMagnateCityDemand
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          checkName: Magnate city demand 96 games
+      - name: Validate full matrix and compute descriptive comparisons
+        run: node Tools/magnate_city_demand_matrix.mjs artifacts/magnate-city-demand/matrix.json "$RUNNER_TEMP/magnate-city-demand-summary.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magnate-city-demand-summary-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/magnate-city-demand-summary.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: magnate-city-demand-raw-attempt-${{ github.run_attempt }}
+          path: |
+            artifacts/magnate-city-demand/
+            artifacts/magnate-city-demand-test-results/
+          if-no-files-found: warn
+          retention-days: 30
