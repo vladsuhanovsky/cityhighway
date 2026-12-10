@@ -32,6 +32,32 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PlayerBook_FirstRunSuppressedAfterTrainingOrAcknowledgement()
+        {
+            var profile = new PlayerProfile();
+            Assert.IsTrue(PlayerBookView.NeedsFirstRun(profile, false));
+            Assert.IsFalse(PlayerBookView.NeedsFirstRun(profile, true));
+            profile.coopTrainingCompleted = true;
+            Assert.IsFalse(PlayerBookView.NeedsFirstRun(profile, false));
+            profile.coopTrainingCompleted = false;
+            PlayerBookView.Acknowledge(profile);
+            Assert.IsFalse(PlayerBookView.NeedsFirstRun(profile, false));
+        }
+
+        [TestCase(GameMode.Classic, "classic")]
+        [TestCase(GameMode.Coop, "coop")]
+        [TestCase(GameMode.Magnate, "magnate")]
+        public void InGameRules_LockToOneMode(GameMode mode, string key)
+        {
+            var config = mode == GameMode.Coop ? new GameConfig().MakeCooperative() : new GameConfig();
+            var page = MenuRulesPage.BuildForGame(config, () => { }, mode);
+            Assert.AreEqual("rules-page-" + key, page.name);
+            Assert.IsNull(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.VisualElement>(page, "rules-mode-tabs"));
+            var menu = MenuRulesPage.Build(new GameConfig(), () => { });
+            Assert.IsNotNull(UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.VisualElement>(menu, "rules-mode-tabs"));
+        }
+
+        [Test]
         public void PlayerBook_FailedPersistenceDoesNotAcknowledgeProfile()
         {
             var profile = new PlayerProfile();

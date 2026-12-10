@@ -46,7 +46,7 @@ namespace CityHighways.Presentation
         readonly Label _gamepadGuide;
         bool _gamepadActive;
 
-        enum Page { Home, NewGame, Online, Profile, Rules, Stats, Settings, Tutorial, Club, Campaign }
+        enum Page { Home, NewGame, Online, Profile, Rules, Stats, Settings, Tutorial, Club, Campaign, Book }
         readonly Dictionary<Page, VisualElement> _pages = new Dictionary<Page, VisualElement>();
         readonly VisualElement _pageHost;
         readonly MenuOnlinePage _online;
@@ -180,7 +180,7 @@ namespace CityHighways.Presentation
         void ShowPage(Page page)
         {
             // External navigation (including Steam invites) must not be blocked or acknowledge the book.
-            if (page != Page.Home && _playerBookOverlay != null) ClosePlayerBook(false);
+            if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             _page = page;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -216,7 +216,6 @@ namespace CityHighways.Presentation
             }
             // Controller users must not remain focused on a hidden old page.
             if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
-            if (page == Page.Home) MaybeShowPlayerBook();
         }
 
         VisualElement _profileCorner;
@@ -982,7 +981,7 @@ namespace CityHighways.Presentation
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame &&
                 !GamepadTextEntry.TryExit(Root))
             {
-                if (_playerBookOverlay != null) ClosePlayerBook(true);
+                if (_playerBookScreen != null) ClosePlayerBook(true);
                 else if (_settingsPopupOpen) ToggleSettingsPopup();
                 else Ui.GoBack(Root);
             }
@@ -1009,18 +1008,17 @@ namespace CityHighways.Presentation
                     _gamepadActive = true;
                     if (!GamepadTextEntry.TryExit(Root))
                     {
-                        if (_playerBookOverlay != null) ClosePlayerBook(true);
+                        if (_playerBookScreen != null) ClosePlayerBook(true);
                         else if (_settingsPopupOpen) ToggleSettingsPopup();
                         else Ui.GoBack(Root);
                     }
                 }
             }
-            if (_playerBookOverlay != null && !ReferenceEquals(_playerBook.Profile, Profiles.Active))
+            if (_playerBookScreen != null && !ReferenceEquals(_playerBook.Profile, Profiles.Active))
             {
                 ClosePlayerBook(false);
-                MaybeShowPlayerBook();
             }
-            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookOverlay ?? Root);
+            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? Root);
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",

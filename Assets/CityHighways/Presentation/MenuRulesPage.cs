@@ -21,6 +21,9 @@ namespace CityHighways.Presentation
         public static VisualElement Build(GameConfig config, Action back) => new RulesView(config, back).Root;
         /// <summary>Страница с доступом к переключению режима (из «Обучения» открываем правила нужного режима).</summary>
         internal static RulesView Create(GameConfig config, Action back) => new RulesView(config, back);
+
+        public static VisualElement BuildForGame(GameConfig config, Action back, GameMode mode, MagnateConfig magnate = null) =>
+            new RulesView(config, back, mode, magnate).Root;
     }
 
     /// <summary>
@@ -126,6 +129,7 @@ namespace CityHighways.Presentation
         int _current = -1;
         readonly VisualElement _modeTabs;
         GameMode _mode = GameMode.Magnate;
+        readonly GameMode? _lockedMode;
 
         static readonly Color Own = Palette.PlayerColor(0);
         static readonly Color Rival = Palette.PlayerColor(1);
@@ -134,10 +138,14 @@ namespace CityHighways.Presentation
 
         public VisualElement Root { get; }
 
-        public RulesView(GameConfig config, Action back)
+        public RulesView(GameConfig config, Action back, GameMode? lockedMode = null, MagnateConfig magnate = null)
         {
-            _config = config;
+            _config = config ?? new GameConfig();
+            _lockedMode = lockedMode;
+            _mode = lockedMode ?? GameMode.Magnate;
+            Magnate = magnate ?? MagnateConfig.For(MagnateDifficulty.Normal);
             Root = Ui.Column();
+            Root.name = "rules-page-" + ModeTabs.Key(_mode);
 
             var header = Ui.Row();
             header.style.alignItems = Align.Center;
@@ -145,7 +153,7 @@ namespace CityHighways.Presentation
             var backButton = Ui.Button(LocalizationService.Get("menu.rules.001"), back, ButtonKind.Ghost, 15f);
             backButton.style.marginRight = 16f;
             header.Add(backButton);
-            var title = Ui.Text(LocalizationService.Get("menu.rules.002"), 34f, Theme.Gold, true);
+            var title = Ui.Text(LocalizationService.Get("menu.rules.002") + (_lockedMode.HasValue ? " · " + ModeTabs.Title(_mode) : ""), 30f, Theme.Gold, true);
             title.style.flexGrow = 1f;
             header.Add(title);
 
@@ -181,7 +189,8 @@ namespace CityHighways.Presentation
             Root.Add(header);
 
             _modeTabs = Ui.Column();
-            Root.Add(_modeTabs);
+            _modeTabs.name = "rules-mode-tabs";
+            if (!_lockedMode.HasValue) Root.Add(_modeTabs);
 
             var body = Ui.Row();
             body.style.alignItems = Align.FlexStart;
@@ -254,7 +263,7 @@ namespace CityHighways.Presentation
         /// <summary>Открыть правила нужного режима (вкладка сверху).</summary>
         public void SetMode(GameMode mode)
         {
-            if (_mode == mode && _sections.Count > 0) return;
+            if (_lockedMode.HasValue || (_mode == mode && _sections.Count > 0)) return;
             _mode = mode;
             BuildNav();
         }
@@ -263,7 +272,8 @@ namespace CityHighways.Presentation
         void BuildNav()
         {
             _modeTabs.Clear();
-            _modeTabs.Add(ModeTabs.Build(_mode, SetMode));
+            if (!_lockedMode.HasValue) _modeTabs.Add(ModeTabs.Build(_mode, SetMode));
+            Root.name = "rules-page-" + ModeTabs.Key(_mode);
             _search.SetValueWithoutNotify("");
             CloseSandbox();
             HideTerm();
@@ -280,14 +290,13 @@ namespace CityHighways.Presentation
                 case GameMode.Coop:
                     AddGroup(LocalizationService.Get("menu.rules.004"), MenuIcon.Glyph.Skyline);
                     AddSection(LocalizationService.Get("menu.rules.004"), LocalizationService.Get("menu.rules.005"), MenuIcon.Glyph.Skyline, Cooperative);
-                    AddSection(LocalizationService.Get("menu.rules.004"), LocalizationService.Get("menu.rules.006"), MenuIcon.Glyph.Flag, Ending);
+                    AddSection(LocalizationService.Get("menu.rules.004"), LocalizationService.Get("menu.rules.006"), MenuIcon.Glyph.Flag, CoopEnding);
                     AddGroup(LocalizationService.Get("menu.rules.007"), MenuIcon.Glyph.Book);
-                    AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.008"), MenuIcon.Glyph.Play, Basics);
+                    AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.008"), MenuIcon.Glyph.Play, CoopBasics);
                     AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.009"), MenuIcon.Glyph.Coins, ResourcesSection);
-                    AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.010"), MenuIcon.Glyph.Document, Contracts);
-                    AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.011"), MenuIcon.Glyph.Swap, Deals);
-                    AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.012"), MenuIcon.Glyph.Bell, Events);
-                    AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.013"), MenuIcon.Glyph.Document, Glossary);
+                    AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.010"), MenuIcon.Glyph.Document, CoopContracts);
+                    if (!_lockedMode.HasValue || _config.EventsEnabled)
+                        AddSection(LocalizationService.Get("menu.rules.007"), LocalizationService.Get("menu.rules.012"), MenuIcon.Glyph.Bell, Events);
                     break;
                 default:
                     AddGroup(LocalizationService.Get("menu.rules.014"), MenuIcon.Glyph.Book);
@@ -559,6 +568,7 @@ namespace CityHighways.Presentation
         /// <summary>Текст с подсвеченными терминами: наведение — определение, клик — карточка в глоссарии.</summary>
         Label Rich(string text, float size, Color color)
         {
+            if (_mode == GameMode.Coop) return Ui.Text(text, size, color);
             var label = Ui.Text(RulesGlossary.Linkify(_config, text, _used), size, color);
             label.enableRichText = true;
             label.style.whiteSpace = WhiteSpace.Normal;
@@ -1150,12 +1160,42 @@ namespace CityHighways.Presentation
             return s;
         }
 
+        VisualElement CoopEnding()
+        {
+            var coop = _config.Cooperative ? _config : new GameConfig().MakeCooperative();
+            var s = Section(LocalizationService.Get("menu.rules.006"));
+            Paragraph(s, string.Format(LocalizationService.Get("rules.coop.win"), coop.CoopOrdersToWin(2), coop.CoopOrdersToWin(3), coop.CoopOrdersToWin(4), coop.CoopOrdersToWin(5)));
+            Paragraph(s, string.Format(LocalizationService.Get("rules.coop.lose"), coop.CoopCrisisMax));
+            Paragraph(s, LocalizationService.Get("rules.coop.team_contracts"));
+            return s;
+        }
+
+        VisualElement CoopBasics()
+        {
+            var s = Section(LocalizationService.Get("menu.rules.008"));
+            Paragraph(s, LocalizationService.Get("rules.coop.turn"));
+            if (!_lockedMode.HasValue || _config.TradesEnabled)
+                Paragraph(s, LocalizationService.Get("rules.coop.trade_enabled"));
+            Paragraph(s, LocalizationService.Get("rules.coop.shared_network"));
+            return s;
+        }
+
+        VisualElement CoopContracts()
+        {
+            var s = Section(LocalizationService.Get("menu.rules.010"));
+            Paragraph(s, LocalizationService.Get("rules.coop.shared_network"));
+            Paragraph(s, LocalizationService.Get("rules.coop.team_contracts"));
+            s.Add(RuleSandbox.BuildBookExample(GameMode.Coop, _config.Cooperative ? _config : new GameConfig().MakeCooperative()));
+            return s;
+        }
+
         VisualElement Cooperative()
         {
-            var coop = new GameConfig().MakeCooperative();
+            var coop = _config.Cooperative ? _config : new GameConfig().MakeCooperative();
             var s = Section(LocalizationService.Get("menu.rules.detail.043"));
             Paragraph(s, LocalizationService.Get("menu.rules.detail.044"));
-            Paragraph(s, LocalizationService.Get("menu.rules.detail.045"));
+            Paragraph(s, LocalizationService.Get("rules.coop.shared_network"));
+            if (coop.TradesEnabled) Paragraph(s, LocalizationService.Get("rules.coop.trade_enabled"));
 
             // Шкала кризиса — как на панели в партии.
             var meter = Ui.Row();
@@ -1174,7 +1214,8 @@ namespace CityHighways.Presentation
 
             Paragraph(s, string.Format(LocalizationService.Get("rules.coop.orders"), coop.CoopOpenOrdersFor(2), coop.CoopOpenOrdersFor(4), coop.CoopCrisisReliefPerOrder, coop.CoopCrisisPerFailedOrder));
             Paragraph(s, string.Format(LocalizationService.Get("rules.coop.deadlines"), coop.CoopOrderRoundsFor(10, 2), coop.CoopOrderRoundsFor(10, 4), coop.CoopStartStagger));
-            Paragraph(s, string.Format(LocalizationService.Get("rules.coop.crisis"), coop.CoopCrisisEveryRounds, coop.CoopCrisisPerBadEvent));
+            if (coop.EventsEnabled) Paragraph(s, string.Format(LocalizationService.Get("rules.coop.crisis"), coop.CoopCrisisEveryRounds, coop.CoopCrisisPerBadEvent));
+            else Paragraph(s, string.Format(LocalizationService.Get("rules.coop.crisis_periodic"), coop.CoopCrisisEveryRounds));
             var outcomes = Ui.Row();
             outcomes.style.marginTop = 10f;
             outcomes.style.justifyContent = Justify.SpaceBetween;

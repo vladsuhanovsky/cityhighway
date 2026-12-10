@@ -345,3 +345,12 @@ test("player book uses explicit RU/EN keys for all pages and training actions", 
         assert.ok(translated(en, key), "missing EN " + key);
     }
 });
+
+test("in-match rules select the active mode rather than the default menu tab", () => {
+    const classic = get("Assets/CityHighways/Presentation/GameView.Panels.cs");
+    const magnate = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Menu.cs");
+    const rules = get("Assets/CityHighways/Presentation/MenuRulesPage.cs");
+    assert.match(classic, /MenuRulesPage\.BuildForGame\([\s\S]*?GameMode\.Coop : GameMode\.Classic/);
+    assert.match(magnate, /MenuRulesPage\.BuildForGame\([^\n]*GameMode\.Magnate, _game\.Config\)/);
+    assert.match(rules, /if \(!_lockedMode\.HasValue\) Root\.Add\(_modeTabs\)/);
+});

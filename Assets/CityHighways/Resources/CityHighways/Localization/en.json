@@ -7227,6 +7227,78 @@
     {
       "key": "game.coop_training.finish.body",
       "value": "Build paths for the remaining orders. Travel on allied roads is free. Win together by completing the required orders before the crisis reaches its limit."
+    },
+    {
+      "key": "game.book_demo.try",
+      "value": "Try it yourself"
+    },
+    {
+      "key": "game.book_demo.coop_hint",
+      "value": "Build the two road segments: the blue company and its ally share the connection. Click again to undo the example."
+    },
+    {
+      "key": "game.book_demo.magnate_hint",
+      "value": "Connect the two hubs with roads, then dispatch a truck to demonstrate delivery. This is a simplified example, not a timed trip."
+    },
+    {
+      "key": "game.book_demo.a",
+      "value": "A"
+    },
+    {
+      "key": "game.book_demo.b",
+      "value": "B"
+    },
+    {
+      "key": "game.book_demo.road_built",
+      "value": "Built"
+    },
+    {
+      "key": "game.book_demo.build",
+      "value": "Build road"
+    },
+    {
+      "key": "game.book_demo.coop_done",
+      "value": "City order complete! Crisis {0} → {1}. Allied roads are free."
+    },
+    {
+      "key": "game.book_demo.coop_wait",
+      "value": "Connect A and B. Crisis: {0}."
+    },
+    {
+      "key": "game.book_demo.magnate_done",
+      "value": "Cargo delivered! A connected route lets the truck reach its destination."
+    },
+    {
+      "key": "game.book_demo.magnate_ready",
+      "value": "Route connected. Dispatch the truck."
+    },
+    {
+      "key": "game.book_demo.magnate_wait",
+      "value": "Connect both road segments first."
+    },
+    {
+      "key": "game.book_demo.deliver",
+      "value": "Deliver cargo"
+    },
+    {
+      "key": "game.book_demo.reset",
+      "value": "Reset example"
+    },
+    {
+      "key": "rules.coop.shared_network",
+      "value": "Allied companies share a road network. Their roads count toward contracts and are free to use. No bribes, auctions or passes."
+    },
+    {
+      "key": "rules.coop.trade_enabled",
+      "value": "Trade cards with teammates before your main action to help them build."
+    },
+    {
+      "key": "rules.coop.crisis_periodic",
+      "value": "Crisis increases by 1 every {0} rounds."
+    },
+    {
+      "key": "rules.coop.turn",
+      "value": "Choose a main action: draw resources, build a road or draw personal contracts. Prioritize shared city orders; personal score does not decide the winner."
     }
   ]
 }
