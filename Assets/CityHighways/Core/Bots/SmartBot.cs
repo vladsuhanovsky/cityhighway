@@ -6,7 +6,8 @@ namespace CityHighways.Core
 {
     // Stable identifiers for the classic policy factory, independent of game mode difficulty.
     public enum ClassicBotDifficulty { Standard = 0, Training = 1 }
-    public enum ClassicBotPersonality { Balanced = 0, CompactNetworks = 1, OwnRoads = 2 }
+    public enum ClassicBotPersonality { Balanced = 0, CompactNetworks = 1, OwnRoads = 2, ReserveBuilder = 3, Expansionist = 4, RiskAverse = 5 }
+    public enum ClassicBotSkillTrial { Full = 0, NoTrades = 1, NoUpgrades = 2 }
 
     /// <summary>
     /// Classic policy factory. Standard and Training preserve the legacy Smart and Random policies.
@@ -16,6 +17,8 @@ namespace CityHighways.Core
     {
         public const float CompactNetworkLambda = 1.1f;
         public const float OwnRoadForeignCost = 3.5f;
+        public const int ReserveBuilderPieces = 4;
+        public const int ExpansionistPieces = 0;
 
         public static IBot Create(int seed, ClassicBotDifficulty difficulty)
         {
@@ -28,7 +31,8 @@ namespace CityHighways.Core
         }
 
         // Separate explicit entry point: production callers never silently opt into experimental weights.
-        public static SmartBot CreateExperimental(int seed, ClassicBotPersonality personality)
+        public static SmartBot CreateExperimental(int seed, ClassicBotPersonality personality,
+            ClassicBotSkillTrial skillTrial = ClassicBotSkillTrial.Full)
         {
             var bot = new SmartBot(seed);
             switch (personality)
@@ -36,7 +40,17 @@ namespace CityHighways.Core
                 case ClassicBotPersonality.Balanced: break;
                 case ClassicBotPersonality.CompactNetworks: bot.Lambda = CompactNetworkLambda; break;
                 case ClassicBotPersonality.OwnRoads: bot.ForeignCost = OwnRoadForeignCost; break;
+                case ClassicBotPersonality.ReserveBuilder: bot.PieceReserve = ReserveBuilderPieces; break;
+                case ClassicBotPersonality.Expansionist: bot.PieceReserve = ExpansionistPieces; break;
+                case ClassicBotPersonality.RiskAverse: bot.UseLuck = false; break;
                 default: throw new ArgumentOutOfRangeException(nameof(personality));
+            }
+            switch (skillTrial)
+            {
+                case ClassicBotSkillTrial.Full: break;
+                case ClassicBotSkillTrial.NoTrades: bot.UseTrades = false; break;
+                case ClassicBotSkillTrial.NoUpgrades: bot.UseUpgrades = false; break;
+                default: throw new ArgumentOutOfRangeException(nameof(skillTrial));
             }
             return bot;
         }
