@@ -239,6 +239,7 @@ namespace CityHighways.Presentation
     {
         PlayerBookPage _playerBook;
         Page _bookReturn;
+        bool _bookAutomatic;
         VisualElement _playerBookScreen => _playerBook?.Screen;
 
         PlayerBookPage BookPage => _playerBook ?? (_playerBook =
@@ -251,7 +252,11 @@ namespace CityHighways.Presentation
             // Legacy Classic/Magnate completion was stored at device level; honor it for returning players.
             if (!PlayerBookView.NeedsFirstRun(Profiles.Active, TutorialCoach.IsDone || MagnateTutorialDone)) return;
             _bookReturn = _page;
-            if (BookPage.TryOpenFirstRun(Profiles.Active)) _page = Page.Book;
+            if (BookPage.TryOpenFirstRun(Profiles.Active))
+            {
+                _bookAutomatic = true;
+                _page = Page.Book;
+            }
         }
 
         void ShowPlayerBook(int page)
@@ -259,6 +264,7 @@ namespace CityHighways.Presentation
             // Manual opening always starts at the welcome page.
             if (_playerBookScreen != null) return;
             _bookReturn = _page;
+            _bookAutomatic = false;
             BookPage.Open(Profiles.Active);
             if (BookPage.IsOpen) _page = Page.Book;
         }
@@ -266,9 +272,10 @@ namespace CityHighways.Presentation
         void ClosePlayerBook(bool acknowledge)
         {
             if (_playerBookScreen == null) return;
-            if (acknowledge && ReferenceEquals(_playerBook.Profile, Profiles.Active))
+            if (acknowledge && _bookAutomatic && ReferenceEquals(_playerBook.Profile, Profiles.Active))
                 PlayerBookView.TryAcknowledge(_playerBook.Profile, Profiles.TrySaveLocal);
             _playerBook.Close();
+            _bookAutomatic = false;
             _page = _bookReturn;
             if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
         }

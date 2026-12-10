@@ -25,7 +25,8 @@ namespace CityHighways.Presentation
         readonly Dictionary<Category, (VisualElement item, MenuIcon icon, Label label)> _items = new Dictionary<Category, (VisualElement, MenuIcon, Label)>();
         readonly VisualElement _nav;
         readonly VisualElement _indicator;
-        readonly VisualElement _content;
+        readonly ScrollView _content;
+        readonly Action _openBook;
         readonly SettingsPreview _preview;
         readonly Label _previewNote;
         Category _category = Category.Screen;
@@ -34,18 +35,24 @@ namespace CityHighways.Presentation
 
         public VisualElement Root { get; }
 
-        public MenuSettingsPage(CityHighwaysApp app, GameSetup setup, DisplaySettings display, Action back, Action backgroundChanged)
+        public MenuSettingsPage(CityHighwaysApp app, GameSetup setup, DisplaySettings display, Action back, Action backgroundChanged, Action openBook = null)
         {
             _app = app;
             _setup = setup;
             _display = display;
             _backgroundChanged = backgroundChanged;
+            _openBook = openBook;
             _resolutions = DisplaySettings.AvailableResolutions();
             Root = Ui.Column();
+            Root.name = "settings-page";
+            Root.style.flexGrow = 1f;
+            Root.style.flexShrink = 1f;
+            Root.style.minHeight = 0f;
 
             var header = Ui.Row();
             header.style.alignItems = Align.Center;
             header.style.marginBottom = 14f;
+            header.style.flexShrink = 0f;
             var backButton = Ui.Button(LocalizationService.Get("menu.settings.back"), back, ButtonKind.Ghost, 15f);
             backButton.style.marginRight = 16f;
             header.Add(backButton);
@@ -59,16 +66,21 @@ namespace CityHighways.Presentation
             // Быстрые пресеты.
             var presets = Ui.Row();
             presets.style.marginBottom = 12f;
+            presets.style.flexShrink = 0f;
             foreach (DisplaySettings.Preset preset in Enum.GetValues(typeof(DisplaySettings.Preset)))
                 presets.Add(PresetCard(preset));
             Root.Add(presets);
 
             var body = Ui.Row();
             body.style.alignItems = Align.FlexStart;
+            body.style.flexGrow = 1f;
+            body.style.flexShrink = 1f;
+            body.style.minHeight = 0f;
             Root.Add(body);
 
             _nav = Ui.Column();
             _nav.style.width = InterfaceLayout.SettingsNavigationWidth;
+            _nav.style.flexShrink = 0f;
             _nav.style.marginRight = 14f;
             _nav.style.backgroundColor = Theme.Panel;
             Ui.Radius(_nav, 12f);
@@ -90,18 +102,24 @@ namespace CityHighways.Presentation
             _nav.Add(_indicator);
             _nav.RegisterCallback<GeometryChangedEvent>(_ => MoveIndicator());
 
-            _content = Ui.Column();
+            _content = new ScrollView(ScrollViewMode.Vertical);
+            _content.name = "settings-category-scroll";
             _content.style.flexGrow = 1f;
+            _content.style.flexShrink = 1f;
             _content.style.flexBasis = 0f;
+            _content.style.minWidth = 0f;
+            _content.style.minHeight = 0f;
+            _content.style.alignSelf = Align.Stretch;
             _content.style.marginRight = 14f;
             _content.style.backgroundColor = Theme.Panel;
-            _content.style.minHeight = 470f;
             Ui.Radius(_content, 12f);
-            Ui.Padding(_content, 18f, 22f);
+            Ui.Padding(_content.contentContainer, 18f, 18f);
+            Ui.StyleScroller(_content);
             body.Add(_content);
 
             var previewCard = Ui.Column();
             previewCard.style.width = InterfaceLayout.SettingsPreviewWidth;
+            previewCard.style.flexShrink = 0f;
             previewCard.style.backgroundColor = Theme.Panel;
             Ui.Radius(previewCard, 12f);
             Ui.Padding(previewCard, 14f, 14f);
@@ -182,6 +200,7 @@ namespace CityHighways.Presentation
             void SelectCategory()
             {
                 Ui.ButtonClicked?.Invoke();
+                if (_category != category) _content.scrollOffset = Vector2.zero;
                 _category = category;
                 Rebuild();
             }
@@ -315,6 +334,8 @@ namespace CityHighways.Presentation
                         _backgroundChanged?.Invoke();
                         UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.024") : LocalizationService.Get("menu.settings.detail.025"));
                     })));
+            s.Add(SubHead(LocalizationService.Get("menu.settings.camera_heading")));
+            AddCameraSettings(s);
             if (Application.isEditor)
                 s.Add(Note(LocalizationService.Get("menu.settings.detail.026")));
         }
@@ -459,47 +480,62 @@ namespace CityHighways.Presentation
                 Ui.SetEnabled(tutorial, false);
             };
             s.Add(Row(LocalizationService.Get("menu.settings.detail.058"), LocalizationService.Get("menu.settings.detail.059"), tutorial));
+            if (_openBook != null)
+            {
+                var book = Ui.Button(LocalizationService.Get("menu.settings.open_book"), _openBook, ButtonKind.Secondary, 14f);
+                book.name = "gamepad-settings-open-book";
+                s.Add(Row(LocalizationService.Get("menu.settings.book_preview"), LocalizationService.Get("menu.settings.book_preview_hint"), book));
+            }
             s.Add(Note(LocalizationService.Get("menu.settings.detail.060")));
         }
 
-        void ControlsSection(VisualElement s)
+        void AddCameraSettings(VisualElement s)
         {
-            s.Add(SectionHead(MenuIcon.Glyph.Keyboard, LocalizationService.Get("menu.settings.detail.061")));
-            s.Add(Row(LocalizationService.Get("menu.settings.detail.062"), LocalizationService.Get("menu.settings.detail.063"),
+            s.Add(CameraRow("speed", LocalizationService.Get("menu.settings.detail.062"), LocalizationService.Get("menu.settings.detail.063"),
                 new Segmented(DisplaySettings.SpeedNames, Mathf.Clamp(_display.cameraSpeed, 0, 2), i =>
                 {
                     _display.cameraSpeed = i;
                     Save();
                     UpdatePreview(string.Format(LocalizationService.Get("menu.settings.dynamic.camera_speed"), DisplaySettings.SpeedNames[i].ToLowerInvariant()));
                 })));
-            s.Add(Row(LocalizationService.Get("menu.settings.detail.064"), LocalizationService.Get("menu.settings.detail.065"), new SwitchToggle(_display.smoothCamera, on =>
+            s.Add(CameraRow("smooth", LocalizationService.Get("menu.settings.detail.064"), LocalizationService.Get("menu.settings.detail.065"), new SwitchToggle(_display.smoothCamera, on =>
             {
                 _display.smoothCamera = on;
                 Save();
                 UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.066") : LocalizationService.Get("menu.settings.detail.067"));
             })));
-            s.Add(Row(LocalizationService.Get("menu.settings.detail.068"), LocalizationService.Get("menu.settings.detail.069") +
+            s.Add(CameraRow("left-drag", LocalizationService.Get("menu.settings.detail.068"), LocalizationService.Get("menu.settings.detail.069") +
                       LocalizationService.Get("menu.settings.detail.070"), new SwitchToggle(_display.leftDragRotates, on =>
             {
                 _display.leftDragRotates = on;
                 Save();
                 UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.071") : LocalizationService.Get("menu.settings.detail.072"));
-                Rebuild();
             })));
-            s.Add(Row(LocalizationService.Get("menu.settings.detail.073"), LocalizationService.Get("menu.settings.detail.074"), new SwitchToggle(_display.invertTilt, on =>
+            s.Add(CameraRow("invert-tilt", LocalizationService.Get("menu.settings.detail.073"), LocalizationService.Get("menu.settings.detail.074"), new SwitchToggle(_display.invertTilt, on =>
             {
                 _display.invertTilt = on;
                 Save();
                 UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.075") : LocalizationService.Get("menu.settings.detail.076"));
             })));
-            s.Add(Row(LocalizationService.Get("menu.settings.detail.077"), LocalizationService.Get("menu.settings.detail.078"),
+            s.Add(CameraRow("zoom", LocalizationService.Get("menu.settings.detail.077"), LocalizationService.Get("menu.settings.detail.078"),
                 new Segmented(new[] { LocalizationService.Get("menu.settings.detail.079"), LocalizationService.Get("menu.settings.detail.080"), LocalizationService.Get("menu.settings.detail.081") }, Mathf.Clamp(_display.zoomSpeed, 0, 2), i =>
                 {
                     _display.zoomSpeed = i;
                     Save();
                     UpdatePreview(LocalizationService.Get("menu.settings.detail.082"));
                 })));
+        }
 
+        static VisualElement CameraRow(string key, string caption, string hint, VisualElement control)
+        {
+            var row = Row(caption, hint, control);
+            row.name = "settings-camera-" + key;
+            return row;
+        }
+
+        void ControlsSection(VisualElement s)
+        {
+            s.Add(SectionHead(MenuIcon.Glyph.Keyboard, LocalizationService.Get("menu.settings.detail.061")));
             s.Add(SubHead(LocalizationService.Get("menu.settings.detail.083")));
             foreach (var (keys, action) in new[]
             {
