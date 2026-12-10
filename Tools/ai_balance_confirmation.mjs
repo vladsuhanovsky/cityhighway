@@ -64,13 +64,13 @@ function parseMatrix(csv, load, label) {
     assert(ints.every(s=>/^\d+$/.test(s)), `${label}: invalid integer`);
     const [players,first,count,completed,matchCount]=ints.map(Number);
     assert([players,first,count,completed,matchCount].every(Number.isSafeInteger) && players>=2 && players<=5 && count>=1 && count*players<=64 && first+count-1<=2147483647 && completed<=count && matchCount<=count*players, `${label}: invalid range or counts`);
-    assert(/^[A-Za-z0-9_-]+$/.test(map) && /^[A-Za-z0-9_-]+$/.test(scenario) && ["Standard","CompactNetworks","OwnRoads"].includes(variant),`${label}: invalid cell`);
+    assert(/^[A-Za-z0-9_-]+$/.test(map) && /^[A-Za-z0-9_-]+$/.test(scenario) && ["Standard","CompactNetworks","OwnRoads","ReserveBuilder","Expansionist","RiskAverse","NoTrades","NoUpgrades"].includes(variant),`${label}: invalid cell`);
     assert(file===`${map}-${scenario}-${players}-${variant}.json`, `${label}: unexpected report filename`);
     const key=`${map}/${scenario}/${players}/${variant}`;
     assert(!cells.has(key), `${label}: duplicate ${key}`);
     const report=load(file), options=report.options;
     assert(report.format==="cityhighways-balance-paired" && report.version===1 && options && options.mode===0 && options.policy===1 && options.mapId===map && options.players===players && options.firstSeed===first && options.matches===count && Object.hasOwn(scenarioCodes,scenario) && options.scenario===scenarioCodes[scenario] && Number.isInteger(options.actionLimit) && options.actionLimit>=1 && options.actionLimit<=5000 && report.challengerPolicy===`Smart-${variant}` && report.opponentPolicy==="Smart", `${label}: incompatible report ${key}`);
-    const adjustment={Standard:[null,0],CompactNetworks:["Lambda",1.1],OwnRoads:["ForeignCost",3.5]}[variant];
+    const adjustment={Standard:[null,0],CompactNetworks:["Lambda",1.1],OwnRoads:["ForeignCost",3.5],ReserveBuilder:["PieceReserve",4],Expansionist:["PieceReserve",0],RiskAverse:["UseLuck",0],NoTrades:["UseTrades",0],NoUpgrades:["UseUpgrades",0]}[variant];
     assert((adjustment[0]===null ? !report.adjustedParameter : report.adjustedParameter===adjustment[0]) && Number.isFinite(report.adjustedValue) && Math.abs(report.adjustedValue-adjustment[1])<1e-6, `${label}: unexpected variant parameter ${key}`);
     assert(Array.isArray(report.blocks) && report.blocks.length<=count && typeof report.cancelled==="boolean" && report.cancelled===(report.blocks.length!==count), `${label}: invalid blocks ${key}`);
     let finishedMatches=0; const complete=[];
