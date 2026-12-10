@@ -198,6 +198,45 @@ namespace CityHighways.Tests
             Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, null));
         }
 
+        [Serializable]
+        public sealed class MagnateExperimentMatrix
+        {
+            public int version = 1;
+            public string planId = "stage10-magnate-prototype-v1";
+            public BalanceRunReport[] reports;
+        }
+
+        [Test, Timeout(900000)]
+        public void RunOptInMagnatePrototypeMatrix()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cityHighwaysMagnatePrototype") < 0)
+                Assert.Ignore("The Magnate prototype matrix is opt-in; use the dedicated workflow.");
+            var reports = new List<BalanceRunReport>();
+            foreach (var difficulty in new[] { MagnateDifficulty.Normal, MagnateDifficulty.Hard })
+            foreach (int players in new[] { 2, 5 })
+            foreach (var traffic in new[] { MagnateTrafficPolicy.LegacyGridlock, MagnateTrafficPolicy.PriorityAdmission })
+            foreach (bool production in new[] { false, true })
+            {
+                var report = BalanceSimulation.Run(new BalanceRunOptions
+                {
+                    mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateDifficulty = difficulty,
+                    players = players, firstSeed = 12000, matches = 4,
+                    magnateTrafficPolicy = traffic, magnateProductionChains = production
+                }, null);
+                reports.Add(report);
+                TestContext.WriteLine($"{difficulty}/{players}/{traffic}/{production}: {report.completed}/4 complete.");
+            }
+            var matrix = new MagnateExperimentMatrix { reports = reports.ToArray() };
+            var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(UnityEngine.Application.dataPath,
+                "..", "artifacts", "magnate-prototype"));
+            System.IO.Directory.CreateDirectory(folder);
+            var path = System.IO.Path.Combine(folder, "matrix.json");
+            // Export even if a game failed; the independent validator will refuse an incomplete grid.
+            System.IO.File.WriteAllText(path, UnityEngine.JsonUtility.ToJson(matrix, true));
+            Assert.AreEqual(16, reports.Count);
+            Assert.AreEqual(64, reports.Sum(r => r.completed));
+        }
+
         static List<RoundReport> AssertCompletesDeterministically(LogisticsGame a,LogisticsGame b)
         {
             var rngA = new Random(71);
