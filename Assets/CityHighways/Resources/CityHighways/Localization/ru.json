@@ -7531,6 +7531,10 @@
     {
       "key": "menu.new_game.bot_style.risk_averse.hint",
       "value": "Не выбирает взятие карт удачи."
+    },
+    {
+      "key": "menu.new_game.bot_style.help",
+      "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }
   ]
 }
