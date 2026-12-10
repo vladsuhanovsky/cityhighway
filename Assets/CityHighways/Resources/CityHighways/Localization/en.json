@@ -7531,6 +7531,10 @@
     {
       "key": "menu.new_game.bot_style.risk_averse.hint",
       "value": "Avoids deliberately drawing luck cards."
+    },
+    {
+      "key": "menu.new_game.bot_style.help",
+      "value": "Bot styles change strategic preferences, not rated difficulty."
     }
   ]
 }
