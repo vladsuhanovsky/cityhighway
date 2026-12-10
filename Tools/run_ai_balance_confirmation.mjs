@@ -4,7 +4,7 @@ import {resolve,join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {fileURLToPath} from "node:url";
-import {parseMatrix,analyze} from "./ai_balance_confirmation.mjs";
+import {parseMatrix,analyze,validatePlan,verifyMatrix} from "./ai_balance_confirmation.mjs";
 const project=resolve(fileURLToPath(new URL("..",import.meta.url)));
 const planPath=join(project,"Docs","AI_BALANCE_CONFIRMATION_PLAN.json");
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -13,6 +13,7 @@ function git(args){const p=spawnSync("git",args,{cwd:project,encoding:"utf8"});a
 function main(args) {
   const raw=readFileSync(planPath), plan=JSON.parse(raw);
   assert(plan.version===1 && plan.id==="stage9-confirmation-v1","unexpected plan");
+  validatePlan(plan);
   const count=plan.maps.length*plan.scenarios.length*plan.variants.length*plan.blocks*plan.seats.reduce((a,b)=>a+b,0);
   if(!args.length){
     console.log("Plan:",plan.id, "games:",count*plan.firstSeeds.length,"ranges:",plan.firstSeeds.join(", "), "minimum effect:",plan.minimumMeanScoreEffect);
@@ -47,7 +48,8 @@ function main(args) {
       assert(!run.error && run.status===0,"Unity failed; see "+log);
       verify();
       const matrix=parseMatrix(readFileSync(join(directory,"summary.csv"),"utf8"),file=>JSON.parse(readFileSync(join(directory,file),"utf8")),directory);
-      assert(matrix.first===seed && matrix.count===plan.blocks && [...matrix.cells.values()].every(c=>c.full),"incomplete or wrong seed range "+seed);
+      verifyMatrix(matrix,plan);
+      assert(matrix.first===seed && [...matrix.cells.values()].every(c=>c.full),"incomplete or wrong seed range "+seed);
       matrices.push(matrix);
       manifest.ranges.push({seed,directory,complete:true});save();
     }

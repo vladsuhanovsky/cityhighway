@@ -1,5 +1,5 @@
 import test from "node:test";
-import {signP,holm,parseMatrix,analyze} from "./ai_balance_confirmation.mjs";
+import {signP,holm,parseMatrix,analyze,validatePlan,verifyMatrix} from "./ai_balance_confirmation.mjs";
 function assert(ok, message) { if (!ok) throw new Error(message); }
 function fixture(first, score=8, variant="CompactNetworks", count=8) {
   const players=2, file=`berlin-Standard-2-${variant}.json`, complete=count;
@@ -49,4 +49,27 @@ test("bootstrap interval cannot extend outside the observed block differences",(
   let rejected=false;
   try { parseMatrix(f.csv.replace(",8,8,above-zero,",",8,9,above-zero,"),()=>f.report,"invalid interval"); } catch { rejected=true; }
   assert(rejected,"impossible bootstrap interval accepted");
+});
+
+test("validate plan before simulation and reject overlapping ranges or wrong cells",()=>{
+  assert(validatePlan(plan).length===2,"wrong grid");
+  let bad=0;
+  for(const action of [()=>validatePlan({...plan,firstSeeds:[1,5,40]}),()=>verifyMatrix(makeMatrix(1),plan),()=>validatePlan({...plan,minimumMeanScoreEffect:0})]){
+    try{action();}catch{bad++;}
+  }
+  assert(bad===3,"invalid plan or grid accepted");
+  verifyMatrix(controlledMatrix(1),plan);
+});
+test("secondary economy metrics are paired and missing metrics stay null",()=>{
+  const f=fixture(1);
+  for(const b of f.report.blocks)for(const [rotation,row] of b.rotations.entries())for(const seat of row.seats){
+    seat.contractsCompleted=seat.seat===rotation?5:3;
+    seat.tollsPaid=seat.seat===rotation?1:4;
+  }
+  const m=parseMatrix(f.csv,()=>f.report,"economy");
+  const diag=m.cells.values().next().value.complete[0].diagnostics;
+  assert(diag.contractsCompleted===2 && diag.tollsPaid===-3 && diag.jamCost===null,"incorrect paired economy");
+  f.report.blocks[0].rotations[0].seats[0].tollsPaid=-1;
+  let rejected=false;try{parseMatrix(f.csv,()=>f.report,"corrupt");}catch{rejected=true;}
+  assert(rejected,"negative toll accepted");
 });
