@@ -228,6 +228,40 @@ namespace CityHighways.Tests
             Assert.IsNotNull(game.UpgradeTruck(game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex && t != own).Id));
         }
 
+        [Test]
+        public void UpgradedTruckCrossesRoadOutsideOrdinarySpeedBudget()
+        {
+            var city = CityGenerator.Generate(42);
+            var config = new MagnateConfig
+            {
+                FleetUpgrades = true, OpeningBuildRound = false, Rounds = 2,
+                TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1, SpawnChance = 0, EventChance = 0,
+                CapacityStreet = 2, CapacityWide = 2, CapacityHighway = 2
+            };
+            var game = new LogisticsGame(city, new[] { "A", "B" }, new[] { false, false }, 42, config);
+            var upgraded = game.Trucks.Single(t => t.Owner == 0);
+            var ordinary = game.Trucks.Single(t => t.Owner == 1);
+            Assert.AreEqual(0, game.CurrentPlayerIndex);
+            Assert.IsNull(game.UpgradeTruck(upgraded.Id));
+            var road = game.Map.Roads.Where(r => game.IsPublic(r.Id) && game.Allowed(r, null) && r.Length >= 3)
+                .OrderBy(r => r.Length).ThenBy(r => r.Id, StringComparer.Ordinal).First();
+            config.TruckSpeed = road.Length - 1;
+            upgraded.Location = road.A;
+            ordinary.Location = road.A;
+            for (int i = 0; i < game.Players.Count; i++)
+            {
+                game.FinishBuild();
+                var truck = game.Trucks.Single(t => t.Owner == game.CurrentPlayerIndex);
+                Assert.IsNull(game.PlanTruck(truck.Id, null, road.B));
+                CollectionAssert.AreEqual(new[] { road.Id }, truck.Route);
+                game.FinishPlanning();
+            }
+            Assert.AreEqual(road.B, upgraded.Location);
+            Assert.AreEqual(road.A, ordinary.Location);
+            Assert.AreEqual(1, game.LastReport.Traversals[road.Id]);
+            Assert.AreEqual(1, game.LastReport.Traffic[road.Id]);
+        }
+
         static void FinishRoundWithCargo(LogisticsGame game, Truck truck, Cargo cargo)
         {
             for (int i = 0; i < game.Players.Count; i++)
