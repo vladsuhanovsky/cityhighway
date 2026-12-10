@@ -544,6 +544,11 @@ namespace CityHighways.Presentation
         void FillCargoList()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.022");
+            if (_setup.IsMagnateEconomyPreview)
+            {
+                _popupBody.Add(Pad(Hint(En ? $"City economy: {_game.ProductionCompleted} chains completed · {_game.ProductionOutputsPending} awaiting release · {_game.DevelopedDistricts} developed districts" : $"Экономика города: завершено цепочек {_game.ProductionCompleted} · ожидают выпуска {_game.ProductionOutputsPending} · развито районов {_game.DevelopedDistricts}")));
+                _popupBody.Add(Pad(Hint(En ? "Busy roads admit trucks up to capacity. Processing freight creates a new public cargo; no special truck is needed. District demand grows after every 3 final deliveries, max 2 levels." : "Загруженные дороги пропускают фуры в пределах ёмкости. Переработка создаёт новый общедоступный груз; специальная фура не нужна. Спрос растёт за каждые 3 конечные доставки, максимум 2 уровня.")));
+            }
             // Фильтры видов: на карте, мини-карте, в панели и здесь.
             var filters = Ui.Row();
             filters.style.flexWrap = UnityEngine.UIElements.Wrap.Wrap;
@@ -571,7 +576,8 @@ namespace CityHighways.Presentation
             foreach (var hub in _game.Hubs)
             {
                 var waiting = _game.WaitingAt(hub.LocationId).Where(x => !_hiddenKinds.Contains(x.Kind)).ToList();
-                if (waiting.Count == 0) continue;
+                int pending = _game.Config.ProductionBacklog ? _game.PendingProductionAt(hub.LocationId) : 0;
+                if (waiting.Count == 0 && pending == 0) continue;
                 any = true;
                 string kindName = hub.Kind == HubKind.Airport ? LocalizationService.Get("magnate.panel.025") : hub.Kind == HubKind.Port ? LocalizationService.Get("magnate.panel.026") : LocalizationService.Get("magnate.panel.027");
                 var title = Ui.Row();
@@ -585,6 +591,8 @@ namespace CityHighways.Presentation
                 }
                 title.Add(Ui.Text(En ? $"{Place(_game.Map.LocationName(hub.LocationId))} · {kindName}, level {hub.Level}" : $"{_game.Map.LocationName(hub.LocationId)} · {kindName}, ур. {hub.Level}", 13f, Theme.TextDim, true));
                 _popupBody.Add(Pad(title));
+                if (_game.Config.SpecializedProduction)
+                    _popupBody.Add(Pad(Hint(En ? $"Processing: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · awaiting release: {pending}" : $"Переработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · ожидают выпуска: {pending}")));
                 foreach (var cargo in waiting) _popupBody.Add(Pad(CargoRow(cargo, true)));
             }
             if (!any) _popupBody.Add(Pad(Hint(_hiddenKinds.Count > 0 ? LocalizationService.Get("magnate.panel.028") : LocalizationService.Get("magnate.panel.029"))));
@@ -608,6 +616,8 @@ namespace CityHighways.Presentation
             var text = Ui.Text(En
                 ? $"{Place(_game.Map.LocationName(cargo.From))} → {Place(_game.Map.LocationName(cargo.To))} · {cargo.Value} pts" + (roundsLeft >= 0 ? $" · due in {roundsLeft} rounds" : "") + (ForContract(cargo) ? " · city order" : "")
                 : $"{_game.Map.LocationName(cargo.From)} → {_game.Map.LocationName(cargo.To)} · {cargo.Value} очк." + (roundsLeft >= 0 ? $" · норма {roundsLeft} р." : "") + (ForContract(cargo) ? " · заказ мэрии" : ""), 12f, Theme.Text);
+            if (cargo.ProductionLeg == 1) text.text += En ? " · input 1/2" : " · сырьё 1/2";
+            else if (cargo.ProductionLeg == 2) text.text += En ? " · output 2/2" : " · продукция 2/2";
             text.style.whiteSpace = WhiteSpace.Normal;
             text.style.flexShrink = 1f;
             text.style.flexGrow = 1f;
@@ -716,6 +726,22 @@ namespace CityHighways.Presentation
                 En ? $"From: {Place(_game.Map.LocationName(cargo.From))} · to: {Place(_game.Map.LocationName(cargo.To))}" : $"Откуда: {_game.Map.LocationName(cargo.From)} · куда: {_game.Map.LocationName(cargo.To)}",
                 En ? $"Delivery value: {cargo.Value} pts (before reputation multiplier)" : $"Цена при доставке: {cargo.Value} очк. (до множителя репутации)"
             };
+            if (cargo.ProductionLeg == 1)
+            {
+                string output = QuickCargoTitle(cargo.ProductionOutputKind);
+                string target = Place(_game.Map.LocationName(cargo.FinalDestination));
+                lines.Add(En ? $"Production 1/2: delivery here releases {output} for {target}, starting next round if space is available. Any company may collect it."
+                    : $"Цепочка 1/2: доставка сюда создаёт груз «{output}» для «{target}» со следующего раунда при наличии места. Забрать сможет любая компания.");
+                if (_game.Config.ProductionBacklog)
+                    lines.Add(En ? "If the hub is full, output waits up to two extra rounds, then expires." : "Если хаб заполнен, продукция ждёт до двух дополнительных раундов, затем списывается.");
+            }
+            else if (cargo.ProductionLeg == 2)
+                lines.Add(En ? "Production 2/2: deliver this output to complete the chain." : "Цепочка 2/2: доставьте продукцию, чтобы завершить цепочку.");
+            if (_game.Config.DynamicCityDemand && _game.HubAt(cargo.To) == null)
+            {
+                int level = _game.DistrictDemandLevel(_game.Map.DistrictOf(cargo.To));
+                lines.Add(En ? $"Destination district demand: {level}/2." : $"Спрос района получателя: {level}/2.");
+            }
             if (cargo.Kind == CargoKind.Perishable)
                 lines.Add(En ? $"Deadline: {Mathf.Max(0, cargo.SpawnRound + cargo.Norm - _game.Round)} rounds left, then −{_game.Config.PerishableLatePenalty} per late round" : $"Норма: ещё {Mathf.Max(0, cargo.SpawnRound + cargo.Norm - _game.Round)} р., дальше −{_game.Config.PerishableLatePenalty} за каждый раунд опоздания");
             if (ForContract(cargo)) lines.Add(LocalizationService.Get("magnate.panel.036"));
