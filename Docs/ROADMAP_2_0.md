@@ -610,3 +610,21 @@ PR #302 HEAD 81ca13f8e24237f221985bf18c5e1a29f54c31b7: all four applicable workf
 Next package adds two opt-in skill trials: MinimumContracts keeps exactly the required minimum of available contracts while retaining smart subset scoring; BlindResources prefers legal hidden-deck draws when choosing a resource card, otherwise uses baseline selection. Each changes one toggle; ordinary Smart/Random behavior unchanged. The editor lab and analyzer support ten variants; real export fixture now covers 20 complete cells (140 games) plus limited/cancelled runs. Tests verify actual initial contract count and second-card decision, isolated toggles, reproducible paired reports and recorded-command replay/load.
 
 New separate exploratory plan stage9-decisions-v1: Moscow/Paris, Standard, 2/5 seats, Standard/MinimumContracts/BlindResources, 12 blocks at 9400/10400/11400, 504 games per range, 1512 total. Prior plans unchanged. Dedicated opt-in CI seals and aggregates exact ranges with the same provenance pipeline; results remain exploratory. If effects are insufficient again, retain legacy difficulty and reconsider decision-policy design rather than indefinitely adjusting coefficients. Profile selection, persistence and UI rollout remain gated by evidence; no new gameplay options exposed. New tests and decision experiment pending CI. This branch is cumulative over #302; main remains unchanged until user authorizes integration.
+
+
+### Stage 9 — decision experiment results and local personality rollout (2026-12-10)
+
+PR #303 HEAD 045e5d845d54bf021f4a0eaf3ed926e1f92078e0: all four applicable workflows passed. Decision calibration run 48579055218, attempt 1, report artifact 16421628540, plan SHA-256 749a507e6e16d7d781f1845744eddc97b5f24b96e008128c45115b2ab863517b. All 1512 games completed; all four controls neutral; 0/8 exploratory candidate cells. Every alternative cell failed the replicated effect threshold. Descriptive mean score differences, challenger minus average opponent:
+
+| Map / players | MinimumContracts | BlindResources |
+| --- | ---: | ---: |
+| Moscow / 2 | -6.833 | +0.472 |
+| Moscow / 5 | -0.518 | -6.982 |
+| Paris / 2 | -2.972 | -7.889 |
+| Paris / 5 | -1.458 | -2.386 |
+
+BlindResources in Moscow/5 had Holm-adjusted p=0.00056 but the middle seed range effect was -3.63, below the prespecified 5-point magnitude threshold, so it remains unconfirmed. Combined total across three studies: 7224 completed games; no qualifying candidate. Do not rank experimental strategies as easier/harder. Keep legacy Smart/Random levels; stop repeated tuning without a distinct design hypothesis.
+
+Local competitive rollout: six optional Smart bot personalities are now strategic preferences, not rated skill tiers. Existing Balanced default is unchanged. Per-seat stable enum is serialized in GameSetup/SaveFile; missing or unknown IDs resolve to Balanced. The choice is applied by GameView on starting/resuming a game, only for local competitive Smart bot seats. Humans, Random bots, online, cooperative, Magnate, tutorial/practice and campaign ignore the stored style without destroying it. No network protocol or game-command format change. The new game menu keeps the existing bot-type and character buttons, adds a localized style button with explanation, and uses the existing gamepad focus/scroll infrastructure for the bounded player card. EN/RU only (currently supported catalogs). Preference changes persist through the existing start-game Save path and checkpoints; no claim of restoring bot RNG state after reload. Replay remains command-based.
+
+Added regression coverage for settings/checkpoint round-trip, legacy/unknown IDs, eight exclusions, independent opponent styles, localized labels and focus eligibility. CI and physical/visual review of two/five seats, narrow displays, focus and language switching still required. Decision trials remain lab-only. Next: review the actual menu and gameplay in Unity, validate save/resume and controller on device, close stage 9 acceptance and move to next roadmap tasks. All changes remain in the cumulative PR, not main, until user approves merge.
