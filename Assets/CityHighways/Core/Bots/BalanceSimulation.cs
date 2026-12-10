@@ -19,6 +19,7 @@ namespace CityHighways.Core
         public MagnateTrafficPolicy magnateTrafficPolicy;
         public bool magnateProductionChains;
         public bool magnateProductionBacklog, magnateFleetUpgrades;
+        public bool magnateSpecializedProduction, magnateDynamicCityDemand;
         public string mapId = "moscow";
         public int players = 3, firstSeed = 42, matches = 8, actionLimit = 5000;
 
@@ -44,6 +45,8 @@ namespace CityHighways.Core
         public int intendedTraversals, actualTraversals, overloadedRoadRounds, jamStops, oversizedStops;
         public int productionStarted, productionInputsDelivered, productionOutputsReleased, productionCompleted, productionOutputsDiscarded;
         public int productionOutputsDeferred, productionOutputsPending, fleetUpgradesPurchased, fleetUpgradeSpending;
+        public int[] productionReleasedByKind, productionCompletedByKind;
+        public int developedDistricts, districtGrowthLevels, deliveriesToDevelopedDistricts;
         public BalanceSeatResult[] seats = Array.Empty<BalanceSeatResult>();
     }
 
@@ -261,9 +264,9 @@ namespace CityHighways.Core
             if (magnate != (input.policy == BalancePolicy.Logistics) ||
                 (magnate && input.scenario != ScenarioKind.Standard))
                 throw new ArgumentException("Сценарий или политика ботов несовместимы с режимом.");
-            if (input.magnateProductionBacklog && !input.magnateProductionChains)
-                throw new ArgumentException("Production backlog requires production chains.");
-            if (!magnate && (input.magnateProductionChains || input.magnateProductionBacklog || input.magnateFleetUpgrades || input.magnateTrafficPolicy != MagnateTrafficPolicy.LegacyGridlock))
+            if ((input.magnateProductionBacklog || input.magnateSpecializedProduction) && !input.magnateProductionChains)
+                throw new ArgumentException("Production backlog and specialization require production chains.");
+            if (!magnate && (input.magnateProductionChains || input.magnateProductionBacklog || input.magnateFleetUpgrades || input.magnateSpecializedProduction || input.magnateDynamicCityDemand || input.magnateTrafficPolicy != MagnateTrafficPolicy.LegacyGridlock))
                 throw new ArgumentException("Magnate experiments require Magnate mode.");
             if (!magnate && (map == null || string.IsNullOrWhiteSpace(input.mapId)))
                 throw new ArgumentException("Для этого режима нужна карта.");
@@ -365,6 +368,8 @@ namespace CityHighways.Core
             config.ProductionChains = input.magnateProductionChains;
             config.ProductionBacklog = input.magnateProductionBacklog;
             config.FleetUpgrades = input.magnateFleetUpgrades;
+            config.SpecializedProduction = input.magnateSpecializedProduction;
+            config.DynamicCityDemand = input.magnateDynamicCityDemand;
             var game = new LogisticsGame(city, Names(input.players), Enumerable.Repeat(true, input.players).ToArray(), seed, config);
             var rng = new Random(unchecked(seed * 397 + 71));
             var row = new BalanceMatchResult { seed = seed, mapSeed = city.Seed, mapName = city.Map.Name, status = ActionLimit };
@@ -400,6 +405,11 @@ namespace CityHighways.Core
             row.productionOutputsPending = game.ProductionOutputsPending;
             row.fleetUpgradesPurchased = game.FleetUpgradesPurchased;
             row.fleetUpgradeSpending = game.FleetUpgradeSpending;
+            row.productionReleasedByKind = game.ProductionReleasedByKind;
+            row.productionCompletedByKind = game.ProductionCompletedByKind;
+            row.developedDistricts = game.DevelopedDistricts;
+            row.districtGrowthLevels = game.DistrictGrowthLevels;
+            row.deliveriesToDevelopedDistricts = game.DeliveriesToDevelopedDistricts;
             if (game.Phase != MagnatePhase.GameOver) return row;
             row.status = Completed;
             // Сохраняем тот же порядок при равном счёте, что и на экране итогов.
