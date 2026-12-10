@@ -144,6 +144,33 @@ namespace CityHighways.Tests
                 ClassicBotFactory.CreateExperimental(42, (ClassicBotPersonality)999));
         }
 
+        [TestCase(ClassicBotPersonality.ReserveBuilder, ClassicBotSkillTrial.Full)]
+        [TestCase(ClassicBotPersonality.Expansionist, ClassicBotSkillTrial.NoTrades)]
+        [TestCase(ClassicBotPersonality.RiskAverse, ClassicBotSkillTrial.NoUpgrades)]
+        public void ExperimentalActionsRemainReplayAndSaveCompatible(ClassicBotPersonality personality, ClassicBotSkillTrial trial)
+        {
+            var map = TestCities.Moscow();
+            var game = new Game(map, new[] { "Bot 1", "Bot 2" }, null, 73);
+            var bots = new IBot[] { ClassicBotFactory.CreateExperimental(31, personality, trial), new SmartBot(32) };
+            int steps = 0;
+            while (game.Phase != GamePhase.GameOver && steps++ < 5000)
+            {
+                var result = bots[game.ActingPlayerIndex].Act(game);
+                Assert.IsTrue(result.Success, result.Error);
+            }
+            Assert.AreEqual(GamePhase.GameOver, game.Phase);
+            string expected = JsonUtility.ToJson(game.CreateSave());
+            var replay = Game.Replay(map, game.StartInfo, game.History);
+            Assert.AreEqual(expected, JsonUtility.ToJson(replay.CreateSave()));
+            int cut = game.History.Count / 2;
+            var partial = Game.Replay(map, game.StartInfo, game.History.Take(cut));
+            var loaded = Game.Load(map, JsonUtility.FromJson<GameSaveData>(JsonUtility.ToJson(partial.CreateSave())));
+            Assert.IsTrue(loaded.CanReplay);
+            foreach (var command in game.History.Skip(cut))
+                Assert.IsTrue(loaded.Execute(command).Success);
+            Assert.AreEqual(expected, JsonUtility.ToJson(loaded.CreateSave()));
+        }
+
         [TestCase(ClassicBotDifficulty.Standard)]
         [TestCase(ClassicBotDifficulty.Training)]
         public void FactoryMatchesLegacySeededGame(ClassicBotDifficulty difficulty)
