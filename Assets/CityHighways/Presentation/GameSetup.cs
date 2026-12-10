@@ -53,6 +53,42 @@ namespace CityHighways.Presentation
         }
     }
 
+    /// <summary>Shared stable cycle and localization keys for optional classic bot styles.</summary>
+    public static class ClassicBotPersonalityText
+    {
+        public static ClassicBotPersonality Next(ClassicBotPersonality value)
+        {
+            switch (value)
+            {
+                case ClassicBotPersonality.Balanced: return ClassicBotPersonality.CompactNetworks;
+                case ClassicBotPersonality.CompactNetworks: return ClassicBotPersonality.OwnRoads;
+                case ClassicBotPersonality.OwnRoads: return ClassicBotPersonality.ReserveBuilder;
+                case ClassicBotPersonality.ReserveBuilder: return ClassicBotPersonality.Expansionist;
+                case ClassicBotPersonality.Expansionist: return ClassicBotPersonality.RiskAverse;
+                default: return ClassicBotPersonality.Balanced;
+            }
+        }
+
+        public static string Key(ClassicBotPersonality value)
+        {
+            switch (value)
+            {
+                case ClassicBotPersonality.CompactNetworks: return "menu.new_game.bot_style.compact";
+                case ClassicBotPersonality.OwnRoads: return "menu.new_game.bot_style.own_roads";
+                case ClassicBotPersonality.ReserveBuilder: return "menu.new_game.bot_style.reserve";
+                case ClassicBotPersonality.Expansionist: return "menu.new_game.bot_style.expansion";
+                case ClassicBotPersonality.RiskAverse: return "menu.new_game.bot_style.risk_averse";
+                default: return "menu.new_game.bot_style.balanced";
+            }
+        }
+
+        public static string Title(ClassicBotPersonality value) => LocalizationService.Get(Key(value));
+        public static string Label(ClassicBotPersonality value) =>
+            string.Format(LocalizationService.Get("menu.new_game.bot_style.label"), Title(value));
+        public static string Hint(ClassicBotPersonality value) =>
+            LocalizationService.Get(Key(value) + ".hint");
+    }
+
     /// <summary>Настройки партии из главного меню. Запоминаются между запусками (PlayerPrefs).</summary>
     [Serializable]
     public class GameSetup
