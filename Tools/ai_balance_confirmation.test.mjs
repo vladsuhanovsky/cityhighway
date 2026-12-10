@@ -7,6 +7,31 @@ function fixture(first, score=8, variant="CompactNetworks", count=8) {
   const csv="map,scenario,players,variant,first_seed,blocks,completed_blocks,completed_matches,win_share,mean_score,lower95,upper95,interval,report\n"+`berlin,Standard,2,${variant},${first},${count},${complete},${count*players},${report.meanSmartWinShare},${score},${count>=2?score:""},${count>=2?score:""},${count<2?"unavailable":score>0?"above-zero":score<0?"below-zero":"includes-zero"},${file}\n`;
   return {csv,report,file};
 }
+test("exploratory trial metadata is validated without widening the frozen plan",()=>{
+  for(const [variant,parameter,value] of [
+    ["ReserveBuilder","PieceReserve",4],["Expansionist","PieceReserve",0],
+    ["RiskAverse","UseLuck",0],["NoTrades","UseTrades",0],["NoUpgrades","UseUpgrades",0]
+  ]) {
+    const matrices=[1,20,40].map(first=>{
+      const candidate=fixture(first,8,variant), control=fixture(first,0,"Standard");
+      candidate.report.adjustedParameter=parameter;
+      candidate.report.adjustedValue=value;
+      const csv=candidate.csv+control.csv.split("\n")[1]+"\n";
+      const load=file=>file===candidate.file?candidate.report:control.report;
+      const matrix=parseMatrix(csv,load,String(first));
+      candidate.report.adjustedValue=value+1;
+      let rejected=false;
+      try { parseMatrix(csv,load,"wrong weight"); } catch { rejected=true; }
+      assert(rejected,"wrong trial weight accepted");
+      return matrix;
+    });
+    const row=analyze(matrices).rows.find(r=>r.variant===variant);
+    assert(row.status==="exploratory-candidate","unexpected exploratory status");
+    let rejected=false;
+    try { analyze(matrices,5,{...plan,variants:["Standard",variant]}); } catch { rejected=true; }
+    assert(rejected,"frozen plan accepted an exploratory variant");
+  }
+});
 function makeMatrix(first,score=8,variant="CompactNetworks") {const f=fixture(first,score,variant);return parseMatrix(f.csv,()=>f.report,String(first));}
 function controlledMatrix(first,score=8) {
   const candidate=fixture(first,score), control=fixture(first,0,"Standard");
