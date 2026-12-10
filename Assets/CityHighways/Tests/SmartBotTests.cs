@@ -141,6 +141,44 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void MinimumContractsKeepsExactlyTheRequiredInitialCount()
+        {
+            var game = new Game(TestCities.Moscow(), new[] { "Bot 1", "Bot 2" }, null, 83);
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.MinimumContracts);
+            int selections = 0;
+            for (int step = 0; step < 10 && game.Phase == GamePhase.SetupContracts; step++)
+            {
+                var player = game.Players[game.ActingPlayerIndex];
+                bool selecting = player.CharacterOffer.Count == 0;
+                int required = System.Math.Min(game.Config.InitialContractsMinKeep, player.PendingContracts.Count);
+                int before = player.Contracts.Count;
+                var result = bot.Act(game);
+                Assert.IsTrue(result.Success, result.Error);
+                if (selecting)
+                {
+                    Assert.AreEqual(before + required, player.Contracts.Count);
+                    selections++;
+                }
+            }
+            Assert.AreEqual(2, selections);
+        }
+
+        [Test]
+        public void BlindResourcesUsesDeckForSecondCard()
+        {
+            var game = TestCities.Started(TestCities.Small());
+            Assert.IsTrue(game.DrawCardFromDeck().Success);
+            Assert.AreEqual(GamePhase.DrawingSecondCard, game.Phase);
+            Assert.Greater(game.DeckCount + game.DiscardCount, 0);
+            int seat = game.ActingPlayerIndex;
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.BlindResources);
+            var result = bot.Act(game);
+            Assert.IsTrue(result.Success, result.Error);
+            Assert.AreEqual(GameCommand.DrawCardFromDeck(seat).kind, game.History.Last().kind);
+            Assert.AreEqual(seat, game.History.Last().player);
+        }
+
+        [Test]
         public void UnknownSkillTrialIsRejected()
         {
             Assert.Throws<System.ArgumentOutOfRangeException>(() =>
