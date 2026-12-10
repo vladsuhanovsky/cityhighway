@@ -6,7 +6,7 @@ namespace CityHighways.Core
 {
     public enum BalanceMode { Classic, Cooperative, Magnate }
     public enum BalancePolicy { Random, Smart, Mixed, Logistics }
-    public enum BalanceSmartVariant { Standard = 0, CompactNetworks = 1, OwnRoads = 2, ReserveBuilder = 3, Expansionist = 4, RiskAverse = 5, NoTrades = 6, NoUpgrades = 7 }
+    public enum BalanceSmartVariant { Standard = 0, CompactNetworks = 1, OwnRoads = 2, ReserveBuilder = 3, Expansionist = 4, RiskAverse = 5, NoTrades = 6, NoUpgrades = 7, MinimumContracts = 8, BlindResources = 9 }
 
     [Serializable]
     public sealed class BalanceRunOptions
@@ -271,6 +271,8 @@ namespace CityHighways.Core
             if (variant == BalanceSmartVariant.RiskAverse) return (nameof(SmartBot.UseLuck), 0f);
             if (variant == BalanceSmartVariant.NoTrades) return (nameof(SmartBot.UseTrades), 0f);
             if (variant == BalanceSmartVariant.NoUpgrades) return (nameof(SmartBot.UseUpgrades), 0f);
+            if (variant == BalanceSmartVariant.MinimumContracts) return (nameof(SmartBot.MinimumContractsOnly), 1f);
+            if (variant == BalanceSmartVariant.BlindResources) return (nameof(SmartBot.PreferBlindResources), 1f);
             return (null, 0f);
         }
 
@@ -302,6 +304,10 @@ namespace CityHighways.Core
                     return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.NoTrades);
                 if (seat == smartSeat && variant == BalanceSmartVariant.NoUpgrades)
                     return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.NoUpgrades);
+                if (seat == smartSeat && variant == BalanceSmartVariant.MinimumContracts)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.MinimumContracts);
+                if (seat == smartSeat && variant == BalanceSmartVariant.BlindResources)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.BlindResources);
                 return ClassicBotFactory.Create(botSeed, ClassicBotDifficulty.Standard);
             }).ToArray();
             var row = new BalanceMatchResult { seed = seed, mapName = map.Name, status = ActionLimit };
