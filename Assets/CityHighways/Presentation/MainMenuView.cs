@@ -35,7 +35,7 @@ namespace CityHighways.Presentation
         const float NewGameCardsHeight = 530f;
         UnityEngine.UIElements.Button _difficultyButton;
         Label _difficultyHint;
-        Button _magnateEconomyPreviewButton;
+        UnityEngine.UIElements.Button _magnateEconomyPreviewButton;
         readonly Label _trainsValue;
         readonly UnityEngine.UIElements.Button _hideCardsButton;
         readonly UnityEngine.UIElements.Button _timerButton;
@@ -1211,13 +1211,6 @@ namespace CityHighways.Presentation
             hint.style.marginTop = 10f;
             hint.style.whiteSpace = WhiteSpace.Normal;
             gameCard.Add(hint);
-            cards.Add(gameCard);
-
-            page.Add(BuildGhostBanner());
-            var start = Ui.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);
-            start.style.marginTop = 20f;
-            start.style.height = 58f;
-            page.Add(start);
             _magnateEconomyPreviewButton = Ui.Button(LocalizationService.Language == "en" ? "Try Magnate 2.0 (practice)" : "Попробовать Магнат 2.0 (тестовая партия)", () =>
             {
                 var preview = GameSetup.CreateMagnateEconomyPreview(_setup);
@@ -1227,7 +1220,14 @@ namespace CityHighways.Presentation
             _magnateEconomyPreviewButton.style.marginTop = 8f;
             _magnateEconomyPreviewButton.tooltip = LocalizationService.Language == "en"
                 ? "New economy rules, no statistics or profile rewards." : "Новые экономические правила, без статистики и наград профиля.";
-            page.Add(_magnateEconomyPreviewButton);
+            gameCard.Add(_magnateEconomyPreviewButton);
+            cards.Add(gameCard);
+
+            page.Add(BuildGhostBanner());
+            var start = Ui.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);
+            start.style.marginTop = 20f;
+            start.style.height = 58f;
+            page.Add(start);
             return page;
         }
 
