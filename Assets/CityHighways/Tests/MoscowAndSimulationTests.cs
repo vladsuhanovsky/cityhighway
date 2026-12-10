@@ -228,6 +228,8 @@ namespace CityHighways.Tests
         [TestCase(BalanceSmartVariant.RiskAverse, "UseLuck", 0f)]
         [TestCase(BalanceSmartVariant.NoTrades, "UseTrades", 0f)]
         [TestCase(BalanceSmartVariant.NoUpgrades, "UseUpgrades", 0f)]
+        [TestCase(BalanceSmartVariant.MinimumContracts, "MinimumContractsOnly", 1f)]
+        [TestCase(BalanceSmartVariant.BlindResources, "PreferBlindResources", 1f)]
         public void SmartCandidateRunsAreReproducibleAndRecordTheirParameter(BalanceSmartVariant variant, string parameter, float value)
         {
             var options = new BalanceRunOptions { policy = BalancePolicy.Smart, players = 2, matches = 1, firstSeed = 62 };
