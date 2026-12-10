@@ -183,83 +183,12 @@ namespace CityHighways.Tests
         }
 
         [Test]
-        public void FleetUpgradeValidatesOwnerPhaseBudgetHubAndCargo()
+        public void RetiredFleetUpgradeOptionFailsExplicitly()
         {
-            var config = new MagnateConfig { FleetUpgrades = true, OpeningBuildRound = true,
-                TrucksPerPlayer = 2, SpawnChance = 0, EventChance = 0 };
-            var game = new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 42, config);
-            var truck = game.Trucks.First(t => t.Owner == 0);
-            Assert.IsNotNull(game.UpgradeTruck(truck.Id));
-            Assert.IsFalse(truck.SpeedUpgraded);
-            game.FinishBuild();
-            game.FinishBuild();
-            var own = game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex);
-            var other = game.Trucks.First(t => t.Owner != game.CurrentPlayerIndex);
-            Assert.IsNotNull(game.UpgradeTruck(other.Id));
-            Assert.IsNotNull(game.UpgradeTruck(-1));
-            int initial = game.CurrentPlayer.BuildPoints;
-            string hub = own.Location;
-            own.Location = game.Map.Locations.First(l => game.HubAt(l.Id) == null).Id;
-            Assert.IsNotNull(game.UpgradeTruck(own.Id));
-            own.Location = hub;
-            own.Cargo = "test";
-            Assert.IsNotNull(game.UpgradeTruck(own.Id));
-            own.Cargo = null;
-            own.PlannedCargo = "test";
-            Assert.IsNotNull(game.UpgradeTruck(own.Id));
-            own.PlannedCargo = null;
-            game.CurrentPlayer.BuildPoints = MagnateConfig.FleetUpgradeCost - 1;
-            Assert.IsNotNull(game.UpgradeTruck(own.Id));
-            game.CurrentPlayer.BuildPoints = initial;
-            config.FleetUpgrades = false;
-            Assert.IsNotNull(game.UpgradeTruck(own.Id));
-            config.FleetUpgrades = true;
-            int baseSpeed = game.SpeedOf(own);
-            Assert.IsNull(game.UpgradeTruck(own.Id));
-            Assert.AreEqual(initial - MagnateConfig.FleetUpgradeCost, game.CurrentPlayer.BuildPoints);
-            Assert.AreEqual(baseSpeed + MagnateConfig.FleetSpeedBonus, game.SpeedOf(own));
-            Assert.AreEqual(game.SpeedOf(CargoKind.Heavy) + MagnateConfig.FleetSpeedBonus, game.SpeedOfForTruck(CargoKind.Heavy, own));
-            Assert.AreEqual(game.SpeedOf(CargoKind.Heavy), game.SpeedOfForTruck(CargoKind.Heavy, other));
-            Assert.IsTrue(own.SpeedUpgraded);
-            Assert.IsNotNull(game.UpgradeTruck(own.Id));
-            Assert.AreEqual(1, game.FleetUpgradesPurchased);
-            Assert.AreEqual(MagnateConfig.FleetUpgradeCost, game.FleetUpgradeSpending);
-            game.FinishBuild();
-            Assert.IsNotNull(game.UpgradeTruck(game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex && t != own).Id));
-        }
-
-        [Test]
-        public void UpgradedTruckCrossesRoadOutsideOrdinarySpeedBudget()
-        {
-            var city = CityGenerator.Generate(42);
-            var config = new MagnateConfig
+            Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(new BalanceRunOptions
             {
-                FleetUpgrades = true, OpeningBuildRound = false, Rounds = 2,
-                TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1, SpawnChance = 0, EventChance = 0,
-                CapacityStreet = 2, CapacityWide = 2, CapacityHighway = 2
-            };
-            var game = new LogisticsGame(city, new[] { "A", "B" }, new[] { false, false }, 42, config);
-            var upgraded = game.Trucks.Single(t => t.Owner == 0);
-            var ordinary = game.Trucks.Single(t => t.Owner == 1);
-            Assert.AreEqual(0, game.CurrentPlayerIndex);
-            Assert.IsNull(game.UpgradeTruck(upgraded.Id));
-            var road = game.Map.Roads.Where(r => game.IsPublic(r.Id) && game.Allowed(r, null) && r.Length >= 3)
-                .OrderBy(r => r.Length).ThenBy(r => r.Id, StringComparer.Ordinal).First();
-            config.TruckSpeed = road.Length - 1;
-            upgraded.Location = road.A;
-            ordinary.Location = road.A;
-            for (int i = 0; i < game.Players.Count; i++)
-            {
-                game.FinishBuild();
-                var truck = game.Trucks.Single(t => t.Owner == game.CurrentPlayerIndex);
-                Assert.IsNull(game.PlanTruck(truck.Id, null, road.B));
-                CollectionAssert.AreEqual(new[] { road.Id }, truck.Route);
-                game.FinishPlanning();
-            }
-            Assert.AreEqual(road.B, upgraded.Location);
-            Assert.AreEqual(road.A, ordinary.Location);
-            Assert.AreEqual(1, game.LastReport.Traversals[road.Id]);
-            Assert.AreEqual(1, game.LastReport.Traffic[road.Id]);
+                mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateFleetUpgrades = true
+            }, null));
         }
 
         static void FinishRoundWithCargo(LogisticsGame game, Truck truck, Cargo cargo)
@@ -404,20 +333,18 @@ namespace CityHighways.Tests
             Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, null));
         }
 
-        [TestCase(MagnateTrafficPolicy.LegacyGridlock, false, false, false)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false, false, false)]
-        [TestCase(MagnateTrafficPolicy.LegacyGridlock, true, false, false)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, false, false)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, true, false)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false, false, true)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, true, true)]
-        public void MagnateLabExperimentsRemainDeterministicAndBounded(MagnateTrafficPolicy policy, bool chains, bool backlog, bool fleet)
+        [TestCase(MagnateTrafficPolicy.LegacyGridlock, false, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false, false)]
+        [TestCase(MagnateTrafficPolicy.LegacyGridlock, true, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, true)]
+        public void MagnateLabExperimentsRemainDeterministicAndBounded(MagnateTrafficPolicy policy, bool chains, bool backlog)
         {
             var options = new BalanceRunOptions
             {
                 mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, players = 3,
                 firstSeed = 42, matches = 2, magnateTrafficPolicy = policy, magnateProductionChains = chains,
-                magnateProductionBacklog = backlog, magnateFleetUpgrades = fleet
+                magnateProductionBacklog = backlog
             };
             var a = BalanceSimulation.Run(options, null);
             var b = BalanceSimulation.Run(options, null);
@@ -432,11 +359,10 @@ namespace CityHighways.Tests
                 Assert.LessOrEqual(row.productionInputsDelivered, row.productionStarted);
                 Assert.AreEqual(0, row.productionOutputsPending);
                 Assert.LessOrEqual(row.productionOutputsDeferred, row.productionInputsDelivered);
-                Assert.AreEqual(row.fleetUpgradesPurchased * MagnateConfig.FleetUpgradeCost, row.fleetUpgradeSpending);
-                Assert.LessOrEqual(row.fleetUpgradesPurchased, options.players * MagnateConfig.For(options.magnateDifficulty).MaxTrucksPerPlayer);
                 if (!chains) Assert.AreEqual(0, row.productionStarted);
                 if (!backlog) Assert.AreEqual(0, row.productionOutputsDeferred);
-                if (!fleet) Assert.AreEqual(0, row.fleetUpgradesPurchased);
+                Assert.AreEqual(0, row.fleetUpgradesPurchased);
+                Assert.AreEqual(0, row.fleetUpgradeSpending);
             }
         }
 
@@ -494,47 +420,6 @@ namespace CityHighways.Tests
             System.IO.File.WriteAllText(path, UnityEngine.JsonUtility.ToJson(matrix, true));
             Assert.AreEqual(16, reports.Count);
             Assert.AreEqual(64, reports.Sum(r => r.completed));
-        }
-
-        [Test, Timeout(1800000)]
-        public void RunOptInMagnateFollowupMatrix()
-        {
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cityHighwaysMagnateFollowup") < 0)
-                Assert.Ignore("The Magnate follow-up matrix is opt-in; use the dedicated workflow.");
-            var variants = new[]
-            {
-                (traffic: MagnateTrafficPolicy.LegacyGridlock, chains: false, backlog: false, fleet: false),
-                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: false, backlog: false, fleet: false),
-                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: true, backlog: false, fleet: false),
-                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: true, backlog: true, fleet: false),
-                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: false, backlog: false, fleet: true)
-            };
-            var reports = new List<BalanceRunReport>();
-            foreach (var difficulty in new[] { MagnateDifficulty.Normal, MagnateDifficulty.Hard })
-            foreach (int players in new[] { 2, 5 })
-            foreach (var variant in variants)
-            {
-                var report = BalanceSimulation.Run(new BalanceRunOptions
-                {
-                    mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateDifficulty = difficulty,
-                    players = players, firstSeed = 13000, matches = 8,
-                    magnateTrafficPolicy = variant.traffic, magnateProductionChains = variant.chains,
-                    magnateProductionBacklog = variant.backlog, magnateFleetUpgrades = variant.fleet
-                }, null);
-                reports.Add(report);
-                TestContext.WriteLine($"{difficulty}/{players}/{variant}: {report.completed}/8 complete.");
-            }
-            var matrix = new MagnateExperimentMatrix
-            {
-                planId = "stage10-magnate-followup-v1", reports = reports.ToArray()
-            };
-            var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(UnityEngine.Application.dataPath,
-                "..", "artifacts", "magnate-followup"));
-            System.IO.Directory.CreateDirectory(folder);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "matrix.json"),
-                UnityEngine.JsonUtility.ToJson(matrix, true));
-            Assert.AreEqual(20, reports.Count);
-            Assert.AreEqual(160, reports.Sum(r => r.completed));
         }
 
         [Test, Timeout(1800000)]
