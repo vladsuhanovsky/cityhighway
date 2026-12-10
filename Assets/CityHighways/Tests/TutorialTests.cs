@@ -360,7 +360,8 @@ namespace CityHighways.Tests
                 case "campaign": setup.campaignMission = "test"; break;
             }
             Assert.IsNull(GameSetup.CreateMagnateEconomyPreview(setup));
-            setup.magnateEconomyPreview = true;
+            // A plain practice session is not a preview; the opt-in flag is private to the factory/launch path.
+            if (scope != "practice") setup.magnateEconomyPreview = true;
             Assert.IsFalse(setup.IsMagnateEconomyPreview);
             Assert.AreEqual(MagnateTrafficPolicy.LegacyGridlock, setup.CreateMagnateConfig().TrafficPolicy);
         }
