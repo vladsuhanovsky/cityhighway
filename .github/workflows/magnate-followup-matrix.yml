@@ -7,6 +7,7 @@ on:
       - "Assets/CityHighways/Core/Logistics/LogisticsGame.cs"
       - "Assets/CityHighways/Tests/MagnateSessionRegressionTests.cs"
       - "Tools/magnate_followup_matrix.mjs"
+      - "Tools/magnate_followup_matrix.test.mjs"
   workflow_dispatch:
     inputs:
       plan:
@@ -36,6 +37,11 @@ jobs:
           key: Library-${{ runner.os }}-6000.6.8f1-${{ hashFiles('Packages/packages-lock.json') }}
           restore-keys: |
             Library-${{ runner.os }}-6000.6.8f1-
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Check matrix validation contract
+        run: node --test Tools/magnate_followup_matrix.test.mjs
       - uses: game-ci/unity-test-runner@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -53,9 +59,6 @@ jobs:
           customParameters: -testFilter CityHighways.Tests.MagnateSessionRegressionTests.RunOptInMagnateFollowupMatrix -cityHighwaysMagnateFollowup
           githubToken: ${{ secrets.GITHUB_TOKEN }}
           checkName: Magnate follow-up 160 games
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
       - name: Validate full matrix and compute descriptive comparisons
         run: node Tools/magnate_followup_matrix.mjs artifacts/magnate-followup/matrix.json "$RUNNER_TEMP/magnate-followup-summary.json"
       - uses: actions/upload-artifact@v4
