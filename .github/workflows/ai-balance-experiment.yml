@@ -1,0 +1,108 @@
+name: AI balance independent experiment
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/ai-balance-experiment.yml"
+      - "Assets/CityHighways/Tests/BalanceConfirmationExperimentTests.cs"
+      - "Tools/ai_balance_experiment_ci.mjs"
+  workflow_dispatch:
+    inputs:
+      confirm_plan:
+        description: "Enter stage9-confirmation-v1 to run all 3024 simulations"
+        required: true
+        type: string
+permissions:
+  contents: read
+  checks: write
+concurrency:
+  group: cityhighways-unity-license
+  queue: max
+  cancel-in-progress: false
+jobs:
+  ranges:
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ai-balance-independent-experiment') || (github.event_name == 'workflow_dispatch' && inputs.confirm_plan == 'stage9-confirmation-v1')
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        seed: [2400, 3400, 4400]
+    name: Confirmation seed ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ runner.os }}-6000.6.8f1-${{ hashFiles('Packages/packages-lock.json') }}
+          restore-keys: |
+            Library-${{ runner.os }}-6000.6.8f1-
+      - uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_LICENSE_FILE: ${{ secrets.UNITY_LICENSE_FILE }}
+          UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}
+        with:
+          projectPath: .
+          unityVersion: 6000.6.8f1
+          testMode: editmode
+          cliVersion: v0.1.76
+          artifactsPath: artifacts/experiment-test-results
+          customParameters: -testFilter CityHighways.Tests.BalanceConfirmationExperimentTests.RunOneOptInConfirmationRange -cityHighwaysConfirmationSeed ${{ matrix.seed }}
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          checkName: AI confirmation ${{ matrix.seed }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Validate and seal raw evidence
+        shell: bash
+        env:
+          MATRIX_SEED: ${{ matrix.seed }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ai-balance-sealed"
+          node Tools/ai_balance_experiment_ci.mjs seal "artifacts/balance-confirmation/Matrix-$MATRIX_SEED" "$RUNNER_TEMP/ai-balance-sealed/Matrix-$MATRIX_SEED-attempt-$GITHUB_RUN_ATTEMPT" "$MATRIX_SEED"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Matrix-${{ matrix.seed }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ai-balance-sealed/Matrix-${{ matrix.seed }}-attempt-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experiment-logs-${{ matrix.seed }}-attempt-${{ github.run_attempt }}
+          path: |
+            artifacts/experiment-test-results/
+            artifacts/balance-confirmation/
+          if-no-files-found: warn
+          retention-days: 30
+  combine:
+    needs: ranges
+    name: Verify and combine independent ranges
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Matrix-*-attempt-${{ github.run_attempt }}
+          path: matrices
+      - run: node Tools/ai_balance_experiment_ci.mjs combine matrices confirmation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-balance-confirmation-attempt-${{ github.run_attempt }}
+          path: confirmation.json
+          if-no-files-found: error
+          retention-days: 30

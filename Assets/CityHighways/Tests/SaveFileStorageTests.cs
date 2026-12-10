@@ -31,6 +31,72 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ClassicBotStylesSurviveCheckpointAndSettingsRoundTrip()
+        {
+            var file = Fixture(10);
+            file.setup.players[1].classicPersonality = ClassicBotPersonality.ReserveBuilder;
+            var settings = JsonUtility.FromJson<GameSetup>(JsonUtility.ToJson(file.setup));
+            Assert.AreEqual(ClassicBotPersonality.ReserveBuilder, settings.players[1].EffectiveClassicPersonality);
+            SaveFileStorage.Write(path, file);
+            var restored = SaveFileStorage.Read(path, null);
+            Assert.AreEqual(ClassicBotPersonality.ReserveBuilder, restored.setup.players[1].EffectiveClassicPersonality);
+            Assert.AreEqual(ClassicBotFactory.ReserveBuilderPieces,
+                ((SmartBot)restored.setup.CreateBotForSeat(1, 42)).PieceReserve);
+            Assert.AreEqual(ClassicBotPersonality.Balanced, restored.setup.players[0].EffectiveClassicPersonality);
+        }
+
+        [TestCase("")]
+        [TestCase(",\"classicPersonality\":999")]
+        public void OldOrUnknownStyleFallsBackToBalanced(string suffix)
+        {
+            var setup = JsonUtility.FromJson<GameSetup>("{\"magnate\":false,\"players\":[{\"isBot\":true,\"botLevel\":0" + suffix + "}]}");
+            Assert.AreEqual(ClassicBotPersonality.Balanced, setup.players[0].EffectiveClassicPersonality);
+            Assert.AreEqual(2, ((SmartBot)setup.CreateBotForSeat(0, 42)).PieceReserve);
+        }
+
+        [TestCase("online")]
+        [TestCase("cooperative")]
+        [TestCase("magnate")]
+        [TestCase("tutorial")]
+        [TestCase("practice")]
+        [TestCase("campaign")]
+        [TestCase("human")]
+        [TestCase("random")]
+        public void StyleDoesNotLeakIntoOtherModesOrSeats(string mode)
+        {
+            var setup = Fixture(10).setup;
+            var slot = setup.players[1];
+            slot.classicPersonality = ClassicBotPersonality.ReserveBuilder;
+            setup.cooperative = mode == "cooperative";
+            setup.magnate = mode == "magnate";
+            setup.tutorial = mode == "tutorial";
+            setup.practice = mode == "practice";
+            if (mode == "campaign") setup.campaignMission = "test";
+            if (mode == "human") slot.isBot = false;
+            if (mode == "random") slot.botLevel = BotLevel.Random;
+            bool online = mode == "online";
+            Assert.IsFalse(setup.ShowsClassicBotPersonality(slot, online));
+            var bot = setup.CreateBotForSeat(1, 42, online);
+            if (mode == "random") Assert.IsInstanceOf<RandomBot>(bot);
+            else Assert.AreEqual(2, ((SmartBot)bot).PieceReserve);
+            Assert.AreEqual(ClassicBotPersonality.ReserveBuilder, slot.classicPersonality);
+        }
+
+        [Test]
+        public void StylesAreIndependentAcrossLocalOpponents()
+        {
+            var setup = Fixture(10).setup;
+            setup.players[1].classicPersonality = ClassicBotPersonality.ReserveBuilder;
+            setup.players.Add(new PlayerSlot("C", true) { classicPersonality = ClassicBotPersonality.RiskAverse });
+            var first = (SmartBot)setup.CreateBotForSeat(1, 42);
+            var second = (SmartBot)setup.CreateBotForSeat(2, 42);
+            Assert.AreEqual(4, first.PieceReserve);
+            Assert.IsTrue(first.UseLuck);
+            Assert.AreEqual(2, second.PieceReserve);
+            Assert.IsFalse(second.UseLuck);
+        }
+
+        [Test]
         public void FirstWriteAndRotationPreservePreviousSnapshot()
         {
             SaveFileStorage.Write(path, Fixture(10));

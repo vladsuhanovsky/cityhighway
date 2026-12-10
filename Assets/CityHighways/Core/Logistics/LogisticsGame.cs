@@ -35,6 +35,10 @@ namespace CityHighways.Core
         /// <summary>Фура, которая везёт (-1 — ждёт на хабе).</summary>
         public int Truck = -1;
         public bool BribePaid, Escorted;
+        // Lab-only two-leg processing chain: 0 ordinary, 1 input, 2 output.
+        public int ProductionLeg;
+        public string ProductionId, FinalDestination;
+        public int FinalDistance;
     }
 
     public sealed class Truck
@@ -103,6 +107,9 @@ namespace CityHighways.Core
         public int StartRound, EndRound;
     }
 
+    // Experimental policy, enabled only by the Balance Lab; legacy is zero.
+    public enum MagnateTrafficPolicy { LegacyGridlock = 0, PriorityAdmission = 1 }
+
     public enum StopReason { None, Jam, Oversized, Closed, Customs }
 
     /// <summary>Что случилось с фурой за раунд — для анимации и журнала.</summary>
@@ -126,7 +133,11 @@ namespace CityHighways.Core
         public int Round;
         public readonly List<TruckMove> Moves = new List<TruckMove>();
         public readonly HashSet<string> Jams = new HashSet<string>();
+        // Traffic is intended demand, not actual traversals. Capacity is captured before next-round events.
         public readonly Dictionary<string, int> Traffic = new Dictionary<string, int>();
+        public readonly Dictionary<string, int> Traversals = new Dictionary<string, int>();
+        public readonly Dictionary<string, int> Capacities = new Dictionary<string, int>();
+        public readonly HashSet<string> OverCapacity = new HashSet<string>();
         public readonly List<string> Messages = new List<string>();
     }
 
@@ -145,6 +156,8 @@ namespace CityHighways.Core
         public int StartInfluence = 2, InfluencePerRound = 1;
         /// <summary>Пропускная способность за раунд: улица, широкая дорога (бетон, мост), магистраль.</summary>
         public int CapacityStreet = 2, CapacityWide = 3, CapacityHighway = 4;
+        public MagnateTrafficPolicy TrafficPolicy = MagnateTrafficPolicy.LegacyGridlock;
+        public bool ProductionChains;
         public int TollPerRoad = 1;
         public int JamPenalty = 1;
         public int HazardBribe = 2, ConfiscationPenalty = 3;
@@ -219,6 +232,7 @@ namespace CityHighways.Core
         /// <summary>Фуры-награды за опасный груз: встают в парк после движения раунда (во время него список не меняется).</summary>
         readonly List<Truck> _bonusTrucks = new List<Truck>();
         readonly Dictionary<string, Cargo> _cargo = new Dictionary<string, Cargo>();
+        readonly List<Cargo> _pendingProduction = new List<Cargo>();
         readonly Dictionary<string, int> _lastTraffic = new Dictionary<string, int>();
         readonly List<LogisticsContract> _contracts = new List<LogisticsContract>();
         readonly List<LogisticsEvent> _events = new List<LogisticsEvent>();
@@ -256,6 +270,11 @@ namespace CityHighways.Core
         public int CurrentPlayerIndex { get; private set; }
         public MagnatePlayer CurrentPlayer => _players[CurrentPlayerIndex];
         public RoundReport LastReport { get; private set; }
+        public int ProductionStarted { get; private set; }
+        public int ProductionInputsDelivered { get; private set; }
+        public int ProductionOutputsReleased { get; private set; }
+        public int ProductionCompleted { get; private set; }
+        public int ProductionOutputsDiscarded { get; private set; }
         /// <summary>Текущий игрок — последний в раунде: после его «Готово» фуры поедут.</summary>
         public bool IsLastTurnInRound => _turnInRound == _players.Count - 1;
         /// <summary>Индекс владельца городских дорог (за пределами списка игроков).</summary>
@@ -281,6 +300,8 @@ namespace CityHighways.Core
         {
             City = city ?? throw new ArgumentNullException(nameof(city));
             Config = config ?? new MagnateConfig();
+            if (!Enum.IsDefined(typeof(MagnateTrafficPolicy), Config.TrafficPolicy))
+                throw new ArgumentOutOfRangeException(nameof(config), "Unknown traffic policy.");
             _rng = new Random(seed);
             var boardConfig = new GameConfig
             {
@@ -806,8 +827,29 @@ namespace CityHighways.Core
                     foreach (var id in list) if (!oversizedRoads.ContainsKey(id)) oversizedRoads[id] = truck.Id;
             }
             foreach (var pair in report.Traffic)
-                if (pair.Value > Capacity(Map.GetRoad(pair.Key))) report.Jams.Add(pair.Key);
+            {
+                int capacity = Capacity(Map.GetRoad(pair.Key));
+                report.Capacities[pair.Key] = capacity;
+                if (pair.Value > capacity)
+                {
+                    report.Jams.Add(pair.Key);
+                    report.OverCapacity.Add(pair.Key);
+                }
+            }
             var trueJams = new HashSet<string>(report.Jams);
+            // Reserve capacity against the same intended routes as the legacy resolver.
+            // Unused reservations are deliberately not reassigned in this prototype.
+            var admission = new Dictionary<string, HashSet<int>>();
+            if (Config.TrafficPolicy == MagnateTrafficPolicy.PriorityAdmission)
+                foreach (string id in trueJams)
+                {
+                    var candidates = _trucks.Where(t => steps[t.Id].Contains(id))
+                        .OrderBy(t => _order.IndexOf(t.Owner)).ThenBy(t => t.Id);
+                    var admitted = oversizedRoads.TryGetValue(id, out int exclusive)
+                        ? candidates.Where(t => t.Id == exclusive)
+                        : candidates.Take(Math.Max(0, report.Capacities[id]));
+                    admission[id] = new HashSet<int>(admitted.Select(t => t.Id));
+                }
 
             // 4. Движение.
             foreach (var truck in _trucks)
@@ -826,10 +868,12 @@ namespace CityHighways.Core
                 {
                     var road = Map.GetRoad(id);
                     bool blockedByOversized = oversizedRoads.TryGetValue(id, out var big) && big != truck.Id;
-                    if (trueJams.Contains(id) || blockedByOversized)
+                    bool blockedByCapacity = trueJams.Contains(id) &&
+                        (!admission.TryGetValue(id, out var allowed) || !allowed.Contains(truck.Id));
+                    if (blockedByCapacity || blockedByOversized)
                     {
                         move.StoppedBefore = id;
-                        move.Reason = trueJams.Contains(id) ? StopReason.Jam : StopReason.Oversized;
+                        move.Reason = blockedByCapacity ? StopReason.Jam : StopReason.Oversized;
                         owner.Score -= Config.JamPenalty;
                         owner.Jams++;
                         AddReputation(owner, -1);
@@ -854,6 +898,7 @@ namespace CityHighways.Core
                         move.Points -= Config.TollPerRoad;
                     }
                     truck.Location = next;
+                    report.Traversals[id] = (report.Traversals.TryGetValue(id, out var crossed) ? crossed : 0) + 1;
                     truck.Route.RemoveAt(0);
                     move.Stops.Add(next);
 
@@ -921,6 +966,8 @@ namespace CityHighways.Core
                 _cargo.Remove(cargo.Id);
             if (Round >= TotalRounds)
             {
+                ProductionOutputsDiscarded += _pendingProduction.Count;
+                _pendingProduction.Clear();
                 Phase = MagnatePhase.GameOver;
                 Board.LogisticsSetPhase(GamePhase.GameOver);
                 var winner = _players.OrderByDescending(p => p.Score).First();
@@ -929,6 +976,7 @@ namespace CityHighways.Core
                 return;
             }
             Round++;
+            ReleaseProductionOutputs();
             foreach (var player in _players)
             {
                 player.BuildPoints = Math.Min(Config.MaxBuildPoints, player.BuildPoints + Config.BuildPointsPerRound);
@@ -1066,6 +1114,22 @@ namespace CityHighways.Core
                                         (contract.SecondInfluence > 0 ? $" и +{contract.SecondInfluence} влияния." : "."));
                 }
             }
+            if (Config.ProductionChains)
+            {
+                if (cargo.ProductionLeg == 1)
+                {
+                    ProductionInputsDelivered++;
+                    // Output appears at the processing hub no earlier than the next round.
+                    _pendingProduction.Add(new Cargo
+                    {
+                        Kind = CargoKind.Fragile, From = cargo.To, To = cargo.FinalDestination,
+                        ProductionLeg = 2, ProductionId = cargo.ProductionId,
+                        Value = Math.Max(1, (int)Math.Round((4 + (cargo.FinalDistance + 2) / 3) * Config.RewardMultiplier)),
+                        Norm = (cargo.FinalDistance + SpeedOf(CargoKind.Fragile) - 1) / SpeedOf(CargoKind.Fragile) + 2
+                    });
+                }
+                else if (cargo.ProductionLeg == 2) ProductionCompleted++;
+            }
             _cargo.Remove(cargo.Id);
             truck.Cargo = null;
             truck.Route.Clear();
@@ -1093,6 +1157,27 @@ namespace CityHighways.Core
                 var kind = RollKind(hub.Kind);
                 var destination = PickDestination(hub.LocationId, out int distance);
                 if (destination == null) continue;
+                string finalDestination = null;
+                int finalDistance = 0;
+                // Deterministic opt-in substitution; no new random draws in the legacy mode.
+                if (Config.ProductionChains && kind == CargoKind.Regular && (_cargoCounter + 1) % 3 == 0)
+                {
+                    var fromDistances = AllDistances(hub.LocationId);
+                    var toDistances = AllDistances(destination);
+                    var processor = City.Hubs
+                        .Where(h => h.LocationId != hub.LocationId &&
+                            fromDistances.TryGetValue(h.LocationId, out int first) && first >= 5 &&
+                            toDistances.TryGetValue(h.LocationId, out int last) && last >= 5)
+                        .OrderBy(h => fromDistances[h.LocationId] + toDistances[h.LocationId])
+                        .ThenBy(h => h.LocationId, StringComparer.Ordinal).FirstOrDefault();
+                    if (processor != null)
+                    {
+                        finalDestination = destination;
+                        finalDistance = toDistances[processor.LocationId];
+                        destination = processor.LocationId;
+                        distance = fromDistances[destination];
+                    }
+                }
                 int value;
                 switch (kind)
                 {
@@ -1111,8 +1196,34 @@ namespace CityHighways.Core
                     Value = Math.Max(1, value),
                     Norm = (distance + speed - 1) / speed + 2
                 };
+                if (finalDestination != null)
+                {
+                    cargo.ProductionLeg = 1;
+                    cargo.ProductionId = cargo.Id;
+                    cargo.FinalDestination = finalDestination;
+                    cargo.FinalDistance = finalDistance;
+                    ProductionStarted++;
+                }
                 _cargo[cargo.Id] = cargo;
             }
+        }
+
+        void ReleaseProductionOutputs()
+        {
+            foreach (var output in _pendingProduction)
+            {
+                var hub = HubAt(output.From);
+                if (hub == null || WaitingAt(output.From).Count() >= 1 + hub.Level)
+                {
+                    ProductionOutputsDiscarded++;
+                    continue;
+                }
+                output.Id = "k" + (++_cargoCounter);
+                output.SpawnRound = Round;
+                _cargo.Add(output.Id, output);
+                ProductionOutputsReleased++;
+            }
+            _pendingProduction.Clear();
         }
 
         CargoKind RollKind(HubKind hub)

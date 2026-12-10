@@ -35,7 +35,58 @@ namespace CityHighways.Presentation
             this.botLevel = botLevel;
         }
 
-        public IBot CreateBot(int seed) => botLevel == BotLevel.Random ? (IBot)new RandomBot(seed) : new SmartBot(seed);
+        // Stable serialized value; missing field in older JSON resolves to Balanced (0).
+        public ClassicBotPersonality classicPersonality = ClassicBotPersonality.Balanced;
+
+        public ClassicBotPersonality EffectiveClassicPersonality =>
+            Enum.IsDefined(typeof(ClassicBotPersonality), classicPersonality)
+                ? classicPersonality : ClassicBotPersonality.Balanced;
+
+        public IBot CreateBot(int seed, bool allowClassicPersonality = false)
+        {
+            if (botLevel == BotLevel.Random)
+                return ClassicBotFactory.Create(seed, ClassicBotDifficulty.Training);
+            if (allowClassicPersonality && isBot && botLevel == BotLevel.Smart &&
+                EffectiveClassicPersonality != ClassicBotPersonality.Balanced)
+                return ClassicBotFactory.CreateExperimental(seed, EffectiveClassicPersonality);
+            return ClassicBotFactory.Create(seed, ClassicBotDifficulty.Standard);
+        }
+    }
+
+    /// <summary>Shared stable cycle and localization keys for optional classic bot styles.</summary>
+    public static class ClassicBotPersonalityText
+    {
+        public static ClassicBotPersonality Next(ClassicBotPersonality value)
+        {
+            switch (value)
+            {
+                case ClassicBotPersonality.Balanced: return ClassicBotPersonality.CompactNetworks;
+                case ClassicBotPersonality.CompactNetworks: return ClassicBotPersonality.OwnRoads;
+                case ClassicBotPersonality.OwnRoads: return ClassicBotPersonality.ReserveBuilder;
+                case ClassicBotPersonality.ReserveBuilder: return ClassicBotPersonality.Expansionist;
+                case ClassicBotPersonality.Expansionist: return ClassicBotPersonality.RiskAverse;
+                default: return ClassicBotPersonality.Balanced;
+            }
+        }
+
+        public static string Key(ClassicBotPersonality value)
+        {
+            switch (value)
+            {
+                case ClassicBotPersonality.CompactNetworks: return "menu.new_game.bot_style.compact";
+                case ClassicBotPersonality.OwnRoads: return "menu.new_game.bot_style.own_roads";
+                case ClassicBotPersonality.ReserveBuilder: return "menu.new_game.bot_style.reserve";
+                case ClassicBotPersonality.Expansionist: return "menu.new_game.bot_style.expansion";
+                case ClassicBotPersonality.RiskAverse: return "menu.new_game.bot_style.risk_averse";
+                default: return "menu.new_game.bot_style.balanced";
+            }
+        }
+
+        public static string Title(ClassicBotPersonality value) => LocalizationService.Get(Key(value));
+        public static string Label(ClassicBotPersonality value) =>
+            string.Format(LocalizationService.Get("menu.new_game.bot_style.label"), Title(value));
+        public static string Hint(ClassicBotPersonality value) =>
+            LocalizationService.Get(Key(value) + ".hint");
     }
 
     /// <summary>Настройки партии из главного меню. Запоминаются между запусками (PlayerPrefs).</summary>
@@ -63,6 +114,16 @@ namespace CityHighways.Presentation
         public string campaignMission = "";
         public string campaignOwner = "";
         public bool IsCampaign => !string.IsNullOrEmpty(campaignMission);
+
+        /// <summary>Personality is an optional local competitive style, not a difficulty tier.</summary>
+        public bool AllowsClassicBotPersonality(bool online = false) =>
+            !online && !magnate && !cooperative && !practice && !tutorial && !IsCampaign;
+
+        public bool ShowsClassicBotPersonality(PlayerSlot slot, bool online = false) =>
+            AllowsClassicBotPersonality(online) && slot != null && slot.isBot && slot.botLevel == BotLevel.Smart;
+
+        public IBot CreateBotForSeat(int index, int seed, bool online = false) =>
+            players[index].CreateBot(seed, ShowsClassicBotPersonality(players[index], online));
         /// <summary>«Логистический магнат» — основной режим: город генерируется заново, компании возят грузы.</summary>
         public bool magnate = true;
         /// <summary>Сложность магната (MagnateDifficulty как int): 0 лёгкая, 1 обычная, 2 сложная, 3 эксперт.</summary>

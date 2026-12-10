@@ -60,6 +60,202 @@ namespace CityHighways.Tests
         }
     }
 
+    public class ClassicBotFactoryTests
+    {
+        static void AssertSameSettings(SmartBot expected, SmartBot actual, float lambda, float foreignCost)
+        {
+            Assert.AreEqual(lambda, actual.Lambda);
+            Assert.AreEqual(foreignCost, actual.ForeignCost);
+            Assert.AreEqual(expected.PieceReserve, actual.PieceReserve);
+            Assert.AreEqual(expected.EndgamePieces, actual.EndgamePieces);
+            Assert.AreEqual(expected.Comfort, actual.Comfort);
+            Assert.AreEqual(expected.OverflowPenalty, actual.OverflowPenalty);
+            Assert.AreEqual(expected.UseLuck, actual.UseLuck);
+            Assert.AreEqual(expected.LuckDeficit, actual.LuckDeficit);
+            Assert.AreEqual(expected.LuckHand, actual.LuckHand);
+            Assert.AreEqual(expected.UseTrades, actual.UseTrades);
+            Assert.AreEqual(expected.UseUpgrades, actual.UseUpgrades);
+            Assert.AreEqual(expected.MinimumContractsOnly, actual.MinimumContractsOnly);
+            Assert.AreEqual(expected.PreferBlindResources, actual.PreferBlindResources);
+        }
+
+        [Test]
+        public void StandardAndTrainingPreserveLegacySlotPolicies()
+        {
+            var legacy = new SmartBot(42);
+            var standard = ClassicBotFactory.Create(42, ClassicBotDifficulty.Standard) as SmartBot;
+            Assert.IsNotNull(standard);
+            AssertSameSettings(legacy, standard, legacy.Lambda, legacy.ForeignCost);
+            Assert.IsInstanceOf<RandomBot>(ClassicBotFactory.Create(42, ClassicBotDifficulty.Training));
+            var slot = new CityHighways.Presentation.PlayerSlot();
+            Assert.IsInstanceOf<SmartBot>(slot.CreateBot(42));
+            slot.botLevel = CityHighways.Presentation.BotLevel.Random;
+            Assert.IsInstanceOf<RandomBot>(slot.CreateBot(42));
+            slot.botLevel = (CityHighways.Presentation.BotLevel)999;
+            Assert.IsInstanceOf<SmartBot>(slot.CreateBot(42));
+        }
+
+        [TestCase(ClassicBotPersonality.Balanced, 0.7f, 2.5f)]
+        [TestCase(ClassicBotPersonality.CompactNetworks, 1.1f, 2.5f)]
+        [TestCase(ClassicBotPersonality.OwnRoads, 0.7f, 3.5f)]
+        public void ExperimentalPersonalityOnlyChangesItsOwnWeights(ClassicBotPersonality personality, float lambda, float cost)
+        {
+            var legacy = new SmartBot(42);
+            var bot = ClassicBotFactory.CreateExperimental(42, personality);
+            AssertSameSettings(legacy, bot, lambda, cost);
+            bot.Lambda = 99f;
+            AssertSameSettings(legacy, ClassicBotFactory.CreateExperimental(42, personality), lambda, cost);
+            AssertSameSettings(legacy, (SmartBot)ClassicBotFactory.Create(42, ClassicBotDifficulty.Standard),
+                legacy.Lambda, legacy.ForeignCost);
+        }
+
+        [TestCase(ClassicBotPersonality.ReserveBuilder, 4, true)]
+        [TestCase(ClassicBotPersonality.Expansionist, 0, true)]
+        [TestCase(ClassicBotPersonality.RiskAverse, 2, false)]
+        public void AdditionalPersonalitiesPreserveUnrelatedSettings(ClassicBotPersonality personality, int reserve, bool luck)
+        {
+            var bot = ClassicBotFactory.CreateExperimental(42, personality);
+            var expected = new SmartBot(42) { PieceReserve = reserve, UseLuck = luck };
+            AssertSameSettings(expected, bot, expected.Lambda, expected.ForeignCost);
+        }
+
+        [TestCase(ClassicBotSkillTrial.Full, true, true)]
+        [TestCase(ClassicBotSkillTrial.NoTrades, false, true)]
+        [TestCase(ClassicBotSkillTrial.NoUpgrades, true, false)]
+        public void CapabilityTrialIsIndependentOfPersonality(ClassicBotSkillTrial trial, bool trades, bool upgrades)
+        {
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.CompactNetworks, trial);
+            var expected = new SmartBot(42) { UseTrades = trades, UseUpgrades = upgrades };
+            AssertSameSettings(expected, bot, ClassicBotFactory.CompactNetworkLambda, expected.ForeignCost);
+            AssertSameSettings(new SmartBot(42), (SmartBot)ClassicBotFactory.Create(42, ClassicBotDifficulty.Standard), 0.7f, 2.5f);
+        }
+
+        [TestCase(ClassicBotSkillTrial.MinimumContracts, true, false)]
+        [TestCase(ClassicBotSkillTrial.BlindResources, false, true)]
+        public void DecisionTrialsChangeOnlyTheirOwnToggle(ClassicBotSkillTrial trial, bool minimum, bool blind)
+        {
+            var expected = new SmartBot(42) { MinimumContractsOnly = minimum, PreferBlindResources = blind };
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, trial);
+            AssertSameSettings(expected, bot, 0.7f, 2.5f);
+            AssertSameSettings(new SmartBot(42), (SmartBot)ClassicBotFactory.Create(42, ClassicBotDifficulty.Standard), 0.7f, 2.5f);
+        }
+
+        [Test]
+        public void MinimumContractsKeepsExactlyTheRequiredInitialCount()
+        {
+            var game = new Game(TestCities.Moscow(), new[] { "Bot 1", "Bot 2" }, null, 83);
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.MinimumContracts);
+            int selections = 0;
+            for (int step = 0; step < 10 && game.Phase == GamePhase.SetupContracts; step++)
+            {
+                var player = game.Players[game.ActingPlayerIndex];
+                bool selecting = player.CharacterOffer.Count == 0;
+                int required = System.Math.Min(game.Config.InitialContractsMinKeep, player.PendingContracts.Count);
+                int before = player.Contracts.Count;
+                var result = bot.Act(game);
+                Assert.IsTrue(result.Success, result.Error);
+                if (selecting)
+                {
+                    Assert.AreEqual(before + required, player.Contracts.Count);
+                    selections++;
+                }
+            }
+            Assert.AreEqual(2, selections);
+        }
+
+        [Test]
+        public void BlindResourcesUsesDeckForSecondCard()
+        {
+            var game = TestCities.Started(TestCities.Small());
+            Assert.IsTrue(game.DrawCardFromDeck().Success);
+            Assert.AreEqual(GamePhase.DrawingSecondCard, game.Phase);
+            Assert.Greater(game.DeckCount + game.DiscardCount, 0);
+            int seat = game.ActingPlayerIndex;
+            var bot = ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, ClassicBotSkillTrial.BlindResources);
+            var result = bot.Act(game);
+            Assert.IsTrue(result.Success, result.Error);
+            Assert.AreEqual(GameCommand.DrawCardFromDeck(seat).kind, game.History.Last().kind);
+            Assert.AreEqual(seat, game.History.Last().player);
+        }
+
+        [Test]
+        public void UnknownSkillTrialIsRejected()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                ClassicBotFactory.CreateExperimental(42, ClassicBotPersonality.Balanced, (ClassicBotSkillTrial)999));
+        }
+
+        [Test]
+        public void InvalidFactoryIdentifiersAreRejected()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                ClassicBotFactory.Create(42, (ClassicBotDifficulty)999));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                ClassicBotFactory.CreateExperimental(42, (ClassicBotPersonality)999));
+        }
+
+        [TestCase(ClassicBotPersonality.ReserveBuilder, ClassicBotSkillTrial.Full)]
+        [TestCase(ClassicBotPersonality.Expansionist, ClassicBotSkillTrial.NoTrades)]
+        [TestCase(ClassicBotPersonality.RiskAverse, ClassicBotSkillTrial.NoUpgrades)]
+        [TestCase(ClassicBotPersonality.Balanced, ClassicBotSkillTrial.MinimumContracts)]
+        [TestCase(ClassicBotPersonality.Balanced, ClassicBotSkillTrial.BlindResources)]
+        public void ExperimentalActionsRemainReplayAndSaveCompatible(ClassicBotPersonality personality, ClassicBotSkillTrial trial)
+        {
+            var map = TestCities.Moscow();
+            var game = new Game(map, new[] { "Bot 1", "Bot 2" }, null, 73);
+            var bots = new IBot[] { ClassicBotFactory.CreateExperimental(31, personality, trial), new SmartBot(32) };
+            int steps = 0;
+            while (game.Phase != GamePhase.GameOver && steps++ < 5000)
+            {
+                var result = bots[game.ActingPlayerIndex].Act(game);
+                Assert.IsTrue(result.Success, result.Error);
+            }
+            Assert.AreEqual(GamePhase.GameOver, game.Phase);
+            string expected = JsonUtility.ToJson(game.CreateSave());
+            var replay = Game.Replay(map, game.StartInfo, game.History);
+            Assert.AreEqual(expected, JsonUtility.ToJson(replay.CreateSave()));
+            int cut = game.History.Count / 2;
+            var partial = Game.Replay(map, game.StartInfo, game.History.Take(cut));
+            var loaded = Game.Load(map, JsonUtility.FromJson<GameSaveData>(JsonUtility.ToJson(partial.CreateSave())));
+            Assert.IsTrue(loaded.CanReplay);
+            foreach (var command in game.History.Skip(cut))
+                Assert.IsTrue(loaded.Execute(command).Success);
+            Assert.AreEqual(expected, JsonUtility.ToJson(loaded.CreateSave()));
+        }
+
+        [TestCase(ClassicBotDifficulty.Standard)]
+        [TestCase(ClassicBotDifficulty.Training)]
+        public void FactoryMatchesLegacySeededGame(ClassicBotDifficulty difficulty)
+        {
+            var map = TestCities.Moscow();
+            var names = new[] { "Bot 1", "Bot 2" };
+            var expected = new Game(map, names, null, 83);
+            var actual = new Game(map, names, null, 83);
+            var oldBots = Enumerable.Range(0, 2).Select(i => difficulty == ClassicBotDifficulty.Standard
+                ? (IBot)new SmartBot(19 + i) : new RandomBot(19 + i)).ToArray();
+            var newBots = Enumerable.Range(0, 2).Select(i => ClassicBotFactory.Create(19 + i, difficulty)).ToArray();
+            int steps = 0;
+            while (expected.Phase != GamePhase.GameOver && steps < 5000)
+            {
+                Assert.AreEqual(expected.ActingPlayerIndex, actual.ActingPlayerIndex);
+                var a = oldBots[expected.ActingPlayerIndex].Act(expected);
+                var b = newBots[actual.ActingPlayerIndex].Act(actual);
+                Assert.AreEqual(a.Success, b.Success);
+                Assert.AreEqual(a.Error, b.Error);
+                Assert.IsTrue(a.Success, a.Error);
+                Assert.AreEqual(expected.Phase, actual.Phase);
+                Assert.AreEqual(expected.TurnNumber, actual.TurnNumber);
+                steps++;
+            }
+            Assert.AreEqual(GamePhase.GameOver, expected.Phase);
+            Assert.AreEqual(GamePhase.GameOver, actual.Phase);
+            CollectionAssert.AreEqual(expected.Result.Ranking.Select(s => s.PlayerIndex).ToArray(),
+                actual.Result.Ranking.Select(s => s.PlayerIndex).ToArray());
+            CollectionAssert.AreEqual(expected.Result.Ranking.Select(s => s.Total).ToArray(),
+                actual.Result.Ranking.Select(s => s.Total).ToArray());
+        }
+    }
+
     public class SmartBotTests
     {
         [Test]

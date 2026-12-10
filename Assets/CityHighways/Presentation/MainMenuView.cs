@@ -28,6 +28,7 @@ namespace CityHighways.Presentation
         readonly VisualElement _playersList;
         readonly UnityEngine.UIElements.Button _addPlayerButton;
         readonly Label _characterHint;
+        Label _classicStyleNote;
         int _lastCharacterSlot = -1;
         // Строки параметров, которых нет в «Логистическом магнате» (прячутся при выборе режима).
         VisualElement _scenarioRow, _piecesRow, _hideRow, _timerRow, _difficultyRow, _mapRow;
@@ -1096,8 +1097,19 @@ namespace CityHighways.Presentation
             playersCard.style.flexGrow = 1f;
             playersCard.style.marginRight = 14f;
             playersCard.Add(Ui.SectionTitle(LocalizationService.Get("menu.new_game.players")));
+            _classicStyleNote = Ui.Text(LocalizationService.Get("menu.new_game.bot_style.help"), 12f, Theme.TextDim);
+            _classicStyleNote.style.whiteSpace = WhiteSpace.Normal;
+            _classicStyleNote.style.marginBottom = 6f;
+            playersCard.Add(_classicStyleNote);
+            var playerScroll = new ScrollView(ScrollViewMode.Vertical);
+            playerScroll.name = "new-game-player-scroll";
+            playerScroll.style.flexGrow = 1f;
+            playerScroll.style.flexShrink = 1f;
+            playerScroll.style.minHeight = 0f;
+            Ui.StyleScroller(playerScroll);
             playersList = Ui.Column();
-            playersCard.Add(playersList);
+            playerScroll.Add(playersList);
+            playersCard.Add(playerScroll);
             addPlayer = Ui.Button(LocalizationService.Get("menu.new_game.add_player"), AddPlayer, ButtonKind.Ghost, 14f);
             addPlayer.style.marginTop = 6f;
             addPlayer.style.alignSelf = Align.FlexStart;
@@ -1256,6 +1268,7 @@ namespace CityHighways.Presentation
             for (int i = 0; i < _setup.players.Count; i++) _playersList.Add(PlayerRow(i));
 
             Ui.Show(_addPlayerButton, _setup.players.Count < MaxPlayers);
+            Ui.Show(_classicStyleNote, _setup.players.Any(slot => _setup.ShowsClassicBotPersonality(slot)));
             var config = new GameConfig();
             if (_lastCharacterSlot >= 0 && _lastCharacterSlot < _setup.players.Count && _setup.players[_lastCharacterSlot].character > 0)
             {
@@ -1367,7 +1380,13 @@ namespace CityHighways.Presentation
             }, ButtonKind.Secondary, 14f);
             kind.style.width = 170f;
             kind.style.marginRight = 8f;
-            row.Add(kind);
+            var kindColumn = Ui.Column();
+            kindColumn.style.width = 178f;
+            kindColumn.style.flexShrink = 0f;
+            kindColumn.Add(kind);
+            if (_setup.ShowsClassicBotPersonality(slot))
+                kindColumn.Add(CreateClassicBotStyleControl(slot, index));
+            row.Add(kindColumn);
 
             // Персонаж: кнопка открывает окно выбора с карточкой персонажа (MainMenuView.CharacterPicker).
             var character = Ui.Button(CharacterLabel(slot), () => OpenCharacterPicker(index), ButtonKind.Secondary, 14f);
@@ -1396,6 +1415,34 @@ namespace CityHighways.Presentation
             Ui.SetEnabled(remove, _setup.players.Count > MinPlayers);
             row.Add(remove);
             return row;
+        }
+
+        // A native Button uses the existing keyboard/gamepad submit and focus handling.
+        public static VisualElement CreateClassicBotStyleControl(PlayerSlot slot, int index)
+        {
+            var control = Ui.Column();
+            Button styleButton = null;
+            Label styleHint = null;
+            styleButton = Ui.Button(ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality), () =>
+            {
+                slot.classicPersonality = ClassicBotPersonalityText.Next(slot.EffectiveClassicPersonality);
+                styleButton.text = ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality);
+                styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
+                styleHint.text = styleButton.tooltip;
+            }, ButtonKind.Secondary, 12f);
+            styleButton.name = "gamepad-classic-bot-style-" + index;
+            styleButton.style.width = 170f;
+            styleButton.style.whiteSpace = WhiteSpace.Normal;
+            Ui.Padding(styleButton, 6f, 6f);
+            styleButton.style.marginTop = 4f;
+            styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
+            control.Add(styleButton);
+            styleHint = Ui.Text(styleButton.tooltip, 11f, Theme.TextDim);
+            styleHint.style.whiteSpace = WhiteSpace.Normal;
+            styleHint.style.width = 170f;
+            styleHint.style.marginTop = 2f;
+            control.Add(styleHint);
+            return control;
         }
 
         static string CharacterLabel(PlayerSlot slot) =>

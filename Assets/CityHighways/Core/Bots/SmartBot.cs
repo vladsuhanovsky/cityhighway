@@ -4,6 +4,60 @@ using System.Linq;
 
 namespace CityHighways.Core
 {
+    // Stable identifiers for the classic policy factory, independent of game mode difficulty.
+    public enum ClassicBotDifficulty { Standard = 0, Training = 1 }
+    public enum ClassicBotPersonality { Balanced = 0, CompactNetworks = 1, OwnRoads = 2, ReserveBuilder = 3, Expansionist = 4, RiskAverse = 5 }
+    public enum ClassicBotSkillTrial { Full = 0, NoTrades = 1, NoUpgrades = 2, MinimumContracts = 3, BlindResources = 4 }
+
+    /// <summary>
+    /// Classic policy factory. Standard and Training preserve the legacy Smart and Random policies.
+    /// Non-balanced personalities are experimental, not calibrated skill levels or menu options.
+    /// </summary>
+    public static class ClassicBotFactory
+    {
+        public const float CompactNetworkLambda = 1.1f;
+        public const float OwnRoadForeignCost = 3.5f;
+        public const int ReserveBuilderPieces = 4;
+        public const int ExpansionistPieces = 0;
+
+        public static IBot Create(int seed, ClassicBotDifficulty difficulty)
+        {
+            switch (difficulty)
+            {
+                case ClassicBotDifficulty.Standard: return new SmartBot(seed);
+                case ClassicBotDifficulty.Training: return new RandomBot(seed);
+                default: throw new ArgumentOutOfRangeException(nameof(difficulty));
+            }
+        }
+
+        // Separate explicit entry point: production callers never silently opt into experimental weights.
+        public static SmartBot CreateExperimental(int seed, ClassicBotPersonality personality,
+            ClassicBotSkillTrial skillTrial = ClassicBotSkillTrial.Full)
+        {
+            var bot = new SmartBot(seed);
+            switch (personality)
+            {
+                case ClassicBotPersonality.Balanced: break;
+                case ClassicBotPersonality.CompactNetworks: bot.Lambda = CompactNetworkLambda; break;
+                case ClassicBotPersonality.OwnRoads: bot.ForeignCost = OwnRoadForeignCost; break;
+                case ClassicBotPersonality.ReserveBuilder: bot.PieceReserve = ReserveBuilderPieces; break;
+                case ClassicBotPersonality.Expansionist: bot.PieceReserve = ExpansionistPieces; break;
+                case ClassicBotPersonality.RiskAverse: bot.UseLuck = false; break;
+                default: throw new ArgumentOutOfRangeException(nameof(personality));
+            }
+            switch (skillTrial)
+            {
+                case ClassicBotSkillTrial.Full: break;
+                case ClassicBotSkillTrial.NoTrades: bot.UseTrades = false; break;
+                case ClassicBotSkillTrial.NoUpgrades: bot.UseUpgrades = false; break;
+                case ClassicBotSkillTrial.MinimumContracts: bot.MinimumContractsOnly = true; break;
+                case ClassicBotSkillTrial.BlindResources: bot.PreferBlindResources = true; break;
+                default: throw new ArgumentOutOfRangeException(nameof(skillTrial));
+            }
+            return bot;
+        }
+    }
+
     /// <summary>
     /// Умный бот City Highways:
     /// 1) берёт контракты, которые выгодно складываются в одну сеть и помещаются в запас участков;
@@ -33,6 +87,9 @@ namespace CityHighways.Core
         /// <summary>Предлагать и принимать сделки; улучшать дороги в конце партии.</summary>
         public bool UseTrades = true;
         public bool UseUpgrades = true;
+        // Opt-in research toggles; false preserves the original strategy.
+        public bool MinimumContractsOnly;
+        public bool PreferBlindResources;
         int _lastOfferTurn = -99;
 
         readonly Random _rng;
@@ -123,7 +180,7 @@ namespace CityHighways.Core
                 var subset = new List<Contract>();
                 for (int i = 0; i < pending.Count; i++)
                     if ((mask & (1 << i)) != 0) subset.Add(pending[i]);
-                if (subset.Count < required) continue;
+                if (subset.Count < required || (MinimumContractsOnly && subset.Count != required)) continue;
 
                 var plan = planner.BuildPlan(player.Contracts.Concat(subset));
                 bool reachable = subset.All(c => !plan.Unreachable.Contains(c));
@@ -543,6 +600,10 @@ namespace CityHighways.Core
 
         ActionResult DrawBestCard(Game game, Analysis a, bool isSecond)
         {
+            // Research trial: prefer the hidden resource deck when legal, otherwise
+            // retain the original face-up selection and luck fallback.
+            if (PreferBlindResources && game.DeckCount + game.DiscardCount > 0)
+                return game.DrawCardFromDeck();
             var me = a.Me;
             int deficit = ResourceInfo.Building.Sum(r => Math.Max(0, a.Need[(int)r] - me.CardCount(r)));
             Func<Resource, int> surplus = r => me.CardCount(r) - a.Need[(int)r];

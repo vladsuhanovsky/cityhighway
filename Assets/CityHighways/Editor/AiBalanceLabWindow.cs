@@ -14,6 +14,8 @@ public sealed class AiBalanceLabWindow : EditorWindow
     ScenarioKind scenario;
     CoopDifficultyKind coop;
     MagnateDifficulty magnate = MagnateDifficulty.Normal;
+    MagnateTrafficPolicy trafficPolicy;
+    bool productionChains;
     int mapIndex, players = 3, seed = 42, matches = 8, actionLimit = BalanceSimulation.MaxActions;
     bool paired;
     BalanceSmartVariant variant;
@@ -30,7 +32,12 @@ public sealed class AiBalanceLabWindow : EditorWindow
         scroll = EditorGUILayout.BeginScrollView(scroll);
         mode = (BalanceMode)EditorGUILayout.EnumPopup("Режим", mode);
         if (mode == BalanceMode.Magnate)
+        {
             magnate = (MagnateDifficulty)EditorGUILayout.EnumPopup("Сложность", magnate);
+            trafficPolicy = (MagnateTrafficPolicy)EditorGUILayout.EnumPopup("Эксперимент: движение", trafficPolicy);
+            productionChains = EditorGUILayout.Toggle("Эксперимент: производственные цепочки", productionChains);
+            EditorGUILayout.HelpBox("Только симуляция: эти настройки не меняют обычные партии. Допуск резервирует пропускную способность по очереди хода; цепочки добавляют второй этап доставки.", MessageType.Info);
+        }
         else
         {
             mapIndex = EditorGUILayout.Popup("Карта", mapIndex, GameSetup.Maps.Select(map => map.Title).ToArray());
@@ -48,7 +55,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
         bool compareSmart = rotate && policy == BalancePolicy.Smart;
         if (compareSmart)
             variant = (BalanceSmartVariant)EditorGUILayout.Popup("Вариант против штатного", (int)variant,
-                new[] { "Штатный (контроль)", "Короткие сети", "Свои дороги" });
+                new[] { "Штатный (контроль)", "Короткие сети", "Свои дороги", "Резерв участков", "Расширение сети", "Без карт удачи", "Без сделок", "Без улучшений", "Минимум контрактов", "Карты вслепую" });
         int max = rotate ? BalanceSimulation.MaxMatches / players : BalanceSimulation.MaxMatches;
         matches = EditorGUILayout.IntSlider(rotate ? "Блоков seed" : "Партий", Mathf.Min(matches, max), 1, max);
         actionLimit = EditorGUILayout.IntField("Лимит действий", actionLimit);
@@ -64,6 +71,8 @@ public sealed class AiBalanceLabWindow : EditorWindow
                     mode = mode, policy = mode == BalanceMode.Magnate ? BalancePolicy.Logistics : policy,
                     scenario = mode == BalanceMode.Magnate ? ScenarioKind.Standard : scenario,
                     coopDifficulty = coop, magnateDifficulty = magnate,
+                    magnateTrafficPolicy = mode == BalanceMode.Magnate ? trafficPolicy : MagnateTrafficPolicy.LegacyGridlock,
+                    magnateProductionChains = mode == BalanceMode.Magnate && productionChains,
                     mapId = Path.GetFileName(GameSetup.Maps[mapIndex].Path),
                     players = players, firstSeed = seed, matches = matches, actionLimit = actionLimit
                 };
@@ -91,6 +100,15 @@ public sealed class AiBalanceLabWindow : EditorWindow
             (report.cancelled ? " · серия остановлена" : ""));
         EditorGUILayout.LabelField($"Лимит действий: {report.actionLimitReached} · отклонено: {report.rejectedActions} · без продвижения: {report.noProgress} · ошибки генерации: {report.generationFailed}");
         EditorGUILayout.LabelField($"Среднее число действий: {report.meanActions:0.0}");
+        if (report.options.mode == BalanceMode.Magnate)
+        {
+            var completed = report.matches.Where(m => m.status == "completed").ToArray();
+            EditorGUILayout.LabelField("Диагностика завершённых партий", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField($"Проезды: {completed.Sum(m => m.actualTraversals)} из {completed.Sum(m => m.intendedTraversals)} запланированных");
+            EditorGUILayout.LabelField($"Перегрузка дорог (дорога × раунд): {completed.Sum(m => m.overloadedRoadRounds)}");
+            EditorGUILayout.LabelField($"Остановки: пробки {completed.Sum(m => m.jamStops)}, крупногабарит {completed.Sum(m => m.oversizedStops)}");
+            EditorGUILayout.LabelField($"Цепочки: начато {completed.Sum(m => m.productionStarted)}, доставлено сырья {completed.Sum(m => m.productionInputsDelivered)}, выпущено {completed.Sum(m => m.productionOutputsReleased)}, завершено {completed.Sum(m => m.productionCompleted)}, не выпущено {completed.Sum(m => m.productionOutputsDiscarded)}");
+        }
         foreach (var row in report.seatWins.Select((rate, index) => (rate, index)))
             DrawRate($"Место {row.index + 1}", row.rate);
         if (report.teamWins != null) DrawRate("Команда", report.teamWins);
@@ -158,6 +176,8 @@ public sealed class AiBalanceLabWindow : EditorWindow
             scenario = EnumValue(args, "-balanceScenario", defaults.scenario),
             coopDifficulty = EnumValue(args, "-balanceCoop", defaults.coopDifficulty),
             magnateDifficulty = EnumValue(args, "-balanceMagnate", defaults.magnateDifficulty),
+            magnateTrafficPolicy = EnumValue(args, "-balanceMagnateTraffic", defaults.magnateTrafficPolicy),
+            magnateProductionChains = Array.IndexOf(args, "-balanceMagnateProduction") >= 0,
             players = IntValue(args, "-balancePlayers", defaults.players),
             firstSeed = IntValue(args, "-balanceSeed", defaults.firstSeed),
             matches = IntValue(args, "-balanceMatches", defaults.matches),

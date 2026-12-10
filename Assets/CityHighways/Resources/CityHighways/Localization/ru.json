@@ -7479,6 +7479,62 @@
     {
       "key": "game.book_lesson.earned",
       "value": "получено {0} очков"
+    },
+    {
+      "key": "menu.new_game.bot_style.label",
+      "value": "Стиль: {0}"
+    },
+    {
+      "key": "menu.new_game.bot_style.balanced",
+      "value": "Обычный"
+    },
+    {
+      "key": "menu.new_game.bot_style.balanced.hint",
+      "value": "Стандартная стратегия. Стили меняют поведение, а не сложность."
+    },
+    {
+      "key": "menu.new_game.bot_style.compact",
+      "value": "Компактный"
+    },
+    {
+      "key": "menu.new_game.bot_style.compact.hint",
+      "value": "Предпочитает короткие сети для контрактов."
+    },
+    {
+      "key": "menu.new_game.bot_style.own_roads",
+      "value": "Независимый"
+    },
+    {
+      "key": "menu.new_game.bot_style.own_roads.hint",
+      "value": "Предпочитает свои дороги платному проезду."
+    },
+    {
+      "key": "menu.new_game.bot_style.reserve",
+      "value": "Осторожный"
+    },
+    {
+      "key": "menu.new_game.bot_style.reserve.hint",
+      "value": "Оставляет больше участков в резерве."
+    },
+    {
+      "key": "menu.new_game.bot_style.expansion",
+      "value": "Экспансивный"
+    },
+    {
+      "key": "menu.new_game.bot_style.expansion.hint",
+      "value": "Оставляет меньше участков в резерве."
+    },
+    {
+      "key": "menu.new_game.bot_style.risk_averse",
+      "value": "Без риска"
+    },
+    {
+      "key": "menu.new_game.bot_style.risk_averse.hint",
+      "value": "Не выбирает взятие карт удачи."
+    },
+    {
+      "key": "menu.new_game.bot_style.help",
+      "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }
   ]
 }

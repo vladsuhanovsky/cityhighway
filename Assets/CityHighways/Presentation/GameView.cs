@@ -1195,7 +1195,7 @@ namespace CityHighways.Presentation
 
             _bots = new IBot[_game.Players.Count];
             for (int i = 0; i < _bots.Length; i++)
-                if (IsRealBot(i)) _bots[i] = _setup.players[i].CreateBot(_setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue));
+                if (IsRealBot(i)) _bots[i] = _setup.CreateBotForSeat(i, _setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue), Online);
 
             _map.TiltEnabled = _app.Display == null || _app.Display.tiltedBoard;
             _map.SetGame(_game);

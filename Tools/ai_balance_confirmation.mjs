@@ -31,23 +31,47 @@ const scenarioCodes = {Standard:0,Winter:1,GreaterMoscow:2,RepairYear:3,Election
 const statuses = new Set(["completed","action-limit","action-rejected","no-progress","generation-failed"]);
 function near(a,b) { return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<1e-6; }
 function numericCsv(value) { return typeof value==="string" && value.trim()!=="" ? Number(value) : NaN; }
+const diagnosticFields=["contractsCompleted","contractsFailed","tollsPaid","tollsEarned","jamCost","influence"];
+function diagnosticMeans(rows) {
+  return Object.fromEntries(diagnosticFields.map(k=>[k,rows.length && rows.every(r=>Number.isFinite(r.diagnostics?.[k])) ? mean(rows.map(r=>r.diagnostics[k])) : null]));
+}
 function rotationMetrics(row, players, challenger, smartSeat, limit, label) {
   assert(Number.isInteger(row.actions) && row.actions>=0 && row.actions<=limit && Number.isInteger(row.turns) && row.turns>=0, label+": invalid action or turn count");
   assert(Array.isArray(row.seats) && row.seats.length===players && row.seats.every((seat,i)=>seat.seat===i && seat.policy===(i===smartSeat?challenger:"Smart") && Number.isSafeInteger(seat.score) && typeof seat.won==="boolean"),label+": invalid seats or policies");
   const winners=row.seats.filter(seat=>seat.won).length;
   assert(winners>0 && row.tied===(winners>1),label+": invalid winner count");
   const smart=row.seats[smartSeat];
-  return {score:smart.score-mean(row.seats.filter((_,i)=>i!==smartSeat).map(seat=>seat.score)),win:smart.won?1/winners:0,actions:row.actions,turns:row.turns};
+  const others=row.seats.filter((_,i)=>i!==smartSeat);
+  const diagnostics={};
+  for(const k of diagnosticFields){
+    const present=row.seats.some(s=>Object.hasOwn(s,k));
+    assert(!present || row.seats.every(s=>Number.isSafeInteger(s[k]) && (k==="influence" || s[k]>=0)),label+": invalid diagnostic "+k);
+    diagnostics[k]=present?smart[k]-mean(others.map(s=>s[k])):null;
+  }
+  return {score:smart.score-mean(others.map(seat=>seat.score)),win:smart.won?1/winners:0,actions:row.actions,turns:row.turns,diagnostics};
 }
-function verifyPlan(matrices, plan, threshold) {
+function validatePlan(plan, threshold=plan?.minimumMeanScoreEffect) {
   assert(plan && plan.version===1 && typeof plan.id==="string" && plan.id.length>0 && plan.minimumMeanScoreEffect===threshold && plan.actionLimit>=1 && plan.actionLimit<=5000 && Number.isInteger(plan.actionLimit), "invalid plan or threshold");
+  assert(plan.purpose===undefined || plan.purpose==="exploratory", "invalid plan purpose");
   for (const name of ["maps","scenarios","seats","variants","firstSeeds"]) assert(Array.isArray(plan[name]) && plan[name].length>0 && new Set(plan[name]).size===plan[name].length,"invalid plan "+name);
-  assert(plan.maps.every(v=>typeof v==="string" && /^[A-Za-z0-9_-]+$/.test(v)) && plan.scenarios.every(v=>Object.hasOwn(scenarioCodes,v)) && plan.seats.every(v=>Number.isInteger(v)&&v>=2&&v<=5) && plan.variants.includes("Standard") && plan.variants.some(v=>v!=="Standard") && plan.variants.every(v=>["Standard","CompactNetworks","OwnRoads"].includes(v)), "invalid plan cells");
+  assert(plan.maps.every(v=>typeof v==="string" && /^[A-Za-z0-9_-]+$/.test(v)) && plan.scenarios.every(v=>Object.hasOwn(scenarioCodes,v)) && plan.seats.every(v=>Number.isInteger(v)&&v>=2&&v<=5) && plan.variants.includes("Standard") && plan.variants.some(v=>v!=="Standard") && plan.variants.every(v=>(plan.purpose==="exploratory"?["Standard","CompactNetworks","OwnRoads","ReserveBuilder","Expansionist","RiskAverse","NoTrades","NoUpgrades","MinimumContracts","BlindResources"]:["Standard","CompactNetworks","OwnRoads"]).includes(v)), "invalid plan cells");
   assert(plan.firstSeeds.length>=3 && plan.firstSeeds.every(v=>Number.isSafeInteger(v)&&v>=0&&v+plan.blocks-1<=2147483647) && Number.isInteger(plan.blocks)&&plan.blocks>=8&&plan.blocks*Math.max(...plan.seats)<=64, "invalid plan ranges");
   const expected=[];
   for(const map of plan.maps) for(const scenario of plan.scenarios) for(const players of plan.seats) for(const variant of plan.variants) expected.push([map,scenario,players,variant].join("/"));
-  assert(expected.length<=32 && matrices.length===plan.firstSeeds.length, "plan matrix count mismatch");
-  assert(matrices.every(m=>plan.firstSeeds.includes(m.first)&&m.count===plan.blocks&&m.cells.size===expected.length&&expected.every(k=>m.cells.has(k)&&m.cells.get(k).actionLimit===plan.actionLimit)), "matrix does not match plan");
+  assert(expected.length<=32, "plan matrix too large");
+  const ordered=[...plan.firstSeeds].sort((a,b)=>a-b);
+  assert(ordered.every((seed,i)=>i===0 || ordered[i-1]+plan.blocks<=seed), "overlapping plan seed ranges");
+  assert(Number.isFinite(threshold) && threshold>0, "invalid minimum effect");
+  return expected;
+}
+function verifyMatrix(matrix, plan) {
+  const expected=validatePlan(plan);
+  assert(plan.firstSeeds.includes(matrix.first)&&matrix.count===plan.blocks&&matrix.cells.size===expected.length&&expected.every(k=>matrix.cells.has(k)&&matrix.cells.get(k).actionLimit===plan.actionLimit), "matrix does not match plan");
+}
+function verifyPlan(matrices, plan, threshold) {
+  validatePlan(plan,threshold);
+  assert(matrices.length===plan.firstSeeds.length && new Set(matrices.map(m=>m.first)).size===matrices.length, "plan matrix count mismatch");
+  for(const matrix of matrices) verifyMatrix(matrix,plan);
 }
 
 function parseMatrix(csv, load, label) {
@@ -64,13 +88,13 @@ function parseMatrix(csv, load, label) {
     assert(ints.every(s=>/^\d+$/.test(s)), `${label}: invalid integer`);
     const [players,first,count,completed,matchCount]=ints.map(Number);
     assert([players,first,count,completed,matchCount].every(Number.isSafeInteger) && players>=2 && players<=5 && count>=1 && count*players<=64 && first+count-1<=2147483647 && completed<=count && matchCount<=count*players, `${label}: invalid range or counts`);
-    assert(/^[A-Za-z0-9_-]+$/.test(map) && /^[A-Za-z0-9_-]+$/.test(scenario) && ["Standard","CompactNetworks","OwnRoads"].includes(variant),`${label}: invalid cell`);
+    assert(/^[A-Za-z0-9_-]+$/.test(map) && /^[A-Za-z0-9_-]+$/.test(scenario) && ["Standard","CompactNetworks","OwnRoads","ReserveBuilder","Expansionist","RiskAverse","NoTrades","NoUpgrades","MinimumContracts","BlindResources"].includes(variant),`${label}: invalid cell`);
     assert(file===`${map}-${scenario}-${players}-${variant}.json`, `${label}: unexpected report filename`);
     const key=`${map}/${scenario}/${players}/${variant}`;
     assert(!cells.has(key), `${label}: duplicate ${key}`);
     const report=load(file), options=report.options;
     assert(report.format==="cityhighways-balance-paired" && report.version===1 && options && options.mode===0 && options.policy===1 && options.mapId===map && options.players===players && options.firstSeed===first && options.matches===count && Object.hasOwn(scenarioCodes,scenario) && options.scenario===scenarioCodes[scenario] && Number.isInteger(options.actionLimit) && options.actionLimit>=1 && options.actionLimit<=5000 && report.challengerPolicy===`Smart-${variant}` && report.opponentPolicy==="Smart", `${label}: incompatible report ${key}`);
-    const adjustment={Standard:[null,0],CompactNetworks:["Lambda",1.1],OwnRoads:["ForeignCost",3.5]}[variant];
+    const adjustment={Standard:[null,0],CompactNetworks:["Lambda",1.1],OwnRoads:["ForeignCost",3.5],ReserveBuilder:["PieceReserve",4],Expansionist:["PieceReserve",0],RiskAverse:["UseLuck",0],NoTrades:["UseTrades",0],NoUpgrades:["UseUpgrades",0],MinimumContracts:["MinimumContractsOnly",1],BlindResources:["PreferBlindResources",1]}[variant];
     assert((adjustment[0]===null ? !report.adjustedParameter : report.adjustedParameter===adjustment[0]) && Number.isFinite(report.adjustedValue) && Math.abs(report.adjustedValue-adjustment[1])<1e-6, `${label}: unexpected variant parameter ${key}`);
     assert(Array.isArray(report.blocks) && report.blocks.length<=count && typeof report.cancelled==="boolean" && report.cancelled===(report.blocks.length!==count), `${label}: invalid blocks ${key}`);
     let finishedMatches=0; const complete=[];
@@ -85,7 +109,7 @@ function parseMatrix(csv, load, label) {
         const metrics=block.rotations.map((row,seat)=>rotationMetrics(row,players,report.challengerPolicy,seat,options.actionLimit,key));
         const score=mean(metrics.map(v=>v.score)), win=mean(metrics.map(v=>v.win));
         assert(near(score,block.scoreDifference)&&near(win,block.smartWinShare),key+": inconsistent rotation metrics");
-        complete.push({score,win,actions:mean(metrics.map(v=>v.actions)),turns:mean(metrics.map(v=>v.turns))});
+        complete.push({score,win,actions:mean(metrics.map(v=>v.actions)),turns:mean(metrics.map(v=>v.turns)),diagnostics:diagnosticMeans(metrics)});
       }
     }
     assert(completed===complete.length && completed===report.completedBlocks && matchCount===finishedMatches && matchCount===report.completedMatches,`${label}: inconsistent totals ${key}`);
@@ -121,12 +145,12 @@ function analyze(matrices, threshold=5, plan=null) {
     assert(cells.every(c=>c.scenarioCode===first.scenarioCode && c.actionLimit===first.actionLimit),`${key}: settings differ`);
     const blocks=cells.flatMap(c=>c.complete);
     const score=mean(blocks.map(b=>b.score)), win=mean(blocks.map(b=>b.win));
-    const ranges=cells.map(c=>({first:c.first,count:c.count,completed:c.complete.length,meanScore:mean(c.complete.map(b=>b.score)),meanWin:mean(c.complete.map(b=>b.win)),meanActions:mean(c.complete.map(b=>b.actions)),meanTurns:mean(c.complete.map(b=>b.turns))}));
+    const ranges=cells.map(c=>({first:c.first,count:c.count,completed:c.complete.length,meanScore:mean(c.complete.map(b=>b.score)),meanWin:mean(c.complete.map(b=>b.win)),meanActions:mean(c.complete.map(b=>b.actions)),meanTurns:mean(c.complete.map(b=>b.turns)),diagnosticDifferences:diagnosticMeans(c.complete)}));
     const full=cells.every(c=>c.full), enough=matrices.length>=3 && cells.every(c=>c.complete.length>=8) && blocks.length>=24;
     const direction=score===null?0:Math.sign(score);
     const stable=direction!==0 && ranges.every(r=>r.meanScore!==null && direction*r.meanScore>=threshold);
     const winAgrees=win!==null && direction*(win-1/first.players)>0;
-    rows.push({key,variant:first.variant,blocks:blocks.length,meanScore:score,winShare:win,neutralWinShare:1/first.players,meanActions:mean(blocks.map(b=>b.actions)),meanTurns:mean(blocks.map(b=>b.turns)),ranges,full,enough,stable,winAgrees,p:full && first.variant!=="Standard"?signP(blocks.map(b=>b.score)):1,adjustedP:1});
+    rows.push({key,variant:first.variant,blocks:blocks.length,meanScore:score,winShare:win,neutralWinShare:1/first.players,meanActions:mean(blocks.map(b=>b.actions)),meanTurns:mean(blocks.map(b=>b.turns)),diagnosticDifferences:diagnosticMeans(blocks),ranges,full,enough,stable,winAgrees,p:full && first.variant!=="Standard"?signP(blocks.map(b=>b.score)):1,adjustedP:1});
   }
   const candidates=rows.filter(r=>r.variant!=="Standard");
   assert(candidates.length>0,"matrix contains no candidate variants");
@@ -136,12 +160,12 @@ function analyze(matrices, threshold=5, plan=null) {
   const controlFailed=[...controls.values()].some(r=>!goodControl(r));
   for (const r of rows) {
     const control=controls.get(r.key.replace(/[^/]+$/,"Standard"));
-    r.status=r.variant==="Standard"?(goodControl(r)?"control":"control-failed"):controlFailed?"control-failed":!r.full?"incomplete":!r.enough?"insufficient":!r.stable?"effect-not-replicated":r.adjustedP>0.05?"not-significant":!r.winAgrees?"win-share-disagrees":!control?"control-missing":plan?"candidate":"exploratory-candidate";
+    r.status=r.variant==="Standard"?(goodControl(r)?"control":"control-failed"):controlFailed?"control-failed":!r.full?"incomplete":!r.enough?"insufficient":!r.stable?"effect-not-replicated":r.adjustedP>0.05?"not-significant":!r.winAgrees?"win-share-disagrees":!control?"control-missing":plan&&plan.purpose!=="exploratory"?"candidate":"exploratory-candidate";
   }
-  return {version:2,planId:plan?.id??null,minimumMeanScoreEffect:threshold,minimumRanges:3,minimumBlocksPerRange:8,alpha:0.05,method:"two-sided exact sign test on nonzero seed-block score differences; Holm across candidate cells",controlIncluded:rows.some(r=>r.variant==="Standard"),controlFailed,rows,gameDifficultyChanged:false};
+  return {version:3,diagnosticMethod:"descriptive challenger minus mean opponent per rotation, averaged over complete seed blocks; not additional significance tests",planId:plan?.id??null,purpose:plan?.purpose??(plan?"confirmation":"exploratory"),minimumMeanScoreEffect:threshold,minimumRanges:3,minimumBlocksPerRange:8,alpha:0.05,method:"two-sided exact sign test on nonzero seed-block score differences; Holm across candidate cells",controlIncluded:rows.some(r=>r.variant==="Standard"),controlFailed,rows,gameDifficultyChanged:false};
 }
 
-export { signP, holm, parseMatrix, analyze };
+export { signP, holm, parseMatrix, analyze, validatePlan, verifyMatrix };
 
 function main(args) {
   const dirs=[]; let out, threshold, plan;
