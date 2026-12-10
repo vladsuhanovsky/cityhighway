@@ -7479,6 +7479,58 @@
     {
       "key": "game.book_lesson.earned",
       "value": "earned {0} points"
+    },
+    {
+      "key": "menu.new_game.bot_style.label",
+      "value": "Style: {0}"
+    },
+    {
+      "key": "menu.new_game.bot_style.balanced",
+      "value": "Balanced"
+    },
+    {
+      "key": "menu.new_game.bot_style.balanced.hint",
+      "value": "Default strategy. Styles change behavior, not difficulty."
+    },
+    {
+      "key": "menu.new_game.bot_style.compact",
+      "value": "Compact"
+    },
+    {
+      "key": "menu.new_game.bot_style.compact.hint",
+      "value": "Prefers shorter contract networks."
+    },
+    {
+      "key": "menu.new_game.bot_style.own_roads",
+      "value": "Independent"
+    },
+    {
+      "key": "menu.new_game.bot_style.own_roads.hint",
+      "value": "Prefers its own roads over toll routes."
+    },
+    {
+      "key": "menu.new_game.bot_style.reserve",
+      "value": "Cautious"
+    },
+    {
+      "key": "menu.new_game.bot_style.reserve.hint",
+      "value": "Keeps more road pieces in reserve."
+    },
+    {
+      "key": "menu.new_game.bot_style.expansion",
+      "value": "Expansionist"
+    },
+    {
+      "key": "menu.new_game.bot_style.expansion.hint",
+      "value": "Keeps fewer road pieces in reserve."
+    },
+    {
+      "key": "menu.new_game.bot_style.risk_averse",
+      "value": "Conservative"
+    },
+    {
+      "key": "menu.new_game.bot_style.risk_averse.hint",
+      "value": "Avoids deliberately drawing luck cards."
     }
   ]
 }
