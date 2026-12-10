@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "stage9-decisions-v1",
+  "purpose": "exploratory",
+  "maps": [
+    "moscow",
+    "paris"
+  ],
+  "scenarios": [
+    "Standard"
+  ],
+  "seats": [
+    2,
+    5
+  ],
+  "variants": [
+    "Standard",
+    "MinimumContracts",
+    "BlindResources"
+  ],
+  "firstSeeds": [
+    9400,
+    10400,
+    11400
+  ],
+  "blocks": 12,
+  "actionLimit": 5000,
+  "minimumMeanScoreEffect": 5
+}
