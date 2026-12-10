@@ -43,11 +43,14 @@ namespace CityHighways.Core
         public CargoKind ProductionOutputKind = CargoKind.Fragile;
     }
 
+    public enum MagnateTruckClass { Standard = 0, Express = 1, HeavyHauler = 2 }
+
     public sealed class Truck
     {
         public int Id;
         public int Owner;
         public bool SpeedUpgraded;
+        public MagnateTruckClass VehicleClass;
         public string Location;
         /// <summary>Груз в кузове (null — пустая).</summary>
         public string Cargo;
@@ -164,6 +167,7 @@ namespace CityHighways.Core
         // Independent laboratory-only variants. Both default off.
         public bool ProductionBacklog, FleetUpgrades;
         public bool SpecializedProduction, DynamicCityDemand;
+        public bool SpecializedFleet;
         public const int DistrictDeliveriesPerLevel = 3, MaxDistrictDemandLevel = 2;
         public const int ProductionWaitRounds = 2, FleetUpgradeCost = 4, FleetSpeedBonus = 1;
         public int TollPerRoad = 1;
@@ -241,6 +245,9 @@ namespace CityHighways.Core
         readonly List<Truck> _bonusTrucks = new List<Truck>();
         readonly Dictionary<string, Cargo> _cargo = new Dictionary<string, Cargo>();
         readonly List<Cargo> _pendingProduction = new List<Cargo>();
+        readonly int[] _fleetDeliveries = new int[3];
+        readonly int[] _fleetHeavyDeliveries = new int[3];
+        readonly int[] _fleetPerishableDeliveries = new int[3];
         readonly int[] _productionReleasedByKind = new int[Enum.GetValues(typeof(CargoKind)).Length];
         readonly int[] _productionCompletedByKind = new int[Enum.GetValues(typeof(CargoKind)).Length];
         readonly Dictionary<string, int> _districtDeliveries = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -291,6 +298,9 @@ namespace CityHighways.Core
         public int ProductionOutputsPending => _pendingProduction.Count;
         public int FleetUpgradesPurchased { get; private set; }
         public int FleetUpgradeSpending => FleetUpgradesPurchased * MagnateConfig.FleetUpgradeCost;
+        public int[] FleetDeliveriesByClass => (int[])_fleetDeliveries.Clone();
+        public int[] FleetHeavyDeliveriesByClass => (int[])_fleetHeavyDeliveries.Clone();
+        public int[] FleetPerishableDeliveriesByClass => (int[])_fleetPerishableDeliveries.Clone();
         public int[] ProductionReleasedByKind => (int[])_productionReleasedByKind.Clone();
         public int[] ProductionCompletedByKind => (int[])_productionCompletedByKind.Clone();
         public int DevelopedDistricts => _districtDemand.Count;
@@ -352,7 +362,8 @@ namespace CityHighways.Core
                 var group = groups[k % groups.Count];
                 int offset = _rng.Next(group.Count) + k / groups.Count;
                 for (int p = 0; p < _players.Count; p++)
-                    _trucks.Add(new Truck { Id = truckId++, Owner = p, Location = group[(offset + p) % group.Count].LocationId });
+                    _trucks.Add(new Truck { Id = truckId++, Owner = p, Location = group[(offset + p) % group.Count].LocationId,
+                        VehicleClass = Config.SpecializedFleet ? StartingTruckClass(k) : MagnateTruckClass.Standard });
             }
             for (int i = 0; i < 2; i++) SpawnCargo();
             // Грузы, видные в раунде стройки (по ним выбирают дорогу), «появляются» в первом раунде перевозок:
@@ -554,8 +565,35 @@ namespace CityHighways.Core
 
         public int SpeedOf(Truck truck) => SpeedOfForTruck(KindOf(truck), truck);
 
-        public int SpeedOfForTruck(CargoKind? kind, Truck truck) => SpeedOf(kind) +
-            (Config.FleetUpgrades && truck != null && truck.SpeedUpgraded ? MagnateConfig.FleetSpeedBonus : 0);
+        // Every company gets the same class mix by starting slot. Bonus trucks
+        // remain standard; no new random draws or road exemptions.
+        public static MagnateTruckClass StartingTruckClass(int slot)
+        {
+            if (slot < 0) throw new ArgumentOutOfRangeException(nameof(slot));
+            return (MagnateTruckClass)(slot % 3);
+        }
+
+        public MagnateTruckClass EffectiveTruckClass(Truck truck) =>
+            Config.SpecializedFleet && truck != null ? truck.VehicleClass : MagnateTruckClass.Standard;
+
+        public bool CanCarry(Truck truck, CargoKind? kind) =>
+            EffectiveTruckClass(truck) != MagnateTruckClass.Express || !NeedsWide(kind);
+
+        public int SpeedOfForTruck(CargoKind? kind, Truck truck)
+        {
+            int speed = SpeedOf(kind);
+            switch (EffectiveTruckClass(truck))
+            {
+                case MagnateTruckClass.Express:
+                    if (!kind.HasValue || kind == CargoKind.Perishable) speed++;
+                    break;
+                case MagnateTruckClass.HeavyHauler:
+                    speed += NeedsWide(kind) ? 2 : -1;
+                    break;
+            }
+            if (Config.FleetUpgrades && truck != null && truck.SpeedUpgraded) speed += MagnateConfig.FleetSpeedBonus;
+            return Math.Max(2, speed);
+        }
 
         CargoKind? KindOf(Truck truck) =>
             truck.Cargo != null ? GetCargo(truck.Cargo)?.Kind : truck.PlannedCargo != null ? GetCargo(truck.PlannedCargo)?.Kind : (CargoKind?)null;
@@ -751,6 +789,7 @@ namespace CityHighways.Core
                 if (cargo == null || cargo.Truck >= 0) return "Груз уже забрали.";
                 if (cargo.From != truck.Location) return "Груз на другом хабе — сначала доедьте до него.";
                 if (_trucks.Any(t => t != truck && t.Owner == truck.Owner && t.PlannedCargo == cargoId)) return "Этот груз уже берёт другая ваша фура.";
+                if (!CanCarry(truck, cargo.Kind)) return "This truck class cannot carry heavy or oversized freight.";
                 kind = cargo.Kind;
                 target = cargo.To;
             }
@@ -824,7 +863,7 @@ namespace CityHighways.Core
                 var cargo = GetCargo(truck.PlannedCargo);
                 truck.PlannedCargo = null;
                 var owner = _players[truck.Owner];
-                if (cargo == null || cargo.Truck >= 0 || cargo.From != truck.Location)
+                if (cargo == null || cargo.Truck >= 0 || cargo.From != truck.Location || !CanCarry(truck, cargo.Kind))
                 {
                     // Груз забрал соперник — фура берёт другой груз с этого хаба (самый выгодный, на который никто
                     // не нацелился), а не стоит раунд впустую.
@@ -870,7 +909,8 @@ namespace CityHighways.Core
                     {
                         var road = Map.GetRoad(id);
                         int stepCost = StepCost(road, truck.Owner);
-                        if (road == null || stepCost > budget || !IsBuilt(id) || IsClosed(id)) break;
+                        if (road == null || stepCost > budget || !IsBuilt(id) || IsClosed(id) ||
+                            (Config.SpecializedFleet && !Allowed(road, KindOf(truck)))) break;
                         budget -= stepCost;
                         list.Add(id);
                     }
@@ -1111,11 +1151,11 @@ namespace CityHighways.Core
             var owner = _players[truck.Owner];
             foreach (var cargo in WaitingAt(truck.Location).ToList())
             {
-                if (_trucks.Any(t => t.PlannedCargo == cargo.Id)) continue;
+                if (_trucks.Any(t => t.PlannedCargo == cargo.Id) || !CanCarry(truck, cargo.Kind)) continue;
                 var path = FindRoute(truck.Owner, truck.Location, cargo.To, cargo.Kind);
                 if (path == null) continue;
                 if (cargo.Kind == CargoKind.Hazard && owner.Influence < Config.HazardBribe && RouteEntersBribeZone(truck.Location, path)) continue;
-                int rounds = RouteRounds(path, cargo.Kind, truck.Owner);
+                int rounds = RouteRounds(path, cargo.Kind, truck.Owner, Config.SpecializedFleet ? truck : null);
                 double score = ValueIfDelivered(cargo, rounds, truck.Owner) / (double)rounds;
                 if (score > bestScore) { bestScore = score; best = cargo; route = path; }
             }
@@ -1128,6 +1168,10 @@ namespace CityHighways.Core
             bool onTime = cargo.Kind != CargoKind.Perishable || Round - cargo.SpawnRound <= cargo.Norm;
             owner.Score += points;
             owner.Delivered++;
+            int vehicle = (int)EffectiveTruckClass(truck);
+            _fleetDeliveries[vehicle]++;
+            if (NeedsWide(cargo.Kind)) _fleetHeavyDeliveries[vehicle]++;
+            if (cargo.Kind == CargoKind.Perishable) _fleetPerishableDeliveries[vehicle]++;
             RecordDistrictDelivery(cargo.To);
             if (cargo.Kind == CargoKind.Perishable && onTime) owner.PerishableOnTime++;
             if (cargo.Kind == CargoKind.Hazard)
