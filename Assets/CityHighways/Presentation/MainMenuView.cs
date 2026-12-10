@@ -1385,29 +1385,7 @@ namespace CityHighways.Presentation
             kindColumn.style.flexShrink = 0f;
             kindColumn.Add(kind);
             if (_setup.ShowsClassicBotPersonality(slot))
-            {
-                Button styleButton = null;
-                Label styleHint = null;
-                styleButton = Ui.Button(ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality), () =>
-                {
-                    slot.classicPersonality = ClassicBotPersonalityText.Next(slot.EffectiveClassicPersonality);
-                    styleButton.text = ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality);
-                    styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
-                    styleHint.text = styleButton.tooltip;
-                }, ButtonKind.Secondary, 12f);
-                styleButton.name = "classic-bot-style-" + index;
-                styleButton.style.width = 170f;
-                styleButton.style.whiteSpace = WhiteSpace.Normal;
-                Ui.Padding(styleButton, 6f, 6f);
-                styleButton.style.marginTop = 4f;
-                styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
-                kindColumn.Add(styleButton);
-                styleHint = Ui.Text(styleButton.tooltip, 11f, Theme.TextDim);
-                styleHint.style.whiteSpace = WhiteSpace.Normal;
-                styleHint.style.width = 170f;
-                styleHint.style.marginTop = 2f;
-                kindColumn.Add(styleHint);
-            }
+                kindColumn.Add(CreateClassicBotStyleControl(slot, index));
             row.Add(kindColumn);
 
             // Персонаж: кнопка открывает окно выбора с карточкой персонажа (MainMenuView.CharacterPicker).
@@ -1437,6 +1415,34 @@ namespace CityHighways.Presentation
             Ui.SetEnabled(remove, _setup.players.Count > MinPlayers);
             row.Add(remove);
             return row;
+        }
+
+        // A native Button uses the existing keyboard/gamepad submit and focus handling.
+        public static VisualElement CreateClassicBotStyleControl(PlayerSlot slot, int index)
+        {
+            var control = Ui.Column();
+            Button styleButton = null;
+            Label styleHint = null;
+            styleButton = Ui.Button(ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality), () =>
+            {
+                slot.classicPersonality = ClassicBotPersonalityText.Next(slot.EffectiveClassicPersonality);
+                styleButton.text = ClassicBotPersonalityText.Label(slot.EffectiveClassicPersonality);
+                styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
+                styleHint.text = styleButton.tooltip;
+            }, ButtonKind.Secondary, 12f);
+            styleButton.name = "classic-bot-style-" + index;
+            styleButton.style.width = 170f;
+            styleButton.style.whiteSpace = WhiteSpace.Normal;
+            Ui.Padding(styleButton, 6f, 6f);
+            styleButton.style.marginTop = 4f;
+            styleButton.tooltip = ClassicBotPersonalityText.Hint(slot.EffectiveClassicPersonality);
+            control.Add(styleButton);
+            styleHint = Ui.Text(styleButton.tooltip, 11f, Theme.TextDim);
+            styleHint.style.whiteSpace = WhiteSpace.Normal;
+            styleHint.style.width = 170f;
+            styleHint.style.marginTop = 2f;
+            control.Add(styleHint);
+            return control;
         }
 
         static string CharacterLabel(PlayerSlot slot) =>
