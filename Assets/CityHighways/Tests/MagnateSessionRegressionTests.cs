@@ -95,9 +95,11 @@ namespace CityHighways.Tests
                 Assert.Greater(report.Moves.Single(move => move.Truck == game.Trucks.Single(t => t.Owner == 0).Id).Stops.Count, 1);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ProductionInputCreatesExactlyOneBoundedOutput(bool fullProcessor)
+        [TestCase(false, false, false)]
+        [TestCase(true, false, false)]
+        [TestCase(true, true, true)]
+        [TestCase(true, true, false)]
+        public void ProductionInputCreatesExactlyOneBoundedOutput(bool fullProcessor, bool backlog, bool freeSlot)
         {
             var city = CityGenerator.Generate(42);
             LogisticsGame game = null;
@@ -108,8 +110,9 @@ namespace CityHighways.Tests
             {
                 var config = new MagnateConfig
                 {
-                    OpeningBuildRound = false, Rounds = 3, TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1,
+                    OpeningBuildRound = false, Rounds = 5, TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1,
                     TruckSpeed = 1000, SpawnChance = .7, EventChance = 0, ProductionChains = true,
+                    ProductionBacklog = backlog, CargoLifetime = 99,
                     CatchUpOrder = false
                 };
                 game = new LogisticsGame(city, new[] { "A", "B" }, new[] { false, false }, seed, config);
@@ -132,10 +135,34 @@ namespace CityHighways.Tests
             var outputs = game.AllCargo.Where(c => c.ProductionId == input.ProductionId && c.ProductionLeg == 2).ToArray();
             Assert.AreEqual(fullProcessor ? 0 : 1, outputs.Length);
             Assert.AreEqual(fullProcessor ? 0 : 1, game.ProductionOutputsReleased);
-            Assert.AreEqual(fullProcessor ? 1 : 0, game.ProductionOutputsDiscarded);
-            if (fullProcessor) return;
+            Assert.AreEqual(fullProcessor && !backlog ? 1 : 0, game.ProductionOutputsDiscarded);
+            Assert.AreEqual(fullProcessor && backlog ? 1 : 0, game.ProductionOutputsPending);
+            Assert.AreEqual(fullProcessor && backlog ? 1 : 0, game.ProductionOutputsDeferred);
+            if (fullProcessor && !backlog) return;
+            if (fullProcessor && backlog)
+            {
+                if (freeSlot)
+                {
+                    Assert.IsNull(game.UpgradeHub(input.To));
+                    FinishIdleRound(game);
+                    outputs = game.AllCargo.Where(c => c.ProductionId == input.ProductionId && c.ProductionLeg == 2).ToArray();
+                    Assert.AreEqual(1, outputs.Length);
+                    Assert.AreEqual(0, game.ProductionOutputsPending);
+                    Assert.AreEqual(0, game.ProductionOutputsDiscarded);
+                }
+                else
+                {
+                    FinishIdleRound(game);
+                    Assert.AreEqual(1, game.ProductionOutputsPending);
+                    FinishIdleRound(game);
+                    Assert.AreEqual(0, game.ProductionOutputsPending);
+                    Assert.AreEqual(1, game.ProductionOutputsDiscarded);
+                    Assert.AreEqual(0, game.ProductionOutputsReleased);
+                    return;
+                }
+            }
             var output = outputs.Single();
-            Assert.AreEqual(2, output.SpawnRound);
+            Assert.AreEqual(fullProcessor ? 3 : 2, output.SpawnRound);
             Assert.AreEqual(input.To, output.From);
             Assert.AreEqual(input.FinalDestination, output.To);
             Assert.AreEqual(CargoKind.Fragile, output.Kind);
@@ -144,6 +171,61 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, game.ProductionCompleted);
             Assert.IsFalse(game.AllCargo.Any(c => c.ProductionId == input.ProductionId));
             Assert.AreEqual(1, game.ProductionOutputsReleased);
+        }
+
+        static void FinishIdleRound(LogisticsGame game)
+        {
+            for (int i = 0; i < game.Players.Count; i++)
+            {
+                game.FinishBuild();
+                game.FinishPlanning();
+            }
+        }
+
+        [Test]
+        public void FleetUpgradeValidatesOwnerPhaseBudgetHubAndCargo()
+        {
+            var config = new MagnateConfig { FleetUpgrades = true, OpeningBuildRound = true,
+                TrucksPerPlayer = 2, SpawnChance = 0, EventChance = 0 };
+            var game = new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 42, config);
+            var truck = game.Trucks.First(t => t.Owner == 0);
+            Assert.IsNotNull(game.UpgradeTruck(truck.Id));
+            Assert.IsFalse(truck.SpeedUpgraded);
+            game.FinishBuild();
+            game.FinishBuild();
+            var own = game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex);
+            var other = game.Trucks.First(t => t.Owner != game.CurrentPlayerIndex);
+            Assert.IsNotNull(game.UpgradeTruck(other.Id));
+            Assert.IsNotNull(game.UpgradeTruck(-1));
+            int initial = game.CurrentPlayer.BuildPoints;
+            string hub = own.Location;
+            own.Location = game.Map.Locations.First(l => game.HubAt(l.Id) == null).Id;
+            Assert.IsNotNull(game.UpgradeTruck(own.Id));
+            own.Location = hub;
+            own.Cargo = "test";
+            Assert.IsNotNull(game.UpgradeTruck(own.Id));
+            own.Cargo = null;
+            own.PlannedCargo = "test";
+            Assert.IsNotNull(game.UpgradeTruck(own.Id));
+            own.PlannedCargo = null;
+            game.CurrentPlayer.BuildPoints = MagnateConfig.FleetUpgradeCost - 1;
+            Assert.IsNotNull(game.UpgradeTruck(own.Id));
+            game.CurrentPlayer.BuildPoints = initial;
+            config.FleetUpgrades = false;
+            Assert.IsNotNull(game.UpgradeTruck(own.Id));
+            config.FleetUpgrades = true;
+            int baseSpeed = game.SpeedOf(own);
+            Assert.IsNull(game.UpgradeTruck(own.Id));
+            Assert.AreEqual(initial - MagnateConfig.FleetUpgradeCost, game.CurrentPlayer.BuildPoints);
+            Assert.AreEqual(baseSpeed + MagnateConfig.FleetSpeedBonus, game.SpeedOf(own));
+            Assert.AreEqual(game.SpeedOf(CargoKind.Heavy) + MagnateConfig.FleetSpeedBonus, game.SpeedOfForTruck(CargoKind.Heavy, own));
+            Assert.AreEqual(game.SpeedOf(CargoKind.Heavy), game.SpeedOfForTruck(CargoKind.Heavy, other));
+            Assert.IsTrue(own.SpeedUpgraded);
+            Assert.IsNotNull(game.UpgradeTruck(own.Id));
+            Assert.AreEqual(1, game.FleetUpgradesPurchased);
+            Assert.AreEqual(MagnateConfig.FleetUpgradeCost, game.FleetUpgradeSpending);
+            game.FinishBuild();
+            Assert.IsNotNull(game.UpgradeTruck(game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex && t != own).Id));
         }
 
         static void FinishRoundWithCargo(LogisticsGame game, Truck truck, Cargo cargo)
@@ -158,16 +240,20 @@ namespace CityHighways.Tests
             Assert.IsTrue(game.LastReport.Moves.Any(move => move.Truck == truck.Id && move.Delivered == cargo.Id));
         }
 
-        [TestCase(MagnateTrafficPolicy.LegacyGridlock, false)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false)]
-        [TestCase(MagnateTrafficPolicy.LegacyGridlock, true)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true)]
-        public void MagnateLabExperimentsRemainDeterministicAndBounded(MagnateTrafficPolicy policy, bool chains)
+        [TestCase(MagnateTrafficPolicy.LegacyGridlock, false, false, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false, false, false)]
+        [TestCase(MagnateTrafficPolicy.LegacyGridlock, true, false, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, false, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, true, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false, false, true)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, true, true)]
+        public void MagnateLabExperimentsRemainDeterministicAndBounded(MagnateTrafficPolicy policy, bool chains, bool backlog, bool fleet)
         {
             var options = new BalanceRunOptions
             {
                 mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, players = 3,
-                firstSeed = 42, matches = 2, magnateTrafficPolicy = policy, magnateProductionChains = chains
+                firstSeed = 42, matches = 2, magnateTrafficPolicy = policy, magnateProductionChains = chains,
+                magnateProductionBacklog = backlog, magnateFleetUpgrades = fleet
             };
             var a = BalanceSimulation.Run(options, null);
             var b = BalanceSimulation.Run(options, null);
@@ -180,7 +266,13 @@ namespace CityHighways.Tests
                 Assert.That(row.productionCompleted, Is.InRange(0, row.productionOutputsReleased));
                 Assert.AreEqual(row.productionInputsDelivered, row.productionOutputsReleased + row.productionOutputsDiscarded);
                 Assert.LessOrEqual(row.productionInputsDelivered, row.productionStarted);
+                Assert.AreEqual(0, row.productionOutputsPending);
+                Assert.LessOrEqual(row.productionOutputsDeferred, row.productionInputsDelivered);
+                Assert.AreEqual(row.fleetUpgradesPurchased * MagnateConfig.FleetUpgradeCost, row.fleetUpgradeSpending);
+                Assert.LessOrEqual(row.fleetUpgradesPurchased, options.players * MagnateConfig.For(options.magnateDifficulty).MaxTrucksPerPlayer);
                 if (!chains) Assert.AreEqual(0, row.productionStarted);
+                if (!backlog) Assert.AreEqual(0, row.productionOutputsDeferred);
+                if (!fleet) Assert.AreEqual(0, row.fleetUpgradesPurchased);
             }
         }
 
@@ -195,6 +287,9 @@ namespace CityHighways.Tests
             options.mode = BalanceMode.Magnate;
             options.policy = BalancePolicy.Logistics;
             options.magnateTrafficPolicy = (MagnateTrafficPolicy)99;
+            Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, null));
+            options.magnateTrafficPolicy = MagnateTrafficPolicy.LegacyGridlock;
+            options.magnateProductionBacklog = true;
             Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, null));
         }
 
