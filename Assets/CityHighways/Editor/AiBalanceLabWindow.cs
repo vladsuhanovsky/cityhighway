@@ -215,10 +215,9 @@ public sealed class AiBalanceLabWindow : EditorWindow
             throw new ArgumentException($"В матрице допускается до {maxCells} сочетаний.");
 
         var boards = maps.ToDictionary(id => id, id => LoadMap(new BalanceRunOptions { mapId = id }));
-        string directory = Path.Combine(ArtifactDirectory(), $"Matrix-{seed}-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
-        string summary = Path.Combine(directory, "summary.csv");
-        File.WriteAllText(summary, "map,scenario,players,variant,first_seed,blocks,completed_blocks,completed_matches,win_share,mean_score,lower95,upper95,interval,report\n");
+        string directory = Value(args, "-balanceOutput", Path.Combine(ArtifactDirectory(), $"Matrix-{seed}-{Guid.NewGuid():N}"));
+        var export = new BalanceMatrixExport(directory);
+        directory = export.DirectoryPath;
         int completed = 0;
         foreach (string map in maps)
         foreach (var scenario in scenarios)
@@ -231,16 +230,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
                 firstSeed = seed, matches = blocks, actionLimit = limit
             };
             var report = BalanceSimulation.RunSmartComparison(options, boards[map], variant);
-            string fileName = $"{map}-{scenario}-{players}-{variant}.json";
-            File.WriteAllText(Path.Combine(directory, fileName), JsonUtility.ToJson(report, true));
-            string interval = !report.hasScoreInterval ? "unavailable" :
-                report.scoreLower95 > 0 ? "above-zero" : report.scoreUpper95 < 0 ? "below-zero" : "includes-zero";
-            string lower = report.hasScoreInterval ? report.scoreLower95.ToString("R", CultureInfo.InvariantCulture) : "";
-            string upper = report.hasScoreInterval ? report.scoreUpper95.ToString("R", CultureInfo.InvariantCulture) : "";
-            string share = report.completedBlocks > 0 ? report.meanSmartWinShare.ToString("R", CultureInfo.InvariantCulture) : "";
-            string mean = report.completedBlocks > 0 ? report.meanScoreDifference.ToString("R", CultureInfo.InvariantCulture) : "";
-            File.AppendAllText(summary, FormattableString.Invariant(
-                $"{map},{scenario},{players},{variant},{seed},{blocks},{report.completedBlocks},{report.completedMatches},{share},{mean},{lower},{upper},{interval},{fileName}\n"));
+            export.Append(report, variant);
             completed += report.completedMatches;
         }
         Debug.Log($"Матрица ИИ: сочетаний {cellCount}, завершено партий {completed}. Отчёты: {directory}");
