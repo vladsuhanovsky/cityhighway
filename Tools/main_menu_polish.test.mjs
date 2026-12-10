@@ -354,3 +354,16 @@ test("in-match rules select the active mode rather than the default menu tab", (
     assert.match(magnate, /MenuRulesPage\.BuildForGame\([^\n]*GameMode\.Magnate, _game\.Config\)/);
     assert.match(rules, /if \(!_lockedMode\.HasValue\) Root\.Add\(_modeTabs\)/);
 });
+
+test("settings uses a bounded vertical viewport and Screen owns camera behavior", () => {
+    const source = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    const menu = get("Assets/CityHighways/Presentation/MainMenuView.cs");
+    assert.match(source, /new ScrollView\(ScrollViewMode.Vertical\)/);
+    assert.match(source, /Ui\.StyleScroller\(_content\)/);
+    assert.match(menu, /_pageHost\.style\.height = page == Page\.Settings/);
+    const screen = source.slice(source.indexOf("void ScreenSection("), source.indexOf("void SoundSection("));
+    assert.match(screen, /AddCameraSettings\(s\)/);
+    const controls = source.slice(source.indexOf("void ControlsSection("), source.indexOf("void AddCameraBindings("));
+    assert.doesNotMatch(controls, /detail\.06[2-9]|detail\.07[0-9]|detail\.08[0-2]/);
+    assert.match(controls, /AddCameraBindings\(s\)/);
+});

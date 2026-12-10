@@ -818,7 +818,7 @@
     },
     {
       "key": "menu.settings.detail.060",
-      "value": "Camera controls, mouse wheel and shortcuts are in Controls."
+      "value": "Camera behavior is in Screen; mouse and keyboard shortcuts are in Controls."
     },
     {
       "key": "menu.settings.detail.061",
@@ -7299,6 +7299,22 @@
     {
       "key": "rules.coop.turn",
       "value": "Choose a main action: draw resources, build a road or draw personal contracts. Prioritize shared city orders; personal score does not decide the winner."
+    },
+    {
+      "key": "menu.settings.camera_heading",
+      "value": "Camera and zoom"
+    },
+    {
+      "key": "menu.settings.book_preview",
+      "value": "Player book"
+    },
+    {
+      "key": "menu.settings.book_preview_hint",
+      "value": "Open the first-run page to review it without resetting your profile or training progress."
+    },
+    {
+      "key": "menu.settings.open_book",
+      "value": "Open book"
     }
   ]
 }

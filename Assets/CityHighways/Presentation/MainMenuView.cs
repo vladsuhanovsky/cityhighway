@@ -110,6 +110,7 @@ namespace CityHighways.Presentation
 
             _pageHost = Ui.Column();
             _pageHost.style.width = 1120f;
+            _pageHost.style.maxWidth = Length.Percent(96f);
             _pageHost.style.alignItems = Align.Stretch;
             Root.Add(_pageHost);
 
@@ -126,7 +127,7 @@ namespace CityHighways.Presentation
             _pages[Page.Tutorial] = BuildTutorial();
             _pages[Page.Campaign] = BuildCampaign();
             _pages[Page.Stats] = MenuStatsPage.Build(CloseStats, () => ShowPage(Page.Stats), RebuildStats);
-            _settings = new MenuSettingsPage(app, _setup, _display, () => ShowPage(Page.Home), ApplyBackgroundSettings);
+            _settings = new MenuSettingsPage(app, _setup, _display, () => ShowPage(Page.Home), ApplyBackgroundSettings, () => ShowPlayerBook(0));
             _pages[Page.Settings] = _settings.Root;
             _club = new MenuClubPage(app, () => ShowPage(Page.Home));
             _pages[Page.Club] = _club.Root;
@@ -183,6 +184,9 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             _page = page;
+            // Give settings a real viewport; other pages retain their original content-based height.
+            _pageHost.style.height = page == Page.Settings ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
+            _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
             // Единый переход: страница проявляется и чуть поднимается.
             if (page != Page.Home && _pages.TryGetValue(page, out var shown)) Ui.Appear(shown);

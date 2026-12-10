@@ -189,6 +189,75 @@ namespace CityHighways.PlayModeTests
             }
         }
 
+        [UnityTest]
+        public IEnumerator SettingsScrollAndCameraControlsAreInCorrectCategories()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Settings scroll smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var host = new VisualElement();
+                host.style.width = 1120f;
+                host.style.height = 520f;
+                document.rootVisualElement.Add(host);
+                bool bookOpened = false;
+                var display = new DisplaySettings { cameraSpeed = 2, smoothCamera = false, leftDragRotates = false, invertTilt = true, zoomSpeed = 0 };
+                var menu = new MenuSettingsPage(null, new GameSetup(), display, () => { }, null, () => bookOpened = true);
+                host.Add(menu.Root);
+                yield return null;
+                yield return null;
+                var scroll = menu.Root.Q<ScrollView>("settings-category-scroll");
+                Assert.IsNotNull(scroll);
+                Assert.AreEqual(ScrollerVisibility.Auto, scroll.verticalScrollerVisibility);
+                Assert.Greater(scroll.contentContainer.layout.height, scroll.contentViewport.layout.height);
+                foreach (string key in new[] { "speed", "smooth", "left-drag", "invert-tilt", "zoom" })
+                    Assert.IsNotNull(scroll.Q("settings-camera-" + key));
+                Assert.IsNull(scroll.Q<DropdownField>("camera-key-rotate_left"));
+                scroll.scrollOffset = new Vector2(0f, scroll.verticalScroller.highValue);
+                yield return null;
+                Assert.Greater(scroll.scrollOffset.y, 0f);
+                Submit(menu.Root.Q("gamepad-settings-category-controls"));
+                yield return null;
+                Assert.IsNull(scroll.Q("settings-camera-speed"));
+                Assert.IsNotNull(scroll.Q<DropdownField>("camera-key-rotate_left"));
+                Assert.AreEqual(0f, scroll.scrollOffset.y, .01f);
+                Submit(menu.Root.Q("gamepad-settings-category-gameplay"));
+                yield return null;
+                Submit(scroll.Q<Button>("gamepad-settings-open-book"));
+                Assert.IsTrue(bookOpened);
+                Submit(menu.Root.Q("gamepad-settings-category-screen"));
+                yield return null;
+                Assert.IsNotNull(scroll.Q("settings-camera-zoom"));
+                Assert.AreEqual(2, display.cameraSpeed);
+                Assert.IsFalse(display.smoothCamera);
+                Assert.IsFalse(display.leftDragRotates);
+                Assert.IsTrue(display.invertTilt);
+                Assert.AreEqual(0, display.zoomSpeed);
+
+                static void Submit(VisualElement element)
+                {
+                    Assert.IsNotNull(element);
+                    using (var submit = NavigationSubmitEvent.GetPooled())
+                    {
+                        submit.target = element;
+                        element.SendEvent(submit);
+                    }
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
         [UnityTest, Description("Проверяет переназначенные клавиши камеры, защиту поля ввода и форматы предпросмотра.")]
         public IEnumerator CameraBindingsAndPreviewUseSelectedSettings()
         {
