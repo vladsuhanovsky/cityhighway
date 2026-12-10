@@ -7,7 +7,7 @@ namespace CityHighways.Core
     // Stable identifiers for the classic policy factory, independent of game mode difficulty.
     public enum ClassicBotDifficulty { Standard = 0, Training = 1 }
     public enum ClassicBotPersonality { Balanced = 0, CompactNetworks = 1, OwnRoads = 2, ReserveBuilder = 3, Expansionist = 4, RiskAverse = 5 }
-    public enum ClassicBotSkillTrial { Full = 0, NoTrades = 1, NoUpgrades = 2 }
+    public enum ClassicBotSkillTrial { Full = 0, NoTrades = 1, NoUpgrades = 2, MinimumContracts = 3, BlindResources = 4 }
 
     /// <summary>
     /// Classic policy factory. Standard and Training preserve the legacy Smart and Random policies.
@@ -50,6 +50,8 @@ namespace CityHighways.Core
                 case ClassicBotSkillTrial.Full: break;
                 case ClassicBotSkillTrial.NoTrades: bot.UseTrades = false; break;
                 case ClassicBotSkillTrial.NoUpgrades: bot.UseUpgrades = false; break;
+                case ClassicBotSkillTrial.MinimumContracts: bot.MinimumContractsOnly = true; break;
+                case ClassicBotSkillTrial.BlindResources: bot.PreferBlindResources = true; break;
                 default: throw new ArgumentOutOfRangeException(nameof(skillTrial));
             }
             return bot;
@@ -85,6 +87,9 @@ namespace CityHighways.Core
         /// <summary>Предлагать и принимать сделки; улучшать дороги в конце партии.</summary>
         public bool UseTrades = true;
         public bool UseUpgrades = true;
+        // Opt-in research toggles; false preserves the original strategy.
+        public bool MinimumContractsOnly;
+        public bool PreferBlindResources;
         int _lastOfferTurn = -99;
 
         readonly Random _rng;
@@ -175,7 +180,7 @@ namespace CityHighways.Core
                 var subset = new List<Contract>();
                 for (int i = 0; i < pending.Count; i++)
                     if ((mask & (1 << i)) != 0) subset.Add(pending[i]);
-                if (subset.Count < required) continue;
+                if (subset.Count < required || (MinimumContractsOnly && subset.Count != required)) continue;
 
                 var plan = planner.BuildPlan(player.Contracts.Concat(subset));
                 bool reachable = subset.All(c => !plan.Unreachable.Contains(c));
@@ -247,6 +252,10 @@ namespace CityHighways.Core
         /// </summary>
         ActionResult? TryPropose(Game game, Analysis a)
         {
+            // Research trial: prefer the hidden resource deck when legal, otherwise
+            // retain the original face-up selection and luck fallback.
+            if (PreferBlindResources && game.DeckCount + game.DiscardCount > 0)
+                return game.DrawCardFromDeck();
             var me = a.Me;
             int deficit = ResourceInfo.Building.Sum(x => Math.Max(0, a.Need[(int)x] - me.CardCount(x)));
             if (!a.HasGoals || deficit == 0 || deficit > 2) return null;
