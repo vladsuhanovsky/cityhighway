@@ -5,6 +5,7 @@ on:
       - "Tools/ai_balance_confirmation*"
       - "Tools/run_ai_balance_confirmation.mjs"
       - "Tools/ai_balance_export_contract.mjs"
+      - "Tools/ai_balance_experiment_ci.mjs"
       - "Docs/AI_BALANCE_CONFIRMATION_PLAN.json"
       - ".github/workflows/ai-balance-confirmation.yml"
   push:
@@ -13,6 +14,7 @@ on:
       - "Tools/ai_balance_confirmation*"
       - "Tools/run_ai_balance_confirmation.mjs"
       - "Tools/ai_balance_export_contract.mjs"
+      - "Tools/ai_balance_experiment_ci.mjs"
       - "Docs/AI_BALANCE_CONFIRMATION_PLAN.json"
       - ".github/workflows/ai-balance-confirmation.yml"
   workflow_dispatch:
@@ -29,3 +31,4 @@ jobs:
           node-version: "24"
       - run: node --test Tools/ai_balance_confirmation.test.mjs
       - run: node Tools/run_ai_balance_confirmation.mjs
+      - run: node --check Tools/ai_balance_experiment_ci.mjs
