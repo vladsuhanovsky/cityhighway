@@ -332,6 +332,47 @@ namespace CityHighways.Tests
             Assert.AreEqual(64, reports.Sum(r => r.completed));
         }
 
+        [Test, Timeout(1800000)]
+        public void RunOptInMagnateFollowupMatrix()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cityHighwaysMagnateFollowup") < 0)
+                Assert.Ignore("The Magnate follow-up matrix is opt-in; use the dedicated workflow.");
+            var variants = new[]
+            {
+                (traffic: MagnateTrafficPolicy.LegacyGridlock, chains: false, backlog: false, fleet: false),
+                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: false, backlog: false, fleet: false),
+                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: true, backlog: false, fleet: false),
+                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: true, backlog: true, fleet: false),
+                (traffic: MagnateTrafficPolicy.PriorityAdmission, chains: false, backlog: false, fleet: true)
+            };
+            var reports = new List<BalanceRunReport>();
+            foreach (var difficulty in new[] { MagnateDifficulty.Normal, MagnateDifficulty.Hard })
+            foreach (int players in new[] { 2, 5 })
+            foreach (var variant in variants)
+            {
+                var report = BalanceSimulation.Run(new BalanceRunOptions
+                {
+                    mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateDifficulty = difficulty,
+                    players = players, firstSeed = 13000, matches = 8,
+                    magnateTrafficPolicy = variant.traffic, magnateProductionChains = variant.chains,
+                    magnateProductionBacklog = variant.backlog, magnateFleetUpgrades = variant.fleet
+                }, null);
+                reports.Add(report);
+                TestContext.WriteLine($"{difficulty}/{players}/{variant}: {report.completed}/8 complete.");
+            }
+            var matrix = new MagnateExperimentMatrix
+            {
+                planId = "stage10-magnate-followup-v1", reports = reports.ToArray()
+            };
+            var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(UnityEngine.Application.dataPath,
+                "..", "artifacts", "magnate-followup"));
+            System.IO.Directory.CreateDirectory(folder);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "matrix.json"),
+                UnityEngine.JsonUtility.ToJson(matrix, true));
+            Assert.AreEqual(20, reports.Count);
+            Assert.AreEqual(160, reports.Sum(r => r.completed));
+        }
+
         static List<RoundReport> AssertCompletesDeterministically(LogisticsGame a,LogisticsGame b)
         {
             var rngA = new Random(71);
