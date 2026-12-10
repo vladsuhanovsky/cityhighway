@@ -266,6 +266,7 @@ namespace CityHighways.Core
                 throw new ArgumentException("Сценарий или политика ботов несовместимы с режимом.");
             if ((input.magnateProductionBacklog || input.magnateSpecializedProduction) && !input.magnateProductionChains)
                 throw new ArgumentException("Production backlog and specialization require production chains.");
+            if (input.magnateFleetUpgrades) throw new ArgumentException("Individual fleet upgrades have been retired.");
             if (!magnate && (input.magnateProductionChains || input.magnateProductionBacklog || input.magnateFleetUpgrades || input.magnateSpecializedProduction || input.magnateDynamicCityDemand || input.magnateTrafficPolicy != MagnateTrafficPolicy.LegacyGridlock))
                 throw new ArgumentException("Magnate experiments require Magnate mode.");
             if (!magnate && (map == null || string.IsNullOrWhiteSpace(input.mapId)))
@@ -367,7 +368,6 @@ namespace CityHighways.Core
             config.TrafficPolicy = input.magnateTrafficPolicy;
             config.ProductionChains = input.magnateProductionChains;
             config.ProductionBacklog = input.magnateProductionBacklog;
-            config.FleetUpgrades = input.magnateFleetUpgrades;
             config.SpecializedProduction = input.magnateSpecializedProduction;
             config.DynamicCityDemand = input.magnateDynamicCityDemand;
             var game = new LogisticsGame(city, Names(input.players), Enumerable.Repeat(true, input.players).ToArray(), seed, config);
@@ -403,8 +403,6 @@ namespace CityHighways.Core
             row.productionOutputsDiscarded = game.ProductionOutputsDiscarded;
             row.productionOutputsDeferred = game.ProductionOutputsDeferred;
             row.productionOutputsPending = game.ProductionOutputsPending;
-            row.fleetUpgradesPurchased = game.FleetUpgradesPurchased;
-            row.fleetUpgradeSpending = game.FleetUpgradeSpending;
             row.productionReleasedByKind = game.ProductionReleasedByKind;
             row.productionCompletedByKind = game.ProductionCompletedByKind;
             row.developedDistricts = game.DevelopedDistricts;
