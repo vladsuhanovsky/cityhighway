@@ -8,6 +8,37 @@ namespace CityHighways.Tests
 {
     public sealed class UiGamepadFocusTests
     {
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void ClassicStyleControlUsesNativeFocusableButtonAndLocalizedText(string language)
+        {
+            string old = LocalizationService.Language;
+            try
+            {
+                LocalizationService.SetLanguage(language);
+                var slot = new PlayerSlot("Bot", true);
+                var current = CityHighways.Core.ClassicBotPersonality.Balanced;
+                var titles = new System.Collections.Generic.HashSet<string>();
+                for (int i = 0; i < 6; i++)
+                {
+                    slot.classicPersonality = current;
+                    var root = MainMenuView.CreateClassicBotStyleControl(slot, 3);
+                    var button = root.Q<Button>("classic-bot-style-3");
+                    Assert.IsNotNull(button);
+                    Assert.AreSame(button, UiGamepadFocus.FirstEligible(root));
+                    Assert.AreSame(button, UiGamepadFocus.FindEligibleNamed(root, button.name));
+                    StringAssert.StartsWith(language == "en" ? "Style: " : "Стиль: ", button.text);
+                    Assert.IsTrue(titles.Add(button.text));
+                    Assert.IsNotEmpty(button.tooltip);
+                    StringAssert.DoesNotContain("menu.new_game.bot_style", button.text);
+                    StringAssert.DoesNotContain("menu.new_game.bot_style", button.tooltip);
+                    current = ClassicBotPersonalityText.Next(current);
+                }
+                Assert.AreEqual(CityHighways.Core.ClassicBotPersonality.Balanced, current);
+            }
+            finally { LocalizationService.SetLanguage(old); }
+        }
+
         [Test]
         public void FirstEligibleSkipsHiddenPagesAndStartsOnVisibleButton()
         {
