@@ -78,7 +78,10 @@ export function combineRanges(root,context) {
   return {...result,provenance:{head,planHash,runId,attempt,games,ranges:manifests}};
 }
 function main(args) {
-  const raw=readFileSync("Docs/AI_BALANCE_CONFIRMATION_PLAN.json"),plan=JSON.parse(raw);
+  const exploratory=args[0]==="--exploratory";
+  if(exploratory) args=args.slice(1);
+  const raw=readFileSync(exploratory?"Docs/AI_BALANCE_EXPLORATION_PLAN.json":"Docs/AI_BALANCE_CONFIRMATION_PLAN.json"),plan=JSON.parse(raw);
+  assert(exploratory?plan.id==="stage9-exploration-v1"&&plan.purpose==="exploratory":plan.id==="stage9-confirmation-v1"&&plan.purpose!=="exploratory","unexpected plan identity");
   const context={plan,planHash:hash(raw),head:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
     runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT};
   validateContext(context);
@@ -89,12 +92,14 @@ function main(args) {
     const result=combineRanges(args[1],context);
     writeFileSync(args[2],JSON.stringify(result,null,2)+"\n",{flag:"wx"});
     const rows=result.rows.filter(r=>r.variant!=="Standard"), games=result.provenance.games;
-    console.log("Confirmed evidence:",games,"games;",rows.filter(r=>r.status==="candidate").length,"candidate cells;",rows.length,"candidate cells evaluated");
+    const candidateStatus=exploratory?"exploratory-candidate":"candidate";
+    if(exploratory) assert(!rows.some(r=>r.status==="candidate"),"exploratory evidence cannot confirm a candidate");
+    console.log(exploratory?"Exploratory evidence:":"Confirmed evidence:",games,"games;",rows.filter(r=>r.status===candidateStatus).length,exploratory?"exploratory candidate cells;":"candidate cells;",rows.length,"candidate cells evaluated");
     if(process.env.GITHUB_STEP_SUMMARY) {
-      const summary=["## AI balance independent experiment", "", "Games: "+games+" · commit "+context.head, "", "| Cell | Score difference | Win share | Holm p | Status |","|---|---:|---:|---:|---|",...rows.map(r=>"| "+r.key+" | "+r.meanScore.toFixed(2)+" | "+(100*r.winShare).toFixed(1)+"% | "+r.adjustedP.toFixed(4)+" | "+r.status+" |"),"","No gameplay settings changed."].join("\n")+"\n";
+      const summary=[exploratory?"## AI balance exploratory calibration":"## AI balance independent experiment", "", "Games: "+games+" · commit "+context.head, "", "| Cell | Score difference | Win share | Holm p | Status |","|---|---:|---:|---:|---|",...rows.map(r=>"| "+r.key+" | "+r.meanScore.toFixed(2)+" | "+(100*r.winShare).toFixed(1)+"% | "+r.adjustedP.toFixed(4)+" | "+r.status+" |"),"","No gameplay settings changed."].join("\n")+"\n";
       writeFileSync(process.env.GITHUB_STEP_SUMMARY,summary,{flag:"a"});
     }
-  }else throw new Error("Usage: seal <raw-dir> <new-staging-dir> <seed> or combine <download-dir> <report>");
+  }else throw new Error("Usage: [--exploratory] seal <raw-dir> <new-staging-dir> <seed> or combine <download-dir> <report>");
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   try{main(process.argv.slice(2));}catch(e){console.error(e.message);process.exitCode=1;}
