@@ -300,6 +300,71 @@ namespace CityHighways.Tests
             Assert.AreEqual(map.Locations.Count, seen.Count, "Из любого места можно доехать в любое");
         }
 
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void MagnateEconomyPreviewEnablesOnlyAgreedRulesAndDoesNotMutateSource(int difficulty)
+        {
+            var source = GameSetup.CreateDefault();
+            source.magnate = true;
+            source.cooperative = false;
+            source.magnateDifficulty = difficulty;
+            source.magnateTutorialDone = false;
+            var before = UnityEngine.JsonUtility.ToJson(source);
+            var preview = GameSetup.CreateMagnateEconomyPreview(source);
+            Assert.IsNotNull(preview);
+            Assert.IsTrue(preview.IsMagnateEconomyPreview);
+            Assert.IsTrue(preview.practice);
+            Assert.AreEqual(before, UnityEngine.JsonUtility.ToJson(source));
+            Assert.AreNotSame(source.players, preview.players);
+            Assert.AreNotSame(source.players[0], preview.players[0]);
+            var cfg = preview.CreateMagnateConfig();
+            Assert.AreEqual((MagnateDifficulty)difficulty, cfg.Difficulty);
+            Assert.AreEqual(MagnateTrafficPolicy.PriorityAdmission, cfg.TrafficPolicy);
+            Assert.IsTrue(cfg.ProductionChains && cfg.ProductionBacklog && cfg.SpecializedProduction && cfg.DynamicCityDemand);
+            Assert.IsTrue(cfg.OpeningBuildRound);
+            Assert.AreEqual(MagnateConfig.For((MagnateDifficulty)difficulty).TrucksPerPlayer, cfg.TrucksPerPlayer);
+            Assert.AreEqual(MagnateConfig.For((MagnateDifficulty)difficulty).TruckSpeed, cfg.TruckSpeed);
+            var normal = source.CreateMagnateConfig();
+            Assert.AreEqual(MagnateTrafficPolicy.LegacyGridlock, normal.TrafficPolicy);
+            Assert.IsFalse(normal.ProductionChains || normal.ProductionBacklog || normal.SpecializedProduction || normal.DynamicCityDemand);
+            string json = UnityEngine.JsonUtility.ToJson(preview);
+            StringAssert.DoesNotContain("\"magnateEconomyPreview\":", json);
+            StringAssert.DoesNotContain("\"practice\":", json);
+            var loaded = UnityEngine.JsonUtility.FromJson<GameSetup>(json);
+            Assert.IsFalse(loaded.IsMagnateEconomyPreview);
+            Assert.AreEqual(MagnateTrafficPolicy.LegacyGridlock, loaded.CreateMagnateConfig().TrafficPolicy);
+        }
+
+        [TestCase("classic")]
+        [TestCase("cooperative")]
+        [TestCase("practice")]
+        [TestCase("tutorial")]
+        [TestCase("forced-coach")]
+        [TestCase("tutorial-map")]
+        [TestCase("campaign")]
+        public void MagnateEconomyPreviewRejectsOtherSessionScopes(string scope)
+        {
+            var setup = GameSetup.CreateDefault();
+            setup.magnate = true;
+            setup.cooperative = false;
+            switch (scope)
+            {
+                case "classic": setup.magnate = false; break;
+                case "cooperative": setup.cooperative = true; break;
+                case "practice": setup.practice = true; break;
+                case "tutorial": setup.tutorial = true; break;
+                case "forced-coach": setup.forceMagnateTutorial = true; break;
+                case "tutorial-map": setup.magnateTutorialMap = true; break;
+                case "campaign": setup.campaignMission = "test"; break;
+            }
+            Assert.IsNull(GameSetup.CreateMagnateEconomyPreview(setup));
+            setup.magnateEconomyPreview = true;
+            Assert.IsFalse(setup.IsMagnateEconomyPreview);
+            Assert.AreEqual(MagnateTrafficPolicy.LegacyGridlock, setup.CreateMagnateConfig().TrafficPolicy);
+        }
+
         [Test]
         public void TutorialSetup_SimpleRules_NoSaving()
         {
