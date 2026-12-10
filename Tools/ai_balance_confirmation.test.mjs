@@ -42,3 +42,11 @@ function runChecks() {
   return n;
 }
 test("confirmation checks (20 synthetic assertions)",()=>{assert(runChecks()===20,"missing checks");});
+
+test("bootstrap interval cannot extend outside the observed block differences",()=>{
+  const f=fixture(1);
+  f.report.scoreUpper95=9;
+  let rejected=false;
+  try { parseMatrix(f.csv.replace(",8,8,above-zero,",",8,9,above-zero,"),()=>f.report,"invalid interval"); } catch { rejected=true; }
+  assert(rejected,"impossible bootstrap interval accepted");
+});

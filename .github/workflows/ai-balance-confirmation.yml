@@ -3,12 +3,16 @@ on:
   pull_request:
     paths:
       - "Tools/ai_balance_confirmation*"
+      - "Tools/run_ai_balance_confirmation.mjs"
+      - "Tools/ai_balance_export_contract.mjs"
       - "Docs/AI_BALANCE_CONFIRMATION_PLAN.json"
       - ".github/workflows/ai-balance-confirmation.yml"
   push:
     branches: [main]
     paths:
       - "Tools/ai_balance_confirmation*"
+      - "Tools/run_ai_balance_confirmation.mjs"
+      - "Tools/ai_balance_export_contract.mjs"
       - "Docs/AI_BALANCE_CONFIRMATION_PLAN.json"
       - ".github/workflows/ai-balance-confirmation.yml"
   workflow_dispatch:
@@ -24,3 +28,4 @@ jobs:
         with:
           node-version: "24"
       - run: node --test Tools/ai_balance_confirmation.test.mjs
+      - run: node Tools/run_ai_balance_confirmation.mjs

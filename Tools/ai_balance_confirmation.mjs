@@ -95,7 +95,8 @@ function parseMatrix(csv, load, label) {
     assert(complete.length ? near(numericCsv(winText),report.meanSmartWinShare)&&near(numericCsv(scoreText),report.meanScoreDifference) : winText===""&&scoreText==="", key+": inconsistent CSV means");
     assert(report.hasScoreInterval===(complete.length>=2),key+": inconsistent interval availability");
     if(report.hasScoreInterval) {
-      assert(near(numericCsv(lowerText),report.scoreLower95)&&near(numericCsv(upperText),report.scoreUpper95)&&report.scoreLower95<=report.scoreUpper95,key+": inconsistent interval");
+      const min=Math.min(...complete.map(b=>b.score)), max=Math.max(...complete.map(b=>b.score));
+      assert(near(numericCsv(lowerText),report.scoreLower95)&&near(numericCsv(upperText),report.scoreUpper95)&&report.scoreLower95<=report.scoreUpper95&&report.scoreLower95>=min-1e-6&&report.scoreUpper95<=max+1e-6,key+": inconsistent interval");
       assert(interval===(report.scoreLower95>0?"above-zero":report.scoreUpper95<0?"below-zero":"includes-zero"),key+": inconsistent interval label");
     } else assert(lowerText===""&&upperText===""&&interval==="unavailable",key+": unexpected interval");
     if (!range) range={first,count};

@@ -119,3 +119,6 @@ InitTestScene*.unity*
 /Assets/CityHighwaysLicensedArt.meta
 /Assets/CityHighways/Resources/CityHighways/Profile3DProfessional/
 /Assets/CityHighways/Resources/CityHighways/Profile3DProfessional.meta
+
+# Generated lab evidence and local Unity test outputs.
+/artifacts/

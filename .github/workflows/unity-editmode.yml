@@ -71,6 +71,11 @@ jobs:
           cliVersion: v0.1.76
           artifactsPath: artifacts
           githubToken: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Проверить реальный экспорт лаборатории ИИ
+        run: node Tools/ai_balance_export_contract.mjs artifacts/balance-contract
       - name: Проверить полноту локализации
         if: always()
         run: python3 Tools/localization_audit.py --output "${RUNNER_TEMP}/localization-audit.json"
