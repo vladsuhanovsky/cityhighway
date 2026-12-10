@@ -537,6 +537,41 @@ namespace CityHighways.Tests
             Assert.AreEqual(160, reports.Sum(r => r.completed));
         }
 
+        [Test, Timeout(1800000)]
+        public void RunOptInMagnateCityDemandMatrix()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cityHighwaysMagnateCityDemand") < 0)
+                Assert.Ignore("The Magnate city demand matrix is opt-in; use the dedicated workflow.");
+            var reports = new List<BalanceRunReport>();
+            foreach (var difficulty in new[] { MagnateDifficulty.Normal, MagnateDifficulty.Hard })
+            foreach (int players in new[] { 2, 5 })
+            foreach (bool specialized in new[] { false, true })
+            foreach (bool demand in new[] { false, true })
+            {
+                var report = BalanceSimulation.Run(new BalanceRunOptions
+                {
+                    mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateDifficulty = difficulty,
+                    players = players, firstSeed = 14000, matches = 6,
+                    magnateTrafficPolicy = MagnateTrafficPolicy.PriorityAdmission,
+                    magnateProductionChains = true, magnateProductionBacklog = true,
+                    magnateSpecializedProduction = specialized, magnateDynamicCityDemand = demand
+                }, null);
+                reports.Add(report);
+                TestContext.WriteLine($"{difficulty}/{players}/specialized={specialized}/demand={demand}: {report.completed}/6 complete.");
+            }
+            var matrix = new MagnateExperimentMatrix
+            {
+                planId = "stage10-magnate-city-demand-v1", reports = reports.ToArray()
+            };
+            var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(UnityEngine.Application.dataPath,
+                "..", "artifacts", "magnate-city-demand"));
+            System.IO.Directory.CreateDirectory(folder);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "matrix.json"),
+                UnityEngine.JsonUtility.ToJson(matrix, true));
+            Assert.AreEqual(16, reports.Count);
+            Assert.AreEqual(96, reports.Sum(r => r.completed));
+        }
+
         static List<RoundReport> AssertCompletesDeterministically(LogisticsGame a,LogisticsGame b)
         {
             var rngA = new Random(71);
