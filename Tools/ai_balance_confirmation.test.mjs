@@ -143,3 +143,28 @@ test("exploratory trial metadata is validated without widening the frozen plan",
     assert(exploratory.rows.find(r=>r.variant===variant).status==="exploratory-candidate","exploratory plan promoted a candidate");
   }
 });
+
+test("exploratory evidence is sealed under its own plan and never promoted",()=>{
+  const root=mkdtempSync(join(tmpdir(),"balance-exploration-contract-"));
+  const exploration={...plan,id:"exploratory-test",purpose:"exploratory",variants:["Standard","NoTrades"]};
+  const context={plan:exploration,head:"a".repeat(40),planHash:"d".repeat(64),runId:"124",attempt:"1"};
+  const sealed=join(root,"sealed");mkdirSync(sealed);
+  function rejects(fn,message){let failed=false;try{fn();}catch{failed=true;}assert(failed,message);}
+  try{
+    for(const seed of exploration.firstSeeds){
+      const raw=join(root,"raw-"+seed);mkdirSync(raw);
+      const candidate=fixture(seed,8,"NoTrades"),control=fixture(seed,0,"Standard");
+      candidate.report.adjustedParameter="UseTrades";
+      candidate.report.adjustedValue=0;
+      writeFileSync(join(raw,"summary.csv"),candidate.csv+control.csv.split("\n")[1]+"\n");
+      writeFileSync(join(raw,candidate.file),JSON.stringify(candidate.report));
+      writeFileSync(join(raw,control.file),JSON.stringify(control.report));
+      sealRange(raw,rangeDirectory(sealed,seed,context.attempt),seed,context);
+    }
+    const result=combineRanges(sealed,context);
+    assert(result.provenance.games===96 && result.planId===exploration.id,"wrong exploratory evidence");
+    assert(result.rows.some(r=>r.status==="exploratory-candidate") && !result.rows.some(r=>r.status==="candidate"),"exploratory evidence promoted");
+    rejects(()=>combineRanges(sealed,{...context,planHash:"e".repeat(64)}),"different plan hash accepted");
+    rejects(()=>combineRanges(sealed,{...context,plan:{...exploration,purpose:undefined}}),"exploration accepted under confirmation gate");
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
