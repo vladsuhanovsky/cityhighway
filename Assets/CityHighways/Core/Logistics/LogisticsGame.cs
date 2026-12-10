@@ -103,6 +103,9 @@ namespace CityHighways.Core
         public int StartRound, EndRound;
     }
 
+    // Experimental policy, enabled only by the Balance Lab; legacy is zero.
+    public enum MagnateTrafficPolicy { LegacyGridlock = 0, PriorityAdmission = 1 }
+
     public enum StopReason { None, Jam, Oversized, Closed, Customs }
 
     /// <summary>Что случилось с фурой за раунд — для анимации и журнала.</summary>
@@ -126,7 +129,11 @@ namespace CityHighways.Core
         public int Round;
         public readonly List<TruckMove> Moves = new List<TruckMove>();
         public readonly HashSet<string> Jams = new HashSet<string>();
+        // Traffic is intended demand, not actual traversals. Capacity is captured before next-round events.
         public readonly Dictionary<string, int> Traffic = new Dictionary<string, int>();
+        public readonly Dictionary<string, int> Traversals = new Dictionary<string, int>();
+        public readonly Dictionary<string, int> Capacities = new Dictionary<string, int>();
+        public readonly HashSet<string> OverCapacity = new HashSet<string>();
         public readonly List<string> Messages = new List<string>();
     }
 
@@ -145,6 +152,7 @@ namespace CityHighways.Core
         public int StartInfluence = 2, InfluencePerRound = 1;
         /// <summary>Пропускная способность за раунд: улица, широкая дорога (бетон, мост), магистраль.</summary>
         public int CapacityStreet = 2, CapacityWide = 3, CapacityHighway = 4;
+        public MagnateTrafficPolicy TrafficPolicy = MagnateTrafficPolicy.LegacyGridlock;
         public int TollPerRoad = 1;
         public int JamPenalty = 1;
         public int HazardBribe = 2, ConfiscationPenalty = 3;
@@ -281,6 +289,8 @@ namespace CityHighways.Core
         {
             City = city ?? throw new ArgumentNullException(nameof(city));
             Config = config ?? new MagnateConfig();
+            if (!Enum.IsDefined(typeof(MagnateTrafficPolicy), Config.TrafficPolicy))
+                throw new ArgumentOutOfRangeException(nameof(config), "Unknown traffic policy.");
             _rng = new Random(seed);
             var boardConfig = new GameConfig
             {
@@ -806,8 +816,29 @@ namespace CityHighways.Core
                     foreach (var id in list) if (!oversizedRoads.ContainsKey(id)) oversizedRoads[id] = truck.Id;
             }
             foreach (var pair in report.Traffic)
-                if (pair.Value > Capacity(Map.GetRoad(pair.Key))) report.Jams.Add(pair.Key);
+            {
+                int capacity = Capacity(Map.GetRoad(pair.Key));
+                report.Capacities[pair.Key] = capacity;
+                if (pair.Value > capacity)
+                {
+                    report.Jams.Add(pair.Key);
+                    report.OverCapacity.Add(pair.Key);
+                }
+            }
             var trueJams = new HashSet<string>(report.Jams);
+            // Reserve capacity against the same intended routes as the legacy resolver.
+            // Unused reservations are deliberately not reassigned in this prototype.
+            var admission = new Dictionary<string, HashSet<int>>();
+            if (Config.TrafficPolicy == MagnateTrafficPolicy.PriorityAdmission)
+                foreach (string id in trueJams)
+                {
+                    var candidates = _trucks.Where(t => steps[t.Id].Contains(id))
+                        .OrderBy(t => _order.IndexOf(t.Owner)).ThenBy(t => t.Id);
+                    var admitted = oversizedRoads.TryGetValue(id, out int exclusive)
+                        ? candidates.Where(t => t.Id == exclusive)
+                        : candidates.Take(Math.Max(0, report.Capacities[id]));
+                    admission[id] = new HashSet<int>(admitted.Select(t => t.Id));
+                }
 
             // 4. Движение.
             foreach (var truck in _trucks)
@@ -826,10 +857,12 @@ namespace CityHighways.Core
                 {
                     var road = Map.GetRoad(id);
                     bool blockedByOversized = oversizedRoads.TryGetValue(id, out var big) && big != truck.Id;
-                    if (trueJams.Contains(id) || blockedByOversized)
+                    bool blockedByCapacity = trueJams.Contains(id) &&
+                        (!admission.TryGetValue(id, out var allowed) || !allowed.Contains(truck.Id));
+                    if (blockedByCapacity || blockedByOversized)
                     {
                         move.StoppedBefore = id;
-                        move.Reason = trueJams.Contains(id) ? StopReason.Jam : StopReason.Oversized;
+                        move.Reason = blockedByCapacity ? StopReason.Jam : StopReason.Oversized;
                         owner.Score -= Config.JamPenalty;
                         owner.Jams++;
                         AddReputation(owner, -1);
@@ -854,6 +887,7 @@ namespace CityHighways.Core
                         move.Points -= Config.TollPerRoad;
                     }
                     truck.Location = next;
+                    report.Traversals[id] = (report.Traversals.TryGetValue(id, out var crossed) ? crossed : 0) + 1;
                     truck.Route.RemoveAt(0);
                     move.Stops.Add(next);
 
