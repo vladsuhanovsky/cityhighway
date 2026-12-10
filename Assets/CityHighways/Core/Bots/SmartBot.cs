@@ -4,6 +4,44 @@ using System.Linq;
 
 namespace CityHighways.Core
 {
+    // Stable identifiers for the classic policy factory, independent of game mode difficulty.
+    public enum ClassicBotDifficulty { Standard = 0, Training = 1 }
+    public enum ClassicBotPersonality { Balanced = 0, CompactNetworks = 1, OwnRoads = 2 }
+
+    /// <summary>
+    /// Classic policy factory. Standard and Training preserve the legacy Smart and Random policies.
+    /// Non-balanced personalities are experimental, not calibrated skill levels or menu options.
+    /// </summary>
+    public static class ClassicBotFactory
+    {
+        public const float CompactNetworkLambda = 1.1f;
+        public const float OwnRoadForeignCost = 3.5f;
+
+        public static IBot Create(int seed, ClassicBotDifficulty difficulty)
+        {
+            switch (difficulty)
+            {
+                case ClassicBotDifficulty.Standard: return new SmartBot(seed);
+                case ClassicBotDifficulty.Training: return new RandomBot(seed);
+                default: throw new ArgumentOutOfRangeException(nameof(difficulty));
+            }
+        }
+
+        // Separate explicit entry point: production callers never silently opt into experimental weights.
+        public static SmartBot CreateExperimental(int seed, ClassicBotPersonality personality)
+        {
+            var bot = new SmartBot(seed);
+            switch (personality)
+            {
+                case ClassicBotPersonality.Balanced: break;
+                case ClassicBotPersonality.CompactNetworks: bot.Lambda = CompactNetworkLambda; break;
+                case ClassicBotPersonality.OwnRoads: bot.ForeignCost = OwnRoadForeignCost; break;
+                default: throw new ArgumentOutOfRangeException(nameof(personality));
+            }
+            return bot;
+        }
+    }
+
     /// <summary>
     /// Умный бот City Highways:
     /// 1) берёт контракты, которые выгодно складываются в одну сеть и помещаются в запас участков;
