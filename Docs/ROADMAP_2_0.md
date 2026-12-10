@@ -46,7 +46,7 @@ Product decision 2026-12-09, [issue #291](https://github.com/vladsuhanovsky/city
 
 ## Stage 10 — Logistics Magnate 2.0 (P1)
 
-Prototype production chains and traffic/capacity decisions on the existing turn model; evaluate fleet upgrades, dynamic city and later multimodal logistics as distinct experiments. Maintain understandable turn duration, resource choices and readability. Gate large rule changes on playtests, backwards compatible saves/replays and AI support.
+Keep a uniform road fleet and the board-game turn model. Validate traffic admission, production chains and queues, hub specialization and development, district demand and visual city growth through an isolated playable economy preview. Individual fleet upgrades, vehicle classes and multimodal transport are cancelled by the user decision of 2026-12-11. Prior experiments below are historical evidence. Prioritize a readable interface, deterministic Magnate saves/replays and manual playtests before changing ordinary rules.
 
 ## Stage 11 — co-op and campaign (P2)
 
