@@ -15,7 +15,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
     CoopDifficultyKind coop;
     MagnateDifficulty magnate = MagnateDifficulty.Normal;
     MagnateTrafficPolicy trafficPolicy;
-    bool productionChains, productionBacklog, fleetUpgrades, specializedProduction, dynamicCityDemand;
+    bool productionChains, productionBacklog, fleetUpgrades, specializedProduction, dynamicCityDemand, specializedFleet;
     int mapIndex, players = 3, seed = 42, matches = 8, actionLimit = BalanceSimulation.MaxActions;
     bool paired;
     BalanceSmartVariant variant;
@@ -42,6 +42,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
                 specializedProduction = EditorGUILayout.Toggle("Специализация переработки", specializedProduction);
             dynamicCityDemand = EditorGUILayout.Toggle("Динамический спрос районов", dynamicCityDemand);
             fleetUpgrades = EditorGUILayout.Toggle("Эксперимент: модернизация фур", fleetUpgrades);
+            specializedFleet = EditorGUILayout.Toggle("Эксперимент: классы фур", specializedFleet);
             EditorGUILayout.HelpBox("Только симуляция: эти настройки не меняют обычные партии. Допуск резервирует пропускную способность по очереди хода; цепочки добавляют второй этап доставки.", MessageType.Info);
         }
         else
@@ -83,6 +84,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
                     magnateFleetUpgrades = mode == BalanceMode.Magnate && fleetUpgrades,
                     magnateSpecializedProduction = mode == BalanceMode.Magnate && productionChains && specializedProduction,
                     magnateDynamicCityDemand = mode == BalanceMode.Magnate && dynamicCityDemand,
+                    magnateSpecializedFleet = mode == BalanceMode.Magnate && specializedFleet,
                     mapId = Path.GetFileName(GameSetup.Maps[mapIndex].Path),
                     players = players, firstSeed = seed, matches = matches, actionLimit = actionLimit
                 };
@@ -122,6 +124,9 @@ public sealed class AiBalanceLabWindow : EditorWindow
             if (report.options.magnateProductionChains)
                 foreach (CargoKind kind in Enum.GetValues(typeof(CargoKind)))
                     EditorGUILayout.LabelField($"{LogisticsGame.KindTitle(kind)}: выпущено {completed.Sum(m => m.productionReleasedByKind[(int)kind])}, завершено {completed.Sum(m => m.productionCompletedByKind[(int)kind])}");
+            if (report.options.magnateSpecializedFleet)
+                foreach (MagnateTruckClass kind in Enum.GetValues(typeof(MagnateTruckClass)))
+                    EditorGUILayout.LabelField($"{kind}: доставок {completed.Sum(m => m.fleetDeliveriesByClass[(int)kind])}, тяжёлых {completed.Sum(m => m.fleetHeavyDeliveriesByClass[(int)kind])}, скоропорта {completed.Sum(m => m.fleetPerishableDeliveriesByClass[(int)kind])}");
             EditorGUILayout.LabelField($"Парк: улучшений {completed.Sum(m => m.fleetUpgradesPurchased)}, потрачено очков стройки {completed.Sum(m => m.fleetUpgradeSpending)}");
             EditorGUILayout.LabelField($"Цепочки: начато {completed.Sum(m => m.productionStarted)}, доставлено сырья {completed.Sum(m => m.productionInputsDelivered)}, выпущено {completed.Sum(m => m.productionOutputsReleased)}, завершено {completed.Sum(m => m.productionCompleted)}, не выпущено {completed.Sum(m => m.productionOutputsDiscarded)}");
         }
@@ -198,6 +203,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
             magnateFleetUpgrades = Array.IndexOf(args, "-balanceMagnateFleet") >= 0,
             magnateSpecializedProduction = Array.IndexOf(args, "-balanceMagnateSpecialized") >= 0,
             magnateDynamicCityDemand = Array.IndexOf(args, "-balanceMagnateDynamicDemand") >= 0,
+            magnateSpecializedFleet = Array.IndexOf(args, "-balanceMagnateSpecializedFleet") >= 0,
             players = IntValue(args, "-balancePlayers", defaults.players),
             firstSeed = IntValue(args, "-balanceSeed", defaults.firstSeed),
             matches = IntValue(args, "-balanceMatches", defaults.matches),
