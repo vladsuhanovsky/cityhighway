@@ -10,7 +10,8 @@ namespace CityHighways.Presentation
     {
         readonly BookLesson _lesson;
         readonly VisualElement _root, _board, _bar;
-        readonly Label _exercise, _step, _goal, _status, _metrics, _takeaway;
+        readonly Label _exercise, _step, _goal, _status, _metrics, _comparison, _takeaway;
+        readonly Label[] _mapLabels = new Label[5];
         readonly Button[] _roads = new Button[BookLesson.RoadCount];
         readonly Button _ally, _wait, _upper, _lower, _dispatch, _next;
         readonly IVisualElementScheduledItem _animation;
@@ -20,7 +21,9 @@ namespace CityHighways.Presentation
             new Vector2(.50f,.78f), new Vector2(.91f,.48f)
         };
         static readonly int[] From = {0,1,2,0,3}, To = {1,2,4,3,4};
-        static readonly string[] RoadNames = {"A–C","C–D","D–B","A–E","E–B"};
+        static string NodeName(int index) => (LocalizationService.Language == "en"
+            ? new[] { "A", "C", "D", "E", "B" } : new[] { "А", "В", "Г", "Д", "Б" })[index];
+        static string RoadName(int index) => NodeName(From[index]) + "–" + NodeName(To[index]);
 
         public static VisualElement Build(GameMode mode) => new BookLessonView(mode)._root;
 
@@ -76,15 +79,8 @@ namespace CityHighways.Presentation
                 _board.Add(button);
                 _roads[i] = button;
             }
-            AddMapLabel(0, LocalizationService.Get("game.book_demo.a"));
-            AddMapLabel(4, LocalizationService.Get("game.book_demo.b"));
-            for (int i = 1; i <= 3; i++)
-            {
-                int index = i;
-                var label = AddMapLabel(i, new[] {"", "C", "D", "E"}[i]);
-                _board.RegisterCallback<GeometryChangedEvent>(_ =>
-                    Ui.Show(label, _lesson.VisibleRoad(index == 3 ? 3 : 0)));
-            }
+            for (int i = 0; i < _mapLabels.Length; i++)
+                _mapLabels[i] = AddMapLabel(i, NodeName(i));
 
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
@@ -100,6 +96,10 @@ namespace CityHighways.Presentation
             _metrics.name = "book-lesson-metrics";
             _metrics.style.marginTop = 8f;
             _root.Add(_metrics);
+            _comparison = Wrapped("", 15f, Theme.TextDim, false);
+            _comparison.name = "book-lesson-comparison";
+            _comparison.style.marginTop = 6f;
+            _root.Add(_comparison);
             _status = Wrapped("", 16f, Theme.Text, true);
             _status.name = "book-lesson-status";
             _status.style.marginTop = 10f;
@@ -116,7 +116,7 @@ namespace CityHighways.Presentation
             _root.Add(footer);
             _animation = _root.schedule.Execute(Animate).Every(40);
             _animation.Pause();
-            _root.RegisterCallback<DetachFromPanelEvent>(_ => { _animation.Pause(); if (_lesson.Driving) _lesson.AdvanceTravel(1f); });
+            _root.RegisterCallback<DetachFromPanelEvent>(_ => { _animation.Pause(); if (_lesson.Driving) { _lesson.Reset(_lesson.Scenario); Refresh(); } });
             Refresh();
         }
 
@@ -184,6 +184,9 @@ namespace CityHighways.Presentation
                 ? second ? LocalizationService.Get("game.book_lesson.classic_goal2") : LocalizationService.Get("game.book_lesson.classic_goal1")
                 : coop ? second ? LocalizationService.Get("game.book_lesson.coop_goal2") : LocalizationService.Get("game.book_lesson.coop_goal1")
                 : second ? LocalizationService.Get("game.book_lesson.magnate_goal2") : LocalizationService.Get("game.book_lesson.magnate_goal1");
+            Ui.Show(_mapLabels[1], _lesson.VisibleRoad(0));
+            Ui.Show(_mapLabels[2], _lesson.VisibleRoad(0));
+            Ui.Show(_comparison, !classic && !coop && second);
             for (int i = 0; i < _roads.Length; i++)
             {
                 var button = _roads[i];
@@ -193,7 +196,8 @@ namespace CityHighways.Presentation
                     state == 1 ? LocalizationService.Get("game.book_lesson.own") :
                     coop ? LocalizationService.Get("game.book_lesson.allied") :
                     state == 3 ? LocalizationService.Get("game.book_lesson.highway") : LocalizationService.Get("game.book_lesson.rival");
-                button.text = RoadNames[i] + " · " + owner;
+                button.text = RoadName(i) + " · " + owner;
+                if (!classic && !coop) button.tooltip = string.Format(LocalizationService.Get("game.book_lesson.road_length"), _lesson.RoadLength(i));
                 button.style.backgroundColor = state == 0 ? Theme.Panel : Palette.PlayerColor(state == 1 ? 0 : 1);
                 Ui.SetEnabled(button, _lesson.CanEdit(i));
                 // Keep built road labels readable while disabled.
@@ -203,6 +207,8 @@ namespace CityHighways.Presentation
             Ui.Show(_wait, coop && second); Ui.SetEnabled(_wait, _lesson.CanWait);
             Ui.Show(_upper, !classic && !coop && second); Ui.SetEnabled(_upper, _lesson.CanSelectRoute(BookLesson.Upper));
             Ui.Show(_lower, !classic && !coop && second); Ui.SetEnabled(_lower, _lesson.CanSelectRoute(BookLesson.Lower));
+            _upper.style.backgroundColor = _lesson.SelectedRoute == BookLesson.Upper ? Theme.Accent : Theme.PanelHover;
+            _lower.style.backgroundColor = _lesson.SelectedRoute == BookLesson.Lower ? Theme.Accent : Theme.PanelHover;
             Ui.Show(_dispatch, !classic && !coop); Ui.SetEnabled(_dispatch, _lesson.ReadyToDispatch);
             _next.text = second ? LocalizationService.Get("game.book_lesson.previous") : LocalizationService.Get("game.book_lesson.next");
             if (classic)
@@ -227,10 +233,15 @@ namespace CityHighways.Presentation
             {
                 int route = _lesson.SelectedRoute;
                 int toll = _lesson.RouteToll(route);
+                _comparison.text = string.Format(LocalizationService.Get("game.book_lesson.compare"),
+                    _lesson.RouteRounds(BookLesson.Upper), _lesson.RouteToll(BookLesson.Upper),
+                    _lesson.RouteRounds(BookLesson.Lower), _lesson.RouteToll(BookLesson.Lower));
                 _metrics.text = toll < 0 ? LocalizationService.Get("game.book_lesson.no_route") :
                     string.Format(LocalizationService.Get("game.book_lesson.magnate_metrics"),
                         route == BookLesson.Upper ? LocalizationService.Get("game.book_lesson.upper") : LocalizationService.Get("game.book_lesson.lower"),
                         _lesson.RouteSegments(route), _lesson.RouteRounds(route), BookLesson.Reward, toll, BookLesson.Reward - toll);
+                if (toll >= 0 && _lesson.Delivered)
+                    _metrics.text += " · " + string.Format(LocalizationService.Get("game.book_lesson.earned"), BookLesson.Reward - toll);
                 _status.text = _lesson.Delivered ? LocalizationService.Get("game.book_lesson.magnate_done") :
                     _lesson.Driving ? LocalizationService.Get("game.book_lesson.magnate_driving") :
                     _lesson.ReadyToDispatch ? LocalizationService.Get("game.book_lesson.magnate_ready") : LocalizationService.Get("game.book_lesson.magnate_build");

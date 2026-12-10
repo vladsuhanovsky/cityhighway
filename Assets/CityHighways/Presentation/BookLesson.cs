@@ -26,9 +26,10 @@ namespace CityHighways.Presentation
         public bool Delivered { get; private set; }
         public float Travel { get; private set; }
         public int Road(int index) => _roads[index];
-        public int RoadLength(int index) => index < 3 ? 1 : 4;
+        public int RoadLength(int index) => index < 3 ? 1 : 5;
+        public int Edits { get; private set; }
         public int Step => Mode == GameMode.Classic
-            ? BestRoute < 0 ? 1 : Complete ? 3 : 2
+            ? Complete ? 3 : Edits > 0 || BestRoute >= 0 ? 2 : 1
             : Mode == GameMode.Coop ? OrderDone || Failed ? 3 : Road(3) == 0 ? 1 : 2
             : Delivered ? 3 : ReadyToDispatch || Driving ? 2 : 1;
         public bool Complete => Mode == GameMode.Classic
@@ -52,6 +53,7 @@ namespace CityHighways.Presentation
             Remaining = Scenario == 1 ? 2 : 3;
             OrderDone = Failed = Driving = Delivered = false;
             Travel = 0f;
+            Edits = 0;
             SelectedRoute = Lower;
             if (Mode == GameMode.Classic)
             {
@@ -83,6 +85,7 @@ namespace CityHighways.Presentation
             if (!CanEdit(index)) return false;
             if (Mode == GameMode.Classic) _roads[index] = (_roads[index] + 1) % 4;
             else _roads[index] = 1;
+            Edits++;
             return true;
         }
 

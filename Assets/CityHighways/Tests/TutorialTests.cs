@@ -71,6 +71,7 @@ namespace CityHighways.Tests
             Assert.IsFalse(lesson.Dispatch());
             lesson.Reset(1);
             Assert.Less(lesson.RouteSegments(BookLesson.Upper), lesson.RouteSegments(BookLesson.Lower));
+            Assert.Less(lesson.RouteRounds(BookLesson.Upper), lesson.RouteRounds(BookLesson.Lower));
             Assert.Greater(lesson.RouteToll(BookLesson.Upper), lesson.RouteToll(BookLesson.Lower));
             Assert.IsTrue(lesson.SelectRoute(BookLesson.Lower));
             Assert.AreEqual(0, lesson.RouteToll(lesson.SelectedRoute));

@@ -7374,7 +7374,7 @@
     },
     {
       "key": "game.book_lesson.classic_goal1",
-      "value": "Connect A and B: build the missing road to complete the contract."
+      "value": "Connect A and B: click the missing C–D road to complete the contract."
     },
     {
       "key": "game.book_lesson.classic_goal2",
@@ -7446,7 +7446,7 @@
     },
     {
       "key": "game.book_lesson.magnate_metrics",
-      "value": "{0} · effective segments {1} · {2} rounds · example cargo +{3} · toll −{4} · net {5}"
+      "value": "{0} · effective segments {1} · {2} rounds · example cargo +{3} · toll −{4} · projected net {5}"
     },
     {
       "key": "game.book_lesson.magnate_done",
@@ -7467,6 +7467,18 @@
     {
       "key": "game.book_lesson.magnate_takeaway",
       "value": "Remember: owned roads can reduce travel distance and tolls. The example uses normal speed and an illustrative cargo reward; it excludes traffic, reputation, events and construction costs."
+    },
+    {
+      "key": "game.book_lesson.road_length",
+      "value": "Road length: {0} segments"
+    },
+    {
+      "key": "game.book_lesson.compare",
+      "value": "Upper: {0} rounds, toll {1}  |  Lower: {2} rounds, toll {3}"
+    },
+    {
+      "key": "game.book_lesson.earned",
+      "value": "earned {0} points"
     }
   ]
 }
