@@ -16,6 +16,8 @@ namespace CityHighways.Core
         public ScenarioKind scenario;
         public CoopDifficultyKind coopDifficulty;
         public MagnateDifficulty magnateDifficulty = MagnateDifficulty.Normal;
+        public MagnateTrafficPolicy magnateTrafficPolicy;
+        public bool magnateProductionChains;
         public string mapId = "moscow";
         public int players = 3, firstSeed = 42, matches = 8, actionLimit = 5000;
 
@@ -37,6 +39,9 @@ namespace CityHighways.Core
         public int seed, mapSeed = -1, actions, turns, rounds;
         public string mapName, status, phase, detail;
         public bool teamWon, tied;
+        // Magnate-only cumulative diagnostics (including completed rounds of limited runs).
+        public int intendedTraversals, actualTraversals, overloadedRoadRounds, jamStops, oversizedStops;
+        public int productionStarted, productionInputsDelivered, productionOutputsReleased, productionCompleted, productionOutputsDiscarded;
         public BalanceSeatResult[] seats = Array.Empty<BalanceSeatResult>();
     }
 
@@ -243,7 +248,8 @@ namespace CityHighways.Core
             if (!Enum.IsDefined(typeof(BalanceMode), input.mode) || !Enum.IsDefined(typeof(BalancePolicy), input.policy) ||
                 !Enum.IsDefined(typeof(ScenarioKind), input.scenario) ||
                 !Enum.IsDefined(typeof(CoopDifficultyKind), input.coopDifficulty) ||
-                !Enum.IsDefined(typeof(MagnateDifficulty), input.magnateDifficulty))
+                !Enum.IsDefined(typeof(MagnateDifficulty), input.magnateDifficulty) ||
+                !Enum.IsDefined(typeof(MagnateTrafficPolicy), input.magnateTrafficPolicy))
                 throw new ArgumentException("Неизвестный режим, сценарий, сложность или тип бота.");
             if (input.matches < 1 || input.matches > MaxMatches || input.players < 2 || input.players > 5 ||
                 input.actionLimit < 1 || input.actionLimit > MaxActions ||
@@ -253,6 +259,8 @@ namespace CityHighways.Core
             if (magnate != (input.policy == BalancePolicy.Logistics) ||
                 (magnate && input.scenario != ScenarioKind.Standard))
                 throw new ArgumentException("Сценарий или политика ботов несовместимы с режимом.");
+            if (!magnate && (input.magnateProductionChains || input.magnateTrafficPolicy != MagnateTrafficPolicy.LegacyGridlock))
+                throw new ArgumentException("Magnate experiments require Magnate mode.");
             if (!magnate && (map == null || string.IsNullOrWhiteSpace(input.mapId)))
                 throw new ArgumentException("Для этого режима нужна карта.");
             if (magnate) input.mapId = "generated";
@@ -349,14 +357,27 @@ namespace CityHighways.Core
             }
             var config = MagnateConfig.For(input.magnateDifficulty);
             config.RandomFirstPlayer = true;
+            config.TrafficPolicy = input.magnateTrafficPolicy;
+            config.ProductionChains = input.magnateProductionChains;
             var game = new LogisticsGame(city, Names(input.players), Enumerable.Repeat(true, input.players).ToArray(), seed, config);
             var rng = new Random(unchecked(seed * 397 + 71));
             var row = new BalanceMatchResult { seed = seed, mapSeed = city.Seed, mapName = city.Map.Name, status = ActionLimit };
+            int lastReportedRound = 0;
             while (game.Phase != MagnatePhase.GameOver && row.actions < input.actionLimit)
             {
                 var before = (game.Round, game.Phase, game.CurrentPlayerIndex);
                 if (game.Phase == MagnatePhase.Build) LogisticsBot.Build(game, rng);
                 else LogisticsBot.Plan(game, rng);
+                var report = game.LastReport;
+                if (report != null && report.Round != lastReportedRound)
+                {
+                    lastReportedRound = report.Round;
+                    row.intendedTraversals += report.Traffic.Values.Sum();
+                    row.actualTraversals += report.Traversals.Values.Sum();
+                    row.overloadedRoadRounds += report.OverCapacity.Count;
+                    row.jamStops += report.Moves.Count(move => move.Reason == StopReason.Jam);
+                    row.oversizedStops += report.Moves.Count(move => move.Reason == StopReason.Oversized);
+                }
                 row.actions++;
                 if (before != (game.Round, game.Phase, game.CurrentPlayerIndex)) continue;
                 row.status = NoProgress;
@@ -364,6 +385,11 @@ namespace CityHighways.Core
             }
             row.phase = game.Phase.ToString();
             row.rounds = game.Round;
+            row.productionStarted = game.ProductionStarted;
+            row.productionInputsDelivered = game.ProductionInputsDelivered;
+            row.productionOutputsReleased = game.ProductionOutputsReleased;
+            row.productionCompleted = game.ProductionCompleted;
+            row.productionOutputsDiscarded = game.ProductionOutputsDiscarded;
             if (game.Phase != MagnatePhase.GameOver) return row;
             row.status = Completed;
             // Сохраняем тот же порядок при равном счёте, что и на экране итогов.
