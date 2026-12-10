@@ -264,8 +264,8 @@ namespace CityHighways.Core
 
         static (string parameter, float value) Adjustment(BalanceSmartVariant? variant)
         {
-            if (variant == BalanceSmartVariant.CompactNetworks) return (nameof(SmartBot.Lambda), 1.1f);
-            if (variant == BalanceSmartVariant.OwnRoads) return (nameof(SmartBot.ForeignCost), 3.5f);
+            if (variant == BalanceSmartVariant.CompactNetworks) return (nameof(SmartBot.Lambda), ClassicBotFactory.CompactNetworkLambda);
+            if (variant == BalanceSmartVariant.OwnRoads) return (nameof(SmartBot.ForeignCost), ClassicBotFactory.OwnRoadForeignCost);
             return (null, 0f);
         }
 
@@ -282,15 +282,12 @@ namespace CityHighways.Core
             var bots = policies.Select((policy, seat) =>
             {
                 int botSeed = unchecked(seed * 397 + seat + 71);
-                if (policy == BalancePolicy.Random) return (IBot)new RandomBot(botSeed);
-                var bot = new SmartBot(botSeed);
-                if (seat == smartSeat)
-                {
-                    var adjustment = Adjustment(variant);
-                    if (adjustment.parameter == nameof(SmartBot.Lambda)) bot.Lambda = adjustment.value;
-                    if (adjustment.parameter == nameof(SmartBot.ForeignCost)) bot.ForeignCost = adjustment.value;
-                }
-                return bot;
+                if (policy == BalancePolicy.Random) return ClassicBotFactory.Create(botSeed, ClassicBotDifficulty.Training);
+                if (seat == smartSeat && variant == BalanceSmartVariant.CompactNetworks)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.CompactNetworks);
+                if (seat == smartSeat && variant == BalanceSmartVariant.OwnRoads)
+                    return ClassicBotFactory.CreateExperimental(botSeed, ClassicBotPersonality.OwnRoads);
+                return ClassicBotFactory.Create(botSeed, ClassicBotDifficulty.Standard);
             }).ToArray();
             var row = new BalanceMatchResult { seed = seed, mapName = map.Name, status = ActionLimit };
             while (game.Phase != GamePhase.GameOver && row.actions < input.actionLimit)
