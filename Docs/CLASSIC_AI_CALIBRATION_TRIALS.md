@@ -45,3 +45,11 @@ This is an exploratory proposal, not the previous frozen plan or a claim of stat
 - Keep visual acceptance of the player book separate.
 
 No full exploratory results or Unity test success are claimed in this document until the new CI completes.
+
+### Integration and exploratory CI (2026-12-10)
+
+PRs #299 (four successful workflows), #300 (two), and #301 (three) were checked at their respective heads; none was merged into main when this integration branch was created. #300 and #301 are ancestors of this branch; the validated #299 infrastructure and diagnostics are integrated by content, with the analyzer and tests reconciled explicitly. The prior 3024-game experiment, frozen plan, and zero-of-sixteen result remain unchanged.
+
+New `Docs/AI_BALANCE_EXPLORATION_PLAN.json` freezes stage9-exploration-v1 with purpose exploratory. A separate opt-in CI workflow runs three sequential ranges of 896 games (2688 total), with 32 cells per range. Standard control plus seven alternative variants, Amsterdam/Chongqing, 3/4 seats, Standard scenario, seeds 5400/6400/7400, eight blocks each. The shared sealing pipeline verifies exact grid, completeness, HEAD, plan digest, run and attempt, and file hashes; it never mutates Unity-owned raw output. The report retains economy metrics, duration and score/win comparisons. Even with a prespecified exploratory plan, no result can receive confirmation-candidate status. Old plan and previous workflow remain separate. Ordinary Edit Mode skips long simulations.
+
+Next gate: inspect completed exploratory results, then decide which capability/personality effects merit independent confirmation and which may be exposed. Do not rank strength or write experimental profile IDs into ordinary saves or expose menu choices yet. Existing Smart/Random behavior, cooperative and Magnate modes, settings and save/network schemas remain unchanged. After the integration PR has passed all applicable checks, merge the integrated content into main only with user approval; do not separately merge duplicate changes. Actual new experiment results are pending CI.
