@@ -102,7 +102,7 @@ namespace CityHighways.Presentation
             if (modal == "rules")
             {
                 _rulesBody.Clear();
-                var page = MenuRulesPage.Build(new GameConfig(), CloseModal);
+                var page = MenuRulesPage.BuildForGame(new GameConfig(), CloseModal, GameMode.Magnate, _game.Config);
                 page.style.flexGrow = 1f;
                 _rulesBody.Add(page);
             }

@@ -12,7 +12,10 @@ namespace CityHighways.Presentation
         public const int PageCount = 5;
 
         public static bool NeedsIntroduction(PlayerProfile profile) =>
-            profile != null && profile.playerBookVersion < Version;
+            profile != null && profile.playerBookVersion < Version && !profile.coopTrainingCompleted;
+
+        public static bool NeedsFirstRun(PlayerProfile profile, bool legacyTrainingDone) =>
+            !legacyTrainingDone && NeedsIntroduction(profile);
 
         public static void Acknowledge(PlayerProfile profile)
         {
@@ -52,9 +55,10 @@ namespace CityHighways.Presentation
             var pageText = PageText(index);
             var card = Ui.Card(22f);
             card.name = "player-book";
-            card.style.width = 740f;
-            card.style.maxWidth = Length.Percent(92f);
-            card.style.maxHeight = Length.Percent(90f);
+            card.style.width = 1120f;
+            card.style.maxWidth = Length.Percent(94f);
+            card.style.height = Length.Percent(88f);
+            card.style.maxHeight = Length.Percent(94f);
             card.style.backgroundColor = Theme.Panel;
             Ui.Border(card, 2f, Theme.Gold);
             card.style.borderLeftWidth = 8f;
@@ -74,7 +78,9 @@ namespace CityHighways.Presentation
 
             var scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.name = "player-book-scroll";
+            scroll.style.flexGrow = 1f;
             scroll.style.flexShrink = 1f;
+            Ui.StyleScroller(scroll);
             scroll.style.minHeight = 0f;
             scroll.style.marginTop = 16f;
             scroll.style.marginBottom = 12f;
@@ -86,16 +92,18 @@ namespace CityHighways.Presentation
                 index == 4 ? MenuIcon.Glyph.Cap : MenuIcon.Glyph.Document, 54f, Theme.Gold);
             icon.style.alignSelf = Align.Center;
             body.Add(icon);
-            var title = Ui.Text(pageText.title, 25f, Theme.Gold, true);
+            var title = Ui.Text(pageText.title, 32f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             title.style.unityTextAlign = TextAnchor.MiddleCenter;
             title.style.marginTop = 12f;
             body.Add(title);
-            var text = Ui.Text(pageText.body, 16f, Theme.Text);
+            var text = Ui.Text(pageText.body, 19f, Theme.Text);
             text.style.whiteSpace = WhiteSpace.Normal;
             text.style.marginTop = 10f;
             text.style.marginBottom = 14f;
             body.Add(text);
+            if (index >= 1 && index <= 3)
+                body.Add(RuleSandbox.BuildBookExample(index == 1 ? GameMode.Classic : index == 2 ? GameMode.Coop : GameMode.Magnate));
             if (index == PageCount - 1)
             {
                 AddTraining(body, GameMode.Classic, "classic", LocalizationService.Get("menu.player_book.start_classic"), start);
@@ -149,27 +157,28 @@ namespace CityHighways.Presentation
         }
     }
 
-    /// <summary>Actual menu overlay, shared with the lifecycle smoke tests.</summary>
-    public sealed class PlayerBookModal
+    /// <summary>Lazy full-screen onboarding page. No main-menu artwork or controls remain visible.</summary>
+    public sealed class PlayerBookPage
     {
         readonly VisualElement _root;
-        readonly List<VisualElement> _disabled = new List<VisualElement>();
+        readonly List<(VisualElement element, StyleEnum<DisplayStyle> display, bool enabled)> _previous =
+            new List<(VisualElement, StyleEnum<DisplayStyle>, bool)>();
         readonly Action _dismiss;
         readonly Action<GameMode> _start;
-        public VisualElement Overlay { get; private set; }
+        public VisualElement Screen { get; private set; }
         public PlayerProfile Profile { get; private set; }
-        public bool IsOpen => Overlay != null;
+        public bool IsOpen => Screen != null;
 
-        public PlayerBookModal(VisualElement root, Action dismiss, Action<GameMode> start)
+        public PlayerBookPage(VisualElement root, Action dismiss, Action<GameMode> start)
         {
             _root = root;
             _dismiss = dismiss;
             _start = start;
         }
 
-        public bool TryOpenFirstRun(PlayerProfile profile)
+        public bool TryOpenFirstRun(PlayerProfile profile, bool legacyTrainingDone = false)
         {
-            if (IsOpen || !PlayerBookView.NeedsIntroduction(profile)) return false;
+            if (IsOpen || !PlayerBookView.NeedsFirstRun(profile, legacyTrainingDone)) return false;
             Open(profile);
             return true;
         }
@@ -178,31 +187,31 @@ namespace CityHighways.Presentation
         {
             if (IsOpen || profile == null) return;
             Profile = profile;
-            Overlay = new VisualElement { name = "player-book-overlay", pickingMode = PickingMode.Position };
-            Ui.Fill(Overlay);
-            Overlay.style.backgroundColor = Theme.Shade;
-            Overlay.style.alignItems = Align.Center;
-            Overlay.style.justifyContent = Justify.Center;
-            _disabled.Clear();
+            Screen = new VisualElement { name = "player-book-page", pickingMode = PickingMode.Position };
+            Ui.Fill(Screen);
+            Screen.style.backgroundColor = Theme.Background;
+            Screen.style.alignItems = Align.Center;
+            Screen.style.justifyContent = Justify.Center;
+            _previous.Clear();
             foreach (var child in _root.Children())
-                if (child.enabledSelf)
-                {
-                    child.SetEnabled(false);
-                    _disabled.Add(child);
-                }
-            _root.Add(Overlay);
+            {
+                _previous.Add((child, child.style.display, child.enabledSelf));
+                child.SetEnabled(false);
+                Ui.Show(child, false);
+            }
+            _root.Add(Screen);
             ShowPage(0);
         }
 
         void ShowPage(int page)
         {
             if (!IsOpen) return;
-            var overlay = Overlay;
+            var overlay = Screen;
             overlay.Clear();
             overlay.Add(PlayerBookView.Build(page, ShowPage, _dismiss, _start));
             overlay.schedule.Execute(() =>
             {
-                if (Overlay != overlay) return;
+                if (Screen != overlay) return;
                 // Prefer progressing through the book, then selecting a lesson, instead of focusing Skip.
                 string target = page < PlayerBookView.PageCount - 1
                     ? "gamepad-player-book-next" : "gamepad-player-book-start-classic";
@@ -214,51 +223,62 @@ namespace CityHighways.Presentation
         public void Close()
         {
             if (!IsOpen) return;
-            Overlay.RemoveFromHierarchy();
-            Overlay = null;
+            Screen.RemoveFromHierarchy();
+            Screen = null;
             Profile = null;
-            foreach (var child in _disabled) child.SetEnabled(true);
-            _disabled.Clear();
+            foreach (var item in _previous)
+            {
+                item.element.style.display = item.display;
+                item.element.SetEnabled(item.enabled);
+            }
+            _previous.Clear();
         }
     }
 
     public sealed partial class MainMenuView
     {
-        PlayerBookModal _playerBook;
-        VisualElement _playerBookOverlay => _playerBook?.Overlay;
+        PlayerBookPage _playerBook;
+        Page _bookReturn;
+        VisualElement _playerBookScreen => _playerBook?.Screen;
 
-        PlayerBookModal BookModal => _playerBook ?? (_playerBook =
-            new PlayerBookModal(Root, () => ClosePlayerBook(true), StartPlayerBookTraining));
+        PlayerBookPage BookPage => _playerBook ?? (_playerBook =
+            new PlayerBookPage(Root, () => ClosePlayerBook(true), StartPlayerBookTraining));
 
         void MaybeShowPlayerBook()
         {
-            if (_page != Page.Home || _overlay == null || _playerBookOverlay != null ||
+            if (_page != Page.Home || _overlay == null || _playerBookScreen != null ||
                 _overlay.style.display.value != DisplayStyle.None) return;
-            BookModal.TryOpenFirstRun(Profiles.Active);
+            // Legacy Classic/Magnate completion was stored at device level; honor it for returning players.
+            if (!PlayerBookView.NeedsFirstRun(Profiles.Active, TutorialCoach.IsDone || MagnateTutorialDone)) return;
+            _bookReturn = _page;
+            if (BookPage.TryOpenFirstRun(Profiles.Active)) _page = Page.Book;
         }
 
         void ShowPlayerBook(int page)
         {
             // Manual opening always starts at the welcome page.
-            BookModal.Open(Profiles.Active);
+            if (_playerBookScreen != null) return;
+            _bookReturn = _page;
+            BookPage.Open(Profiles.Active);
+            if (BookPage.IsOpen) _page = Page.Book;
         }
 
         void ClosePlayerBook(bool acknowledge)
         {
-            if (_playerBookOverlay == null) return;
+            if (_playerBookScreen == null) return;
             if (acknowledge && ReferenceEquals(_playerBook.Profile, Profiles.Active))
                 PlayerBookView.TryAcknowledge(_playerBook.Profile, Profiles.TrySaveLocal);
             _playerBook.Close();
+            _page = _bookReturn;
             if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
         }
 
         void StartPlayerBookTraining(GameMode mode)
         {
-            if (_playerBookOverlay == null) return;
+            if (_playerBookScreen == null) return;
             if (!ReferenceEquals(_playerBook.Profile, Profiles.Active))
             {
                 ClosePlayerBook(false);
-                MaybeShowPlayerBook();
                 return;
             }
             ClosePlayerBook(true);

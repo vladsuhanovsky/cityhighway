@@ -201,7 +201,8 @@ namespace CityHighways.Presentation
             if (modal == Modal.Rules)
             {
                 _rulesBody.Clear();
-                _rulesBody.Add(MenuRulesPage.Build(_game?.Config ?? new GameConfig(), CloseModal));
+                _rulesBody.Add(MenuRulesPage.BuildForGame(_game?.Config ?? new GameConfig(), CloseModal,
+                    _game != null && _game.IsCooperative ? GameMode.Coop : GameMode.Classic));
             }
             Ui.Slide(_modalLayer, true, 0f, 0f);
             Ui.Slide(ModalElement(modal), true, 0f, 4f);

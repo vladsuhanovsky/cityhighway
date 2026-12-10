@@ -38,6 +38,82 @@ namespace CityHighways.Presentation
             }
         }
 
+        /// <summary>Short, resettable examples. Local UI state only; no live Game or profile is touched.</summary>
+        public static VisualElement BuildBookExample(GameMode mode, GameConfig config = null)
+        {
+            config = config ?? new GameConfig();
+            if (mode == GameMode.Classic)
+            {
+                var classic = Ui.Column();
+                classic.name = "book-demo-classic";
+                classic.Add(Ui.Text(LocalizationService.Get("game.book_demo.try"), 18f, Theme.Gold, true));
+                classic.Add(Build(Kind.Toll, config));
+                return classic;
+            }
+
+            var root = Ui.Card(16f);
+            root.name = mode == GameMode.Coop ? "book-demo-coop" : "book-demo-magnate";
+            root.style.backgroundColor = Theme.PanelLight;
+            root.Add(Ui.Text(LocalizationService.Get("game.book_demo.try"), 18f, Theme.Gold, true));
+            bool coop = mode == GameMode.Coop;
+            root.Add(Hint(coop ? LocalizationService.Get("game.book_demo.coop_hint") : LocalizationService.Get("game.book_demo.magnate_hint")));
+            var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
+            row.style.justifyContent = Justify.Center;
+            var a = Ui.Text(LocalizationService.Get("game.book_demo.a"), 18f, Theme.Gold, true);
+            var b = Ui.Text(LocalizationService.Get("game.book_demo.b"), 18f, Theme.Gold, true);
+            var middle = Ui.Text("●", 22f, Theme.TextDim);
+            bool first = false, second = false, delivered = false;
+            int initialCrisis = Math.Min(config.CoopCrisisMax, Math.Max(config.CoopCrisisStart, config.CoopCrisisReliefPerOrder + 1));
+            var status = Ui.Text("", 17f, Theme.Text, true);
+            status.name = "book-demo-status";
+            status.style.whiteSpace = WhiteSpace.Normal;
+            Button left = null, right = null, deliver = null;
+            void Update()
+            {
+                left.text = first ? LocalizationService.Get("game.book_demo.road_built") : LocalizationService.Get("game.book_demo.build");
+                right.text = second ? LocalizationService.Get("game.book_demo.road_built") : LocalizationService.Get("game.book_demo.build");
+                left.style.backgroundColor = first ? Palette.PlayerColor(0) : Theme.Panel;
+                right.style.backgroundColor = second ? Palette.PlayerColor(coop ? 1 : 0) : Theme.Panel;
+                bool connected = first && second;
+                if (deliver != null) deliver.SetEnabled(connected && !delivered);
+                status.text = coop
+                    ? connected ? string.Format(LocalizationService.Get("game.book_demo.coop_done"), initialCrisis, Math.Max(0, initialCrisis - config.CoopCrisisReliefPerOrder))
+                        : string.Format(LocalizationService.Get("game.book_demo.coop_wait"), initialCrisis)
+                    : delivered ? LocalizationService.Get("game.book_demo.magnate_done")
+                        : connected ? LocalizationService.Get("game.book_demo.magnate_ready") : LocalizationService.Get("game.book_demo.magnate_wait");
+                status.style.color = (coop ? connected : delivered) ? GameColors.Success : Theme.Text;
+            }
+            left = Ui.Button("", () => { first = !first; delivered = false; Update(); }, ButtonKind.Secondary, 15f);
+            left.name = "gamepad-book-demo-left";
+            right = Ui.Button("", () => { second = !second; delivered = false; Update(); }, ButtonKind.Secondary, 15f);
+            right.name = "gamepad-book-demo-right";
+            foreach (var element in new VisualElement[] { a, left, middle, right, b })
+            {
+                element.style.marginLeft = 5f;
+                element.style.marginRight = 5f;
+                row.Add(element);
+            }
+            root.Add(row);
+            status.style.marginTop = 12f;
+            root.Add(status);
+            var actions = Ui.Row();
+            actions.style.justifyContent = Justify.FlexEnd;
+            actions.style.flexWrap = Wrap.Wrap;
+            if (!coop)
+            {
+                deliver = Ui.Button(LocalizationService.Get("game.book_demo.deliver"), () => { if (first && second) delivered = true; Update(); }, ButtonKind.Primary, 15f);
+                deliver.name = "gamepad-book-demo-deliver";
+                actions.Add(deliver);
+            }
+            var reset = Ui.Button(LocalizationService.Get("game.book_demo.reset"), () => { first = second = delivered = false; Update(); }, ButtonKind.Ghost, 14f);
+            reset.name = "gamepad-book-demo-reset";
+            actions.Add(reset);
+            root.Add(actions);
+            Update();
+            return root;
+        }
+
         static readonly Color Own = Palette.PlayerColor(0);
         static readonly Color Rival = Palette.PlayerColor(1);
         static readonly Color Free = new Color(1f, 1f, 1f, 0.28f);

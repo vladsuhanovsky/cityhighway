@@ -14,7 +14,7 @@ namespace CityHighways.Presentation
     sealed partial class RulesView
     {
         static bool En => LocalizationService.Language == "en";
-        static readonly MagnateConfig Magnate = MagnateConfig.For(MagnateDifficulty.Normal);
+        readonly MagnateConfig Magnate;
 
         void AddMagnateSections()
         {
@@ -77,7 +77,7 @@ namespace CityHighways.Presentation
             var s = Section(LocalizationService.Get("rules.magnate.label.002"));
             Para(s, (En ? $"You own a transport company. Your {Magnate.TrucksPerPlayer} trucks collect cargo at hubs — airports, stations and ports — " : $"Вы — владелец транспортной компании. У вас {Magnate.TrucksPerPlayer} фуры: они забирают грузы на хабах — в аэропортах, на вокзалах и в портах — ") +
                      (En ? $"and deliver it. Each delivery earns points. After {Magnate.Rounds} rounds, the highest-scoring company wins." : $"и везут получателям. За каждую доставку дают очки. После {Magnate.Rounds} раундов перевозок побеждает компания с наибольшим счётом."));
-            Para(s, En
+            if (!_lockedMode.HasValue || Magnate.OpeningBuildRound) Para(s, En
                 ? $"The opening round is for construction: each company builds {(Magnate.OpeningRoads == 1 ? "one road" : Magnate.OpeningRoads + " roads")} in turn. Highways and hubs come later, while trucks remain parked. Hub cargo is already visible for route planning. Truck routing and city orders start in round two."
                 : $"Первый раунд — раунд стройки: каждая компания по очереди строит {(Magnate.OpeningRoads == 1 ? "одну дорогу" : Magnate.OpeningRoads + " дороги")} " +
                   "(магистрали и хабы — позже), фуры стоят. Грузы на хабах уже видны — по ним и выбирают, куда тянуть дорогу. " +
@@ -119,7 +119,7 @@ namespace CityHighways.Presentation
         }
 
 
-        static string MagnateCargoRule(CargoKind kind)
+        string MagnateCargoRule(CargoKind kind)
         {
             string key = "rules.magnate.cargo." + kind + ".rule";
             switch (kind)
@@ -267,7 +267,7 @@ namespace CityHighways.Presentation
         VisualElement MagnateEvents()
         {
             var s = Section(LocalizationService.Get("rules.magnate.label.008"));
-            Para(s, (En ? $"At the start of each round, a city event has a {Mathf.RoundToInt((float)Magnate.EventChance * 100f)}% chance on Normal difficulty. " : $"В начале раунда с шансом {Mathf.RoundToInt((float)Magnate.EventChance * 100f)}% (на обычной сложности) происходит событие города. ") +
+            Para(s, (En ? $"At the start of each round, a city event has a {Mathf.RoundToInt((float)Magnate.EventChance * 100f)}% chance. " : $"В начале раунда с шансом {Mathf.RoundToInt((float)Magnate.EventChance * 100f)}% происходит событие города. ") +
                      (En ? "An event banner appears above. Trucks routed over blocked roads automatically find detours." : "Оно видно баннером и плашкой в верхней строке. Фуры, чей маршрут шёл через закрытую дорогу, сами ищут объезд."));
             var red = GameColors.Danger;
             s.Add(PlainTile(LocalizationService.Get("rules.magnate.label.021"), LocalizationService.Get("rules.magnate.text.018"), red,

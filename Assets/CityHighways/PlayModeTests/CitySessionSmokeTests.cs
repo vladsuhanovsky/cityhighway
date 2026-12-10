@@ -13,12 +13,12 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
-        public IEnumerator PlayerBookModalFirstRunBlocksBackgroundAndReopensForAnotherProfile()
+        public IEnumerator PlayerBookPageFirstRunBlocksBackgroundAndReopensForAnotherProfile()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
             var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
             settings.themeStyleSheet = theme;
-            var owner = new GameObject("First run modal smoke");
+            var owner = new GameObject("First run page smoke");
             owner.SetActive(false);
             var document = owner.AddComponent<UIDocument>();
             document.panelSettings = settings;
@@ -33,17 +33,18 @@ namespace CityHighways.PlayModeTests
                 root.Add(disabled);
                 var first = new PlayerProfile { name = "First" };
                 var second = new PlayerProfile { name = "Second" };
-                PlayerBookModal modal = null;
-                modal = new PlayerBookModal(root, () =>
+                PlayerBookPage modal = null;
+                modal = new PlayerBookPage(root, () =>
                 {
                     PlayerBookView.TryAcknowledge(modal.Profile, () => true);
                     modal.Close();
                 }, _ => Assert.Fail("Unexpected launch"));
                 Assert.IsTrue(modal.TryOpenFirstRun(first));
                 Assert.IsFalse(home.enabledInHierarchy);
+                Assert.AreEqual(DisplayStyle.None, home.style.display.value);
                 Assert.IsFalse(modal.TryOpenFirstRun(second));
                 yield return null;
-                Assert.IsNotNull(root.Q("player-book-overlay"));
+                Assert.IsNotNull(root.Q("player-book-page"));
                 var close = root.Q<Button>("gamepad-player-book-close");
                 using (var submit = NavigationSubmitEvent.GetPooled())
                 {
@@ -52,6 +53,7 @@ namespace CityHighways.PlayModeTests
                 }
                 Assert.IsFalse(modal.IsOpen);
                 Assert.IsTrue(home.enabledInHierarchy);
+                Assert.AreNotEqual(DisplayStyle.None, home.style.display.value);
                 Assert.IsFalse(disabled.enabledSelf);
                 Assert.IsFalse(modal.TryOpenFirstRun(first));
                 Assert.IsTrue(modal.TryOpenFirstRun(second));
@@ -60,6 +62,62 @@ namespace CityHighways.PlayModeTests
                 modal.Open(first); // manual reopen
                 Assert.IsTrue(modal.IsOpen);
                 modal.Close();
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator BookExamplesConnectRoadsAndResetWithoutGame()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Book sandbox smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                foreach (var mode in new[] { GameMode.Coop, GameMode.Magnate })
+                {
+                    root.Clear();
+                    root.Add(RuleSandbox.BuildBookExample(mode));
+                    yield return null;
+                    var status = root.Q<Label>("book-demo-status");
+                    string initial = status.text;
+                    var deliver = root.Q<Button>("gamepad-book-demo-deliver");
+                    if (mode == GameMode.Magnate) Assert.IsFalse(deliver.enabledSelf);
+                    Submit(root.Q<Button>("gamepad-book-demo-left"));
+                    Submit(root.Q<Button>("gamepad-book-demo-right"));
+                    Assert.AreNotEqual(initial, status.text);
+                    if (mode == GameMode.Magnate)
+                    {
+                        Assert.IsTrue(deliver.enabledSelf);
+                        string ready = status.text;
+                        Submit(deliver);
+                        Assert.AreNotEqual(ready, status.text);
+                        Assert.IsFalse(deliver.enabledSelf);
+                    }
+                    Submit(root.Q<Button>("gamepad-book-demo-reset"));
+                    Assert.AreEqual(initial, status.text);
+                }
+
+                static void Submit(Button button)
+                {
+                    Assert.IsNotNull(button);
+                    using (var submit = NavigationSubmitEvent.GetPooled())
+                    {
+                        submit.target = button;
+                        button.SendEvent(submit);
+                    }
+                }
             }
             finally
             {
