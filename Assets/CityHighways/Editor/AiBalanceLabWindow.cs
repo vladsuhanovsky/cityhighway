@@ -48,7 +48,7 @@ public sealed class AiBalanceLabWindow : EditorWindow
         bool compareSmart = rotate && policy == BalancePolicy.Smart;
         if (compareSmart)
             variant = (BalanceSmartVariant)EditorGUILayout.Popup("Вариант против штатного", (int)variant,
-                new[] { "Штатный (контроль)", "Короткие сети", "Свои дороги" });
+                new[] { "Штатный (контроль)", "Короткие сети", "Свои дороги", "Резерв участков", "Расширение сети", "Без карт удачи", "Без сделок", "Без улучшений" });
         int max = rotate ? BalanceSimulation.MaxMatches / players : BalanceSimulation.MaxMatches;
         matches = EditorGUILayout.IntSlider(rotate ? "Блоков seed" : "Партий", Mathf.Min(matches, max), 1, max);
         actionLimit = EditorGUILayout.IntField("Лимит действий", actionLimit);
