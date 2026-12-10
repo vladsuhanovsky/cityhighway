@@ -89,7 +89,7 @@ namespace CityHighways.Presentation
             body.style.paddingRight = 8f;
             var icon = new MenuIcon(index == 1 ? MenuIcon.Glyph.Trophy :
                 index == 2 ? MenuIcon.Glyph.Skyline : index == 3 ? MenuIcon.Glyph.Road :
-                index == 4 ? MenuIcon.Glyph.Cap : MenuIcon.Glyph.Document, 54f, Theme.Gold);
+                index == 4 ? MenuIcon.Glyph.Cap : MenuIcon.Glyph.Document, index >= 1 && index <= 3 ? 38f : 54f, Theme.Gold);
             icon.style.alignSelf = Align.Center;
             body.Add(icon);
             var title = Ui.Text(pageText.title, 32f, Theme.Gold, true);
@@ -103,7 +103,7 @@ namespace CityHighways.Presentation
             text.style.marginBottom = 14f;
             body.Add(text);
             if (index >= 1 && index <= 3)
-                body.Add(RuleSandbox.BuildBookExample(index == 1 ? GameMode.Classic : index == 2 ? GameMode.Coop : GameMode.Magnate));
+                body.Add(BookLessonView.Build(index == 1 ? GameMode.Classic : index == 2 ? GameMode.Coop : GameMode.Magnate));
             if (index == PageCount - 1)
             {
                 AddTraining(body, GameMode.Classic, "classic", LocalizationService.Get("menu.player_book.start_classic"), start);

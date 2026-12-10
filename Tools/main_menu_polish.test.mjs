@@ -367,3 +367,18 @@ test("settings uses a bounded vertical viewport and Screen owns camera behavior"
     assert.doesNotMatch(controls, /detail\.06[2-9]|detail\.07[0-9]|detail\.08[0-2]/);
     assert.match(controls, /AddCameraBindings\(s\)/);
 });
+
+test("player book uses isolated interactive lessons, not the reference sandboxes", () => {
+    const book = get("Assets/CityHighways/Presentation/PlayerBookView.cs");
+    const lesson = get("Assets/CityHighways/Presentation/BookLessonView.cs");
+    assert.match(book, /BookLessonView\.Build\(/);
+    assert.doesNotMatch(book, /RuleSandbox\.BuildBookExample\(/);
+    assert.match(lesson, /Ui\.ReducedMotion/);
+    assert.match(lesson, /DetachFromPanelEvent/);
+    const keys = [...new Set([...lesson.matchAll(/LocalizationService\.Get\(\s*"(game\.book_lesson\.[^"]+)"/g)].map(match => match[1]))];
+    assert.ok(keys.length >= 30);
+    for (const key of keys) {
+        assert.ok(translated(ru, key), "missing RU " + key);
+        assert.ok(translated(en, key), "missing EN " + key);
+    }
+});
