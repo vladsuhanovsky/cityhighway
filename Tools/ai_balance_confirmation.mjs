@@ -52,6 +52,7 @@ function rotationMetrics(row, players, challenger, smartSeat, limit, label) {
 }
 function validatePlan(plan, threshold=plan?.minimumMeanScoreEffect) {
   assert(plan && plan.version===1 && typeof plan.id==="string" && plan.id.length>0 && plan.minimumMeanScoreEffect===threshold && plan.actionLimit>=1 && plan.actionLimit<=5000 && Number.isInteger(plan.actionLimit), "invalid plan or threshold");
+  assert(plan.purpose===undefined || plan.purpose==="exploratory", "invalid plan purpose");
   for (const name of ["maps","scenarios","seats","variants","firstSeeds"]) assert(Array.isArray(plan[name]) && plan[name].length>0 && new Set(plan[name]).size===plan[name].length,"invalid plan "+name);
   assert(plan.maps.every(v=>typeof v==="string" && /^[A-Za-z0-9_-]+$/.test(v)) && plan.scenarios.every(v=>Object.hasOwn(scenarioCodes,v)) && plan.seats.every(v=>Number.isInteger(v)&&v>=2&&v<=5) && plan.variants.includes("Standard") && plan.variants.some(v=>v!=="Standard") && plan.variants.every(v=>(plan.purpose==="exploratory"?["Standard","CompactNetworks","OwnRoads","ReserveBuilder","Expansionist","RiskAverse","NoTrades","NoUpgrades"]:["Standard","CompactNetworks","OwnRoads"]).includes(v)), "invalid plan cells");
   assert(plan.firstSeeds.length>=3 && plan.firstSeeds.every(v=>Number.isSafeInteger(v)&&v>=0&&v+plan.blocks-1<=2147483647) && Number.isInteger(plan.blocks)&&plan.blocks>=8&&plan.blocks*Math.max(...plan.seats)<=64, "invalid plan ranges");
@@ -161,7 +162,7 @@ function analyze(matrices, threshold=5, plan=null) {
     const control=controls.get(r.key.replace(/[^/]+$/,"Standard"));
     r.status=r.variant==="Standard"?(goodControl(r)?"control":"control-failed"):controlFailed?"control-failed":!r.full?"incomplete":!r.enough?"insufficient":!r.stable?"effect-not-replicated":r.adjustedP>0.05?"not-significant":!r.winAgrees?"win-share-disagrees":!control?"control-missing":plan&&plan.purpose!=="exploratory"?"candidate":"exploratory-candidate";
   }
-  return {version:3,diagnosticMethod:"descriptive challenger minus mean opponent per rotation, averaged over complete seed blocks; not additional significance tests",planId:plan?.id??null,minimumMeanScoreEffect:threshold,minimumRanges:3,minimumBlocksPerRange:8,alpha:0.05,method:"two-sided exact sign test on nonzero seed-block score differences; Holm across candidate cells",controlIncluded:rows.some(r=>r.variant==="Standard"),controlFailed,rows,gameDifficultyChanged:false};
+  return {version:3,diagnosticMethod:"descriptive challenger minus mean opponent per rotation, averaged over complete seed blocks; not additional significance tests",planId:plan?.id??null,purpose:plan?.purpose??(plan?"confirmation":"exploratory"),minimumMeanScoreEffect:threshold,minimumRanges:3,minimumBlocksPerRange:8,alpha:0.05,method:"two-sided exact sign test on nonzero seed-block score differences; Holm across candidate cells",controlIncluded:rows.some(r=>r.variant==="Standard"),controlFailed,rows,gameDifficultyChanged:false};
 }
 
 export { signP, holm, parseMatrix, analyze, validatePlan, verifyMatrix };
