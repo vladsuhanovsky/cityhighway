@@ -23,7 +23,7 @@ namespace CityHighways.Tests
                 {
                     slot.classicPersonality = current;
                     var root = MainMenuView.CreateClassicBotStyleControl(slot, 3);
-                    var button = root.Q<Button>("classic-bot-style-3");
+                    var button = root.Q<Button>("gamepad-classic-bot-style-3");
                     Assert.IsNotNull(button);
                     Assert.AreSame(button, UiGamepadFocus.FirstEligible(root));
                     Assert.AreSame(button, UiGamepadFocus.FindEligibleNamed(root, button.name));
