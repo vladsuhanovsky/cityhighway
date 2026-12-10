@@ -288,6 +288,7 @@ namespace CityHighways.Core
         public int ProductionOutputsDiscarded { get; private set; }
         public int ProductionOutputsDeferred { get; private set; }
         public int ProductionOutputsPending => _pendingProduction.Count;
+        public int PendingProductionAt(string hubId) => _pendingProduction.Count(c => c.From == hubId);
         public int[] ProductionReleasedByKind => (int[])_productionReleasedByKind.Clone();
         public int[] ProductionCompletedByKind => (int[])_productionCompletedByKind.Clone();
         public int DevelopedDistricts => _districtDemand.Count;
