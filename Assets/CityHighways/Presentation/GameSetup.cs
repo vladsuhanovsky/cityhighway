@@ -136,6 +136,46 @@ namespace CityHighways.Presentation
         public int classicLayers = 31;
 
         /// <summary>Тренировочная партия из раздела «Обучение»: её настройки не сохраняются поверх настроек игрока.</summary>
+        // Session-only opt-in. Never stored in ordinary new-game preferences.
+        [NonSerialized] public bool magnateEconomyPreview;
+        public bool IsMagnateEconomyPreview => magnate && practice && magnateEconomyPreview &&
+            !tutorial && !forceMagnateTutorial && !magnateTutorialMap && !cooperative && !IsCampaign;
+
+        public static GameSetup CreateMagnateEconomyPreview(GameSetup source)
+        {
+            if (source == null || !source.magnate || source.cooperative || source.IsCampaign ||
+                source.tutorial || source.practice || source.forceMagnateTutorial || source.magnateTutorialMap)
+                return null;
+            // Keep menu settings and player slots independent of the test match.
+            var setup = JsonUtility.FromJson<GameSetup>(JsonUtility.ToJson(source));
+            setup.practice = true;
+            setup.magnateEconomyPreview = true;
+            return setup;
+        }
+
+        public MagnateConfig CreateMagnateConfig()
+        {
+            var config = MagnateConfig.For((MagnateDifficulty)Mathf.Clamp(magnateDifficulty, 0, 3));
+            bool coach = !IsMagnateEconomyPreview && (forceMagnateTutorial ||
+                (!magnateTutorialDone && players.Any(p => !p.isBot)));
+            config.RandomFirstPlayer = players.Any(p => p.isBot) && !coach;
+            config.OpeningBuildRound = !coach && !magnateTutorialMap;
+            if (magnateTutorialMap)
+            {
+                config.Rounds = TutorialMagnateRounds;
+                config.TrucksPerPlayer = TutorialMagnateTrucks;
+            }
+            if (IsMagnateEconomyPreview)
+            {
+                config.TrafficPolicy = MagnateTrafficPolicy.PriorityAdmission;
+                config.ProductionChains = true;
+                config.ProductionBacklog = true;
+                config.SpecializedProduction = true;
+                config.DynamicCityDemand = true;
+            }
+            return config;
+        }
+
         [NonSerialized] public bool practice;
         [NonSerialized] public bool coopTraining;
         public bool IsCoopTraining => practice && cooperative && !magnate && coopTraining;
