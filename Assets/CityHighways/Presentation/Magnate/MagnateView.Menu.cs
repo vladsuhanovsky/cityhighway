@@ -152,6 +152,11 @@ namespace CityHighways.Presentation
                 });
                 AddAction(LocalizationService.Get("magnate.menu.003"), ButtonKind.Secondary, () => OpenModal("rules"));
             }
+            else
+            {
+                var rules = AddAction(En ? "Interactive rules 2.0" : "Интерактивные правила 2.0", ButtonKind.Secondary, () => OpenModal("rules"));
+                rules.name = "gamepad-magnate-economy-rules";
+            }
             if (_setup.IsMagnateEconomyPreview && _previewOwner != null)
             {
                 var save = AddAction(En ? "Save preview" : "Сохранить партию", ButtonKind.Secondary, () => TrySavePreview(true));
