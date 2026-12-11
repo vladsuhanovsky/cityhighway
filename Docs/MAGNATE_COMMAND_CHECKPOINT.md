@@ -73,3 +73,49 @@ and validated restoration supplies the original ID before initial recording.
 No public constructor accepts an external ID. The original reflection guard is
 unchanged. Added regression covering fresh games with identical inputs and
 two successive restores preserving identity. New CI verification pending.
+
+
+## Local storage and bot decision stream (next package)
+
+PR #310 exact head 7484e3c44eab711f8f89a50a8f84c15129a33736: all four
+applicable workflows passed (Edit, Play, Main Menu guard, Interface Editor).
+The two experimental matrices skipped as intended. No merge yet.
+
+`MagnateBotRandom` version 1 wraps a separate System.Random(17), counting
+NextDouble calls (the only random API currently used by LogisticsBot). Restore
+advances the same stream by the recorded bounded draw count, up to 1,000,000.
+Tests compare against the original stream and continue both games with their
+own RNG after loading. The existing MagnateView has NOT been wired to this stream.
+
+`MagnateCheckpointStorage` is a local, single-thread storage service, with
+owner-keyed paths `magnate/<sha256(owner)>/checkpoint.json` and `.bak`.
+Only the existing validated local/Steam profile owner format is accepted.
+An envelope includes version 1, canonical JSON payload and payload SHA-256
+(not a signature). Metadata includes original owner, UTC time, play duration,
+practice flag, bot RNG version/count and command checkpoint. The format is
+private and only accepts same-version canonical serializer output. Strict
+UTF-8, max 8 MiB, existing depth-bounded duplicate-rejecting JSON parser,
+bounded command arrays and metadata are checked before reconstruction.
+Other callers of the shared parser keep the original 256-item array limit.
+Each read/write/rotation reconstructs and verifies the logical match. No
+terminal matches may be written or loaded. A foreign path or owner, different
+match, rewind or diverging history is rejected. Before replacement, the old
+verified primary is written atomically to the backup and then the new primary
+is written atomically. No automatic backup fallback, no overwrite of a damaged
+or newer primary, no new save if only a backup remains. Explicit recovery
+validates the backup first, archives the original primary (bounded by 8 MiB),
+then atomically replaces it without changing the backup. Explicit scoped
+discard removes only the primary and backup, not archived copies.
+
+21 NUnit cases cover old RNG parity, disk continuation on both rule sets,
+301-command history, previous-version backup, explicit recovery, missing
+primary, foreign scope/new match/rewind, seven corrupt-file cases, six
+rehashed invalid payloads, and invalid candidates/Classic path isolation.
+New CI pending. No new gameplay rules, no disk access from MagnateView or
+application startup, no automatic save/continue button, no changes to
+Classic storage or rewards. Future integration must preserve setup/player
+profile mapping, scene and animation boundaries, practice status, elapsed
+time, and exactly-once completion semantics; local storage hashes do not
+authenticate a hostile file. Verify real Unity close/reopen and Deck/Windows
+I/O before shipping. Full replay validation on every write is deliberately
+conservative; profile cost before frequent autosave.
