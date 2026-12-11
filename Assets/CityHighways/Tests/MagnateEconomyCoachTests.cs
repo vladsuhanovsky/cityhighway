@@ -1,0 +1,106 @@
+using System.Linq;
+using CityHighways.Core;
+using CityHighways.Presentation;
+using NUnit.Framework;
+
+namespace CityHighways.Tests
+{
+    public sealed class MagnateEconomyCoachTests
+    {
+        [TestCase(false, true, true, false, false, MagnatePhase.Build)]
+        [TestCase(true, false, true, false, false, MagnatePhase.Build)]
+        [TestCase(true, true, false, false, false, MagnatePhase.Build)]
+        [TestCase(true, true, true, true, false, MagnatePhase.Plan)]
+        [TestCase(true, true, true, true, true, MagnatePhase.Build)]
+        [TestCase(true, true, true, false, true, MagnatePhase.GameOver)]
+        public void CoachHiddenOutsideEligibleTurn(bool preview, bool enabled, bool human, bool blocked,
+            bool movement, MagnatePhase phase)
+        {
+            Assert.AreEqual(MagnateEconomyCoach.Step.Hidden,
+                MagnateEconomyCoach.Choose(preview, enabled, human, blocked, movement, phase, false, 1, false, false));
+        }
+
+        [TestCase(MagnatePhase.Build, true, 1, false, false, false, MagnateEconomyCoach.Step.OpeningRoad, null)]
+        [TestCase(MagnatePhase.Build, true, 0, false, false, false, MagnateEconomyCoach.Step.OpeningDone, "next")]
+        [TestCase(MagnatePhase.Build, false, 0, false, false, false, MagnateEconomyCoach.Step.Build, "next")]
+        [TestCase(MagnatePhase.Plan, false, 0, false, false, false, MagnateEconomyCoach.Step.SelectTruck, "truck")]
+        [TestCase(MagnatePhase.Plan, false, 0, false, true, false, MagnateEconomyCoach.Step.PlanCargo, "cargo")]
+        [TestCase(MagnatePhase.Plan, false, 0, true, true, false, MagnateEconomyCoach.Step.FinishPlanning, "done")]
+        [TestCase(MagnatePhase.Plan, false, 0, true, false, false, MagnateEconomyCoach.Step.FinishPlanning, "done")]
+        [TestCase(MagnatePhase.Build, false, 0, true, true, true, MagnateEconomyCoach.Step.Watch, null)]
+        public void CoachFollowsRealPhaseWithoutRequiringRandomEconomicEvents(MagnatePhase phase, bool opening,
+            int roads, bool plan, bool selected, bool movement, MagnateEconomyCoach.Step expected, string highlight)
+        {
+            var step = MagnateEconomyCoach.Choose(true, true, true, false, movement, phase, opening, roads, plan, selected);
+            Assert.AreEqual(expected, step);
+            Assert.AreEqual(highlight, MagnateEconomyCoach.Highlight(step));
+        }
+
+        static LogisticsGame Match(bool opening)
+        {
+            var c = MagnateEconomyLesson.PreviewConfig();
+            c.OpeningBuildRound = opening;
+            c.RandomFirstPlayer = false;
+            return new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 197, c, true);
+        }
+
+        [Test]
+        public void OpeningRoadObservationOnlyAdvancesAfterAcceptedConstruction()
+        {
+            var game = Match(true);
+            Assert.AreEqual(MagnateEconomyCoach.Step.OpeningRoad, MagnateEconomyCoach.Observe(game, true, true, true, false, false, -1));
+            Assert.IsNotNull(game.BuildOrUpgrade("missing-road"));
+            Assert.AreEqual(MagnateEconomyCoach.Step.OpeningRoad, MagnateEconomyCoach.Observe(game, true, true, true, false, false, -1));
+            var road = game.Map.Roads.First(r => !game.IsBuilt(r.Id) && game.GetRoadConstructionBlocker(r) == null);
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(MagnateEconomyCoach.Step.OpeningDone, MagnateEconomyCoach.Observe(game, true, true, true, false, false, -1));
+        }
+
+        [Test]
+        public void RouteObservationUsesOnlyActiveSeatAndReactsToClearAndRestore()
+        {
+            var game = Match(false);
+            game.FinishBuild();
+            var truck = game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex);
+            var rival = game.Trucks.First(t => t.Owner != game.CurrentPlayerIndex);
+            MagnateEconomyCoach.Step Observe(int selected) => MagnateEconomyCoach.Observe(game, true, true, true, false, false, selected);
+            Assert.AreEqual(MagnateEconomyCoach.Step.SelectTruck, Observe(rival.Id));
+            Assert.AreEqual(MagnateEconomyCoach.Step.PlanCargo, Observe(truck.Id));
+            var target = game.Map.RoadsAt(truck.Location).First(r => game.IsPublic(r.Id)).OtherEnd(truck.Location);
+            Assert.IsNull(game.PlanTruck(truck.Id, null, target));
+            Assert.AreEqual(MagnateEconomyCoach.Step.FinishPlanning, Observe(truck.Id));
+            var restored = LogisticsGame.RestoreCommandCheckpoint(game.CaptureCommandCheckpoint());
+            Assert.AreEqual(MagnateEconomyCoach.Step.FinishPlanning,
+                MagnateEconomyCoach.Observe(restored, true, true, true, false, false, -1));
+            game.ClearTruck(truck.Id);
+            Assert.AreEqual(MagnateEconomyCoach.Step.PlanCargo, Observe(truck.Id));
+            Assert.IsNull(game.PlanTruck(truck.Id, null, target));
+            game.FinishPlanning();
+            game.FinishBuild();
+            Assert.AreNotEqual(truck.Owner, game.CurrentPlayerIndex);
+            Assert.AreEqual(MagnateEconomyCoach.Step.SelectTruck, Observe(truck.Id));
+        }
+
+        [Test]
+        public void CoachObservationNeverChangesRecordedMatchOrBotDecisionStream()
+        {
+            var game = Match(true);
+            var rng = new MagnateBotRandom();
+            int limit = game.TotalRounds * game.Players.Count * 2 + 1;
+            while (game.Phase != MagnatePhase.GameOver && limit-- > 0)
+            {
+                string before = game.CheckpointFingerprint();
+                int commands = game.CaptureCommandCheckpoint().commands.Length, draws = rng.Draws;
+                var step = MagnateEconomyCoach.Observe(game, true, true, true, false, false, -1);
+                MagnateEconomyCoach.EconomyContext(game, step);
+                MagnateEconomyCoach.EconomyContext(game, MagnateEconomyCoach.Step.Watch);
+                Assert.AreEqual(before, game.CheckpointFingerprint());
+                Assert.AreEqual(commands, game.CaptureCommandCheckpoint().commands.Length);
+                Assert.AreEqual(draws, rng.Draws);
+                if (game.Phase == MagnatePhase.Build) LogisticsBot.Build(game, rng);
+                else LogisticsBot.Plan(game, rng);
+            }
+            Assert.AreEqual(MagnatePhase.GameOver, game.Phase);
+        }
+    }
+}
