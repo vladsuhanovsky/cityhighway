@@ -33,6 +33,9 @@ namespace CityHighways.Core
         public string policy;
         public bool won;
         public int score, influence, contractsCompleted, contractsFailed, deliveries, tollsPaid, tollsEarned, jamCost, hubFees;
+        // Magnate diagnostics; Classic/Cooperative retain default values.
+        public int openingOrder = -1, jams, reputation, hubsOwned, hubInvestment, highwaysOwned, roadsOwned;
+        public string[] startingHubs;
     }
 
     [Serializable]
@@ -47,6 +50,7 @@ namespace CityHighways.Core
         public int productionOutputsDeferred, productionOutputsPending, fleetUpgradesPurchased, fleetUpgradeSpending;
         public int[] productionReleasedByKind, productionCompletedByKind;
         public int developedDistricts, districtGrowthLevels, deliveriesToDevelopedDistricts;
+        public int hubCount, hubGrowthLevels, initialTruckCount;
         public BalanceSeatResult[] seats = Array.Empty<BalanceSeatResult>();
     }
 
@@ -372,6 +376,9 @@ namespace CityHighways.Core
             config.DynamicCityDemand = input.magnateDynamicCityDemand;
             var game = new LogisticsGame(city, Names(input.players), Enumerable.Repeat(true, input.players).ToArray(), seed, config);
             var rng = new Random(unchecked(seed * 397 + 71));
+            var openingOrder = game.TurnOrder.ToArray();
+            var startingHubs = game.Players.Select(p => game.Trucks.Where(t => t.Owner == p.Index)
+                .OrderBy(t => t.Id).Select(t => t.Location).ToArray()).ToArray();
             var row = new BalanceMatchResult { seed = seed, mapSeed = city.Seed, mapName = city.Map.Name, status = ActionLimit };
             int lastReportedRound = 0;
             while (game.Phase != MagnatePhase.GameOver && row.actions < input.actionLimit)
@@ -408,6 +415,9 @@ namespace CityHighways.Core
             row.developedDistricts = game.DevelopedDistricts;
             row.districtGrowthLevels = game.DistrictGrowthLevels;
             row.deliveriesToDevelopedDistricts = game.DeliveriesToDevelopedDistricts;
+            row.hubCount = game.Hubs.Count;
+            row.hubGrowthLevels = game.Hubs.Sum(h => h.Level - 1);
+            row.initialTruckCount = config.TrucksPerPlayer * input.players;
             if (game.Phase != MagnatePhase.GameOver) return row;
             row.status = Completed;
             // Сохраняем тот же порядок при равном счёте, что и на экране итогов.
@@ -418,7 +428,13 @@ namespace CityHighways.Core
                 seat = player.Index, policy = BalancePolicy.Logistics.ToString(),
                 won = player.Index == winner, score = player.Score, influence = player.Influence,
                 contractsCompleted = player.ContractsWon, deliveries = player.Delivered,
-                tollsPaid = player.TollOut, tollsEarned = player.TollIn, hubFees = player.HubFees
+                tollsPaid = player.TollOut, tollsEarned = player.TollIn, hubFees = player.HubFees,
+                openingOrder = Array.IndexOf(openingOrder, player.Index), startingHubs = startingHubs[player.Index],
+                jams = player.Jams, reputation = player.Reputation,
+                hubsOwned = game.Hubs.Count(h => h.Owner == player.Index),
+                hubInvestment = game.Hubs.Sum(h => game.HubInvestment(h.LocationId, player.Index)),
+                roadsOwned = game.Map.Roads.Count(r => game.Board.GetRoadOwner(r.Id) == player.Index),
+                highwaysOwned = game.Map.Roads.Count(r => game.Board.GetRoadOwner(r.Id) == player.Index && game.IsHighway(r.Id))
             }).ToArray();
             return row;
         }
