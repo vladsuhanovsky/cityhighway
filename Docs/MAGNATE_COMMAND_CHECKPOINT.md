@@ -119,3 +119,18 @@ time, and exactly-once completion semantics; local storage hashes do not
 authenticate a hostile file. Verify real Unity close/reopen and Deck/Windows
 I/O before shipping. Full replay validation on every write is deliberately
 conservative; profile cost before frequent autosave.
+
+
+### Storage CI follow-up
+
+At 2f7381883614bb283b3ce0aa1dc6d96ea0d3779f both Unity jobs aborted
+before running any tests (CS0104, MagnateCheckpointStorageTests.cs:41,
+ambiguous System.Random / UnityEngine.Random). Explicitly alias System.Random
+in the test fixture; no production RNG changes. The social replay guard failed
+its old source regex requiring a property initializer, although PR #310 moved
+the getter-only ID assignment into a private constructor. Update the guard to
+require the immutable property, fresh ID for public construction, validation
+and a single constructor assignment, no post-construction reassignment, and
+validated restoration of the original ID. Existing NUnit reflection guard is
+unchanged. New regex assertions were checked against actual repository source;
+full CI rerun pending. No claim that storage round-trip tests have passed yet.
