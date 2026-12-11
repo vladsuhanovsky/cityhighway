@@ -51,13 +51,8 @@ namespace CityHighways.Presentation
             for (int i = 0; i < batch.Sites.Count; i++)
             {
                 var site = batch.Sites[i];
-                var b = site.building;
-                local.Clear();
-                CityShapes.Build(local, b.Kind, b.Width / CityPlanner.PixelsPerUnit,
-                    b.Depth / CityPlanner.PixelsPerUnit, b.Height, new System.Random(b.Seed));
-                // No change in X/Z, random decorations or terrain foundations.
-                float scale = MagnateDistrictGrowth.HeightMultiplier(level, i);
-                combined.Append(local, Matrix4x4.TRS(site.origin, site.rotation, new Vector3(1f, scale, 1f)));
+                MagnateDistrictGrowth.AppendGeometry(combined, local, site.building,
+                    site.origin, site.rotation, level, i);
             }
             return combined.ToMesh("City3D growth " + district + " L" + level);
         }
