@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using CityHighways.Core;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
@@ -7,83 +9,253 @@ namespace CityHighways.Presentation
     public sealed partial class MainMenuView
     {
         VisualElement _campaignBody;
+        ScrollView _campaignScroll;
+        string _campaignScrollOwner;
 
         VisualElement BuildCampaign()
         {
             var page = Ui.Column();
             page.Add(PageTitle(CampaignText.Title, () => ShowPage(Page.NewGame)));
             _campaignBody = Ui.Column();
+            _campaignBody.style.flexShrink = 1f;
+            _campaignBody.style.minHeight = 0f;
             page.Add(_campaignBody);
             return page;
+        }
+
+        static Label CampaignLabel(string text, int size, Color color, bool bold = false)
+        {
+            var label = Ui.Text(text, size, color, bold);
+            label.style.whiteSpace = WhiteSpace.Normal;
+            return label;
         }
 
         void RefreshCampaign()
         {
             if (_campaignBody == null) return;
-            _campaignBody.Clear();
             var profile = Profiles.Active;
             string owner = CampaignStorage.Owner(profile, true);
+            float offset = owner != null && owner == _campaignScrollOwner && _campaignScroll != null
+                ? _campaignScroll.scrollOffset.y : 0f;
+            _campaignBody.Clear();
+            _campaignScrollOwner = owner;
+            _campaignScroll = null;
             if (!CampaignStorage.TryRead(owner, out int completed))
             {
-                _campaignBody.Add(Ui.Text(CampaignText.T("Campaign progress could not be read. Check profile storage.", "Не удалось прочитать прогресс кампании. Проверьте сохранения профиля."), 16f, Theme.Danger));
+                _campaignBody.Add(CampaignLabel(CampaignText.T("Campaign progress could not be read. Check profile storage.", "Не удалось прочитать прогресс кампании. Проверьте сохранения профиля."), 16, Theme.Danger));
                 return;
             }
-            var intro = Ui.Text(CampaignText.T($"{profile.name}: {completed}/{CampaignCatalog.All.Count} missions complete. Fixed seeds; campaign-only progress.", $"{profile.name}: пройдено {completed}/{CampaignCatalog.All.Count}. Фиксированная раздача, отдельный прогресс."), 16f, Theme.Text);
-            intro.style.whiteSpace = WhiteSpace.Normal;
-            intro.style.marginBottom = 10f;
-            _campaignBody.Add(intro);
-            var checkpoint = SaveSystem.LoadCampaign(owner);
-            if (checkpoint != null)
-            {
-                var mission = CampaignCatalog.Find(checkpoint.setup.campaignMission);
-                var row = Ui.Row();
-                row.style.marginBottom = 8f;
-                var resume = Ui.Button(CampaignText.T("Resume: ", "Продолжить: ") + CampaignText.MissionTitle(mission),
-                    () => _app.ContinueGame(checkpoint), ButtonKind.Primary, 15f);
-                Ui.SetEnabled(resume, CampaignStorage.CanEnter(checkpoint.setup));
-                row.Add(resume);
-                var discard = Ui.Button(CampaignText.T("Discard checkpoint", "Удалить сохранение"), () =>
-                {
-                    SaveSystem.Delete(checkpoint.setup);
-                    RefreshCampaign();
-                }, ButtonKind.Secondary, 14f);
-                discard.style.marginLeft = 8f;
-                row.Add(discard);
-                _campaignBody.Add(row);
-            }
+            var header = Ui.Card(12f);
+            header.style.marginBottom = 8f;
+            header.Add(CampaignLabel(CampaignText.T($"{profile.name} · {completed}/{CampaignCatalog.All.Count} missions complete", $"{profile.name} · пройдено {completed}/{CampaignCatalog.All.Count} миссий"), 17, Theme.Gold, true));
+            var progress = new ProgressBar { lowValue = 0, highValue = CampaignCatalog.All.Count, value = completed, title = $"{completed}/{CampaignCatalog.All.Count}" };
+            progress.name = "campaign-progress";
+            progress.style.height = 18f;
+            progress.style.marginTop = 5f;
+            header.Add(progress);
+            header.Add(CampaignLabel(CampaignText.T("Fixed starting conditions · separate campaign progress", "Фиксированные стартовые условия · отдельный прогресс кампании"), 12, Theme.TextDim));
+            _campaignBody.Add(header);
+
+            string path = CampaignStorage.CheckpointPath(owner);
+            bool slotExists = CampaignMenuPolicy.SlotExists(path);
+            if (slotExists)
+                _campaignBody.Add(CampaignCheckpointCard(owner, completed, path));
 
             var scroll = new ScrollView(ScrollViewMode.Vertical);
-            scroll.style.height = 420f;
+            scroll.name = "campaign-mission-scroll";
+            scroll.style.height = 380f;
+            scroll.style.maxHeight = Length.Percent(100f);
+            scroll.style.flexShrink = 1f;
+            scroll.style.minHeight = 80f;
+            Ui.StyleScroller(scroll);
             _campaignBody.Add(scroll);
+            _campaignScroll = scroll;
+
             for (int i = 0; i < CampaignCatalog.All.Count; i++)
             {
                 var mission = CampaignCatalog.All[i];
-                bool unlocked = CampaignCatalog.Unlocked(mission.Id, completed);
+                if (i == 0 || i == 8)
+                {
+                    var chapter = Ui.SectionTitle(i == 0 ? CampaignText.T("I · Competitive missions", "I · Соревновательные миссии")
+                        : CampaignText.T("II · Cooperative missions", "II · Кооперативные миссии"));
+                    chapter.style.marginTop = 8f;
+                    scroll.Add(chapter);
+                }
+                var state = CampaignMenuPolicy.State(mission.Id, completed);
                 var card = Ui.Card(12f);
+                card.name = "campaign-card-" + mission.Id;
                 card.style.marginBottom = 8f;
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
                 var content = Ui.Column();
                 content.style.flexGrow = 1f;
                 content.style.flexShrink = 1f;
-                var title = Ui.Text($"{i + 1:00} · {CampaignText.MissionTitle(mission)}", 17f, i < completed ? Theme.Gold : Theme.Text, true);
-                content.Add(title);
-                string map = CityMapText.Name(GameSetup.MapOf(mission.Map).Title);
-                var detail = Ui.Text(map + " · " + ScenarioMenuLocalization.Title(mission.Scenario) + " · " +
-                    (mission.Coop ? CampaignText.T("Co-op", "Кооператив") + " / " + CoopDifficultyText.Title((int)mission.Difficulty) : CampaignText.T("Competitive", "Соревнование")) +
-                    " · " + CampaignText.Goal(mission), 13f, Theme.TextDim);
-                detail.style.whiteSpace = WhiteSpace.Normal;
-                content.Add(detail);
+                content.style.minWidth = 0f;
+                var statusColor = state == CampaignMenuPolicy.MissionState.Completed ? Theme.Gold
+                    : state == CampaignMenuPolicy.MissionState.Available ? Theme.Text : Theme.TextDim;
+                content.Add(CampaignLabel($"{i + 1:00} · {CampaignText.MissionTitle(mission)}", 17, statusColor, true));
+                content.Add(CampaignLabel(CampaignText.StateTitle(state) + " · " + CampaignText.MissionDetails(mission), 13, statusColor));
+                content.Add(CampaignLabel(CampaignText.Goal(mission), 13, Theme.TextDim));
                 row.Add(content);
-                var button = Ui.Button(!unlocked ? CampaignText.T("Locked", "Закрыто") : i < completed ? CampaignText.T("Replay", "Повторить") : CampaignText.T("Start", "Начать"),
-                    () => _app.StartGame(mission.CreateSetup(profile.name, owner, _setup.sound)), ButtonKind.Secondary, 14f);
-                button.style.width = 135f;
-                button.style.marginLeft = 12f;
-                Ui.SetEnabled(button, unlocked && checkpoint == null);
+                // Inspect even locked missions, but never start them.
+                var button = Ui.Button(CampaignText.T("Briefing", "Брифинг"), () => ShowCampaignBriefing(mission, owner), ButtonKind.Secondary, 14f);
+                button.name = "gamepad-campaign-briefing-" + mission.Id;
+                button.style.width = 124f;
+                button.style.flexShrink = 0f;
+                button.style.marginLeft = 10f;
                 row.Add(button);
                 card.Add(row);
                 scroll.Add(card);
             }
+            if (offset > 0) scroll.schedule.Execute(() => scroll.scrollOffset = new Vector2(0, offset));
+        }
+
+        VisualElement CampaignCheckpointCard(string owner, int completed, string path)
+        {
+            var checkpoint = SaveSystem.LoadCampaign(owner);
+            var mission = CampaignCatalog.Find(checkpoint?.setup?.campaignMission);
+            bool resumable = CampaignMenuPolicy.CanResume(checkpoint, owner, CampaignStorage.Owner(Profiles.Active), completed);
+            var card = Ui.Card(10f);
+            card.name = "campaign-checkpoint-card";
+            card.style.marginBottom = 8f;
+            card.Add(CampaignLabel(resumable ? CampaignText.T("Saved mission: ", "Сохранённая миссия: ") + CampaignText.MissionTitle(mission)
+                : CampaignText.T("Campaign checkpoint unavailable. Recover or explicitly discard it before starting a mission.",
+                    "Сохранение кампании недоступно. Восстановите или явно удалите его перед запуском миссии."), 14, resumable ? Theme.Text : Theme.Danger, true));
+            var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
+            if (resumable)
+            {
+                var resume = Ui.Button(CampaignText.T("Continue", "Продолжить"), () =>
+                {
+                    if (!CampaignStorage.TryRead(owner, out int current)) return;
+                    var fresh = SaveSystem.LoadCampaign(owner);
+                    if (CampaignMenuPolicy.CanResume(fresh, owner, CampaignStorage.Owner(Profiles.Active), current))
+                        _app.ContinueGame(fresh);
+                    else RefreshCampaign();
+                }, ButtonKind.Primary, 14f);
+                resume.name = "gamepad-campaign-resume";
+                row.Add(resume);
+            }
+            if (File.Exists(SaveFileStorage.BackupPath(path)))
+            {
+                var recover = Ui.Button(CampaignText.T("Recover backup", "Восстановить копию"),
+                    () => ConfirmCampaignSlotAction(owner, true), ButtonKind.Secondary, 13f);
+                recover.name = "gamepad-campaign-recover";
+                recover.style.marginLeft = 6f;
+                row.Add(recover);
+            }
+            var discard = Ui.Button(CampaignText.T("Discard checkpoint", "Удалить сохранение"),
+                () => ConfirmCampaignSlotAction(owner, false), ButtonKind.Ghost, 13f);
+            discard.name = "gamepad-campaign-discard";
+            discard.style.marginLeft = 6f;
+            row.Add(discard);
+            card.Add(row);
+            return card;
+        }
+
+        VisualElement CampaignModal(string title)
+        {
+            _overlay.Clear();
+            var card = Ui.Card(18f);
+            card.pickingMode = PickingMode.Position;
+            card.style.width = 590f;
+            card.style.maxWidth = Length.Percent(94f);
+            card.style.maxHeight = Length.Percent(88f);
+            card.style.backgroundColor = Theme.Panel;
+            var heading = CampaignLabel(title, 21, Theme.Gold, true);
+            heading.style.marginBottom = 10f;
+            card.Add(heading);
+            _overlay.Add(card);
+            Ui.Show(_overlay, true);
+            return card;
+        }
+
+        void ShowCampaignBriefing(CampaignMission mission, string owner)
+        {
+            var card = CampaignModal(CampaignText.MissionTitle(mission));
+            card.name = "campaign-briefing";
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexShrink = 1f;
+            scroll.style.minHeight = 0f;
+            Ui.StyleScroller(scroll);
+            scroll.Add(CampaignLabel(CampaignText.MissionDetails(mission), 14, Theme.TextDim));
+            scroll.Add(CampaignLabel(CampaignText.Briefing(mission), 16, Theme.Text));
+            scroll.Add(Ui.SectionTitle(CampaignText.T("Mandatory goal", "Обязательная цель")));
+            var goal = CampaignLabel(CampaignText.Goal(mission), 16, Theme.Gold, true);
+            goal.name = "campaign-briefing-goal";
+            scroll.Add(goal);
+            scroll.Add(Ui.SectionTitle(CampaignText.T("Starting conditions", "Стартовые условия")));
+            scroll.Add(CampaignLabel(CampaignText.StartingRules(mission), 14, Theme.Text));
+            card.Add(scroll);
+            bool readable = CampaignStorage.TryRead(owner, out int completed);
+            bool slot = readable && CampaignMenuPolicy.SlotExists(CampaignStorage.CheckpointPath(owner));
+            bool launch = readable && CampaignMenuPolicy.CanLaunch(mission.Id, completed, slot, owner, CampaignStorage.Owner(Profiles.Active));
+            var state = CampaignMenuPolicy.State(mission.Id, completed);
+            string note = !readable ? CampaignText.T("Progress unavailable.", "Прогресс недоступен.")
+                : slot ? CampaignText.T("Resolve the current checkpoint first.", "Сначала продолжите или удалите текущее сохранение.")
+                : state == CampaignMenuPolicy.MissionState.Locked ? CampaignText.T("Complete the previous missions first.", "Сначала завершите предыдущие миссии.")
+                : CampaignText.StateTitle(state);
+            card.Add(CampaignLabel(note, 13, Theme.TextDim));
+            var start = Ui.Button(state == CampaignMenuPolicy.MissionState.Completed ? CampaignText.T("Replay mission", "Повторить миссию")
+                : CampaignText.T("Start mission", "Начать миссию"), () =>
+            {
+                if (!CampaignStorage.TryRead(owner, out int current) ||
+                    !CampaignMenuPolicy.CanLaunch(mission.Id, current, CampaignMenuPolicy.SlotExists(CampaignStorage.CheckpointPath(owner)),
+                        owner, CampaignStorage.Owner(Profiles.Active)))
+                {
+                    Ui.Show(_overlay, false);
+                    RefreshCampaign();
+                    return;
+                }
+                _app.StartGame(mission.CreateSetup(Profiles.Active.name, owner, _setup.sound));
+            }, ButtonKind.Primary, 16f);
+            start.name = "gamepad-campaign-start";
+            Ui.SetEnabled(start, launch);
+            card.Add(start);
+            var close = Ui.Button(CampaignText.T("Back", "Назад"), () => Ui.Show(_overlay, false), ButtonKind.Ghost, 14f);
+            close.name = "gamepad-campaign-briefing-back";
+            card.Add(close);
+        }
+
+        void ConfirmCampaignSlotAction(string owner, bool recover)
+        {
+            var card = CampaignModal(recover ? CampaignText.T("Restore previous checkpoint?", "Восстановить предыдущую копию?")
+                : CampaignText.T("Delete campaign checkpoint?", "Удалить сохранение кампании?"));
+            card.Add(CampaignLabel(recover
+                ? CampaignText.T("The current file is archived. Recent progress in the active mission may be lost.", "Текущий файл будет архивирован. Последние действия в активной миссии могут быть потеряны.")
+                : CampaignText.T("The active mission and its backup will be deleted. Completed missions are retained.", "Активная миссия и её резервная копия будут удалены. Пройденные миссии сохранятся."), 15, Theme.Text));
+            var confirm = Ui.Button(recover ? CampaignText.T("Restore", "Восстановить") : CampaignText.T("Delete", "Удалить"), () =>
+            {
+                try
+                {
+                    if (owner != CampaignStorage.Owner(Profiles.Active) || !CampaignStorage.ValidOwner(owner))
+                        throw new InvalidOperationException("Campaign profile changed.");
+                    string path = CampaignStorage.CheckpointPath(owner);
+                    if (recover)
+                    {
+                        if (!CampaignStorage.TryRead(owner, out int completed)) throw new InvalidDataException("Progress unavailable.");
+                        var backup = SaveFileStorage.Read(SaveFileStorage.BackupPath(path), owner);
+                        if (!CampaignMenuPolicy.CanResume(backup, owner, CampaignStorage.Owner(Profiles.Active), completed))
+                            throw new InvalidDataException("Backup does not match the unlocked mission.");
+                        if (File.Exists(path) && new FileInfo(path).Length > SaveFileStorage.MaxSaveBytes)
+                            throw new InvalidDataException("Primary exceeds the archive size limit.");
+                        SaveFileStorage.RestoreBackup(path, owner);
+                    }
+                    else SaveFileStorage.Delete(path);
+                    Ui.Show(_overlay, false);
+                    RefreshCampaign();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("Campaign slot: " + ex.Message);
+                    var error = CampaignModal(CampaignText.T("Campaign operation failed", "Операция с кампанией не выполнена"));
+                    error.Add(CampaignLabel(CampaignText.T("Check storage and active profile. Do not start a new mission until the slot is resolved.", "Проверьте хранилище и активный профиль. Не запускайте новую миссию, пока не решена проблема сохранения."), 15, Theme.Danger));
+                    error.Add(Ui.Button(CampaignText.T("Close", "Закрыть"), () => { Ui.Show(_overlay, false); RefreshCampaign(); }, ButtonKind.Secondary, 14f));
+                }
+            }, ButtonKind.Secondary, 14f);
+            confirm.name = "gamepad-campaign-confirm";
+            card.Add(confirm);
+            card.Add(Ui.Button(CampaignText.T("Cancel", "Отмена"), () => Ui.Show(_overlay, false), ButtonKind.Ghost, 14f));
         }
     }
 }
