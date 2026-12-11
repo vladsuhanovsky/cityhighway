@@ -7,6 +7,7 @@ using CityHighways.Core;
 using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
+using Random = System.Random;
 
 namespace CityHighways.Tests
 {
