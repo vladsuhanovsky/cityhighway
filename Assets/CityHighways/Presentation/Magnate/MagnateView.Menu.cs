@@ -89,7 +89,7 @@ namespace CityHighways.Presentation
             else OpenModal(modal);
         }
 
-        void OpenModal(string modal)
+        void OpenModal(string modal, bool economyExamples = false)
         {
             var card = ModalElement(modal);
             if (card == null) return;
@@ -102,7 +102,7 @@ namespace CityHighways.Presentation
             if (modal == "rules")
             {
                 _rulesBody.Clear();
-                var page = MenuRulesPage.BuildForGame(new GameConfig(), CloseModal, GameMode.Magnate, _game.Config);
+                var page = MenuRulesPage.BuildForGame(new GameConfig(), CloseModal, GameMode.Magnate, _game.Config, economyExamples);
                 page.style.flexGrow = 1f;
                 _rulesBody.Add(page);
             }
