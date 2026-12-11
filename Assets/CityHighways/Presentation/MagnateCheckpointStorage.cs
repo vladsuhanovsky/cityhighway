@@ -120,8 +120,26 @@ namespace CityHighways.Presentation
         // Same-version local format only; handwritten JSON is not supported.
         static T ParseCanonical<T>(string json, int maxArrayMembers) where T : class
         {
-            if (!SocialReportAck.TryReadRoot(json, MaxBytes, out _, maxArrayMembers))
+            if (!SocialReportAck.TryReadRoot(json, MaxBytes, out var fields, maxArrayMembers))
                 throw new InvalidDataException("Malformed Magnate JSON.");
+            if (typeof(T) == typeof(Envelope) &&
+                (fields.Count != 3 || !fields.TryGetValue("version", out var version) ||
+                 !SocialReportAck.ReadInt(version, Version, Version, out _) ||
+                 !fields.TryGetValue("payload", out var payload) || !(payload is string) ||
+                 !fields.TryGetValue("sha256", out var hash) || !(hash is string)))
+                throw new InvalidDataException("Invalid Magnate envelope fields.");
+            if (typeof(T) == typeof(MagnateStoredSession) &&
+                (fields.Count != 7 || !fields.TryGetValue("practice", out var practice) || !(practice is bool) ||
+                 !fields.TryGetValue("owner", out var owner) || !(owner is string) ||
+                 !fields.TryGetValue("savedUtc", out var saved) || !(saved is string) ||
+                 !fields.TryGetValue("botRandomVersion", out var rngVersion) ||
+                 !SocialReportAck.ReadInt(rngVersion, MagnateBotRandom.Version, MagnateBotRandom.Version, out _) ||
+                 !fields.TryGetValue("botDraws", out var draws) ||
+                 !SocialReportAck.ReadInt(draws, 0, MagnateBotRandom.MaxDraws, out _) ||
+                 !fields.TryGetValue("checkpoint", out var checkpoint) ||
+                 !(checkpoint is System.Collections.Generic.Dictionary<string, object>) ||
+                 !fields.ContainsKey("playSeconds")))
+                throw new InvalidDataException("Invalid Magnate session fields.");
             T result;
             try { result = JsonUtility.FromJson<T>(json); }
             catch (ArgumentException ex) { throw new InvalidDataException("Invalid Magnate JSON.", ex); }
