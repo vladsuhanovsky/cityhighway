@@ -1294,7 +1294,7 @@ namespace CityHighways.Presentation
             note.style.whiteSpace = WhiteSpace.Normal;
             note.style.marginBottom = 12f;
             card.Add(note);
-            void Action(string caption, string name, ButtonKind kind, Action operation)
+            void AddSlotAction(string caption, string name, ButtonKind kind, Action operation)
             {
                 var button = Ui.Button(caption, () =>
                 {
@@ -1316,26 +1316,26 @@ namespace CityHighways.Presentation
                 card.Add(button);
             }
             if (confirmDiscard)
-                Action(en ? "Delete preview" : "Удалить партию", "magnate-preview-confirm-discard", ButtonKind.Secondary, () =>
+                AddSlotAction(en ? "Delete preview" : "Удалить партию", "magnate-preview-confirm-discard", ButtonKind.Secondary, () =>
                 {
                     MagnateCheckpointStorage.Discard(Application.persistentDataPath, owner);
                     Ui.Show(_overlay, false);
                     RefreshMagnatePreviewButton();
                 });
             else if (confirmRecovery)
-                Action(en ? "Restore backup" : "Восстановить копию", "magnate-preview-confirm-recovery", ButtonKind.Secondary, () =>
+                AddSlotAction(en ? "Restore backup" : "Восстановить копию", "magnate-preview-confirm-recovery", ButtonKind.Secondary, () =>
                 {
                     MagnatePreviewPersistence.Recover(Application.persistentDataPath, owner);
                     ShowMagnatePreviewSlot(owner, en ? "Backup restored. You may continue." : "Резервная копия восстановлена. Можно продолжить.");
                 });
             else
             {
-                Action(en ? "Continue preview" : "Продолжить Магнат 2.0", "magnate-preview-continue", ButtonKind.Primary,
+                AddSlotAction(en ? "Continue preview" : "Продолжить Магнат 2.0", "magnate-preview-continue", ButtonKind.Primary,
                     () => _app.ContinueMagnatePreview(owner));
                 if (MagnatePreviewPersistence.HasBackup(Application.persistentDataPath, owner))
-                    Action(en ? "Recover backup" : "Восстановить резервную копию", "magnate-preview-recover", ButtonKind.Secondary,
+                    AddSlotAction(en ? "Recover backup" : "Восстановить резервную копию", "magnate-preview-recover", ButtonKind.Secondary,
                         () => ShowMagnatePreviewSlot(owner, confirmRecovery: true));
-                Action(en ? "Discard saved preview" : "Удалить сохранение", "magnate-preview-discard", ButtonKind.Ghost,
+                AddSlotAction(en ? "Discard saved preview" : "Удалить сохранение", "magnate-preview-discard", ButtonKind.Ghost,
                     () => ShowMagnatePreviewSlot(owner, confirmDiscard: true));
             }
             card.Add(Ui.Button(en ? "Cancel" : "Отмена", () =>
