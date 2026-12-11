@@ -271,7 +271,7 @@ namespace CityHighways.Core
         /// Sent only when the final results are reported to the club.
         /// Never used as a procedural RNG seed.
         /// </summary>
-        public string ReportRunId { get; private set; } = MagnateRunIdentity.Create();
+        public string ReportRunId { get; }
 
         public Game Board { get; }
         public CityMap Map => Board.Map;
@@ -325,7 +325,18 @@ namespace CityHighways.Core
         public event Action StateChanged;
 
         public LogisticsGame(GeneratedCity city, IList<string> names, IList<bool> bots, int seed, MagnateConfig config = null, bool recordCommands = false)
+            : this(city, names, bots, seed, config, recordCommands, MagnateRunIdentity.Create())
         {
+        }
+
+        // Only the validated restore path can construct a game with an existing
+        // identity. Once constructed, neither path can reassign ReportRunId.
+        private LogisticsGame(GeneratedCity city, IList<string> names, IList<bool> bots, int seed,
+            MagnateConfig config, bool recordCommands, string runId)
+        {
+            if (!MagnateRunIdentity.IsValid(runId))
+                throw new ArgumentException("Invalid match identity.", nameof(runId));
+            ReportRunId = runId;
             City = city ?? throw new ArgumentNullException(nameof(city));
             Config = config ?? new MagnateConfig();
             if (!Enum.IsDefined(typeof(MagnateTrafficPolicy), Config.TrafficPolicy))
