@@ -126,3 +126,46 @@ shim; full CI pending). Four serial Unity shards, full validated summary
 only; no automatic tuning. Do not adopt rotation just for lower second-rank
 win share if other fairness or gameplay metrics deteriorate. Manual
 acceptance remains required. No merge performed.
+
+
+### Held-out results — 2026-12-11
+
+PR #318 head 2c36bd7e50340709d2413e047a9db6c8a893e593. All six
+ordinary applicable workflows passed. Held-out workflow 48803894912
+attempt 1 failed ONLY at the optional diagnostics upload for difficulty 0
+(ECONNRESET); its Unity test passed 1/1 and the required shard was uploaded
+successfully. Other three shard jobs passed. The aggregate CI summary
+job was skipped due to the diagnostics failure; do not report the workflow
+as green. All four original required artifacts were recovered and checked
+independently in Python (not a rerun of the Node summary job): complete
+options and seed grid, map/initial hub and opening-order matching,
+winner/tie convention, traffic, toll and production conservation,
+recipes, district growth, no fleet leakage, 512 finished games / 256 pairs.
+
+| Difficulty | Artifact ID | Raw JSON SHA-256 |
+|---|---:|---|
+| Easy | 16532583296 | e3c568ae29eac449bf4b2eeb13eceecb6d853eba17f7ec6eb24b34918e537961 |
+| Normal | 16536330187 | 9e90c223daddf7a4f8a2fdcbd8050276fae3034cddfab9129e8bf0f90a800da8 |
+| Hard | 16537467043 | 3b5fc9b476fc009784c6d3d8e1dec1e56a59eedfca82bfe8faaa95af972c81fd |
+| Expert | 16538440112 | 7ab14f9edbe26f8723e502cacb3887845bf5f07d910ba8b688f1c9e8178bf08c |
+
+| Companies | Catch-up second win share | Rotation | Delta pp | 95% descriptive interval pp | Delta deliveries/game | Delta jam stops/game | Delta score spread |
+|---|---:|---:|---:|---|---:|---:|---:|
+| 3 | 48.05% | 35.16% | -12.89 | [-23.05,-2.34] | +0.375 | -0.164 | +5.86 |
+| 5 | 28.91% | 22.66% | -6.25 | [-14.84,+1.95] | -0.922 | 0 | +12.54 |
+
+Pooling uses the 32 common seed blocks across difficulties, with the
+same deterministic 2000-resample algorithm. Rotation reduces second-rank
+share at three companies, but the effect is uncertain at five; some
+other ranks gain excessive advantage instead. In Normal/5, first-rank
+fractional win share is 14.06% -> 0%, third rank 21.88% -> 42.19%.
+Score spread rises in seven of eight strata (including all four
+five-company cells); five-company delivery mean declines at all four
+difficulties. Chain completions/game change +0.102 (3) and -0.203 (5).
+Retain catch-up ordering and subsidy. No automatic tuning or ordinary
+rule changes; results are descriptive all-bot observations, not proof of
+human fairness. Make duplicate diagnostic archive upload best effort;
+required shard and validation remain strict. No need to rerun 512 games
+solely for the lost duplicate archive; original run remains failed.
+Manual acceptance and approval to merge the cumulative preview are open.
+Stage 11 work may proceed independently of promotion to normal gameplay.
