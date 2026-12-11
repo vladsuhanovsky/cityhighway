@@ -67,17 +67,19 @@ namespace CityHighways.Tests
             int difficulty = int.Parse(args[marker + 1]);
             Assert.IsTrue(difficulty >= 0 && difficulty <= 3);
             var reports = new List<BalanceRunReport>();
+            var directory = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "artifacts", "magnate-expanded"));
+            Directory.CreateDirectory(directory);
+            string output = Path.Combine(directory, $"shard-{difficulty}.json");
             foreach (int players in new[] { 2, 3, 4, 5 })
             foreach (bool preview in new[] { false, true })
             {
                 var report = BalanceSimulation.Run(Options((MagnateDifficulty)difficulty, players, preview, FirstSeed, Seeds), null);
                 reports.Add(report);
+                // Preserve completed cells even if a later simulation fails or times out.
+                File.WriteAllText(output, JsonUtility.ToJson(new Shard
+                    { difficulty = difficulty, reports = reports.ToArray() }, true));
                 TestContext.WriteLine($"{difficulty}/{players}/preview={preview}: {report.completed}/{Seeds} complete.");
             }
-            var directory = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "artifacts", "magnate-expanded"));
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(Path.Combine(directory, $"shard-{difficulty}.json"),
-                JsonUtility.ToJson(new Shard { difficulty = difficulty, reports = reports.ToArray() }, true));
             Assert.AreEqual(8, reports.Count);
             Assert.AreEqual(512, reports.Sum(r => r.completed));
         }
