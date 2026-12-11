@@ -194,7 +194,7 @@ namespace CityHighways.Presentation
             if (page != Page.Home && _pages.TryGetValue(page, out var shown)) Ui.Appear(shown);
             if (page == Page.Settings) _settings.Rebuild();
             if (page == Page.Club) _club.Rebuild();
-            if (page == Page.NewGame) RefreshGhostBanner();
+            if (page == Page.NewGame) { RefreshGhostBanner(); RefreshMagnatePreviewButton(); }
             if (page == Page.Tutorial) RefreshTutorial();
             if (page == Page.Campaign) RefreshCampaign();
             // На страницах с текстом фон приглушается, верхние значки и уведомления — только на главной.
@@ -1213,8 +1213,7 @@ namespace CityHighways.Presentation
             gameCard.Add(hint);
             _magnateEconomyPreviewButton = Ui.Button(LocalizationService.Language == "en" ? "Try Magnate 2.0 (practice)" : "Попробовать Магнат 2.0 (тестовая партия)", () =>
             {
-                var preview = GameSetup.CreateMagnateEconomyPreview(_setup);
-                if (preview != null) _app.StartGame(preview);
+                OpenMagnatePreviewSlot();
             }, ButtonKind.Secondary, 15f);
             _magnateEconomyPreviewButton.name = "new-game-magnate-economy-preview";
             _magnateEconomyPreviewButton.style.marginTop = 8f;
@@ -1229,6 +1228,133 @@ namespace CityHighways.Presentation
             start.style.height = 58f;
             page.Add(start);
             return page;
+        }
+
+        // Use the existing modal container, so the fixed-height new-game
+        // layout is unchanged. Check the active owner again for every action.
+        void OpenMagnatePreviewSlot()
+        {
+            bool en = LocalizationService.Language == "en";
+            try
+            {
+                string owner = MagnatePreviewPersistence.CurrentOwner(true);
+                if (!CampaignStorage.ValidOwner(owner))
+                    throw new InvalidOperationException("No valid local or Steam profile.");
+                string root = Application.persistentDataPath;
+                if (!MagnatePreviewPersistence.HasSlot(root, owner))
+                {
+                    var preview = GameSetup.CreateMagnateEconomyPreview(_setup);
+                    if (preview != null) _app.StartGame(preview);
+                    return;
+                }
+                ShowMagnatePreviewSlot(owner);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("Magnate preview: " + ex.Message);
+                ShowMagnatePreviewMessage(en ? "Cannot open the preview. Check your profile and saved game."
+                    : "Не удалось открыть тестовую партию. Проверьте профиль и сохранение.");
+            }
+        }
+
+        void ShowMagnatePreviewMessage(string message)
+        {
+            _overlay.Clear();
+            var card = Ui.Card(24f);
+            card.pickingMode = PickingMode.Position;
+            card.style.width = 480f;
+            card.style.maxWidth = Length.Percent(95f);
+            card.style.backgroundColor = Theme.Panel;
+            var text = Ui.Text(message, 16f, Theme.Text);
+            text.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(text);
+            card.Add(Ui.Button(LocalizationService.Language == "en" ? "Close" : "Закрыть",
+                () => Ui.Show(_overlay, false), ButtonKind.Secondary, 15f));
+            _overlay.Add(card);
+            Ui.Show(_overlay, true);
+        }
+
+        void ShowMagnatePreviewSlot(string owner, string error = null, bool confirmDiscard = false, bool confirmRecovery = false)
+        {
+            bool en = LocalizationService.Language == "en";
+            _overlay.Clear();
+            var card = Ui.Card(24f);
+            card.pickingMode = PickingMode.Position;
+            card.style.width = 500f;
+            card.style.maxWidth = Length.Percent(95f);
+            card.style.backgroundColor = Theme.Panel;
+            card.Add(Ui.Text(en ? "Magnate 2.0 · saved preview" : "Магнат 2.0 · сохранённая партия", 20f, Theme.Gold, true));
+            var note = Ui.Text(error ?? (confirmDiscard
+                ? (en ? "Delete the saved preview and its backup? This cannot be undone." : "Удалить тестовую партию и её резервную копию? Это действие необратимо.")
+                : confirmRecovery
+                ? (en ? "Restore the previous checkpoint? Current progress may be lost; the current file is archived." : "Восстановить предыдущую копию? Текущий прогресс может быть потерян, файл будет архивирован.")
+                : (en ? "Continue your saved practice match, recover its backup, or explicitly discard it to start anew."
+                    : "Продолжите тестовую партию, восстановите резервную копию или удалите сохранение для новой игры.")),
+                14f, Theme.TextDim);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            note.style.marginBottom = 12f;
+            card.Add(note);
+            void Action(string caption, string name, ButtonKind kind, Action operation)
+            {
+                var button = Ui.Button(caption, () =>
+                {
+                    if (owner != MagnatePreviewPersistence.CurrentOwner())
+                    {
+                        ShowMagnatePreviewMessage(en ? "Active profile changed." : "Активный профиль изменился.");
+                        return;
+                    }
+                    try { operation(); }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning("Magnate preview slot: " + ex.Message);
+                        ShowMagnatePreviewSlot(owner, en ? "Operation failed. The saved files were retained."
+                            : "Операция не выполнена. Файлы сохранения не удалены.");
+                    }
+                }, kind, 15f);
+                button.name = name;
+                button.style.marginBottom = 6f;
+                card.Add(button);
+            }
+            if (confirmDiscard)
+                Action(en ? "Delete preview" : "Удалить партию", "magnate-preview-confirm-discard", ButtonKind.Secondary, () =>
+                {
+                    MagnateCheckpointStorage.Discard(Application.persistentDataPath, owner);
+                    Ui.Show(_overlay, false);
+                    RefreshMagnatePreviewButton();
+                });
+            else if (confirmRecovery)
+                Action(en ? "Restore backup" : "Восстановить копию", "magnate-preview-confirm-recovery", ButtonKind.Secondary, () =>
+                {
+                    MagnatePreviewPersistence.Recover(Application.persistentDataPath, owner);
+                    ShowMagnatePreviewSlot(owner, en ? "Backup restored. You may continue." : "Резервная копия восстановлена. Можно продолжить.");
+                });
+            else
+            {
+                Action(en ? "Continue preview" : "Продолжить Магнат 2.0", "magnate-preview-continue", ButtonKind.Primary,
+                    () => _app.ContinueMagnatePreview(owner));
+                if (MagnatePreviewPersistence.HasBackup(Application.persistentDataPath, owner))
+                    Action(en ? "Recover backup" : "Восстановить резервную копию", "magnate-preview-recover", ButtonKind.Secondary,
+                        () => ShowMagnatePreviewSlot(owner, confirmRecovery: true));
+                Action(en ? "Discard saved preview" : "Удалить сохранение", "magnate-preview-discard", ButtonKind.Ghost,
+                    () => ShowMagnatePreviewSlot(owner, confirmDiscard: true));
+            }
+            card.Add(Ui.Button(en ? "Cancel" : "Отмена", () =>
+            {
+                if (confirmDiscard || confirmRecovery) ShowMagnatePreviewSlot(owner);
+                else Ui.Show(_overlay, false);
+            }, ButtonKind.Ghost, 14f));
+            _overlay.Add(card);
+            Ui.Show(_overlay, true);
+        }
+
+        void RefreshMagnatePreviewButton()
+        {
+            if (_magnateEconomyPreviewButton == null) return;
+            bool en = LocalizationService.Language == "en";
+            bool exists = MagnatePreviewPersistence.HasSlot(Application.persistentDataPath, MagnatePreviewPersistence.CurrentOwner());
+            _magnateEconomyPreviewButton.text = exists
+                ? (en ? "Continue Magnate 2.0" : "Продолжить Магнат 2.0")
+                : (en ? "Try Magnate 2.0 (practice)" : "Попробовать Магнат 2.0 (тестовая партия)");
         }
 
         VisualElement ContinueCard(SaveFile saved)
@@ -1332,6 +1458,7 @@ namespace CityHighways.Presentation
             Ui.Show(_difficultyRow, !classic || _setup.cooperative);
             Ui.Show(_difficultyHint, !classic);
             Ui.Show(_magnateEconomyPreviewButton, !classic && !_setup.IsCampaign);
+            RefreshMagnatePreviewButton();
             var difficulty = (MagnateDifficulty)Mathf.Clamp(_setup.magnateDifficulty, 0, 3);
             if (_difficultyButton != null) _difficultyButton.text = classic && _setup.cooperative
                 ? CoopDifficultyText.Title(_setup.coopDifficulty)
