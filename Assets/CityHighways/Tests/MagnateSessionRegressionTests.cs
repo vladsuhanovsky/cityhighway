@@ -457,6 +457,151 @@ namespace CityHighways.Tests
             Assert.AreEqual(96, reports.Sum(r => r.completed));
         }
 
+        static LogisticsGame CreateRecordedMatch(int seats = 2, bool economy = true, bool opening = true,
+            MagnateDifficulty difficulty = MagnateDifficulty.Normal, bool recording = true)
+        {
+            var cfg = MagnateConfig.For(difficulty);
+            cfg.OpeningBuildRound = opening;
+            cfg.RandomFirstPlayer = true;
+            cfg.TrafficPolicy = economy ? MagnateTrafficPolicy.PriorityAdmission : MagnateTrafficPolicy.LegacyGridlock;
+            cfg.ProductionChains = cfg.ProductionBacklog = cfg.SpecializedProduction = cfg.DynamicCityDemand = economy;
+            return new LogisticsGame(CityGenerator.Generate(42), Enumerable.Range(0, seats).Select(i => "Company " + i).ToArray(),
+                Enumerable.Repeat(true, seats).ToArray(), 197, cfg, recording);
+        }
+
+        static MagnateCommandCheckpoint WireCopy(MagnateCommandCheckpoint checkpoint) =>
+            UnityEngine.JsonUtility.FromJson<MagnateCommandCheckpoint>(UnityEngine.JsonUtility.ToJson(checkpoint));
+
+        [TestCase(2, false, MagnateDifficulty.Normal)]
+        [TestCase(2, true, MagnateDifficulty.Hard)]
+        [TestCase(5, true, MagnateDifficulty.Normal)]
+        public void RecordedMatchRestoresAtBuildAndPlanAndFinishesIdentically(int seats, bool economy, MagnateDifficulty difficulty)
+        {
+            var original = CreateRecordedMatch(seats, economy, true, difficulty);
+            var rng = new Random(71);
+            // Real bot commands, including planned-traffic maps, not direct fixture mutation.
+            for (int step = 0; step < seats * 5; step++) Step(original, rng);
+            Assert.AreEqual(MagnatePhase.Build, original.Phase);
+            var restoredBuild = LogisticsGame.RestoreCommandCheckpoint(WireCopy(original.CaptureCommandCheckpoint()));
+            Assert.AreEqual(original.ReportRunId, restoredBuild.ReportRunId);
+            Assert.AreEqual(original.CheckpointFingerprint(), restoredBuild.CheckpointFingerprint());
+            Step(original, rng);
+            Assert.AreEqual(MagnatePhase.Plan, original.Phase);
+            var restored = LogisticsGame.RestoreCommandCheckpoint(WireCopy(original.CaptureCommandCheckpoint()));
+            Assert.AreEqual(original.ReportRunId, restored.ReportRunId);
+            Assert.AreEqual(original.CheckpointFingerprint(), restored.CheckpointFingerprint());
+            // The bot decision RNG is separate from the simulation RNG. Supply the
+            // same future command policy stream; UI bot RNG restoration is not implemented.
+            var a = new Random(93);
+            var b = new Random(93);
+            int steps = 0;
+            while (original.Phase != MagnatePhase.GameOver && steps++ < 2 * seats * original.TotalRounds)
+            {
+                Step(original, a);
+                Step(restored, b);
+                Assert.AreEqual(original.CheckpointFingerprint(), restored.CheckpointFingerprint());
+            }
+            Assert.AreEqual(MagnatePhase.GameOver, original.Phase);
+            Assert.AreEqual(original.ReportRunId, restored.ReportRunId);
+            var terminal = LogisticsGame.RestoreCommandCheckpoint(WireCopy(restored.CaptureCommandCheckpoint()));
+            Assert.AreEqual(original.CheckpointFingerprint(), terminal.CheckpointFingerprint());
+            Assert.AreEqual(original.ReportRunId, terminal.ReportRunId);
+        }
+
+        [Test]
+        public void RecordingDoesNotChangeLegacyOrEconomyGameplay()
+        {
+            foreach (bool economy in new[] { false, true })
+            {
+                var recorded = CreateRecordedMatch(economy: economy);
+                var plain = CreateRecordedMatch(economy: economy, recording: false);
+                var a = new Random(71); var b = new Random(71);
+                for (int i = 0; i < 10; i++)
+                {
+                    Step(recorded, a); Step(plain, b);
+                    Assert.AreEqual(recorded.CheckpointFingerprint(), plain.CheckpointFingerprint());
+                }
+                Assert.Throws<InvalidOperationException>(() => plain.CaptureCommandCheckpoint());
+                Assert.Greater(recorded.CaptureCommandCheckpoint().commands.Length, 0);
+            }
+        }
+
+        [Test]
+        public void RejectedCommandsAreNotRecordedAndCaptureDoesNotAliasLiveState()
+        {
+            var game = CreateRecordedMatch(opening: false);
+            var first = game.CaptureCommandCheckpoint();
+            Assert.IsNotNull(game.BuildOrUpgrade("missing-road"));
+            Assert.IsNotNull(game.UpgradeHub("missing-hub"));
+            game.ClearTruck(-1);
+            game.FinishPlanning();
+            Assert.AreEqual(0, game.CaptureCommandCheckpoint().commands.Length);
+            game.FinishBuild();
+            var truck = game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex);
+            var target = game.Map.RoadsAt(truck.Location).First(r => game.IsPublic(r.Id)).OtherEnd(truck.Location);
+            var planned = new Dictionary<string, int>();
+            var road = game.Map.RoadsAt(truck.Location).First(r => game.IsPublic(r.Id));
+            planned[road.Id] = 2;
+            Assert.IsNull(game.PlanTruck(truck.Id, null, target, planned));
+            planned[road.Id] = 25;
+            game.ClearTruck(truck.Id);
+            var data = game.CaptureCommandCheckpoint();
+            Assert.AreEqual(3, data.commands.Length);
+            Assert.AreEqual(MagnateCommandKind.PlanTruck, data.commands[1].kind);
+            Assert.AreEqual(2, data.commands[1].planned[0].count);
+            var copy = game.CaptureCommandCheckpoint();
+            copy.commands[1].planned[0].count = 9;
+            copy.config.HubUpgradeCost[2] = 999;
+            copy.names[0] = "changed";
+            Assert.AreEqual(2, game.CaptureCommandCheckpoint().commands[1].planned[0].count);
+            Assert.AreNotEqual(999, game.Config.HubUpgradeCost[2]);
+            Assert.AreNotEqual("changed", game.Players[0].Name);
+            Assert.AreEqual(0, first.commands.Length);
+            Assert.AreEqual(game.CheckpointFingerprint(), LogisticsGame.RestoreCommandCheckpoint(WireCopy(data)).CheckpointFingerprint());
+        }
+
+        [TestCase("future")]
+        [TestCase("bad-id")]
+        [TestCase("map")]
+        [TestCase("initial")]
+        [TestCase("final")]
+        [TestCase("boundary")]
+        [TestCase("invalid-command")]
+        [TestCase("config")]
+        [TestCase("too-many")]
+        [TestCase("null-entry")]
+        public void MalformedCheckpointFailsWithoutChangingLiveGame(string flaw)
+        {
+            var game = CreateRecordedMatch();
+            game.FinishBuild();
+            var before = game.CheckpointFingerprint();
+            var checkpoint = game.CaptureCommandCheckpoint();
+            switch (flaw)
+            {
+                case "future": checkpoint.version++; break;
+                case "bad-id": checkpoint.runId = "bad"; break;
+                case "map": checkpoint.mapSeed++; break;
+                case "initial": checkpoint.initialFingerprint = new string('0', 64); break;
+                case "final": checkpoint.finalFingerprint = new string('0', 64); break;
+                case "boundary": checkpoint.commands[0].seat = (checkpoint.commands[0].seat + 1) % 2; break;
+                case "invalid-command": checkpoint.commands[0].kind = MagnateCommandKind.BuildRoad; checkpoint.commands[0].id = "missing"; break;
+                case "config": checkpoint.config.Rounds = 100000; break;
+                case "too-many": checkpoint.commands = new MagnateRecordedCommand[MagnateCommandCheckpoint.MaxCommands + 1]; break;
+                case "null-entry": checkpoint.commands[0] = null; break;
+            }
+            Assert.Throws<System.IO.InvalidDataException>(() => LogisticsGame.RestoreCommandCheckpoint(checkpoint));
+            Assert.AreEqual(before, game.CheckpointFingerprint());
+        }
+
+        [Test]
+        public void UnrecordedStateMutationIsDetectedRatherThanSilentlyLost()
+        {
+            var game = CreateRecordedMatch();
+            game.Players[0].Score += 17;
+            Assert.Throws<System.IO.InvalidDataException>(() =>
+                LogisticsGame.RestoreCommandCheckpoint(game.CaptureCommandCheckpoint()));
+        }
+
         static List<RoundReport> AssertCompletesDeterministically(LogisticsGame a,LogisticsGame b)
         {
             var rngA = new Random(71);
