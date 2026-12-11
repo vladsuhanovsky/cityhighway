@@ -63,11 +63,11 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Shared bounded parser for other social read endpoints.</summary>
-        internal static bool TryReadRoot(string json, int maxCharacters, out Dictionary<string, object> root)
+        internal static bool TryReadRoot(string json, int maxCharacters, out Dictionary<string, object> root, int maxArrayMembers = 256)
         {
             root = null;
-            if (string.IsNullOrEmpty(json) || json.Length > maxCharacters) return false;
-            var reader = new Reader(json);
+            if (string.IsNullOrEmpty(json) || json.Length > maxCharacters || maxArrayMembers < 1 || maxArrayMembers > 8192) return false;
+            var reader = new Reader(json, maxArrayMembers);
             if (!reader.Read(out var value) || !(value is Dictionary<string, object> fields))
                 return false;
             root = fields;
@@ -108,9 +108,10 @@ namespace CityHighways.Presentation
             const int MaxDepth = 12;
             const int MaxMembers = 256; // friends endpoint can contain 200 records
             readonly string _json;
+            readonly int _maxArrayMembers;
             int _pos;
 
-            public Reader(string json) { _json = json; }
+            public Reader(string json, int maxArrayMembers = MaxMembers) { _json = json; _maxArrayMembers = maxArrayMembers; }
 
             public bool Read(out object value)
             {
@@ -190,7 +191,7 @@ namespace CityHighways.Presentation
                 if (!Consume('[')) return false;
                 var items = new List<object>();
                 if (Consume(']')) { value = items; return true; }
-                while (items.Count < MaxMembers)
+                while (items.Count < _maxArrayMembers)
                 {
                     if (!ReadValue(depth, out var item)) return false;
                     items.Add(item);

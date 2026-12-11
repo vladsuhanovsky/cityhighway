@@ -43,19 +43,56 @@ namespace CityHighways.Presentation
             setup.players != null && setup.players.Count == Seats && setup.players.All(p => p != null && p.character == 0) &&
             !setup.players[0].isBot && setup.players.Skip(1).All(p => p.isBot && p.botLevel == BotLevel.Smart);
 
-        public bool Passed(Game game)
+        // One authoritative evaluation for both progression and the debrief.
+        // Active or wrong-mode games cannot satisfy a mission.
+        public CampaignOutcome Evaluate(Game game)
         {
-            if (game?.Result == null || game.Phase != GamePhase.GameOver || game.IsCooperative != Coop) return false;
+            if (game?.Result == null || game.Phase != GamePhase.GameOver || game.IsCooperative != Coop)
+                return new CampaignOutcome(false, false, Goal != CampaignGoal.Win, false, 0, Target);
             var result = game.Result;
-            if (Coop ? !result.TeamWon : !result.Winners.Any(w => w.PlayerIndex == 0)) return false;
+            bool victory = Coop ? result.TeamWon : result.Winners.Any(w => w.PlayerIndex == 0);
+            int actual = 0;
+            bool objective = true;
             switch (Goal)
             {
-                case CampaignGoal.Contracts: return result.Ranking.Any(r => r.PlayerIndex == 0 && r.CompletedContracts >= Target);
-                case CampaignGoal.Bridges: return game.Players[0].Roads.Count(r => r.IsBridge) >= Target;
-                case CampaignGoal.RoadPieces: return game.Players[0].Roads.Sum(r => r.Length) >= Target;
-                case CampaignGoal.TeamCrisis: return game.Crisis <= Target;
-                default: return true;
+                case CampaignGoal.Contracts:
+                    var seat = result.Ranking.FirstOrDefault(r => r.PlayerIndex == 0);
+                    actual = seat?.CompletedContracts ?? 0;
+                    objective = seat != null && actual >= Target;
+                    break;
+                case CampaignGoal.Bridges:
+                    actual = game.Players[0].Roads.Count(r => r.IsBridge);
+                    objective = actual >= Target;
+                    break;
+                case CampaignGoal.RoadPieces:
+                    actual = game.Players[0].Roads.Sum(r => r.Length);
+                    objective = actual >= Target;
+                    break;
+                case CampaignGoal.TeamCrisis:
+                    actual = game.Crisis;
+                    objective = actual <= Target;
+                    break;
             }
+            return new CampaignOutcome(true, victory, Goal != CampaignGoal.Win, objective, actual, Target);
+        }
+
+        public bool Passed(Game game) => Evaluate(game).Passed;
+    }
+
+    public readonly struct CampaignOutcome
+    {
+        public readonly bool Finished, Victory, HasObjective, ObjectiveMet;
+        public readonly int Actual, Target;
+        public bool Passed => Finished && Victory && (!HasObjective || ObjectiveMet);
+
+        internal CampaignOutcome(bool finished, bool victory, bool hasObjective, bool objectiveMet, int actual, int target)
+        {
+            Finished = finished;
+            Victory = victory;
+            HasObjective = hasObjective;
+            ObjectiveMet = objectiveMet;
+            Actual = actual;
+            Target = target;
         }
     }
 

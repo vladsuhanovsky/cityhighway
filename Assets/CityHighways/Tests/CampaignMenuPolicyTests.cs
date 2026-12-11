@@ -1,0 +1,99 @@
+using System;
+using System.IO;
+using System.Linq;
+using CityHighways.Presentation;
+using NUnit.Framework;
+
+namespace CityHighways.Tests
+{
+    public sealed class CampaignMenuPolicyTests
+    {
+        const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
+        const string Other = "local:12345678901234567890123456789012";
+
+        [TestCase("mission-01", 0, CampaignMenuPolicy.MissionState.Available)]
+        [TestCase("mission-02", 0, CampaignMenuPolicy.MissionState.Locked)]
+        [TestCase("mission-01", 1, CampaignMenuPolicy.MissionState.Completed)]
+        [TestCase("mission-09", 8, CampaignMenuPolicy.MissionState.Available)]
+        [TestCase("mission-12", 12, CampaignMenuPolicy.MissionState.Completed)]
+        [TestCase("missing", 12, CampaignMenuPolicy.MissionState.Locked)]
+        public void MissionCardStatusUsesExistingSequentialProgress(string id, int completed, CampaignMenuPolicy.MissionState state)
+        {
+            Assert.AreEqual(state, CampaignMenuPolicy.State(id, completed));
+            Assert.AreEqual(state != CampaignMenuPolicy.MissionState.Locked,
+                CampaignMenuPolicy.CanLaunch(id, completed, false, Owner, Owner));
+            Assert.IsFalse(CampaignMenuPolicy.CanLaunch(id, completed, true, Owner, Owner));
+            Assert.IsFalse(CampaignMenuPolicy.CanLaunch(id, completed, false, Owner, Other));
+            Assert.IsFalse(CampaignMenuPolicy.CanLaunch(id, completed, false, "local:invalid", "local:invalid"));
+        }
+
+        [TestCase("primary")]
+        [TestCase("backup")]
+        [TestCase("both")]
+        public void EvenUnreadableFilesReserveTheCampaignSlot(string kind)
+        {
+            string root = Path.Combine(Path.GetTempPath(), "campaign-menu-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            string path = Path.Combine(root, "checkpoint.json");
+            try
+            {
+                Assert.IsFalse(CampaignMenuPolicy.SlotExists(path));
+                if (kind != "backup") File.WriteAllText(path, "unreadable");
+                if (kind != "primary") File.WriteAllText(SaveFileStorage.BackupPath(path), "unreadable");
+                Assert.IsTrue(CampaignMenuPolicy.SlotExists(path));
+                Assert.IsFalse(CampaignMenuPolicy.CanLaunch("mission-01", 0,
+                    CampaignMenuPolicy.SlotExists(path), Owner, Owner));
+                SaveFileStorage.Delete(path);
+                Assert.IsFalse(CampaignMenuPolicy.SlotExists(path));
+                Assert.IsTrue(CampaignMenuPolicy.CanLaunch("mission-01", 0, false, Owner, Owner));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [TestCase("valid", true)]
+        [TestCase("changed-profile", false)]
+        [TestCase("foreign-save", false)]
+        [TestCase("locked", false)]
+        [TestCase("changed-rules", false)]
+        [TestCase("missing", false)]
+        public void ResumeRequiresCurrentOwnerAndUnlockedExactSetup(string kind, bool expected)
+        {
+            var setup = CampaignCatalog.All[1].CreateSetup("Tester", Owner, false);
+            var file = new SaveFile { setup = setup };
+            string active = Owner;
+            int completed = 1;
+            switch (kind)
+            {
+                case "changed-profile": active = Other; break;
+                case "foreign-save": setup.campaignOwner = Other; break;
+                case "locked": completed = 0; break;
+                case "changed-rules": setup.roadPieces++; break;
+                case "missing": file = null; break;
+            }
+            Assert.AreEqual(expected, CampaignMenuPolicy.CanResume(file, Owner, active, completed));
+        }
+
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void EveryMissionHasDistinctBriefingAndCatalogDerivedStartConditions(string language)
+        {
+            string previous = LocalizationService.Language;
+            try
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                var briefings = CampaignCatalog.All.Select(CampaignText.Briefing).ToArray();
+                Assert.AreEqual(12, briefings.Distinct().Count());
+                Assert.IsTrue(briefings.All(s => !string.IsNullOrWhiteSpace(s)));
+                foreach (var mission in CampaignCatalog.All)
+                {
+                    StringAssert.Contains(mission.Pieces.ToString(), CampaignText.StartingRules(mission));
+                    StringAssert.Contains((mission.Seats - 1).ToString(), CampaignText.StartingRules(mission));
+                    Assert.IsNotEmpty(CampaignText.MissionDetails(mission));
+                    Assert.IsNotEmpty(CampaignText.Goal(mission));
+                    Assert.AreNotEqual(CampaignText.Goal(mission), CampaignText.Briefing(mission));
+                }
+            }
+            finally { LocalizationService.SetLanguage(previous, savePreference: false); }
+        }
+    }
+}

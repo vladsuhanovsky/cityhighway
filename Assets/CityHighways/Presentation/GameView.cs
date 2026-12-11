@@ -3573,7 +3573,7 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission != null)
                 {
-                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + "\n" + CampaignText.Goal(mission), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
+                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
                     outcome.style.whiteSpace = WhiteSpace.Normal;
                     outcome.style.marginTop = 10f;
                     box.Add(outcome);
