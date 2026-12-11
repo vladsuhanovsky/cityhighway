@@ -2,6 +2,7 @@ using System.Linq;
 using CityHighways.Core;
 using CityHighways.Presentation;
 using NUnit.Framework;
+using UnityEngine.UIElements;
 
 namespace CityHighways.Tests
 {
@@ -79,6 +80,18 @@ namespace CityHighways.Tests
             game.FinishBuild();
             Assert.AreNotEqual(truck.Owner, game.CurrentPlayerIndex);
             Assert.AreEqual(MagnateEconomyCoach.Step.SelectTruck, Observe(truck.Id));
+        }
+
+        [Test]
+        public void ExamplesDeepLinkOpensOnlyForActiveMagnateEconomy()
+        {
+            var preview = MenuRulesPage.BuildForGame(new GameConfig(), () => { }, GameMode.Magnate,
+                MagnateEconomyLesson.PreviewConfig(), economyExamples: true);
+            foreach (string topic in new[] { "traffic", "production", "queue", "demand" })
+                Assert.IsNotNull(preview.Q("magnate-economy-lesson-" + topic));
+            var legacy = MenuRulesPage.BuildForGame(new GameConfig(), () => { }, GameMode.Magnate,
+                MagnateConfig.For(MagnateDifficulty.Normal), economyExamples: true);
+            Assert.IsNull(legacy.Q("magnate-economy-lesson-traffic"));
         }
 
         [Test]
