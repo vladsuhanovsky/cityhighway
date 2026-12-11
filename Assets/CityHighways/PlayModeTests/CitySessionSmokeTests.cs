@@ -549,6 +549,71 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator MagnateEconomyLessonsRespondToSubmitAndResetIndependently()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Economy lesson smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var config = MagnateEconomyLesson.PreviewConfig();
+                root.Add(MagnateEconomyLesson.BuildAll(config));
+                yield return null;
+                void Submit(string id)
+                {
+                    var button = root.Q<Button>("gamepad-magnate-lesson-" + id);
+                    Assert.IsNotNull(button, id);
+                    Assert.IsTrue(button.enabledSelf, id);
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = button;
+                    button.SendEvent(submit);
+                }
+                Label Result(string topic) => root.Q("magnate-economy-lesson-" + topic).Q<Label>("magnate-lesson-result");
+                Label Diagram(string topic) => root.Q("magnate-economy-lesson-" + topic).Q<Label>("magnate-lesson-diagram");
+                string traffic = Result("traffic").text, production = Result("production").text,
+                    queue = Result("queue").text, demand = Diagram("demand").text;
+                Submit("traffic-resolve");
+                Assert.AreNotEqual(traffic, Result("traffic").text);
+                Submit("traffic-reset");
+                Assert.AreEqual(traffic, Result("traffic").text);
+                Submit("production-next");
+                Assert.AreNotEqual(production, Result("production").text);
+                Submit("production-next");
+                Submit("production-next");
+                Assert.IsFalse(root.Q<Button>("gamepad-magnate-lesson-production-next").enabledSelf);
+                Submit("production-reset");
+                Assert.AreEqual(production, Result("production").text);
+                Submit("queue-next");
+                Submit("queue-free");
+                Submit("queue-next");
+                Assert.AreNotEqual(queue, Result("queue").text);
+                Submit("queue-reset");
+                Assert.AreEqual(queue, Result("queue").text);
+                for (int i = 0; i < MagnateConfig.DistrictDeliveriesPerLevel; i++) Submit("demand-deliver");
+                Assert.IsFalse(Diagram("demand").text.Contains("↑"));
+                Submit("demand-next");
+                Assert.IsTrue(Diagram("demand").text.Contains("↑"));
+                Submit("demand-reset");
+                Assert.AreEqual(demand, Diagram("demand").text);
+                Assert.AreEqual(traffic, Result("traffic").text);
+                Assert.AreEqual(production, Result("production").text);
+                Assert.AreEqual(queue, Result("queue").text);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator GeneratedMagnateDistrictGrowthReusesMeshAndLeavesGameUnchanged()
         {
             var generated = CityGenerator.Generate(42);
