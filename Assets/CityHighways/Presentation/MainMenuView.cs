@@ -35,6 +35,7 @@ namespace CityHighways.Presentation
         const float NewGameCardsHeight = 530f;
         UnityEngine.UIElements.Button _difficultyButton;
         Label _difficultyHint;
+        UnityEngine.UIElements.Button _magnateEconomyPreviewButton;
         readonly Label _trainsValue;
         readonly UnityEngine.UIElements.Button _hideCardsButton;
         readonly UnityEngine.UIElements.Button _timerButton;
@@ -1210,6 +1211,16 @@ namespace CityHighways.Presentation
             hint.style.marginTop = 10f;
             hint.style.whiteSpace = WhiteSpace.Normal;
             gameCard.Add(hint);
+            _magnateEconomyPreviewButton = Ui.Button(LocalizationService.Language == "en" ? "Try Magnate 2.0 (practice)" : "Попробовать Магнат 2.0 (тестовая партия)", () =>
+            {
+                var preview = GameSetup.CreateMagnateEconomyPreview(_setup);
+                if (preview != null) _app.StartGame(preview);
+            }, ButtonKind.Secondary, 15f);
+            _magnateEconomyPreviewButton.name = "new-game-magnate-economy-preview";
+            _magnateEconomyPreviewButton.style.marginTop = 8f;
+            _magnateEconomyPreviewButton.tooltip = LocalizationService.Language == "en"
+                ? "New economy rules, no statistics or profile rewards." : "Новые экономические правила, без статистики и наград профиля.";
+            gameCard.Add(_magnateEconomyPreviewButton);
             cards.Add(gameCard);
 
             page.Add(BuildGhostBanner());
@@ -1320,6 +1331,7 @@ namespace CityHighways.Presentation
             Ui.Show(_timerRow, classic);
             Ui.Show(_difficultyRow, !classic || _setup.cooperative);
             Ui.Show(_difficultyHint, !classic);
+            Ui.Show(_magnateEconomyPreviewButton, !classic && !_setup.IsCampaign);
             var difficulty = (MagnateDifficulty)Mathf.Clamp(_setup.magnateDifficulty, 0, 3);
             if (_difficultyButton != null) _difficultyButton.text = classic && _setup.cooperative
                 ? CoopDifficultyText.Title(_setup.coopDifficulty)
