@@ -725,3 +725,8 @@ PR #309 exact HEAD 4755ebb3751fd66abaa26d3444788646f4af5e69: four applicable wor
 ### Stage 10 — adaptive live economy mentor
 
 #315 head a3d8aa75495e95b3a1f8d7717890dccf525c9600 passed all six applicable workflows. New preview-only live coach uses current phase, actual accepted opening construction/owned-truck planning, and public production/queue/demand/traffic observations. Nonblocking advice, existing HUD highlights, hide/reopen, direct interactive examples, no legacy tutorial/profile/save/reward changes. Fresh single-human auto-start, resumed/hotseat manual activation. 18 new Edit Mode cases; CI pending. Manual mentor/UI/save/growth acceptance remains open. Next: broaden paired-seed balance with recorded per-seat/rule diagnostics and compare ordinary versus final preview, followed by human acceptance before rollout; no transport complexity. See [lesson contract](MAGNATE_ECONOMY_LESSONS.md).
+
+
+### Stage 10 — expanded paired economy balance
+
+#316 head 598c7856c54eb833644870345fdf898fb8148cca passed all six applicable workflows. Prepared and scheduled dedicated CI on the experiment PR: 4 difficulties × 4 company counts × 2 rule sets × 64 shared seeds = 2048 games, four serial Unity shards, full independent validator and paired descriptive intervals. New opening-order/start-hub and infrastructure diagnostics, four ordinary regression cases and 16 Node contract cases. See [fixed plan](MAGNATE_EXPANDED_BALANCE.md). No gameplay or default tuning changes. Results pending; inspect validated artifacts before choosing changes. Human preview acceptance remains open.
