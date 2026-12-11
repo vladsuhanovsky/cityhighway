@@ -735,3 +735,10 @@ PR #309 exact HEAD 4755ebb3751fd66abaa26d3444788646f4af5e69: four applicable wor
 ### Stage 10 — verified expanded balance and order follow-up
 
 #317 head 1e3e6bc9eb052e9a70f98730b22d68ea3c9f735c passed all seven applicable workflows, full 2048-game artifact verified against four raw SHA-256 hashes. Deliveries +17.5%, jam stops -74.8%, actual/intended traversal 82.55% -> 94.45%; all 16 stratum delivery and jam-stop intervals favor preview. Second opening rank has elevated descriptive shared win rates for 3/5 players in both rule sets. Keep economy rules unchanged; investigate score-based catch-up versus pure rotation with subsidy unchanged on 512 held-out games (16100–16131) across four difficulties. Lab-only option, three ordinary NUnit cases and 11 synthetic contract checks. Results pending, no gameplay default change. See [verified analysis](MAGNATE_EXPANDED_BALANCE.md). Manual UI/save/growth/mentor acceptance still open; proceed to Stage 11 once follow-up is evaluated and preview scope agreed.
+
+
+### Stage 10 decision / Stage 11 — baseline terminal audit
+
+#318 six ordinary workflows passed; held-out experiment workflow 48803894912 failed at optional diagnostics upload, not simulation. Four required shards recovered and independently checked: 512 completed games. Rotation changes second-rank share 48.05% -> 35.16% (3 companies), 28.91% -> 22.66% (5), but raises score spread in seven of eight strata and lowers five-company delivery counts. Retain catch-up ordering and economy preview; no repeat of simulation required solely for lost duplicate diagnostics. Manual preview acceptance/merge remain pending. See [held-out analysis](MAGNATE_EXPANDED_BALANCE.md).
+
+Begin Stage 11: authoritative mission evaluation and terminal debrief (victory plus actual/target), 12 full actual campaign mission playthrough tests with replay parity and six additional Berlin/Paris co-op terminal tests across all difficulties. No changed targets, rewards, seeds or save format. CI pending; inspect logs for per-mission outcomes, then work on briefing, objective visibility and retry UX. See [Stage 11 baseline](STAGE11_COOP_CAMPAIGN.md).
