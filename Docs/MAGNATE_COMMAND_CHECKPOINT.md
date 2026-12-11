@@ -134,3 +134,54 @@ and a single constructor assignment, no post-construction reassignment, and
 validated restoration of the original ID. Existing NUnit reflection guard is
 unchanged. New regex assertions were checked against actual repository source;
 full CI rerun pending. No claim that storage round-trip tests have passed yet.
+
+
+## Economy preview UI integration
+
+PR #311 corrected head c073942bfd343410460442d9bf0bdcdcf5518618:
+all five applicable workflows passed (Edit, Play, Social replay guard,
+Main Menu guard, Interface Editor); the two opt-in matrices skipped.
+No merge yet.
+
+This iteration connects the existing checkpoint service ONLY to the no-rewards
+Magnate 2.0 economy preview. Ordinary Magnate, training, campaign, Classic and
+cooperative saves are not changed. The new-game preview button displays
+"Continue Magnate 2.0" if the active profile has a primary or backup slot.
+The modal offers continue, explicitly confirmed backup recovery (archives
+previous primary), and explicitly confirmed discard. If no slot exists, the
+button starts a new preview. Each operation rechecks profile ownership.
+A local profile may be assigned the existing persistent campaign owner ID on
+explicit preview launch if it does not yet have one; no change to progression.
+
+Recording is enabled only for previews. The view uses the tracked bot RNG
+(seed 17, same decision stream), and autosaves once when the initial scene
+is ready, then once per round at a stable boundary after movement. Save,
+save-and-exit, and confirmed exit without saving are available in the
+in-game menu. Saving during pending movement/animation, loading, terminal
+state or owner mismatch is rejected. OS quit/pause attempts a best-effort
+stable save; if unavailable, the previous checkpoint remains. The ordinary
+view continues using System.Random(17).
+
+Resume reconstructs and validates the model, restores saved seat names/bot
+flags, difficulty, elapsed time and bot draws, and rebuilds the scene through
+the existing loading screen. Current display/sound preferences are used;
+previous movement animation is not replayed. The preview marker and practice
+flag are restored explicitly rather than relying on transient GameSetup
+fields. A finished preview only removes a readable checkpoint with its exact
+run ID and active owner. A failed cleanup leaves the slot for explicit recovery
+or discard. No profile, club, wallet, achievement or match-statistics credit
+is enabled. Ordinary rewarded Magnate persistence is a later task requiring
+exactly-once reward protection.
+
+15 additional NUnit cases cover stable-boundary/scope gates, restoration
+of setup, rejection of reward-bearing or ordinary rule checkpoints, backup
+recovery and matched terminal cleanup. New CI pending. No actual scene
+reopen or controller/layout verification has yet been performed in Unity.
+Manual acceptance: start preview (two or three companies), build and plan,
+save/exit, restart app, resume and compare round, companies, truck positions,
+routes, queues and score; ensure no repeated previous-round animation, play
+through final round, confirm no rewards and no stale slot. Verify autosave
+after movement, backup recovery, failure staying in game, exit-without-save
+confirmation, Steam/local owner isolation, 720p/Deck focus. Camera selection,
+transient HUD and previous visible journal are intentionally not restored.
+The autosave cost of replay verification should be measured on target devices.
