@@ -1,0 +1,100 @@
+using System.Linq;
+using CityHighways.Core;
+using CityHighways.Presentation;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace CityHighways.Tests
+{
+    public sealed class CampaignTerminalAuditTests
+    {
+        const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        [TestCase(5)]
+        [TestCase(6)]
+        [TestCase(7)]
+        [TestCase(8)]
+        [TestCase(9)]
+        [TestCase(10)]
+        [TestCase(11)]
+        public void ActualMissionCompletesAndDebriefMatchesReplay(int index)
+        {
+            var mission = CampaignCatalog.All[index];
+            var setup = mission.CreateSetup("Tester", Owner, false);
+            var map = CityHighwaysApp.LoadMap(mission.Map);
+            var game = new Game(map, setup.PlayerNames(), setup.CreateConfig(), mission.Seed,
+                setup.ResolveCharacters(new System.Random(mission.Seed)));
+            Assert.IsFalse(mission.Evaluate(game).Finished);
+            Assert.IsFalse(mission.Passed(game));
+            var bots = Enumerable.Range(0, mission.Seats).Select(seat =>
+                ClassicBotFactory.Create(unchecked(mission.Seed * 397 + seat + 71), ClassicBotDifficulty.Standard)).ToArray();
+            int actions = 0;
+            while (game.Phase != GamePhase.GameOver && actions < 5000)
+            {
+                var action = bots[game.ActingPlayerIndex].Act(game);
+                Assert.IsTrue(action.Success, mission.Id + " action " + actions + ": " + action.Error);
+                actions++;
+            }
+            Assert.AreEqual(GamePhase.GameOver, game.Phase, mission.Id);
+            var outcome = mission.Evaluate(game);
+            bool victory = mission.Coop ? game.Result.TeamWon : game.Result.Winners.Any(w => w.PlayerIndex == 0);
+            bool objective = true;
+            int actual = 0;
+            switch (mission.Goal)
+            {
+                case CampaignGoal.Contracts:
+                    actual = game.Result.Ranking.Single(s => s.PlayerIndex == 0).CompletedContracts;
+                    objective = actual >= mission.Target; break;
+                case CampaignGoal.Bridges:
+                    actual = game.Players[0].Roads.Count(r => r.IsBridge);
+                    objective = actual >= mission.Target; break;
+                case CampaignGoal.RoadPieces:
+                    actual = game.Players[0].Roads.Sum(r => r.Length);
+                    objective = actual >= mission.Target; break;
+                case CampaignGoal.TeamCrisis:
+                    actual = game.Crisis;
+                    objective = actual <= mission.Target; break;
+            }
+            Assert.IsTrue(outcome.Finished);
+            Assert.AreEqual(victory, outcome.Victory);
+            Assert.AreEqual(mission.Goal != CampaignGoal.Win, outcome.HasObjective);
+            Assert.AreEqual(objective, outcome.ObjectiveMet);
+            Assert.AreEqual(actual, outcome.Actual);
+            Assert.AreEqual(victory && objective, outcome.Passed);
+            Assert.AreEqual(outcome.Passed, mission.Passed(game));
+            var save = game.CreateSave();
+            var replay = Game.Replay(map, save.start, save.history);
+            Assert.IsTrue(game.SameGameState(replay));
+            var after = mission.Evaluate(replay);
+            Assert.AreEqual(outcome.Passed, after.Passed);
+            Assert.AreEqual(outcome.Victory, after.Victory);
+            Assert.AreEqual(outcome.Actual, after.Actual);
+            Assert.AreEqual(outcome.ObjectiveMet, after.ObjectiveMet);
+            var wrongMode = CampaignCatalog.All.First(m => m.Coop != mission.Coop);
+            Assert.IsFalse(wrongMode.Evaluate(game).Finished);
+            Assert.IsFalse(wrongMode.Passed(game));
+            int completed = index;
+            Assert.AreEqual(outcome.Passed ? index + 1 : index,
+                outcome.Passed ? CampaignCatalog.Advance(mission.Id, completed) : completed);
+            string old = LocalizationService.Language;
+            try
+            {
+                foreach (string language in new[] { "ru", "en" })
+                {
+                    LocalizationService.SetLanguage(language, savePreference: false);
+                    string text = CampaignText.Debrief(mission, outcome);
+                    Assert.IsNotEmpty(text);
+                    if (outcome.HasObjective) StringAssert.Contains(outcome.Actual.ToString(), text);
+                    StringAssert.Contains(outcome.Victory ? (language == "en" ? "achieved" : "выполнено") :
+                        (language == "en" ? "not achieved" : "не выполнено"), text);
+                }
+            }
+            finally { LocalizationService.SetLanguage(old, savePreference: false); }
+            TestContext.WriteLine($"{mission.Id} mode={(mission.Coop ? "coop" : "classic")} difficulty={mission.Difficulty} actions={actions} victory={outcome.Victory} objective={outcome.ObjectiveMet} actual={outcome.Actual}/{outcome.Target} passed={outcome.Passed}");
+        }
+    }
+}
