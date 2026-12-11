@@ -720,3 +720,8 @@ PR #309 exact HEAD 4755ebb3751fd66abaa26d3444788646f4af5e69: four applicable wor
 ### Stage 10 — interactive economy rules and practice
 
 #314 head 107e5744cb0282279dd69946e8f48f9de848c49f passed all six applicable workflows; matrices skipped. Added preview-specific full rules with correct priority admission and enabled economy examples, plus separate tutorial modal. Four resettable exercises cover road capacity, processor recipe and two-leg delivery, queue release/expiry, district demand. 20 Edit Mode cases + one Play Mode interaction smoke; CI pending. No new reward or save behavior. Legacy coach stays intact; fully guided playable preview tutorial, manual UI/save/growth acceptance, targeted balance and rewarded persistence remain open. See [lesson contract](MAGNATE_ECONOMY_LESSONS.md).
+
+
+### Stage 10 — adaptive live economy mentor
+
+#315 head a3d8aa75495e95b3a1f8d7717890dccf525c9600 passed all six applicable workflows. New preview-only live coach uses current phase, actual accepted opening construction/owned-truck planning, and public production/queue/demand/traffic observations. Nonblocking advice, existing HUD highlights, hide/reopen, direct interactive examples, no legacy tutorial/profile/save/reward changes. Fresh single-human auto-start, resumed/hotseat manual activation. 18 new Edit Mode cases; CI pending. Manual mentor/UI/save/growth acceptance remains open. Next: broaden paired-seed balance with recorded per-seat/rule diagnostics and compare ordinary versus final preview, followed by human acceptance before rollout; no transport complexity. See [lesson contract](MAGNATE_ECONOMY_LESSONS.md).
