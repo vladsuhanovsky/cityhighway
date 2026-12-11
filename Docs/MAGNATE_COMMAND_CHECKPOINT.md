@@ -60,3 +60,16 @@ versioned future policy; validate at stable UI boundaries, strict bounded UTF-8/
 envelope and separate atomic primary/backup slot, corruption/recovery tests, profile
 ownership and exactly-once result credit tests. Then integrate local save/resume and
 visual state restoration with manual Unity acceptance. Classic save/replay is unchanged.
+
+
+## CI follow-up: immutable match identity
+
+Edit Mode run 48718052785 at 863170940822f2b1202fcdbdeb5b405b299a9b1f:
+2422 cases, 2416 passed, 1 failed, 5 skipped. All 16 new checkpoint cases passed.
+The existing LogisticsGameExposesReadOnlyRunIdWithoutAllowingReassignment test
+detected the newly introduced private setter. Fixed by assigning the getter-only
+property in a private constructor; the public constructor creates a fresh ID,
+and validated restoration supplies the original ID before initial recording.
+No public constructor accepts an external ID. The original reflection guard is
+unchanged. Added regression covering fresh games with identical inputs and
+two successive restores preserving identity. New CI verification pending.
