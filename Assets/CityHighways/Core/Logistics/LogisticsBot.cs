@@ -67,8 +67,9 @@ namespace CityHighways.Core
                 foreach (var id in truck.Route)
                 {
                     var road = game.Map.GetRoad(id);
-                    if (road.Length > budget) break;
-                    budget -= road.Length;
+                    int cost = road.Length;
+                    if (cost > budget) break;
+                    budget -= cost;
                     planned[id] = (planned.TryGetValue(id, out var n) ? n : 0) + 1;
                 }
             }
@@ -91,7 +92,7 @@ namespace CityHighways.Core
                     if (route == null) continue;
                     if (cargo.Kind == CargoKind.Hazard && game.CurrentPlayer.Influence < game.Config.HazardBribe
                         && game.RouteEntersBribeZone(truck.Location, route)) continue;
-                    int rounds = game.RouteRounds(route, cargo.Kind);
+                    int rounds = game.RouteRounds(route, cargo.Kind, me);
                     float score = game.ValueIfDelivered(cargo, rounds, me) / (float)rounds;
                     // Заказ мэрии на этот вид — груз ценнее.
                     foreach (var contract in game.Contracts)
