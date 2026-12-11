@@ -147,6 +147,7 @@ namespace CityHighways.Presentation
             RefreshPopup();
             RefreshHighlights();
             SyncHubs();
+            SyncDistrictGrowth();
             RefreshBottom();
         }
 
