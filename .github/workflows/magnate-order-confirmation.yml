@@ -70,8 +70,10 @@ jobs:
           path: artifacts/magnate-order/shard-${{ matrix.difficulty }}.json
           if-no-files-found: error
           retention-days: 30
+      # Optional duplicate diagnostics must not hide a successful required shard.
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: magnate-order-diagnostics-${{ matrix.difficulty }}-attempt-${{ github.run_attempt }}
           path: |
