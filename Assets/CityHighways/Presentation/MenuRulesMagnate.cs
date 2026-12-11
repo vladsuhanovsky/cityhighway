@@ -26,6 +26,12 @@ namespace CityHighways.Presentation
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.006"), MenuIcon.Glyph.Pin, MagnateHubs);
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.007"), MenuIcon.Glyph.Star, MagnateContracts);
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.008"), MenuIcon.Glyph.Bell, MagnateEvents);
+            // One scrollable section keeps the navigation compact on Deck.
+            if (Enum.GetValues(typeof(MagnateEconomyLesson.Topic)).Cast<MagnateEconomyLesson.Topic>()
+                .Any(topic => MagnateEconomyLesson.Enabled(topic, Magnate)))
+                AddSection(LocalizationService.Get("rules.magnate.label.005"),
+                    En ? "Interactive economy" : "Экономика: практика", MenuIcon.Glyph.Book,
+                    () => MagnateEconomyLesson.BuildAll(Magnate));
             AddGroup(LocalizationService.Get("rules.magnate.label.009"), MenuIcon.Glyph.Gamepad);
             AddSection(LocalizationService.Get("rules.magnate.label.009"), LocalizationService.Get("rules.magnate.label.010"), MenuIcon.Glyph.Gear, MagnateDifficultySection);
             AddSection(LocalizationService.Get("rules.magnate.label.009"), LocalizationService.Get("rules.magnate.label.011"), MenuIcon.Glyph.Monitor, MagnateInterface);
@@ -168,8 +174,10 @@ namespace CityHighways.Presentation
                 capacity.Add(tile);
             }
             s.Add(capacity);
-            s.Add(PlainTile(LocalizationService.Get("rules.magnate.label.019"), (En ? $"If more trucks enter a road than it can accommodate, all wait until the next round. " : $"Если за раунд на дорогу заехало больше фур, чем она пропускает, — все эти фуры стоят до следующего раунда. ") +
-                                       (En ? $"Each loses {Magnate.JamPenalty} point and some reputation; fragile cargo loses {Magnate.FragileJamPenalty} value. " : $"Каждая теряет {Magnate.JamPenalty} очко и немного репутации, хрупкий груз дешевеет на {Magnate.FragileJamPenalty}. ") +
+            s.Add(PlainTile(LocalizationService.Get("rules.magnate.label.019"), (Magnate.TrafficPolicy == MagnateTrafficPolicy.PriorityAdmission
+                                       ? (En ? "On an overloaded road, capacity is reserved in turn order, then truck ID. Only trucks without admission wait; unused reservations are not reassigned. " : "На перегруженной дороге места резервируются по очерёдности компаний, затем по ID фуры. Ждут только фуры без допуска; неиспользованные места не перераспределяются. ")
+                                       : (En ? "If more trucks enter a road than it can accommodate, all wait until the next round. " : "Если за раунд на дорогу заехало больше фур, чем она пропускает, — все эти фуры стоят до следующего раунда. ")) +
+                                       (En ? $"Each jammed truck loses {Magnate.JamPenalty} point and some reputation; fragile cargo loses {Magnate.FragileJamPenalty} value. " : $"Каждая застрявшая фура теряет {Magnate.JamPenalty} очко и немного репутации, хрупкий груз дешевеет на {Magnate.FragileJamPenalty}. ") +
                                        (En ? "A clock spins above the queue." : "Над очередью на карте крутятся часы."), GameColors.Danger, new MenuIcon(MenuIcon.Glyph.Clock, 26f, GameColors.Danger)));
             Para(s, LocalizationService.Get("rules.magnate.text.007") +
                      LocalizationService.Get("rules.magnate.text.008"));
@@ -315,7 +323,9 @@ namespace CityHighways.Presentation
             s.Add(PlainTile(LocalizationService.Get("rules.magnate.label.029"), (En ? "Hover a station to view its hub, cargo and selected truck’s route, time and toll; click to drive. " : "Наведите на станцию — увидите хаб, грузы и (если выбрана фура) путь туда со временем и платой; клик — ехать. ") +
                                     (En ? "The map dims away from the pointer. 'Map Layers' toggles labels, cargo, trucks, free roads and road load." : "Вдали от курсора карта тускнеет. «Слои карты» справа вверху прячут подписи, грузы, фуры и свободные дороги или включают загрузку дорог."),
                 GameColors.Success, new MenuIcon(MenuIcon.Glyph.Pin, 24f, GameColors.Success)));
-            s.Add(PlainTile(LocalizationService.Get("rules.magnate.label.030"), (En ? "The tutorial guides you through your first round. Reopen it via 'Menu' → '? Tutorial' in-game or 'Tutorial' in the main menu." : "В первой партии наставник ведёт по первому раунду. Открыть его снова — «Меню» → «? Обучение» в правом верхнем углу партии или раздел «Обучение» в главном меню."),
+            s.Add(PlainTile(LocalizationService.Get("rules.magnate.label.030"), (Magnate.TrafficPolicy == MagnateTrafficPolicy.PriorityAdmission
+                ? (En ? "Use the interactive economy examples in these rules. In practice, the menu also offers saving and continuing the match." : "Используйте интерактивные примеры экономики в этих правилах. В тестовой партии меню также позволяет сохранить и продолжить игру.")
+                : (En ? "The tutorial guides you through your first round. Reopen it via 'Menu' → '? Tutorial' in-game or 'Tutorial' in the main menu." : "В первой партии наставник ведёт по первому раунду. Открыть его снова — «Меню» → «? Обучение» в правом верхнем углу партии или раздел «Обучение» в главном меню.")),
                 new Color(0.75f, 0.60f, 0.98f), new MenuIcon(MenuIcon.Glyph.Cap, 24f, new Color(0.75f, 0.60f, 0.98f))));
             return s;
         }

@@ -124,8 +124,11 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Окно «Партия» под кнопкой «Меню»: правила коротко и кнопки обучения, полных правил и выхода.</summary>
+        bool _confirmPreviewExit;
+
         void FillMenu()
         {
+            if (_confirmPreviewExit) { ConfirmPreviewExit(); return; }
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
             actions.style.marginBottom = 10f;
@@ -138,17 +141,39 @@ namespace CityHighways.Presentation
                 actions.Add(button);
                 return button;
             }
-            AddAction(LocalizationService.Get("magnate.menu.002"), ButtonKind.Secondary, () =>
+            // The old interactive lesson/book still describes legacy traffic.
+            // The preview uses the active-rule summary below instead.
+            if (!_setup.IsMagnateEconomyPreview)
             {
-                ClosePopup(false);
-                StartCoach();
-            });
-            AddAction(LocalizationService.Get("magnate.menu.003"), ButtonKind.Secondary, () => OpenModal("rules"));
-            AddAction(LocalizationService.Get("magnate.menu.004"), ButtonKind.Ghost, () =>
+                AddAction(LocalizationService.Get("magnate.menu.002"), ButtonKind.Secondary, () =>
+                {
+                    ClosePopup(false);
+                    StartCoach();
+                });
+                AddAction(LocalizationService.Get("magnate.menu.003"), ButtonKind.Secondary, () => OpenModal("rules"));
+            }
+            else
             {
-                ClosePopup(false);
-                _app.ShowMenu();
-            });
+                var rules = AddAction(En ? "Interactive rules 2.0" : "Интерактивные правила 2.0", ButtonKind.Secondary, () => OpenModal("rules"));
+                rules.name = "gamepad-magnate-economy-rules";
+            }
+            if (_setup.IsMagnateEconomyPreview && _previewOwner != null)
+            {
+                var save = AddAction(En ? "Save preview" : "Сохранить партию", ButtonKind.Secondary, () => TrySavePreview(true));
+                save.name = "magnate-preview-save";
+                var exit = AddAction(En ? "Save and exit" : "Сохранить и выйти", ButtonKind.Primary, SavePreviewAndExit);
+                exit.name = "magnate-preview-save-exit";
+                // If storage is unavailable, an explicit exit still preserves
+                // the previous checkpoint and warns about unsaved progress.
+                var leave = AddAction(En ? "Exit without saving" : "Выйти без сохранения", ButtonKind.Ghost, ConfirmPreviewExit);
+                leave.name = "magnate-preview-exit-unsaved";
+            }
+            else
+                AddAction(LocalizationService.Get("magnate.menu.004"), ButtonKind.Ghost, () =>
+                {
+                    ClosePopup(false);
+                    _app.ShowMenu();
+                });
             _popupBody.Add(Pad(actions));
 
             var subtitle = Ui.Text(LocalizationService.Get("magnate.menu.005"), 13f, Theme.TextDim, true);
@@ -156,6 +181,29 @@ namespace CityHighways.Presentation
             _popupBody.Add(Pad(subtitle));
             FillRules();
             _popupTitle.text = LocalizationService.Get("magnate.menu.006");
+        }
+
+        void ConfirmPreviewExit()
+        {
+            _confirmPreviewExit = true;
+            _popupBody.Clear();
+            _popupTitle.text = En ? "Exit without saving?" : "Выйти без сохранения?";
+            _popupBody.Add(Pad(Hint(En ? "Changes since the last checkpoint will be lost. The previous save is retained."
+                : "Изменения после последнего сохранения будут потеряны. Предыдущее сохранение останется.")));
+            var actions = Ui.Row();
+            actions.style.flexWrap = Wrap.Wrap;
+            actions.Add(Ui.Button(En ? "Exit without saving" : "Выйти без сохранения", () =>
+            {
+                ClosePopup(false);
+                _app.ShowMenu();
+            }, ButtonKind.Secondary, 14f));
+            actions.Add(Ui.Button(En ? "Cancel" : "Отмена", () =>
+            {
+                _confirmPreviewExit = false;
+                _popupBody.Clear();
+                FillMenu();
+            }, ButtonKind.Ghost, 14f));
+            _popupBody.Add(Pad(actions));
         }
 
         void RefreshJournalButton()
