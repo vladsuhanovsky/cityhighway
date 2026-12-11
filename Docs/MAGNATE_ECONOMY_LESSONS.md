@@ -42,3 +42,48 @@ Manual acceptance: open the lesson from Tutorial, try all four examples,
 close and reopen, verify current ordinary and preview rulebooks, check
 keyboard/gamepad focus, 720p/Steam Deck scroll and text wrapping. Then
 run a normal preview match and verify the actual UI and rule descriptions.
+
+
+## Adaptive in-match mentor
+
+PR #315 exact head a3d8aa75495e95b3a1f8d7717890dccf525c9600:
+all six applicable workflows passed (Edit, Play, river/bridge clearance,
+main menu, interface editor, social guard); both experiment matrices skipped.
+No merge yet.
+
+A separate read-only phase policy now guides the actual preview game rather
+than requiring a scripted sequence. It observes successful opening
+construction, selection of an owned truck, a real current-seat route or pickup
+plan, and movement. Clear/replan or restoring an existing route selects
+the corresponding current step. Existing next/truck/cargo/done highlighting
+is reused. Construction and planning remain fully optional, and no new
+commands, difficulty changes, rewards, profile settings or save fields are
+introduced. The existing legacy coach is untouched.
+
+The optional note is selected from actual public economy state: previous
+over-capacity road in construction, queued output, released shipment, input
+shipment, developed districts, or basic road capacity. It never requires an
+event that may not occur on the current map. Notes are not completion goals.
+The card is hidden during bot turns, handoff, results and blocking modals;
+movement has its own public instruction (except game-over). On narrow
+screens it hides while a popup is open but retains valid HUD highlights.
+Repeated frames reuse observations unless UI/model/phase/selection changes.
+The Examples button deep-links the current-rulebook economy section.
+The Hide tips button and preview menu allow opting out or reopening.
+
+Auto-start is restricted to a fresh preview with exactly one human company.
+A resumed or hotseat preview offers manual activation from the menu; no
+mentor status is persisted. All-bot matches cannot start the mentor.
+No ordinary Magnate or Classic change. The view reconstructs its advice
+from live model state after manual reactivation.
+
+18 new Edit Mode cases cover scope, phase transitions, highlight targets,
+successful versus rejected construction, active-seat plan/clear/restore,
+deep-link scope and a complete simulated match with repeated read-only
+observations verifying unchanged checkpoint fingerprints, command history
+and decision RNG. New CI pending. No new Unity visual/UI capture or manual
+acceptance performed. Check actual controller focus, card positioning at
+720p, hide/reopen, first round, route changes, bot/handoff, movement, preview
+resume, and contextual notes on a developed map. This is a phase-aware
+mentor, not a separately scripted guided mission with guaranteed economic
+events. Expanded multi-seed balance remains the next task.
