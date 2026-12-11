@@ -24,7 +24,7 @@ namespace CityHighways.Presentation
             _coach.style.maxWidth = Length.Percent(85f);
             _coachButtons.style.flexWrap = Wrap.Wrap;
             _coachButtons.Clear();
-            var rules = Ui.Button(En ? "Examples" : "Примеры", () => OpenModal("rules"), ButtonKind.Secondary, 13f);
+            var rules = Ui.Button(En ? "Examples" : "Примеры", () => OpenModal("rules", economyExamples: true), ButtonKind.Secondary, 13f);
             rules.name = "gamepad-magnate-coach-examples";
             rules.style.marginRight = 6f;
             _coachButtons.Add(rules);
