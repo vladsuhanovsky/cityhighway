@@ -147,6 +147,7 @@ namespace CityHighways.Presentation
             RefreshPopup();
             RefreshHighlights();
             SyncHubs();
+            SyncDistrictGrowth();
             RefreshBottom();
         }
 
@@ -549,6 +550,7 @@ namespace CityHighways.Presentation
             {
                 _popupBody.Add(Pad(Hint(En ? $"City economy: {_game.ProductionCompleted} chains completed · {_game.ProductionOutputsPending} awaiting release · {_game.DevelopedDistricts} developed districts" : $"Экономика города: завершено цепочек {_game.ProductionCompleted} · ожидают выпуска {_game.ProductionOutputsPending} · развито районов {_game.DevelopedDistricts}")));
                 _popupBody.Add(Pad(Hint(En ? "Busy roads admit trucks up to capacity. Processing freight creates a new public cargo; no special truck is needed. District demand grows after every 3 final deliveries, max 2 levels." : "Загруженные дороги пропускают фуры в пределах ёмкости. Переработка создаёт новый общедоступный груз; специальная фура не нужна. Спрос растёт за каждые 3 конечные доставки, максимум 2 уровня.")));
+                AddDistrictGrowthSummary();
             }
             // Фильтры видов: на карте, мини-карте, в панели и здесь.
             var filters = Ui.Row();
