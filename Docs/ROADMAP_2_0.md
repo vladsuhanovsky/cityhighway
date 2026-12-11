@@ -730,3 +730,8 @@ PR #309 exact HEAD 4755ebb3751fd66abaa26d3444788646f4af5e69: four applicable wor
 ### Stage 10 — expanded paired economy balance
 
 #316 head 598c7856c54eb833644870345fdf898fb8148cca passed all six applicable workflows. Prepared and scheduled dedicated CI on the experiment PR: 4 difficulties × 4 company counts × 2 rule sets × 64 shared seeds = 2048 games, four serial Unity shards, full independent validator and paired descriptive intervals. New opening-order/start-hub and infrastructure diagnostics, four ordinary regression cases and 16 Node contract cases. See [fixed plan](MAGNATE_EXPANDED_BALANCE.md). No gameplay or default tuning changes. Results pending; inspect validated artifacts before choosing changes. Human preview acceptance remains open.
+
+
+### Stage 10 — verified expanded balance and order follow-up
+
+#317 head 1e3e6bc9eb052e9a70f98730b22d68ea3c9f735c passed all seven applicable workflows, full 2048-game artifact verified against four raw SHA-256 hashes. Deliveries +17.5%, jam stops -74.8%, actual/intended traversal 82.55% -> 94.45%; all 16 stratum delivery and jam-stop intervals favor preview. Second opening rank has elevated descriptive shared win rates for 3/5 players in both rule sets. Keep economy rules unchanged; investigate score-based catch-up versus pure rotation with subsidy unchanged on 512 held-out games (16100–16131) across four difficulties. Lab-only option, three ordinary NUnit cases and 11 synthetic contract checks. Results pending, no gameplay default change. See [verified analysis](MAGNATE_EXPANDED_BALANCE.md). Manual UI/save/growth/mentor acceptance still open; proceed to Stage 11 once follow-up is evaluated and preview scope agreed.
