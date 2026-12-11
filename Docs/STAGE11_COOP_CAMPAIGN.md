@@ -30,3 +30,68 @@ layout validation. Next inspect the terminal logs, fix proven blockers,
 then add mission briefing/goal visibility, failure/retry UX and optional
 objectives/medals in separate packages, keeping existing progression
 compatible. Cooperative roles and network acceptance remain later work.
+
+
+## Batch 1 verified results — 2026-12-11
+
+PR #319 exact head 73767055f4e026a856a4558579e5347ee6fe0de8:
+six applicable workflows successful, four experimental matrices skipped.
+Edit Mode workflow 48823389632 job 150123295834: 2541 total, 2534 passed,
+0 failed, 7 intentionally ignored. All 18 new terminal tests passed.
+
+| Mission | Actions | Victory | Additional objective | Passed |
+|---|---:|---|---|---|
+| 01 | 48 | yes | none | yes |
+| 02 | 53 | no | bridges 1/1 | no |
+| 03 | 57 | no | contracts 0/2 | no |
+| 04 | 74 | yes | none | yes |
+| 05 | 101 | no | road pieces 19/12 | no |
+| 06 | 102 | yes | contracts 2/2 | yes |
+| 07 | 136 | yes | road pieces 30/18 | yes |
+| 08 | 129 | no | none | no |
+| 09 | 25 | yes | none | yes |
+| 10 | 62 | yes | none | yes |
+| 11 | 62 | yes | final crisis 0 (max 8) | yes |
+| 12 | 58 | yes | none | yes |
+
+All 12 reached the terminal state legally and replayed consistently;
+8/12 mission objectives satisfied (4/8 competitive, 4/4 cooperative).
+The six standalone co-op tests all won: Berlin orders 4/4, 6/5, 6/6
+at Easy/Normal/Hard with final crisis 0/0/0; Paris orders 4/4, 5/5, 6/6
+with crisis 0/1/0. One fixed all-bot run per case is not a win-rate estimate;
+the competitive failures are not evidence of an impossible mission.
+Keep current seeds and targets.
+
+## Batch 2 — campaign selection and briefings
+
+Chapter I groups the eight competitive missions; Chapter II groups the four
+cooperative missions. Show profile completion count/progress bar, explicit
+locked/available/completed status, map, scenario, mode and mandatory goal
+on each card. All 12 mission briefings can be inspected, including locked
+missions, but only unlocked missions may be started/replayed. The briefing
+adds mission-specific narrative guidance and starting road stock/company
+composition from the authoritative catalog. The menu rechecks current owner,
+unlock status and the existence of the save slot immediately before launch.
+The list retains its scroll position only for the same owner.
+
+The campaign menu previously treated a null parsed primary as an empty slot.
+A malformed primary or backup-only slot now blocks starting a new mission,
+with explicit recovery/discard actions and confirmation. Recovery uses the
+existing SaveFileStorage validation and archive path, checks owner and
+unlocked mission setup, and bounds the archived primary size. Discard
+affects only the scoped campaign primary/backup, not completed progress,
+ordinary saves or archived files. Resume reloads the file and rechecks
+active profile and mission setup. This is a menu guard, not a new disk format
+or comprehensive integrity/authentication guarantee. No automatic recovery.
+
+17 new Edit Mode cases: mission states, launch gating, unreadable/backup-only
+slots, resume scope and exact setup, distinct EN/RU briefing text for all
+missions. New CI pending. No UI screenshots or device playtest yet.
+Manual acceptance: verify chapter ordering, progress count, locked briefing
+and disabled launch, available and completed launch, scroll on 720p,
+keyboard/controller navigation, profile change, valid save continuation,
+corrupt/missing primary with backup, explicit recovery/discard/cancel.
+Check actual visual layout and existing overlay back behavior. RU/EN copy
+uses the existing RU fallback for other languages. No medals, live
+objective tracker or co-op roles yet. Next implement live mission objective
+visibility and result/retry navigation after CI.
