@@ -449,6 +449,7 @@ namespace CityHighways.Presentation
             _magnate = null;
 
             var loading = LoadingScreen.Magnate();
+            _loading = loading;
             _root.Add(loading.Root);
             int seed = requestedSeed ?? (Environment.TickCount & 0x7FFFFFFF);
             var names = setup.players.Select(p => p.name).ToList();
@@ -481,11 +482,21 @@ namespace CityHighways.Presentation
             };
             loading.Run(this, steps, () =>
             {
+                if (_loading != loading) { view?.Release3D(); return; }
+                _loading = null;
+                if (setup.IsMagnateEconomyPreview && previewOwner != MagnatePreviewPersistence.CurrentOwner())
+                {
+                    view?.Release3D();
+                    ShowMenu();
+                    return;
+                }
                 _magnate = view;
                 loading.Root.RemoveFromHierarchy();
                 view.EnablePreviewCheckpointing();
             }, () =>
             {
+                if (_loading != loading) { view?.Release3D(); return; }
+                _loading = null;
                 view?.Release3D();
                 ShowMenu();
             });
