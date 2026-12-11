@@ -20,6 +20,8 @@ namespace CityHighways.Core
         public bool magnateProductionChains;
         public bool magnateProductionBacklog, magnateFleetUpgrades;
         public bool magnateSpecializedProduction, magnateDynamicCityDemand;
+        // Lab-only counterfactual: keep the subsidy, rotate order instead of sorting by score.
+        public bool magnateRotateOrder;
         public string mapId = "moscow";
         public int players = 3, firstSeed = 42, matches = 8, actionLimit = 5000;
 
@@ -271,7 +273,7 @@ namespace CityHighways.Core
             if ((input.magnateProductionBacklog || input.magnateSpecializedProduction) && !input.magnateProductionChains)
                 throw new ArgumentException("Production backlog and specialization require production chains.");
             if (input.magnateFleetUpgrades) throw new ArgumentException("Individual fleet upgrades have been retired.");
-            if (!magnate && (input.magnateProductionChains || input.magnateProductionBacklog || input.magnateFleetUpgrades || input.magnateSpecializedProduction || input.magnateDynamicCityDemand || input.magnateTrafficPolicy != MagnateTrafficPolicy.LegacyGridlock))
+            if (!magnate && (input.magnateProductionChains || input.magnateProductionBacklog || input.magnateFleetUpgrades || input.magnateSpecializedProduction || input.magnateDynamicCityDemand || input.magnateRotateOrder || input.magnateTrafficPolicy != MagnateTrafficPolicy.LegacyGridlock))
                 throw new ArgumentException("Magnate experiments require Magnate mode.");
             if (!magnate && (map == null || string.IsNullOrWhiteSpace(input.mapId)))
                 throw new ArgumentException("Для этого режима нужна карта.");
@@ -374,6 +376,7 @@ namespace CityHighways.Core
             config.ProductionBacklog = input.magnateProductionBacklog;
             config.SpecializedProduction = input.magnateSpecializedProduction;
             config.DynamicCityDemand = input.magnateDynamicCityDemand;
+            if (input.magnateRotateOrder) config.CatchUpOrder = false;
             var game = new LogisticsGame(city, Names(input.players), Enumerable.Repeat(true, input.players).ToArray(), seed, config);
             var rng = new Random(unchecked(seed * 397 + 71));
             var openingOrder = game.TurnOrder.ToArray();
