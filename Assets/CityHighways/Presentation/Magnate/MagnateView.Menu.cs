@@ -124,8 +124,11 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Окно «Партия» под кнопкой «Меню»: правила коротко и кнопки обучения, полных правил и выхода.</summary>
+        bool _confirmPreviewExit;
+
         void FillMenu()
         {
+            if (_confirmPreviewExit) { ConfirmPreviewExit(); return; }
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
             actions.style.marginBottom = 10f;
@@ -177,6 +180,7 @@ namespace CityHighways.Presentation
 
         void ConfirmPreviewExit()
         {
+            _confirmPreviewExit = true;
             _popupBody.Clear();
             _popupTitle.text = En ? "Exit without saving?" : "Выйти без сохранения?";
             _popupBody.Add(Pad(Hint(En ? "Changes since the last checkpoint will be lost. The previous save is retained."
@@ -190,6 +194,7 @@ namespace CityHighways.Presentation
             }, ButtonKind.Secondary, 14f));
             actions.Add(Ui.Button(En ? "Cancel" : "Отмена", () =>
             {
+                _confirmPreviewExit = false;
                 _popupBody.Clear();
                 FillMenu();
             }, ButtonKind.Ghost, 14f));
