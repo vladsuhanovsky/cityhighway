@@ -144,6 +144,7 @@ namespace CityHighways.Core
     }
 
     /// <summary>Числа режима «Логистический магнат» — в одном месте для баланса.</summary>
+    [Serializable]
     public sealed class MagnateConfig
     {
         public MagnateDifficulty Difficulty = MagnateDifficulty.Normal;
@@ -197,6 +198,13 @@ namespace CityHighways.Core
         /// <summary>Своя дорога проходится быстрее: участок своей дороги длиной от 2 стоит на столько меньше хода.</summary>
         public int OwnRoadDiscount = 1;
 
+        internal MagnateConfig CheckpointCopy()
+        {
+            var copy = (MagnateConfig)MemberwiseClone();
+            copy.HubUpgradeCost = HubUpgradeCost == null ? null : (int[])HubUpgradeCost.Clone();
+            return copy;
+        }
+
         public static MagnateConfig For(MagnateDifficulty difficulty)
         {
             var c = new MagnateConfig { Difficulty = difficulty };
@@ -231,7 +239,7 @@ namespace CityHighways.Core
     /// отстающему, хаб — у вложившего больше, свои дороги быстрее, запасной груз при перехвате, второе место в заказах.
     /// Доска (Board) — обычная партия Game: по ней рисуются карта, 3D-город и дороги.
     /// </summary>
-    public sealed class LogisticsGame
+    public sealed partial class LogisticsGame
     {
         readonly Random _rng;
         readonly List<MagnatePlayer> _players = new List<MagnatePlayer>();
@@ -316,7 +324,7 @@ namespace CityHighways.Core
         public event Action<string> Log;
         public event Action StateChanged;
 
-        public LogisticsGame(GeneratedCity city, IList<string> names, IList<bool> bots, int seed, MagnateConfig config = null)
+        public LogisticsGame(GeneratedCity city, IList<string> names, IList<bool> bots, int seed, MagnateConfig config = null, bool recordCommands = false)
         {
             City = city ?? throw new ArgumentNullException(nameof(city));
             Config = config ?? new MagnateConfig();
@@ -348,7 +356,7 @@ namespace CityHighways.Core
             for (int k = 0; k < Config.TrucksPerPlayer; k++)
             {
                 var group = groups[k % groups.Count];
-                int offset = _rng.Next(group.Count) + k / groups.Count;
+                int offset = CheckpointRandomNext(group.Count) + k / groups.Count;
                 for (int p = 0; p < _players.Count; p++)
                     _trucks.Add(new Truck { Id = truckId++, Owner = p, Location = group[(offset + p) % group.Count].LocationId });
             }
@@ -360,7 +368,7 @@ namespace CityHighways.Core
             if (!IsOpeningRound) RefillContracts();
             // Жребий первого хода: дальше очередь, как и раньше, сдвигается на одного каждый раунд.
             if (Config.RandomFirstPlayer && _players.Count > 1)
-                _startPlayer = _rng.Next(_players.Count);
+                _startPlayer = CheckpointRandomNext(_players.Count);
             for (int i = 0; i < _players.Count; i++) _order.Add((_startPlayer + i) % _players.Count);
             CurrentPlayerIndex = _order[0];
             UpdateClock();
@@ -368,6 +376,7 @@ namespace CityHighways.Core
             if (IsOpeningRound)
                 Emit($"Раунд стройки: каждая компания строит {RoadsWord(Config.OpeningRoads)}, фуры стоят. Маршруты — со второго раунда.");
             if (Config.RandomFirstPlayer && _players.Count > 1) Emit($"Жребий: первым ходит {_players[_startPlayer].Name}.");
+            if (recordCommands) BeginCheckpointRecording(seed);
         }
 
         // ================================================================== Дороги и хабы
@@ -440,6 +449,7 @@ namespace CityHighways.Core
                 int cost = UpgradeCost(road);
                 player.BuildPoints -= cost;
                 Board.LogisticsSetHighway(roadId);
+                RecordCheckpointCommand(MagnateCommandKind.BuildRoad, roadId);
                 Emit($"{player.Name}: магистраль {Map.LocationName(road.A)} — {Map.LocationName(road.B)}.");
                 Changed();
                 return null;
@@ -447,6 +457,7 @@ namespace CityHighways.Core
             player.BuildPoints -= BuildCost(road);
             Board.LogisticsSetOwner(roadId, p);
             if (IsOpeningRound) _openingBuilt++;
+            RecordCheckpointCommand(MagnateCommandKind.BuildRoad, roadId);
             Emit($"{player.Name} строит {(road.IsBridge ? "мост" : "дорогу")} {Map.LocationName(road.A)} — {Map.LocationName(road.B)}.");
             Changed();
             return null;
@@ -484,6 +495,7 @@ namespace CityHighways.Core
                 if (previous >= 0 && previous != p)
                     Emit($"{_players[p].Name} перехватывает «{Map.LocationName(locationId)}» у {_players[previous].Name}: вложено {invested[p]} против {invested[previous]}.");
             }
+            RecordCheckpointCommand(MagnateCommandKind.UpgradeHub, locationId);
             Changed();
             return null;
         }
@@ -492,6 +504,7 @@ namespace CityHighways.Core
         public void FinishBuild()
         {
             if (Phase != MagnatePhase.Build) return;
+            RecordCheckpointCommand(MagnateCommandKind.FinishBuild);
             if (IsOpeningRound)
             {
                 EndTurn();
@@ -731,6 +744,7 @@ namespace CityHighways.Core
             else if (truck.Cargo == null) truck.PlannedCargo = null;
             truck.Target = target;
             truck.Route = route;
+            RecordCheckpointCommand(MagnateCommandKind.PlanTruck, cargoId, truckId, target, planned);
             Changed();
             return null;
         }
@@ -745,6 +759,7 @@ namespace CityHighways.Core
                 truck.Target = null;
                 truck.Route.Clear();
             }
+            RecordCheckpointCommand(MagnateCommandKind.ClearTruck, truckId: truckId);
             Changed();
         }
 
@@ -752,6 +767,7 @@ namespace CityHighways.Core
         public void FinishPlanning()
         {
             if (Phase != MagnatePhase.Plan) return;
+            RecordCheckpointCommand(MagnateCommandKind.FinishPlanning);
             EndTurn();
         }
 
@@ -951,7 +967,7 @@ namespace CityHighways.Core
                 }
                 // Ценный груз без охраны: риск кражи за каждый раунд в пути.
                 var valuable = GetCargo(truck.Cargo);
-                if (valuable != null && valuable.Kind == CargoKind.Valuable && !valuable.Escorted && _rng.NextDouble() < Config.TheftChance)
+                if (valuable != null && valuable.Kind == CargoKind.Valuable && !valuable.Escorted && CheckpointRandomDouble() < Config.TheftChance)
                 {
                     LoseCargo(truck, valuable, owner, Config.TheftPenalty);
                     owner.Thefts++;
@@ -1183,7 +1199,7 @@ namespace CityHighways.Core
             foreach (var hub in City.Hubs)
             {
                 if (WaitingAt(hub.LocationId).Count() >= 1 + hub.Level) continue;
-                if (_rng.NextDouble() > Config.SpawnChance + 0.08 * (hub.Level - 1)) continue;
+                if (CheckpointRandomDouble() > Config.SpawnChance + 0.08 * (hub.Level - 1)) continue;
                 var kind = RollKind(hub.Kind);
                 var destination = PickDestination(hub.LocationId, out int distance);
                 if (destination == null) continue;
@@ -1317,7 +1333,7 @@ namespace CityHighways.Core
 
         CargoKind RollKind(HubKind hub)
         {
-            double r = _rng.NextDouble();
+            double r = CheckpointRandomDouble();
             switch (hub)
             {
                 case HubKind.Airport:
@@ -1342,11 +1358,11 @@ namespace CityHighways.Core
             if (options.Count == 0) return null;
             if (!Config.DynamicCityDemand)
             {
-                var pick = options[_rng.Next(options.Count)];
+                var pick = options[CheckpointRandomNext(options.Count)];
                 distance = pick.Value;
                 return pick.Key;
             }
-            int draw = _rng.Next(options.Sum(p => DestinationDemandWeight(p.Key)));
+            int draw = CheckpointRandomNext(options.Sum(p => DestinationDemandWeight(p.Key)));
             foreach (var option in options)
             {
                 draw -= DestinationDemandWeight(option.Key);
@@ -1394,8 +1410,8 @@ namespace CityHighways.Core
             var kinds = new CargoKind?[] { null, CargoKind.Perishable, CargoKind.Heavy, CargoKind.Fragile, CargoKind.Valuable, CargoKind.Hazard, CargoKind.Oversized };
             while (_contracts.Count(c => c.Winner < 0) < Config.ActiveContracts && Round <= TotalRounds - 3)
             {
-                CargoKind? kind = kinds[_rng.Next(kinds.Length)];
-                for (int attempt = 0; attempt < 10 && _contracts.Any(c => c.Kind == kind); attempt++) kind = kinds[_rng.Next(kinds.Length)];
+                CargoKind? kind = kinds[CheckpointRandomNext(kinds.Length)];
+                for (int attempt = 0; attempt < 10 && _contracts.Any(c => c.Kind == kind); attempt++) kind = kinds[CheckpointRandomNext(kinds.Length)];
                 int needed = kind.HasValue ? 2 : 3;
                 var contract = new LogisticsContract
                 {
@@ -1427,9 +1443,9 @@ namespace CityHighways.Core
         void RollEvents()
         {
             _events.RemoveAll(e => e.EndRound < Round);
-            if (_events.Count == 0 && _rng.NextDouble() < Config.EventChance)
+            if (_events.Count == 0 && CheckpointRandomDouble() < Config.EventChance)
             {
-                var kind = (LogisticsEventKind)_rng.Next(Enum.GetValues(typeof(LogisticsEventKind)).Length);
+                var kind = (LogisticsEventKind)CheckpointRandomNext(Enum.GetValues(typeof(LogisticsEventKind)).Length);
                 var e = new LogisticsEvent { Kind = kind, StartRound = Round, EndRound = Round };
                 var built = Map.Roads.Where(r => IsBuilt(r.Id)).ToList();
                 bool ok = true;
@@ -1437,16 +1453,16 @@ namespace CityHighways.Core
                 {
                     case LogisticsEventKind.Accident:
                     {
-                        var busy = built.OrderByDescending(r => LastTraffic(r.Id) + _rng.NextDouble()).Take(5).ToList();
+                        var busy = built.OrderByDescending(r => LastTraffic(r.Id) + CheckpointRandomDouble()).Take(5).ToList();
                         if (busy.Count == 0) { ok = false; break; }
-                        e.Road = busy[_rng.Next(busy.Count)].Id;
+                        e.Road = busy[CheckpointRandomNext(busy.Count)].Id;
                         e.Title = "ДТП";
                         e.Description = $"Фура сломалась на дороге {RoadName(e.Road)}: дорога закрыта на этот раунд — фуры объезжают.";
                         break;
                     }
                     case LogisticsEventKind.RoadRepair:
                         if (built.Count == 0) { ok = false; break; }
-                        e.Road = built[_rng.Next(built.Count)].Id;
+                        e.Road = built[CheckpointRandomNext(built.Count)].Id;
                         e.EndRound = Round + 1;
                         e.Title = "Ремонт дороги";
                         e.Description = $"Дорога {RoadName(e.Road)} закрыта на ремонт на 2 раунда.";
