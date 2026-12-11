@@ -140,6 +140,8 @@ namespace CityHighways.Core
                                 throw new InvalidDataException("Invalid planned traffic road.");
                             planned.Add(item.road, item.count);
                         }
+                        if (!string.IsNullOrEmpty(command.target) && game.Map.GetLocation(command.target) == null)
+                            throw new InvalidDataException("Invalid recorded destination.");
                         error = game.PlanTruck(command.truck, EmptyToNull(command.id), EmptyToNull(command.target), planned);
                         break;
                 }
@@ -166,7 +168,8 @@ namespace CityHighways.Core
             // agreed economy flags and normal opening/first-player options.
             // Avoid arbitrary save-supplied simulation sizes or numeric parameters.
             var cfg = data.config;
-            if (cfg == null || !Enum.IsDefined(typeof(MagnateDifficulty), cfg.Difficulty) ||
+            if (cfg == null || cfg.HubUpgradeCost == null || cfg.HubUpgradeCost.Length != 6 ||
+                !Enum.IsDefined(typeof(MagnateDifficulty), cfg.Difficulty) ||
                 !Enum.IsDefined(typeof(MagnateTrafficPolicy), cfg.TrafficPolicy) ||
                 ((cfg.ProductionBacklog || cfg.SpecializedProduction) && !cfg.ProductionChains))
                 throw new InvalidDataException("Invalid checkpoint configuration.");
