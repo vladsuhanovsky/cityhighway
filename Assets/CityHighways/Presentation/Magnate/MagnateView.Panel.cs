@@ -298,6 +298,7 @@ namespace CityHighways.Presentation
                 }, built ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
                 pass.style.alignSelf = Align.FlexStart;
                 pass.style.marginTop = 4f;
+                if (_setup.IsMagnateEconomyPreview && _coachTarget == "next") Highlight(pass);
                 card.Add(pass);
                 return;
             }
