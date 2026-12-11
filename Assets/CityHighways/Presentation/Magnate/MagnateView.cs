@@ -399,7 +399,9 @@ namespace CityHighways.Presentation
         {
             StationNames = 1, DistrictNames = 2, Cargo = 4, Trucks = 8, Traffic = 16, FreeRoads = 32, Focus = 64,
             /// <summary>Цены свободных дорог. Бит хранится наоборот (1 — выключено), чтобы у старых настроек слой был включён.</summary>
-            RoadCost = 128
+            RoadCost = 128,
+            // Preview markers default on without migrating existing preferences.
+            DistrictGrowth = 256
         }
 
         static readonly (Layer layer, string title, string hint)[] LayerItems =
@@ -417,7 +419,7 @@ namespace CityHighways.Presentation
         bool Has(Layer layer)
         {
             bool bit = ((Layer)_setup.magnateLayers & layer) != 0;
-            return layer == Layer.RoadCost ? !bit : bit;
+            return layer == Layer.RoadCost || layer == Layer.DistrictGrowth ? !bit : bit;
         }
 
         void BuildLayersList()
@@ -426,7 +428,10 @@ namespace CityHighways.Presentation
             var caption = Ui.Text(LocalizationService.Get("magnate.ui.022"), 12f, Theme.TextDim, true);
             caption.style.marginBottom = 6f;
             _layersList.Add(caption);
-            foreach (var item in LayerItems)
+            var items = _setup.IsMagnateEconomyPreview
+                ? LayerItems.Concat(new[] { (layer: Layer.DistrictGrowth, title: En ? "District growth" : "Развитие районов", hint: En ? "One or two chevrons show the district demand level." : "Один или два шеврона показывают уровень спроса района.") })
+                : LayerItems.AsEnumerable();
+            foreach (var item in items)
             {
                 bool on = Has(item.layer);
                 var row = Ui.Row();
@@ -683,6 +688,7 @@ namespace CityHighways.Presentation
 
         void DrawOverlay(Painter2D p)
         {
+            DrawDistrictGrowth(p, location => _map.ScreenPositionOf(location.Id), false);
             // Перекрытые событиями дороги: красно-белый шлагбаум поперёк и гаечный ключ рядом.
             foreach (var road in _game.Map.Roads)
             {
@@ -874,6 +880,7 @@ namespace CityHighways.Presentation
 
         void DrawMinimap(Painter2D p, Func<float, float, Vector2> toMini)
         {
+            DrawDistrictGrowth(p, location => toMini(location.X, location.Y), true);
             foreach (var hub in _game.Hubs)
             {
                 if (!Has(Layer.Cargo)) break;
@@ -1358,7 +1365,7 @@ namespace CityHighways.Presentation
             _map.CameraTiltDegrees = display != null ? display.tiltDegrees : 38f;
             if (display == null || display.city3D)
                 _city3D = City3DScene.TryCreate(_game.Map, display != null ? Mathf.Clamp(display.city3DQuality, 0, 2) : 2,
-                    _game.Hubs.Select(h => h.LocationId));
+                    _game.Hubs.Select(h => h.LocationId), districtGrowth: _setup.IsMagnateEconomyPreview && _game.Config.DynamicCityDemand);
             bool on = _city3D != null;
             _map.Use3D = on;
             var city = _city3D;
@@ -1378,6 +1385,7 @@ namespace CityHighways.Presentation
             Root.style.backgroundColor = on ? Color.clear : Theme.Background;
             _app.SetSceneBehind(on);
             SyncHubs();
+            SyncDistrictGrowth(sceneRebuilt: true);
         }
 
         CharacterObservationControl _characterObservationControl;
