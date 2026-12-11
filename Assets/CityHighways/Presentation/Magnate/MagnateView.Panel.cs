@@ -147,6 +147,7 @@ namespace CityHighways.Presentation
             RefreshPopup();
             RefreshHighlights();
             SyncHubs();
+            SyncDistrictGrowth();
             RefreshBottom();
         }
 
@@ -448,6 +449,7 @@ namespace CityHighways.Presentation
             if (_popupKind == null) return;
             if (_popupKind == "truck") _selectedTruck = -1;
             _popupKind = null;
+            _confirmPreviewExit = false;
             _popupCargo = null;
             _popupPreview = null;
             _popupBlocked = null;
@@ -544,6 +546,11 @@ namespace CityHighways.Presentation
         void FillCargoList()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.022");
+            if (_setup.IsMagnateEconomyPreview)
+            {
+                _popupBody.Add(Pad(Hint(En ? $"City economy: {_game.ProductionCompleted} chains completed · {_game.ProductionOutputsPending} awaiting release · {_game.DevelopedDistricts} developed districts" : $"Экономика города: завершено цепочек {_game.ProductionCompleted} · ожидают выпуска {_game.ProductionOutputsPending} · развито районов {_game.DevelopedDistricts}")));
+                _popupBody.Add(Pad(Hint(En ? "Busy roads admit trucks up to capacity. Processing freight creates a new public cargo; no special truck is needed. District demand grows after every 3 final deliveries, max 2 levels." : "Загруженные дороги пропускают фуры в пределах ёмкости. Переработка создаёт новый общедоступный груз; специальная фура не нужна. Спрос растёт за каждые 3 конечные доставки, максимум 2 уровня.")));
+            }
             // Фильтры видов: на карте, мини-карте, в панели и здесь.
             var filters = Ui.Row();
             filters.style.flexWrap = UnityEngine.UIElements.Wrap.Wrap;
@@ -571,7 +578,8 @@ namespace CityHighways.Presentation
             foreach (var hub in _game.Hubs)
             {
                 var waiting = _game.WaitingAt(hub.LocationId).Where(x => !_hiddenKinds.Contains(x.Kind)).ToList();
-                if (waiting.Count == 0) continue;
+                int pending = _game.Config.ProductionBacklog ? _game.PendingProductionAt(hub.LocationId) : 0;
+                if (waiting.Count == 0 && pending == 0) continue;
                 any = true;
                 string kindName = hub.Kind == HubKind.Airport ? LocalizationService.Get("magnate.panel.025") : hub.Kind == HubKind.Port ? LocalizationService.Get("magnate.panel.026") : LocalizationService.Get("magnate.panel.027");
                 var title = Ui.Row();
@@ -585,6 +593,8 @@ namespace CityHighways.Presentation
                 }
                 title.Add(Ui.Text(En ? $"{Place(_game.Map.LocationName(hub.LocationId))} · {kindName}, level {hub.Level}" : $"{_game.Map.LocationName(hub.LocationId)} · {kindName}, ур. {hub.Level}", 13f, Theme.TextDim, true));
                 _popupBody.Add(Pad(title));
+                if (_game.Config.SpecializedProduction)
+                    _popupBody.Add(Pad(Hint(En ? $"Processing: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · awaiting release: {pending}" : $"Переработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · ожидают выпуска: {pending}")));
                 foreach (var cargo in waiting) _popupBody.Add(Pad(CargoRow(cargo, true)));
             }
             if (!any) _popupBody.Add(Pad(Hint(_hiddenKinds.Count > 0 ? LocalizationService.Get("magnate.panel.028") : LocalizationService.Get("magnate.panel.029"))));
@@ -608,6 +618,8 @@ namespace CityHighways.Presentation
             var text = Ui.Text(En
                 ? $"{Place(_game.Map.LocationName(cargo.From))} → {Place(_game.Map.LocationName(cargo.To))} · {cargo.Value} pts" + (roundsLeft >= 0 ? $" · due in {roundsLeft} rounds" : "") + (ForContract(cargo) ? " · city order" : "")
                 : $"{_game.Map.LocationName(cargo.From)} → {_game.Map.LocationName(cargo.To)} · {cargo.Value} очк." + (roundsLeft >= 0 ? $" · норма {roundsLeft} р." : "") + (ForContract(cargo) ? " · заказ мэрии" : ""), 12f, Theme.Text);
+            if (cargo.ProductionLeg == 1) text.text += En ? " · input 1/2" : " · сырьё 1/2";
+            else if (cargo.ProductionLeg == 2) text.text += En ? " · output 2/2" : " · продукция 2/2";
             text.style.whiteSpace = WhiteSpace.Normal;
             text.style.flexShrink = 1f;
             text.style.flexGrow = 1f;
@@ -716,6 +728,22 @@ namespace CityHighways.Presentation
                 En ? $"From: {Place(_game.Map.LocationName(cargo.From))} · to: {Place(_game.Map.LocationName(cargo.To))}" : $"Откуда: {_game.Map.LocationName(cargo.From)} · куда: {_game.Map.LocationName(cargo.To)}",
                 En ? $"Delivery value: {cargo.Value} pts (before reputation multiplier)" : $"Цена при доставке: {cargo.Value} очк. (до множителя репутации)"
             };
+            if (cargo.ProductionLeg == 1)
+            {
+                string output = QuickCargoTitle(cargo.ProductionOutputKind);
+                string target = Place(_game.Map.LocationName(cargo.FinalDestination));
+                lines.Add(En ? $"Production 1/2: delivery here releases {output} for {target}, starting next round if space is available. Any company may collect it."
+                    : $"Цепочка 1/2: доставка сюда создаёт груз «{output}» для «{target}» со следующего раунда при наличии места. Забрать сможет любая компания.");
+                if (_game.Config.ProductionBacklog)
+                    lines.Add(En ? "If the hub is full, output waits up to two extra rounds, then expires." : "Если хаб заполнен, продукция ждёт до двух дополнительных раундов, затем списывается.");
+            }
+            else if (cargo.ProductionLeg == 2)
+                lines.Add(En ? "Production 2/2: deliver this output to complete the chain." : "Цепочка 2/2: доставьте продукцию, чтобы завершить цепочку.");
+            if (_game.Config.DynamicCityDemand && _game.HubAt(cargo.To) == null)
+            {
+                int level = _game.DistrictDemandLevel(_game.Map.DistrictOf(cargo.To));
+                lines.Add(En ? $"Destination district demand: {level}/2." : $"Спрос района получателя: {level}/2.");
+            }
             if (cargo.Kind == CargoKind.Perishable)
                 lines.Add(En ? $"Deadline: {Mathf.Max(0, cargo.SpawnRound + cargo.Norm - _game.Round)} rounds left, then −{_game.Config.PerishableLatePenalty} per late round" : $"Норма: ещё {Mathf.Max(0, cargo.SpawnRound + cargo.Norm - _game.Round)} р., дальше −{_game.Config.PerishableLatePenalty} за каждый раунд опоздания");
             if (ForContract(cargo)) lines.Add(LocalizationService.Get("magnate.panel.036"));
@@ -1001,20 +1029,28 @@ namespace CityHighways.Presentation
                 row.Add(text);
                 _popupBody.Add(Pad(row));
             }
+            bool priority = _game.Config.TrafficPolicy == MagnateTrafficPolicy.PriorityAdmission;
+            string jamRule = En
+                ? (priority ? $"Excess trucks wait in turn order and lose {_game.Config.JamPenalty} points; admitted trucks can travel." : $"Excess trucks cause a traffic jam: all must wait and each loses {_game.Config.JamPenalty} points.")
+                : (priority ? $"Лишние фуры ждут согласно очереди хода и теряют {_game.Config.JamPenalty} очк.; допущенные фуры едут." : $"Больше фур — пробка: все они стоят, каждая −{_game.Config.JamPenalty}.");
             var more = Hint(En
-                ? $"Road capacity per round: street {_game.Config.CapacityStreet}, wide road or bridge {_game.Config.CapacityWide}, highway {_game.Config.CapacityHighway}. Excess trucks cause a traffic jam: all must wait and each loses {_game.Config.JamPenalty} points. " +
+                ? $"Road capacity per round: street {_game.Config.CapacityStreet}, wide road or bridge {_game.Config.CapacityWide}, highway {_game.Config.CapacityHighway}. {jamRule} " +
                   "Grey roads belong to the city and are free for everyone. Trucks travel faster on their own roads of length two or more. " +
                   "Upgrade a hub during construction; whoever invests the most construction points owns it. " +
                   "Trailing companies move and load first, with a construction bonus for the company in last place. If a rival takes a shipment, your truck tries another at the same hub. " +
                   "Reputation increases for timely deliveries and city orders, and decreases due to traffic jams and lost cargo; higher reputation increases delivery scores (up to ×1.5)."
                 : $"Пропускная способность за раунд: улица {_game.Config.CapacityStreet}, широкая дорога и мост {_game.Config.CapacityWide}, " +
-                  $"магистраль {_game.Config.CapacityHighway}. Больше фур — пробка: все они стоят, каждая −{_game.Config.JamPenalty}. " +
+                  $"магистраль {_game.Config.CapacityHighway}. {jamRule} " +
                   "Серые дороги — городские: общие и бесплатные. Свои дороги от 2 участков фура проходит на участок быстрее. " +
                   "Хаб можно развить кликом в фазе стройки; владелец — кто вложил в него больше очков. " +
                   "Первыми ходят и грузятся отстающие, компании с наименьшим счётом — +1 очко стройки. Если груз забрал соперник, фура возьмёт другой с того же хаба. " +
                   "Репутация растёт за доставки вовремя и заказы мэрии, падает за пробки и потери; с уровнем растут очки за доставку (до ×1,5).");
             more.style.marginTop = 8f;
             _popupBody.Add(Pad(more));
+            if (_setup.IsMagnateEconomyPreview)
+                _popupBody.Add(Pad(Hint(En
+                    ? "Magnate 2.0 practice: deliver input cargo to a processor to generate a second public shipment. If its hub is full, the output waits up to two extra rounds. Every three final deliveries in a district increase its destination weight by one (maximum weight three). No new truck classes, no rewards or statistics."
+                    : "Тест Магната 2.0: доставьте сырьё на переработку, чтобы появился второй общедоступный груз. Если хаб заполнен, продукция ждёт до двух дополнительных раундов. Каждые три конечные доставки в район увеличивают вес выбора получателя на один (максимум три). Новых классов фур, наград и записи статистики нет.")));
         }
 
         void FillLog()

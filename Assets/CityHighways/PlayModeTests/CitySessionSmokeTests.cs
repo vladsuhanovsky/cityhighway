@@ -549,6 +549,55 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator GeneratedMagnateDistrictGrowthReusesMeshAndLeavesGameUnchanged()
+        {
+            var generated = CityGenerator.Generate(42);
+            var game = new LogisticsGame(generated, new[] { "A", "B" }, new[] { false, true },
+                197, MagnateConfig.For(MagnateDifficulty.Normal), true);
+            string before = game.CheckpointFingerprint();
+            var hubIds = new System.Collections.Generic.List<string>();
+            foreach (var hub in game.Hubs) hubIds.Add(hub.LocationId);
+            var city = City3DScene.TryCreate(game.Map, 0, hubIds, districtGrowth: true);
+            Assert.IsNotNull(city);
+            try
+            {
+                bool tested = false;
+                foreach (var district in game.Map.Districts)
+                {
+                    var building = city.GeneratedRoot.Find("District " + district.Id);
+                    if (building == null) continue;
+                    var mesh = building.GetComponent<MeshFilter>().sharedMesh;
+                    var vertices = mesh.vertices;
+                    var bounds = mesh.bounds;
+                    if (!city.SetDistrictGrowth(district.Id, 1)) continue;
+                    Assert.AreSame(mesh, building.GetComponent<MeshFilter>().sharedMesh);
+                    Assert.IsFalse(city.SetDistrictGrowth(district.Id, 1));
+                    Assert.IsTrue(city.SetDistrictGrowth(district.Id, 2));
+                    var grown = mesh.vertices;
+                    Assert.AreEqual(vertices.Length, grown.Length);
+                    bool taller = false;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        Assert.AreEqual(vertices[i].x, grown[i].x);
+                        Assert.AreEqual(vertices[i].z, grown[i].z);
+                        if (grown[i].y > vertices[i].y + 0.00001f) taller = true;
+                    }
+                    Assert.IsTrue(taller);
+                    Assert.AreEqual(bounds.size.x, mesh.bounds.size.x, 0.00001f);
+                    Assert.AreEqual(bounds.size.z, mesh.bounds.size.z, 0.00001f);
+                    Assert.IsTrue(city.SetDistrictGrowth(district.Id, 0));
+                    CollectionAssert.AreEqual(vertices, mesh.vertices);
+                    tested = true;
+                    break;
+                }
+                Assert.IsTrue(tested, "Generated city must contain eligible district buildings.");
+                Assert.AreEqual(before, game.CheckpointFingerprint());
+                yield return null;
+            }
+            finally { city.Dispose(); }
+        }
+
+        [UnityTest]
         public IEnumerator LocalCityWalkCanPauseReverseAndReleaseWithoutChangingTheMatch()
         {
             var map = CityHighwaysApp.LoadMap("CityHighways/Maps/paris");
