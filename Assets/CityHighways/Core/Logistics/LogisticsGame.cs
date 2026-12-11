@@ -271,7 +271,7 @@ namespace CityHighways.Core
         /// Sent only when the final results are reported to the club.
         /// Never used as a procedural RNG seed.
         /// </summary>
-        public string ReportRunId { get; } = MagnateRunIdentity.Create();
+        public string ReportRunId { get; private set; } = MagnateRunIdentity.Create();
 
         public Game Board { get; }
         public CityMap Map => Board.Map;
