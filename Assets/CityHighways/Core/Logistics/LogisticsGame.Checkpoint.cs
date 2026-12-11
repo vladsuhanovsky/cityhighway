@@ -110,12 +110,12 @@ namespace CityHighways.Core
             catch (InvalidOperationException ex) { throw new InvalidDataException("Recorded city cannot be generated.", ex); }
             if (city.Seed != data.mapSeed)
                 throw new InvalidDataException("Generated city seed changed.");
-            var game = new LogisticsGame(city, data.names, data.bots, data.simulationSeed, data.config.CheckpointCopy(), true);
+            // The validated original ID is assigned at construction, before recording
+            // the initial checkpoint. There is no setter or post-construction reassignment.
+            var game = new LogisticsGame(city, data.names, data.bots, data.simulationSeed,
+                data.config.CheckpointCopy(), true, data.runId);
             if (!string.Equals(game._checkpointStart.initialFingerprint, data.initialFingerprint, StringComparison.Ordinal))
                 throw new InvalidDataException("Initial state or map changed.");
-            // Preserve the original completion identity; never credit a replay as a new match.
-            game.ReportRunId = data.runId;
-            game._checkpointStart.runId = data.runId;
             foreach (var command in data.commands)
             {
                 if (game.Round != command.round || game.Phase != command.phase || game.CurrentPlayerIndex != command.seat)
