@@ -715,3 +715,8 @@ PR #309 exact HEAD 4755ebb3751fd66abaa26d3444788646f4af5e69: four applicable wor
 ### Stage 10 — visible district growth prototype
 
 #312 corrected head ce7041b3ca96e689141b784341bb3ec592a057b1 passed all five applicable workflows. New package: two levels of district building height growth from existing demand, bounded procedural mesh ranges, unchanged footprints/roads/relief, no additional renderers, shape-encoded map/minimap badges with preview layer. Existing hub expansion remains intact. 17 Edit Mode cases plus one actual generated-city Play Mode smoke. CI pending. See [visual contract](MAGNATE_CITY_GROWTH.md). Same saved logical demand reconstructs visual growth; manual save/reopen, graphics/Deck acceptance and runtime measurement remain open. No individual vehicle upgrades/classes or multimodal transport. Next: manual economy/save/growth acceptance, targeted balance and interactive rulebook/training update; rewarded persistence remains behind exactly-once completion gate.
+
+
+### Stage 10 — interactive economy rules and practice
+
+#314 head 107e5744cb0282279dd69946e8f48f9de848c49f passed all six applicable workflows; matrices skipped. Added preview-specific full rules with correct priority admission and enabled economy examples, plus separate tutorial modal. Four resettable exercises cover road capacity, processor recipe and two-leg delivery, queue release/expiry, district demand. 20 Edit Mode cases + one Play Mode interaction smoke; CI pending. No new reward or save behavior. Legacy coach stays intact; fully guided playable preview tutorial, manual UI/save/growth acceptance, targeted balance and rewarded persistence remain open. See [lesson contract](MAGNATE_ECONOMY_LESSONS.md).
