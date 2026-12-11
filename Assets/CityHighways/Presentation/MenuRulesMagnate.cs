@@ -26,13 +26,12 @@ namespace CityHighways.Presentation
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.006"), MenuIcon.Glyph.Pin, MagnateHubs);
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.007"), MenuIcon.Glyph.Star, MagnateContracts);
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.008"), MenuIcon.Glyph.Bell, MagnateEvents);
-            foreach (MagnateEconomyLesson.Topic topic in Enum.GetValues(typeof(MagnateEconomyLesson.Topic)))
-            {
-                if (!MagnateEconomyLesson.Enabled(topic, Magnate)) continue;
-                var lesson = topic;
-                AddSection(LocalizationService.Get("rules.magnate.label.005"), MagnateEconomyLesson.Title(lesson),
-                    MenuIcon.Glyph.Book, () => MagnateEconomyLesson.Build(lesson, Magnate));
-            }
+            // One scrollable section keeps the navigation compact on Deck.
+            if (Enum.GetValues(typeof(MagnateEconomyLesson.Topic)).Cast<MagnateEconomyLesson.Topic>()
+                .Any(topic => MagnateEconomyLesson.Enabled(topic, Magnate)))
+                AddSection(LocalizationService.Get("rules.magnate.label.005"),
+                    En ? "Interactive economy" : "Экономика: практика", MenuIcon.Glyph.Book,
+                    () => MagnateEconomyLesson.BuildAll(Magnate));
             AddGroup(LocalizationService.Get("rules.magnate.label.009"), MenuIcon.Glyph.Gamepad);
             AddSection(LocalizationService.Get("rules.magnate.label.009"), LocalizationService.Get("rules.magnate.label.010"), MenuIcon.Glyph.Gear, MagnateDifficultySection);
             AddSection(LocalizationService.Get("rules.magnate.label.009"), LocalizationService.Get("rules.magnate.label.011"), MenuIcon.Glyph.Monitor, MagnateInterface);
