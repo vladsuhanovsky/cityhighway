@@ -448,6 +448,7 @@ namespace CityHighways.Presentation
             if (_popupKind == null) return;
             if (_popupKind == "truck") _selectedTruck = -1;
             _popupKind = null;
+            _confirmPreviewExit = false;
             _popupCargo = null;
             _popupPreview = null;
             _popupBlocked = null;
