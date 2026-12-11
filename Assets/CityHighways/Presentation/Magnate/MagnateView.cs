@@ -74,7 +74,7 @@ namespace CityHighways.Presentation
             _app = app;
             _setup = setup;
             _game = game;
-            _recordResults = recordResults;
+            _recordResults = recordResults && !setup.IsMagnateEconomyPreview;
             _game.StateChanged += () => _dirty = true;
             _game.Log += message =>
             {
@@ -199,7 +199,7 @@ namespace CityHighways.Presentation
             _magnateTopBar.style.alignItems = Align.Center;
             Ui.Padding(_magnateTopBar, 0f, 16f);
             Root.Add(_magnateTopBar);
-            _magnateModeTitle = Ui.Text(LocalizationService.Get("magnate.ui.002"), 17f, Theme.Text, true);
+            _magnateModeTitle = Ui.Text(_setup.IsMagnateEconomyPreview ? (En ? "Magnate 2.0 · test" : "Магнат 2.0 · тест") : LocalizationService.Get("magnate.ui.002"), 17f, Theme.Text, true);
             _magnateModeTitle.style.marginRight = 14f;
             _magnateTopBar.Add(_magnateModeTitle);
             _roundLabel = Ui.Text("", 14f, Theme.TextDim);
@@ -313,7 +313,7 @@ namespace CityHighways.Presentation
                 Toast(first.IsBot ? (En ? $"First turn: {first.Name}." : $"Жребий: первым ходит {first.Name}.") : (En ? $"You go first, {first.Name}!" : $"Жребий: вы ходите первым, {first.Name}!"), 3.5f);
             }
             StartTurn();
-            if (_setup.forceMagnateTutorial || (!_setup.magnateTutorialDone && _game.Players.Any(p => !p.IsBot))) StartCoach();
+            if (!_setup.IsMagnateEconomyPreview && (_setup.forceMagnateTutorial || (!_setup.magnateTutorialDone && _game.Players.Any(p => !p.IsBot)))) StartCoach();
             _setup.forceMagnateTutorial = false;
             _dirty = true;
         }
@@ -1139,10 +1139,19 @@ namespace CityHighways.Presentation
             _map.SetConstructionPreview(null, false, false);
             var hub = _game.HubAt(location.Id);
             string text = Place(location.Name) + " · " + Place(_game.Map.DistrictName(location.DistrictId));
+            if (_game.Config.DynamicCityDemand)
+            {
+                int level = _game.DistrictDemandLevel(location.DistrictId);
+                text += En ? $"\nDistrict demand: {level}/2 · destination weight ×{level + 1}" : $"\nСпрос района: {level}/2 · вес получателя ×{level + 1}";
+            }
             if (hub != null)
             {
                 text += "\n" + (hub.Kind == HubKind.Airport ? LocalizationService.Get("magnate.ui.036") : hub.Kind == HubKind.Port ? LocalizationService.Get("magnate.ui.037") : LocalizationService.Get("magnate.ui.038")) +
                         (En ? $" · level {hub.Level}" : $" · уровень {hub.Level}") + (hub.Owner >= 0 ? (En ? $" · owner {_game.Players[hub.Owner].Name} (invested {_game.HubInvestment(location.Id, hub.Owner)})" : $" · владелец {_game.Players[hub.Owner].Name} (вложено {_game.HubInvestment(location.Id, hub.Owner)})") : LocalizationService.Get("magnate.ui.039"));
+                if (_game.Config.SpecializedProduction)
+                    text += En ? $"\nProcessing output: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))}" : $"\nПереработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))}";
+                if (_game.Config.ProductionBacklog)
+                    text += En ? $"\nAwaiting release: {_game.PendingProductionAt(hub.LocationId)}" : $"\nОжидают выпуска: {_game.PendingProductionAt(hub.LocationId)}";
                 foreach (var cargo in _game.WaitingAt(location.Id))
                     text += En ? $"\n• {LocalizationService.Get("rules.magnate.cargo." + cargo.Kind + ".name")} → {Place(_game.Map.LocationName(cargo.To))}: {cargo.Value} pts" : $"\n• {LogisticsGame.KindTitle(cargo.Kind)} → {_game.Map.LocationName(cargo.To)}: {cargo.Value} очк.";
                 bool construction = HumanTurn && _game.Phase == MagnatePhase.Build;
@@ -1270,6 +1279,12 @@ namespace CityHighways.Presentation
             var sub = Ui.Text(En ? $"{Place(_game.Map.Name)}, {rounds}, difficulty: {DifficultyName(_game.Config.Difficulty)}" : $"{_game.Map.Name}, {rounds}, сложность «{MagnateConfig.Title(_game.Config.Difficulty)}»", 14f, Theme.TextDim);
             sub.style.marginBottom = 16f;
             card.Add(sub);
+            if (_setup.IsMagnateEconomyPreview)
+            {
+                var preview = Ui.Text(En ? "Practice only · no profile rewards or statistics recorded" : "Тестовая партия · без наград профиля и записи статистики", 13f, Theme.Gold, true);
+                preview.style.whiteSpace = WhiteSpace.Normal;
+                card.Add(preview);
+            }
             int place = 1;
             foreach (var p in ranking)
             {
