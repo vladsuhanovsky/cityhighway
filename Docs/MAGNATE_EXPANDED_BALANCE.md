@@ -64,3 +64,65 @@ Inspect the completed artifact, compare each stratum separately, and
 identify any regressions or fairness concerns. No balance outcome is claimed
 before the full matrix validates. Manual save/reopen, mentor, UI/Deck and
 city-growth acceptance still required before default enablement.
+
+
+## Verified results — 2026-12-11
+
+PR #317 head 1e3e6bc9eb052e9a70f98730b22d68ea3c9f735c,
+workflow 48775254363, attempt 1. All seven applicable workflows passed;
+two earlier opt-in matrices skipped. Downloaded summary artifact
+16528472469 and all four raw shard artifacts (16521636418, 16524023026,
+16527166008, 16529102580); independently matched the four raw SHA-256
+digests to the summary. 2048 completed games, 1024 pairs, 16 strata, no
+opening-order mismatches. Equal weight per stratum (64 games per variant).
+
+| Difficulty | Legacy deliveries/game | Preview | Change |
+|---|---:|---:|---:|
+| Easy | 36.38 | 43.57 | +19.8% |
+| Normal | 34.00 | 39.86 | +17.2% |
+| Hard | 32.29 | 37.86 | +17.2% |
+| Expert | 29.46 | 33.98 | +15.3% |
+| All | 33.03 | 38.82 | +17.5% |
+
+Deliveries improved in 805/1024 paired comparisons; all 16 stratum mean
+delivery deltas and their marginal bootstrap intervals are positive.
+All 16 jam-stop delta intervals are negative. Total jam stops 32016 -> 8077
+(-74.8%); oversized stops 3789 -> 4069 (+7.4%, no stratum interval wholly
+on one side of zero). Pooled traversal fraction 332483/402754 (82.55%) ->
+379085/401355 (94.45%). Equal-stratum mean seat score 70.99 -> 93.26
+(+31.4%); reputation 26.02 -> 35.51. Hub growth levels 6952 -> 6989.
+Preview chain lifecycle: started 4780, input delivered 3294, output released
+2910 (88.3% of inputs), completed 2293 (78.8% of released), discarded 384,
+pending 0, deferred 759. Developed district instances 4485, growth levels
+6858; deliveries to already developed districts 18624. Mean deliveries
+gain rises from +8.5% at two companies to +26.0% at five. Do not equate
+higher scores with better human experience or use these data to alter
+ordinary scores/rewards; variants have different economy rules.
+
+Opening-rank signal: pooled fractional win share of second starter across
+four difficulties is 39.45% legacy / 41.41% preview at three companies
+(equal-share reference 33.33%), and 33.59% legacy / 28.78% preview at five
+(reference 20%). This is descriptive; the same maps recur across difficulty
+strata, and initial rank is not independently manipulated. No conclusion
+that catch-up causes the effect.
+
+### Follow-up: held-out order counterfactual
+
+New fixed plan stage10-magnate-order-heldout-v1: 4 difficulties x 2 company
+counts (3,5) x 2 order policies x 32 previously unused input seeds
+16100–16131 = 512 games, 256 pairs. Both arms enable the complete economy
+preview. Control retains score-sorted catch-up ordering; counterfactual
+rotates the existing start index without sorting by score, while preserving
+the trailing subsidy, map, initial hub placements, first-turn order and
+all other rules. Lab-only magnateRotateOrder defaults false; ordinary and
+preview game setup/checkpoint rules are unchanged. Reuse shared validator
+and require matched initial orders rather than merely counting differences.
+Report paired second-rank fractional win share changes, all ranks, score
+spread, throughput-related diagnostics, chain outcomes and score. Pool
+the four difficulties by seed before bootstrap, not as independent maps.
+Three new ordinary NUnit cases plus 11 synthetic Node contract cases
+(the latter passed direct JavaScript callback execution with assertion
+shim; full CI pending). Four serial Unity shards, full validated summary
+only; no automatic tuning. Do not adopt rotation just for lower second-rank
+win share if other fairness or gameplay metrics deteriorate. Manual
+acceptance remains required. No merge performed.
