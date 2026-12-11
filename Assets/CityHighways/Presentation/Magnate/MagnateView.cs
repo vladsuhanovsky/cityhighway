@@ -333,6 +333,8 @@ namespace CityHighways.Presentation
             }
             StartTurn();
             if (!_setup.IsMagnateEconomyPreview && (_setup.forceMagnateTutorial || (!_setup.magnateTutorialDone && _game.Players.Any(p => !p.IsBot)))) StartCoach();
+            if (_setup.IsMagnateEconomyPreview && !_resumedPreview && _game.Players.Count(p => !p.IsBot) == 1)
+                StartEconomyCoach();
             _setup.forceMagnateTutorial = false;
             _dirty = true;
         }
@@ -358,6 +360,7 @@ namespace CityHighways.Presentation
                 if (_botTimer < 0f) BotStep();
             }
 
+            EconomyCoachTick();
             string selectedControllerControl = null;
             if (_dirty)
             {
