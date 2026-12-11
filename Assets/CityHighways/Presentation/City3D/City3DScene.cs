@@ -134,7 +134,7 @@ namespace CityHighways.Presentation
         Dictionary<string, HubPlacement.Site> _hubPlaces = new Dictionary<string, HubPlacement.Site>();
 
         /// <param name="hubSites">Станции с комплексами хабов (магнат): вокруг них планировщик не ставит дома и деревья.</param>
-        public static City3DScene TryCreate(CityMap map, int quality, IEnumerable<string> hubSites = null)
+        public static City3DScene TryCreate(CityMap map, int quality, IEnumerable<string> hubSites = null, bool districtGrowth = false)
         {
             City3DScene scene = null;
             try
@@ -146,6 +146,7 @@ namespace CityHighways.Presentation
                     return null;
                 }
                 scene = new City3DScene(map);
+                scene._districtGrowthEnabled = districtGrowth;
                 if (hubSites != null) scene._hubSites = hubSites.ToList();
                 scene.Build(Mathf.Clamp(quality, 0, 2));
                 ActiveScene = scene;
@@ -942,6 +943,7 @@ namespace CityHighways.Presentation
                 var random = new System.Random(building.Seed);
                 float w = building.Width / CityPlanner.PixelsPerUnit, d = building.Depth / CityPlanner.PixelsPerUnit;
                 CityShapes.Build(local, building.Kind, w, d, building.Height, random);
+                int growthVertices = local.VertexCount;
                 // На склоне дом стоит на высоте верхнего угла, а под нижним — цоколь до земли.
                 var rotation = Quaternion.Euler(0f, building.Angle, 0f);
                 var at = CityPlanner.ToWorld(building.Center);
@@ -956,7 +958,9 @@ namespace CityHighways.Presentation
                 if (high - low > 0.002f)
                     local.Box(0f, 0f, w * 0.98f, d * 0.98f, low - high - 0.004f, high - low + 0.004f, plinth, plinth);
                 at.y = high;
-                For(building.District).Append(local, Matrix4x4.TRS(at, rotation, Vector3.one));
+                var batch = For(building.District);
+                RecordDistrictGrowth(building, batch.VertexCount, growthVertices, high);
+                batch.Append(local, Matrix4x4.TRS(at, rotation, Vector3.one));
             }
             foreach (var pair in builders)
             {
@@ -2160,6 +2164,7 @@ namespace CityHighways.Presentation
             foreach (var item in _owned) if (item != null) Destroy(item);
             _owned.Clear();
             _districts.Clear();
+            _districtGrowth.Clear();
             _camera = null;
             _sun = null;
         }
