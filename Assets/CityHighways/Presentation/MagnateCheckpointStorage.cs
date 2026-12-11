@@ -73,6 +73,18 @@ namespace CityHighways.Presentation
 
         public static string BackupPath(string path) => path + ".bak";
 
+        static void RequireScopedPath(string path, string owner)
+        {
+            RequireOwner(owner);
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Missing checkpoint path.", nameof(path));
+            string full = Path.GetFullPath(path);
+            string folder = Path.GetDirectoryName(full);
+            string parent = Path.GetDirectoryName(folder);
+            if (Path.GetFileName(full) != "checkpoint.json" || Path.GetFileName(folder) != Hash(owner) ||
+                Path.GetFileName(parent) != "magnate")
+                throw new InvalidDataException("Checkpoint path is outside the owner's Magnate slot.");
+        }
+
         public static MagnateStoredSession Capture(string owner, LogisticsGame game, MagnateBotRandom botRandom,
             float playSeconds, bool practice)
         {
@@ -134,18 +146,27 @@ namespace CityHighways.Presentation
             return new MagnateLoadedSession(data, game);
         }
 
-        public static MagnateLoadedSession Read(string path, string owner)
+        static MagnateLoadedSession ReadFile(string path, string owner)
         {
-            RequireOwner(owner);
             if (!File.Exists(path)) return null;
             return Decode(ReplayStorageIO.ReadBoundedUtf8(path, MaxBytes), owner);
         }
 
-        public static MagnateLoadedSession ReadBackup(string path, string owner) => Read(BackupPath(path), owner);
+        public static MagnateLoadedSession Read(string path, string owner)
+        {
+            RequireScopedPath(path, owner);
+            return ReadFile(path, owner);
+        }
+
+        public static MagnateLoadedSession ReadBackup(string path, string owner)
+        {
+            RequireScopedPath(path, owner);
+            return ReadFile(BackupPath(path), owner);
+        }
 
         public static void Write(string path, string owner, MagnateStoredSession session)
         {
-            RequireOwner(owner);
+            RequireScopedPath(path, owner);
             ValidateMetadata(session, owner);
             var payload = JsonUtility.ToJson(session);
             ReplayStorageIO.RequireUtf8Size(payload, MaxBytes);
@@ -181,12 +202,15 @@ namespace CityHighways.Presentation
         // both the original and the validated backup are still available.
         public static string RestoreBackup(string path, string owner)
         {
-            RequireOwner(owner);
+            RequireScopedPath(path, owner);
             string raw = ReplayStorageIO.ReadBoundedUtf8(BackupPath(path), MaxBytes);
             Decode(raw, owner);
             string archive = null;
             if (File.Exists(path))
             {
+                // Do not copy arbitrarily large corrupt data on recovery.
+                if (new FileInfo(path).Length > MaxBytes)
+                    throw new InvalidDataException("Primary exceeds archive limit; explicit discard required.");
                 archive = path + ".before-restore-" + Guid.NewGuid().ToString("N");
                 File.Copy(path, archive, false);
             }
@@ -194,9 +218,8 @@ namespace CityHighways.Presentation
             return archive;
         }
 
-        // Explicit discard only. A scope mismatch in a readable file must not
-        // be treated as permission to delete somebody else's checkpoint.
-        // UI must supply the scoped PathFor path; no public UI is wired yet.
+        // Explicit discard only, limited to the requested owner's scoped slot.
+        // No public UI is wired yet. Does not remove archived recovery files.
         public static void Discard(string root, string owner)
         {
             string path = PathFor(root, owner);
