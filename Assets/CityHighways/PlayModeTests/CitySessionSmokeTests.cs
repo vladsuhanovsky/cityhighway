@@ -549,6 +549,120 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator MagnateEconomyLessonsRespondToSubmitAndResetIndependently()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Economy lesson smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var config = MagnateEconomyLesson.PreviewConfig();
+                root.Add(MagnateEconomyLesson.BuildAll(config));
+                yield return null;
+                void Submit(string id)
+                {
+                    var button = root.Q<Button>("gamepad-magnate-lesson-" + id);
+                    Assert.IsNotNull(button, id);
+                    Assert.IsTrue(button.enabledSelf, id);
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = button;
+                    button.SendEvent(submit);
+                }
+                Label Result(string topic) => root.Q("magnate-economy-lesson-" + topic).Q<Label>("magnate-lesson-result");
+                Label Diagram(string topic) => root.Q("magnate-economy-lesson-" + topic).Q<Label>("magnate-lesson-diagram");
+                string traffic = Result("traffic").text, production = Result("production").text,
+                    queue = Result("queue").text, demand = Diagram("demand").text;
+                Submit("traffic-resolve");
+                Assert.AreNotEqual(traffic, Result("traffic").text);
+                Submit("traffic-reset");
+                Assert.AreEqual(traffic, Result("traffic").text);
+                Submit("production-next");
+                Assert.AreNotEqual(production, Result("production").text);
+                Submit("production-next");
+                Submit("production-next");
+                Assert.IsFalse(root.Q<Button>("gamepad-magnate-lesson-production-next").enabledSelf);
+                Submit("production-reset");
+                Assert.AreEqual(production, Result("production").text);
+                Submit("queue-next");
+                Submit("queue-free");
+                Submit("queue-next");
+                Assert.AreNotEqual(queue, Result("queue").text);
+                Submit("queue-reset");
+                Assert.AreEqual(queue, Result("queue").text);
+                for (int i = 0; i < MagnateConfig.DistrictDeliveriesPerLevel; i++) Submit("demand-deliver");
+                Assert.IsFalse(Diagram("demand").text.Contains("↑"));
+                Submit("demand-next");
+                Assert.IsTrue(Diagram("demand").text.Contains("↑"));
+                Submit("demand-reset");
+                Assert.AreEqual(demand, Diagram("demand").text);
+                Assert.AreEqual(traffic, Result("traffic").text);
+                Assert.AreEqual(production, Result("production").text);
+                Assert.AreEqual(queue, Result("queue").text);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator GeneratedMagnateDistrictGrowthReusesMeshAndLeavesGameUnchanged()
+        {
+            var generated = CityGenerator.Generate(42);
+            var game = new LogisticsGame(generated, new[] { "A", "B" }, new[] { false, true },
+                197, MagnateConfig.For(MagnateDifficulty.Normal), true);
+            string before = game.CheckpointFingerprint();
+            var hubIds = new System.Collections.Generic.List<string>();
+            foreach (var hub in game.Hubs) hubIds.Add(hub.LocationId);
+            var city = City3DScene.TryCreate(game.Map, 0, hubIds, districtGrowth: true);
+            Assert.IsNotNull(city);
+            try
+            {
+                bool tested = false;
+                foreach (var district in game.Map.Districts)
+                {
+                    var building = city.GeneratedRoot.Find("District " + district.Id);
+                    if (building == null) continue;
+                    var mesh = building.GetComponent<MeshFilter>().sharedMesh;
+                    var vertices = mesh.vertices;
+                    var bounds = mesh.bounds;
+                    if (!city.SetDistrictGrowth(district.Id, 1)) continue;
+                    Assert.AreSame(mesh, building.GetComponent<MeshFilter>().sharedMesh);
+                    Assert.IsFalse(city.SetDistrictGrowth(district.Id, 1));
+                    Assert.IsTrue(city.SetDistrictGrowth(district.Id, 2));
+                    var grown = mesh.vertices;
+                    Assert.AreEqual(vertices.Length, grown.Length);
+                    bool taller = false;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        Assert.AreEqual(vertices[i].x, grown[i].x);
+                        Assert.AreEqual(vertices[i].z, grown[i].z);
+                        if (grown[i].y > vertices[i].y + 0.00001f) taller = true;
+                    }
+                    Assert.IsTrue(taller);
+                    Assert.AreEqual(bounds.size.x, mesh.bounds.size.x, 0.00001f);
+                    Assert.AreEqual(bounds.size.z, mesh.bounds.size.z, 0.00001f);
+                    Assert.IsTrue(city.SetDistrictGrowth(district.Id, 0));
+                    CollectionAssert.AreEqual(vertices, mesh.vertices);
+                    tested = true;
+                    break;
+                }
+                Assert.IsTrue(tested, "Generated city must contain eligible district buildings.");
+                Assert.AreEqual(before, game.CheckpointFingerprint());
+                yield return null;
+            }
+            finally { city.Dispose(); }
+        }
+
+        [UnityTest]
         public IEnumerator LocalCityWalkCanPauseReverseAndReleaseWithoutChangingTheMatch()
         {
             var map = CityHighwaysApp.LoadMap("CityHighways/Maps/paris");
