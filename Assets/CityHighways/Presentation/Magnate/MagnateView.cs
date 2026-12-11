@@ -683,6 +683,7 @@ namespace CityHighways.Presentation
 
         void DrawOverlay(Painter2D p)
         {
+            DrawDistrictGrowth(p);
             // Перекрытые событиями дороги: красно-белый шлагбаум поперёк и гаечный ключ рядом.
             foreach (var road in _game.Map.Roads)
             {
@@ -722,6 +723,15 @@ namespace CityHighways.Presentation
                     p.Stroke();
                 }
                 if (!Has(Layer.Cargo)) continue;
+                if (_setup.IsMagnateEconomyPreview && _game.PendingProductionAt(hub.LocationId) > 0)
+                {
+                    // A distinct double-bar marker denotes deferred production,
+                    // not another available cargo or a traffic jam.
+                    var queue = at + new Vector2(-21f, -18f);
+                    Square(p, queue, 5.5f, new Color(0.05f, 0.06f, 0.08f, 0.9f));
+                    Rotated(p, queue + new Vector2(0f, -2f), Vector2.right, 3.2f, 0.9f, Theme.Gold);
+                    Rotated(p, queue + new Vector2(0f, 2f), Vector2.right, 3.2f, 0.9f, Theme.Gold);
+                }
                 int k = 0;
                 foreach (var waiting in _game.WaitingAt(hub.LocationId))
                 {
@@ -1358,7 +1368,7 @@ namespace CityHighways.Presentation
             _map.CameraTiltDegrees = display != null ? display.tiltDegrees : 38f;
             if (display == null || display.city3D)
                 _city3D = City3DScene.TryCreate(_game.Map, display != null ? Mathf.Clamp(display.city3DQuality, 0, 2) : 2,
-                    _game.Hubs.Select(h => h.LocationId));
+                    _game.Hubs.Select(h => h.LocationId), magnateGrowth: _setup.IsMagnateEconomyPreview);
             bool on = _city3D != null;
             _map.Use3D = on;
             var city = _city3D;
@@ -1378,6 +1388,7 @@ namespace CityHighways.Presentation
             Root.style.backgroundColor = on ? Color.clear : Theme.Background;
             _app.SetSceneBehind(on);
             SyncHubs();
+            SyncDistrictGrowth();
         }
 
         CharacterObservationControl _characterObservationControl;
