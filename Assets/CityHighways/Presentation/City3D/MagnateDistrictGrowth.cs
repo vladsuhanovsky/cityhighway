@@ -26,6 +26,16 @@ namespace CityHighways.Presentation
                 .GroupBy(b => b.District, StringComparer.Ordinal)
                 .SelectMany(g => g.Take(BuildingsPerLevel * MaximumLevel)).ToArray();
 
+        public static void AppendGeometry(MeshBuilder combined, MeshBuilder scratch, CityPlanner.Building building,
+            Vector3 origin, Quaternion rotation, int level, int rank)
+        {
+            scratch.Clear();
+            CityShapes.Build(scratch, building.Kind, building.Width / CityPlanner.PixelsPerUnit,
+                building.Depth / CityPlanner.PixelsPerUnit, building.Height, new System.Random(building.Seed));
+            combined.Append(scratch, Matrix4x4.TRS(origin, rotation,
+                new Vector3(1f, HeightMultiplier(level, rank), 1f)));
+        }
+
         public static int ClampLevel(int level) => Mathf.Clamp(level, 0, MaximumLevel);
 
         public static float HeightMultiplier(int level, int rank)
