@@ -15,6 +15,13 @@ namespace CityHighways.Presentation
     {
         static bool En => LocalizationService.Language == "en";
         readonly MagnateConfig Magnate;
+        int _magnateEconomySection = -1;
+
+        internal void OpenEconomySection()
+        {
+            if (_mode == GameMode.Magnate && _magnateEconomySection >= 0)
+                Select(_magnateEconomySection);
+        }
 
         void AddMagnateSections()
         {
@@ -26,12 +33,16 @@ namespace CityHighways.Presentation
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.006"), MenuIcon.Glyph.Pin, MagnateHubs);
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.007"), MenuIcon.Glyph.Star, MagnateContracts);
             AddSection(LocalizationService.Get("rules.magnate.label.005"), LocalizationService.Get("rules.magnate.label.008"), MenuIcon.Glyph.Bell, MagnateEvents);
+            _magnateEconomySection = -1;
             // One scrollable section keeps the navigation compact on Deck.
             if (Enum.GetValues(typeof(MagnateEconomyLesson.Topic)).Cast<MagnateEconomyLesson.Topic>()
                 .Any(topic => MagnateEconomyLesson.Enabled(topic, Magnate)))
+            {
+                _magnateEconomySection = _sections.Count;
                 AddSection(LocalizationService.Get("rules.magnate.label.005"),
                     En ? "Interactive economy" : "Экономика: практика", MenuIcon.Glyph.Book,
                     () => MagnateEconomyLesson.BuildAll(Magnate));
+            }
             AddGroup(LocalizationService.Get("rules.magnate.label.009"), MenuIcon.Glyph.Gamepad);
             AddSection(LocalizationService.Get("rules.magnate.label.009"), LocalizationService.Get("rules.magnate.label.010"), MenuIcon.Glyph.Gear, MagnateDifficultySection);
             AddSection(LocalizationService.Get("rules.magnate.label.009"), LocalizationService.Get("rules.magnate.label.011"), MenuIcon.Glyph.Monitor, MagnateInterface);
