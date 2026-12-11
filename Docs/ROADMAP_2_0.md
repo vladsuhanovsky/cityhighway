@@ -46,7 +46,7 @@ Product decision 2026-12-09, [issue #291](https://github.com/vladsuhanovsky/city
 
 ## Stage 10 — Logistics Magnate 2.0 (P1)
 
-Prototype production chains and traffic/capacity decisions on the existing turn model; evaluate fleet upgrades, dynamic city and later multimodal logistics as distinct experiments. Maintain understandable turn duration, resource choices and readability. Gate large rule changes on playtests, backwards compatible saves/replays and AI support.
+Keep a uniform road fleet and the board-game turn model. Validate traffic admission, production chains and queues, hub specialization and development, district demand and visual city growth through an isolated playable economy preview. Individual fleet upgrades, vehicle classes and multimodal transport are cancelled by the user decision of 2026-12-11. Prior experiments below are historical evidence. Prioritize a readable interface, deterministic Magnate saves/replays and manual playtests before changing ordinary rules.
 
 ## Stage 11 — co-op and campaign (P2)
 
@@ -643,3 +643,70 @@ The second opt-in experiment substitutes some regular cargo with a two-leg proce
 Balance Lab exposes both switches only for Magnate, CLI flags -balanceMagnateTraffic and -balanceMagnateProduction, with report totals (demand, actual crossings, overload road-rounds, jam/oversized stops, chain lifecycle). New Edit Mode cases exercise two capacity outcomes, successful/full-processor chain output, four combinations with repeat runs, and mode validation. A separate opt-in 64-game matrix compares legacy, priority admission, chains, and combined prototypes for Normal/Hard, 2/5 seats, requested seeds 12000–12003 (16 cells × 4 games). Node validator requires all cells and actual generated map IDs to match across variants, validates traffic and chain counts, and exports descriptive differences versus legacy plus raw report hash and commit/run provenance. Results remain pending CI; the four seeds are screening evidence, not confirmation.
 
 Next: assess delivered cargo, congestion, score and chain-completion rates; test oversize/priority edge cases and backlog lifecycle as needed; evaluate fleet-upgrade and dynamic city prototypes separately. Keep ordinary rules unchanged until measured and manually accepted. Magnate persistence/replay architecture remains open; no new live save schema. Multimodal logistics is later work. Stage 9 manual acceptance and other historical external blockers are not waived.
+
+
+### Stage 10 — first prototype results and fleet / production queue follow-up
+
+PR #305 exact HEAD fc58e998882c33e80a3f43c4cd6016f8d7c7c269: six applicable CI checks passed (Unity Edit/Play, Interface Editor, Main Menu guard, AI report validation, Magnate matrix). User authorized merge; squash merge eba30550eb0999d97c4daea331b2803bc819e23a in main. Earlier cumulative PRs #299–304 closed as superseded, branches retained. Stage 9 physical/visual acceptance is still open.
+
+Matrix stage10-magnate-prototype-v1, run 48611102798, attempt 1, summary artifact 16437215812, raw SHA-256 0db4b8d9b4299f9c7f692e34abecaf12aaa322d6079a2f2050ca910bb44df5a8. All 64 games completed; exact 16 cells validated. Equal-weight means across difficulty/seat cells, and pooled actual/intended traversal proportions:
+
+| Variant | Deliveries/game | Jam stops (16 games) | Actual/intended |
+|---|---:|---:|---:|
+| Legacy | 31.25 | 791 | 73.7% |
+| Priority admission | 39.3125 | 153 | 93.7% |
+| Chains | 32.9375 | 832 | 72.0% |
+| Priority + chains | 40.375 | 147 | 93.9% |
+
+Priority admission alone improves mean deliveries by 25.8% and reduces jam stops by 80.7%. Normal/5 improves from 29.25 to 49.5 deliveries/game; all four cell means improve. Four requested seeds are only descriptive screening, not general proof. For combined chains, 85 started, 56 input deliveries, 41 outputs released, 39 completed, 15 discarded before release. Without priority, 79/43/32/25/11 respectively. Keep the existing default rules; investigate whether admission advantage replicates on new seeds and whether production output queue reduces losses.
+
+Follow-up branch based on merged main: independent optional FIFO backlog for ready goods, first attempt next round, up to two further rounds before discard, no use of a waiting-cargo slot while pending, terminal accounting on game over. Counters distinguish deferred outputs (unique first deferrals), pending, released, discarded and completed. Invariant input deliveries = released + discarded + pending; pending zero at end. Existing chains-only discard policy stays available. A full production/inventory system remains deferred.
+
+Fleet lab trial: one +1 movement-point upgrade per truck for four construction points, only during ordinary Build, current owner, empty and unplanned truck at a hub, not opening round. Bot considers one eligible purchase after ordinary road/hub investments if at least four rounds remain and two construction points stay reserved; choice is deterministic by waiting cargo count then truck ID. Upgraded movement, route estimate and planning load reflect bonus; cargo restrictions and road capacity unchanged. No new fleet class, UI or schema yet. Both switches default off and are editor/CLI-only (-balanceMagnateBacklog, -balanceMagnateFleet).
+
+Follow-up test grid stage10-magnate-followup-v1: Normal/Hard × 2/5 players × 5 variants × requested seeds 13000–13007 = 160 games (20 cells). Interventions compare with their direct controls: priority vs legacy, chains vs priority, backlog vs priority+chains with immediate discard, fleet vs priority. Preserve per-seed deltas, exact generated map identities, lifecycle conservation and spending. Dedicated Node validator and eight synthetic regression tests; ordinary Edit Mode additions cover queue release/expiry, fleet authorization and real movement, determinism and mode validation. CI and fresh results pending. This is a separate exploratory comparison, not a balance-promotion gate. Next evaluate results, improve backlog/production and fleet if justified, then separately prototype dynamic city development and later multimodal transport; production UI/localization and Magnate save/replay architecture remain open. No manual gate waived.
+
+
+### Stage 10 — follow-up evidence and specialization / district demand
+
+PR #306 exact HEAD 8e295b29b1b637d1798e7eea197a81ce807f566a: Unity Edit/Play and dedicated follow-up matrix passed; previous prototype matrix intentionally skipped. Not merged as of this entry. New cumulative branch retains that tested implementation. Follow-up run 48623558263, attempt 1, artifact 16447430978, raw SHA-256 91e3b4839ce874e45abd3ac571261c972974c6192da8799b6f3f8ba1995f60e8. All 160 games / 20 cells completed.
+
+| Variant (32 games each) | Deliveries/game | Jam stops | Input deliveries | Released | Completed chains | Discarded before release | Upgrades |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Legacy | 34.34375 | 1110 | 0 | 0 | 0 | 0 | 0 |
+| Priority | 38.28125 | 292 | 0 | 0 | 0 | 0 | 0 |
+| Chains | 40.03125 | 253 | 119 | 87 | 76 | 32 | 0 |
+| Backlog | 40.40625 | 260 | 119 | 111 | 92 | 8 | 0 |
+| Fleet | 38.375 | 264 | 0 | 0 | 0 | 0 | 99 |
+
+Priority vs legacy +11.5% deliveries, -73.7% jam stops; positive delivery delta in 18/32 paired games, negative mean in Hard/2 (-1 delivery). Chains vs priority +4.6% deliveries. Backlog vs chains -75% discarded, 22 first deferrals, 16 more chains completed. Fleet vs priority +0.24% deliveries, 396 build points spent, no purchases in the two-player cells. Do not promote fleet upgrade or priority admission to production defaults based on these descriptive results. Use priority+chains+backlog as experimental control, fleet off.
+
+New independent specialization prototype freezes the output recipe on the input when a processor is selected: airport -> perishable, station -> fragile, port -> heavy. Uses existing cargo value/normal speed/restrictions; intermediate inputs are not counted as district deliveries. Queue retains frozen type. Track released/completed output by cargo kind. Heavy output can require road investment; feasibility and expiry need evaluation.
+
+New district demand prototype records completed deliveries to non-hub locations by district. Every three deliveries unlock one demand level, max two; growth takes effect at next round, weights 1/2/3 for eligible locations. No new topology, buildings, ownership changes, extra cargo slots or reward multipliers. Existing minimum distance and non-hub selection rules remain. Both experiments default off, editor/CLI only (-balanceMagnateSpecialized, -balanceMagnateDynamicDemand); specialization requires chains. Record growth levels, developed districts, deliveries to already developed districts.
+
+96-game screening plan stage10-magnate-city-demand-v1: Normal/Hard x 2/5 players x four variants (control, specialized, dynamic demand, combined) x requested seeds 14000–14005. All cells use priority admission + chains + backlog, fleet off. Validate paired generated-map identity, recipe conservation, queue conservation, bounded demand and option isolation. 11 added regular Edit Mode cases and 11 synthetic Node validation cases; dedicated opt-in simulation test. Results pending. Next evaluate distribution/concentration and cargo-type delivery efficiency; actual production buildings/inventory and visual city development, new transport types, Magnate save/replay architecture and player-facing UI remain open. No manual gate waived.
+
+
+### Stage 10 — scope revision and economy playtest (2026-12-11)
+
+User decision: retain a board-game strategy with a uniform road fleet. Do not introduce individual vehicle upgrades, vehicle classes, rail, sea or air transport modes. Keep traffic admission, production chains, release queue, hub specialization, district demand, hub development and future visual city growth. Prior lab results are historical, not promotion criteria. #308 exact head dd3f2bc1152902c88d9f4cffd22a199f1754cfcd passed Edit/Play and 64-game mixed fleet matrix, but is superseded by this design decision. This branch is based on tested #307, excludes #308 implementation and retires the earlier paid-upgrade mechanics, editor/CLI switch and obsolete 160-game follow-up runner. Historical fleet option/counters retained solely for old report compatibility: true is rejected, counts stay zero. No vehicle changes in ordinary play.
+
+Player-facing trial: New Game → Logistics Magnate → Try Magnate 2.0 (practice). Copies selected players and difficulty to a session-only setup, activates priority admission, chains, release backlog, specialized outputs and dynamic demand. Original new game and existing tutorial unchanged. No profile rewards, achievements, match statistics or club credit; no automatic continuation or save support. Trial marker, cargo list/detail annotations for both legs, output recipe, final destination, public pickup and delay, per-hub pending counts and district demand in location tooltip. Existing road and hub controls, one uniform truck class, no new actions. EN/RU presentation. 11 added setup-scope cases and one retired-option rejection; run normal Edit/Play CI. Actual visual usability, Deck navigation, translation review and balance await human testing. Development of actual building growth and full separate deterministic Magnate saves/replays is still open; do not activate economy preview by default or alter Classic persistence until acceptance.
+
+Next: manually play the trial at Normal with 2–3 companies and inspect chains, queue behavior, dense roads and district demand; decide which rules are worth shipping. Implement deterministic command/state checkpoint architecture in a separate package (initial inputs, generator identity, command boundaries, RNG reconstruction or serializable RNG, full production queues, contracts, events, unique run ID, corruption and duplicate-reward guards). Physical development must be visual only until explicitly approved; no new transport mechanics. Update book/training only after preview rules are accepted.
+
+
+### Stage 10 — deterministic command checkpoint foundation
+
+PR #309 exact HEAD 4755ebb3751fd66abaa26d3444788646f4af5e69: four applicable workflows passed (Edit, Play, Main Menu guard, Interface Editor); old matrices intentionally skipped. Not merged as of this entry. The current cumulative branch adds opt-in command recording, versioned detached DTO, strict bounded replay validation, SHA-256 state comparison, original report run identity and continuation tests without new transport mechanics. See [checkpoint contract](MAGNATE_COMMAND_CHECKPOINT.md). 16 new test cases (three real bot continuation cases, recording parity, detached/rejected commands, ten malformed envelopes, direct mutation detection). CI pending; no player-facing save/load or disk format, separate bot RNG restore still open. Keep economy preview available for manual acceptance, then implement safe disk storage and application resume; visual growth remains separate. Do not merge superseded transport branches.
+
+
+### Stage 10 — local Magnate storage foundation
+
+#310 corrected head 7484e3c44eab711f8f89a50a8f84c15129a33736 passed all four applicable workflows. Immutable report ID is initialized only at construction (fresh for new game, original for restore); earlier failed guard preserved. Next package: resumable bot decision stream with original seed and tracked draws, owner-scoped bounded JSON envelope and payload integrity, validation by replay, separate atomic primary/backup, explicit archived recovery, rejection of foreign scope, divergent/rewound history and malformed data. 21 added NUnit cases. See [checkpoint contract](MAGNATE_COMMAND_CHECKPOINT.md). CI pending. Storage service is not yet attached to gameplay or menu; resume requires setup/profile binding, stable-boundary autosave and UI, exactly-once result protection and actual app reopen tests. No transport mechanics reintroduced. Ordinary and economy-preview gameplay unchanged; visual acceptance remains open.
+
+
+### Stage 10 — player-facing preview save/resume
+
+#311 corrected head c073942bfd343410460442d9bf0bdcdcf5518618 passed all five applicable workflows. Preview-only integration: profile-scoped slot dialog, explicit recovery/discard, scene-ready and round-boundary autosave, manual save/save-and-exit, best-effort stable suspend save, continuation with original city/commands/seed/bot RNG and seat configuration, skip already resolved animation, matched terminal cleanup. 15 additional scope/setup/storage tests. No rewards or ordinary-mode save changes. CI pending; full UI close/reopen and visual acceptance still required. Rewarded Magnate persistence, replay viewer, visual city growth, AI improvements and rulebook/training remain open. No transport complexity added. See [checkpoint contract](MAGNATE_COMMAND_CHECKPOINT.md).

@@ -95,9 +95,11 @@ namespace CityHighways.Tests
                 Assert.Greater(report.Moves.Single(move => move.Truck == game.Trucks.Single(t => t.Owner == 0).Id).Stops.Count, 1);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ProductionInputCreatesExactlyOneBoundedOutput(bool fullProcessor)
+        [TestCase(false, false, false)]
+        [TestCase(true, false, false)]
+        [TestCase(true, true, true)]
+        [TestCase(true, true, false)]
+        public void ProductionInputCreatesExactlyOneBoundedOutput(bool fullProcessor, bool backlog, bool freeSlot)
         {
             var city = CityGenerator.Generate(42);
             LogisticsGame game = null;
@@ -108,8 +110,9 @@ namespace CityHighways.Tests
             {
                 var config = new MagnateConfig
                 {
-                    OpeningBuildRound = false, Rounds = 3, TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1,
+                    OpeningBuildRound = false, Rounds = 5, TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1,
                     TruckSpeed = 1000, SpawnChance = .7, EventChance = 0, ProductionChains = true,
+                    ProductionBacklog = backlog, CargoLifetime = 99,
                     CatchUpOrder = false
                 };
                 game = new LogisticsGame(city, new[] { "A", "B" }, new[] { false, false }, seed, config);
@@ -132,10 +135,34 @@ namespace CityHighways.Tests
             var outputs = game.AllCargo.Where(c => c.ProductionId == input.ProductionId && c.ProductionLeg == 2).ToArray();
             Assert.AreEqual(fullProcessor ? 0 : 1, outputs.Length);
             Assert.AreEqual(fullProcessor ? 0 : 1, game.ProductionOutputsReleased);
-            Assert.AreEqual(fullProcessor ? 1 : 0, game.ProductionOutputsDiscarded);
-            if (fullProcessor) return;
+            Assert.AreEqual(fullProcessor && !backlog ? 1 : 0, game.ProductionOutputsDiscarded);
+            Assert.AreEqual(fullProcessor && backlog ? 1 : 0, game.ProductionOutputsPending);
+            Assert.AreEqual(fullProcessor && backlog ? 1 : 0, game.ProductionOutputsDeferred);
+            if (fullProcessor && !backlog) return;
+            if (fullProcessor && backlog)
+            {
+                if (freeSlot)
+                {
+                    Assert.IsNull(game.UpgradeHub(input.To));
+                    FinishIdleRound(game);
+                    outputs = game.AllCargo.Where(c => c.ProductionId == input.ProductionId && c.ProductionLeg == 2).ToArray();
+                    Assert.AreEqual(1, outputs.Length);
+                    Assert.AreEqual(0, game.ProductionOutputsPending);
+                    Assert.AreEqual(0, game.ProductionOutputsDiscarded);
+                }
+                else
+                {
+                    FinishIdleRound(game);
+                    Assert.AreEqual(1, game.ProductionOutputsPending);
+                    FinishIdleRound(game);
+                    Assert.AreEqual(0, game.ProductionOutputsPending);
+                    Assert.AreEqual(1, game.ProductionOutputsDiscarded);
+                    Assert.AreEqual(0, game.ProductionOutputsReleased);
+                    return;
+                }
+            }
             var output = outputs.Single();
-            Assert.AreEqual(2, output.SpawnRound);
+            Assert.AreEqual(fullProcessor ? 3 : 2, output.SpawnRound);
             Assert.AreEqual(input.To, output.From);
             Assert.AreEqual(input.FinalDestination, output.To);
             Assert.AreEqual(CargoKind.Fragile, output.Kind);
@@ -144,6 +171,24 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, game.ProductionCompleted);
             Assert.IsFalse(game.AllCargo.Any(c => c.ProductionId == input.ProductionId));
             Assert.AreEqual(1, game.ProductionOutputsReleased);
+        }
+
+        static void FinishIdleRound(LogisticsGame game)
+        {
+            for (int i = 0; i < game.Players.Count; i++)
+            {
+                game.FinishBuild();
+                game.FinishPlanning();
+            }
+        }
+
+        [Test]
+        public void RetiredFleetUpgradeOptionFailsExplicitly()
+        {
+            Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(new BalanceRunOptions
+            {
+                mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateFleetUpgrades = true
+            }, null));
         }
 
         static void FinishRoundWithCargo(LogisticsGame game, Truck truck, Cargo cargo)
@@ -158,16 +203,148 @@ namespace CityHighways.Tests
             Assert.IsTrue(game.LastReport.Moves.Any(move => move.Truck == truck.Id && move.Delivered == cargo.Id));
         }
 
-        [TestCase(MagnateTrafficPolicy.LegacyGridlock, false)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false)]
-        [TestCase(MagnateTrafficPolicy.LegacyGridlock, true)]
-        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true)]
-        public void MagnateLabExperimentsRemainDeterministicAndBounded(MagnateTrafficPolicy policy, bool chains)
+        [TestCase(HubKind.Airport, CargoKind.Perishable)]
+        [TestCase(HubKind.Port, CargoKind.Heavy)]
+        [TestCase(HubKind.Station, CargoKind.Fragile)]
+        public void ProcessorRecipeUsesDestinationHubType(HubKind kind, CargoKind expected)
+        {
+            Assert.AreEqual(expected, LogisticsGame.ProcessorOutput(kind));
+        }
+
+        [Test]
+        public void SpecializedProductionFreezesRecipeOnInputAndReleasesMatchingOutput()
+        {
+            LogisticsGame game = null;
+            Cargo input = null;
+            for (int seed = 0; seed < 64 && input == null; seed++)
+            {
+                var config = new MagnateConfig
+                {
+                    OpeningBuildRound = false, Rounds = 3, TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1,
+                    TruckSpeed = 1000, SpawnChance = .7, EventChance = 0, ProductionChains = true,
+                    SpecializedProduction = true, CatchUpOrder = false
+                };
+                game = new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, seed, config);
+                foreach (var candidate in game.AllCargo.Where(c => c.ProductionLeg == 1))
+                    Assert.AreEqual(LogisticsGame.ProcessorOutput(game.HubAt(candidate.To).Kind), candidate.ProductionOutputKind);
+                input = game.AllCargo.Where(c => c.ProductionLeg == 1 && c.ProductionOutputKind != CargoKind.Fragile)
+                    .OrderBy(c => c.Id, StringComparer.Ordinal)
+                    .FirstOrDefault(c => game.WaitingAt(c.To).Count() < 1 + game.HubAt(c.To).Level);
+            }
+            Assert.IsNotNull(input, "Expected a non-fragile recipe with room at the processor");
+            game.Config.SpawnChance = 0;
+            var truck = game.Trucks.Single(t => t.Owner == 0);
+            truck.Location = input.From;
+            FinishRoundWithCargo(game, truck, input);
+            var output = game.AllCargo.Single(c => c.ProductionId == input.ProductionId && c.ProductionLeg == 2);
+            Assert.AreEqual(input.ProductionOutputKind, output.Kind);
+            Assert.AreEqual(input.To, output.From);
+            Assert.AreEqual(input.FinalDestination, output.To);
+            Assert.AreEqual(2, output.SpawnRound);
+            Assert.AreEqual(1, game.ProductionReleasedByKind[(int)output.Kind]);
+            Assert.AreEqual(1, game.ProductionReleasedByKind.Sum());
+            Assert.AreEqual(0, game.ProductionCompletedByKind.Sum());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DistrictDemandOnlyGrowsAfterDeliveriesAndCapsAtTwo(bool enabled)
+        {
+            var config = new MagnateConfig
+            {
+                OpeningBuildRound = false, Rounds = 9, TrucksPerPlayer = 1, MaxTrucksPerPlayer = 1,
+                TruckSpeed = 1000, SpawnChance = 1, EventChance = 0, DynamicCityDemand = enabled,
+                CatchUpOrder = false, CargoLifetime = 99
+            };
+            var game = new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 42, config);
+            var target = game.Map.Locations.First(l => game.HubAt(l.Id) == null);
+            var district = game.Map.DistrictOf(target.Id);
+            var truck = game.Trucks.Single(t => t.Owner == 0);
+            for (int count = 0; count < 7; count++)
+            {
+                int before = enabled ? Math.Min(2, count / 3) : 0;
+                Assert.AreEqual(before, game.DistrictDemandLevel(district));
+                Assert.AreEqual(1 + before, game.DestinationDemandWeight(target.Id));
+                var cargo = game.AllCargo.Where(c => c.Truck < 0).OrderBy(c => c.Id, StringComparer.Ordinal).First();
+                // Isolate demand behavior from randomized cargo restrictions/destinations.
+                cargo.Kind = CargoKind.Regular;
+                cargo.To = target.Id;
+                truck.Location = cargo.From;
+                FinishRoundWithCargo(game, truck, cargo);
+                int after = enabled ? Math.Min(2, (count + 1) / 3) : 0;
+                Assert.AreEqual(after, game.DistrictDemandLevel(district));
+            }
+            Assert.AreEqual(enabled ? 1 : 0, game.DevelopedDistricts);
+            Assert.AreEqual(enabled ? 2 : 0, game.DistrictGrowthLevels);
+            Assert.AreEqual(enabled ? 4 : 0, game.DeliveriesToDevelopedDistricts);
+            Assert.AreEqual(7, game.Players[0].Delivered);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void SpecializationAndDemandAreDeterministicAndAccounted(bool specialized, bool demand)
         {
             var options = new BalanceRunOptions
             {
                 mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, players = 3,
-                firstSeed = 42, matches = 2, magnateTrafficPolicy = policy, magnateProductionChains = chains
+                firstSeed = 42, matches = 2, magnateTrafficPolicy = MagnateTrafficPolicy.PriorityAdmission,
+                magnateProductionChains = true, magnateProductionBacklog = true,
+                magnateSpecializedProduction = specialized, magnateDynamicCityDemand = demand
+            };
+            var a = BalanceSimulation.Run(options, null);
+            var b = BalanceSimulation.Run(options, null);
+            Assert.AreEqual(2, a.completed);
+            Assert.AreEqual(UnityEngine.JsonUtility.ToJson(a), UnityEngine.JsonUtility.ToJson(b));
+            foreach (var row in a.matches)
+            {
+                Assert.AreEqual(row.productionOutputsReleased, row.productionReleasedByKind.Sum());
+                Assert.AreEqual(row.productionCompleted, row.productionCompletedByKind.Sum());
+                Assert.AreEqual(row.productionInputsDelivered, row.productionOutputsReleased + row.productionOutputsDiscarded);
+                Assert.AreEqual(0, row.productionOutputsPending);
+                foreach (CargoKind kind in Enum.GetValues(typeof(CargoKind)))
+                {
+                    int i = (int)kind;
+                    Assert.LessOrEqual(row.productionCompletedByKind[i], row.productionReleasedByKind[i]);
+                    if (kind != CargoKind.Fragile && (!specialized || (kind != CargoKind.Heavy && kind != CargoKind.Perishable)))
+                        Assert.AreEqual(0, row.productionReleasedByKind[i]);
+                }
+                Assert.That(row.districtGrowthLevels, Is.InRange(row.developedDistricts, 2 * row.developedDistricts));
+                Assert.LessOrEqual(row.deliveriesToDevelopedDistricts, row.seats.Sum(s => s.deliveries));
+                if (!demand)
+                {
+                    Assert.AreEqual(0, row.developedDistricts);
+                    Assert.AreEqual(0, row.districtGrowthLevels);
+                    Assert.AreEqual(0, row.deliveriesToDevelopedDistricts);
+                }
+            }
+        }
+
+        [Test]
+        public void NewExperimentsValidateModeAndSpecializationDependency()
+        {
+            var options = new BalanceRunOptions { magnateDynamicCityDemand = true };
+            Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, TestCities.Small()));
+            options.magnateDynamicCityDemand = false;
+            options.magnateSpecializedProduction = true;
+            options.mode = BalanceMode.Magnate;
+            options.policy = BalancePolicy.Logistics;
+            Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, null));
+        }
+
+        [TestCase(MagnateTrafficPolicy.LegacyGridlock, false, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, false, false)]
+        [TestCase(MagnateTrafficPolicy.LegacyGridlock, true, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, false)]
+        [TestCase(MagnateTrafficPolicy.PriorityAdmission, true, true)]
+        public void MagnateLabExperimentsRemainDeterministicAndBounded(MagnateTrafficPolicy policy, bool chains, bool backlog)
+        {
+            var options = new BalanceRunOptions
+            {
+                mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, players = 3,
+                firstSeed = 42, matches = 2, magnateTrafficPolicy = policy, magnateProductionChains = chains,
+                magnateProductionBacklog = backlog
             };
             var a = BalanceSimulation.Run(options, null);
             var b = BalanceSimulation.Run(options, null);
@@ -180,7 +357,12 @@ namespace CityHighways.Tests
                 Assert.That(row.productionCompleted, Is.InRange(0, row.productionOutputsReleased));
                 Assert.AreEqual(row.productionInputsDelivered, row.productionOutputsReleased + row.productionOutputsDiscarded);
                 Assert.LessOrEqual(row.productionInputsDelivered, row.productionStarted);
+                Assert.AreEqual(0, row.productionOutputsPending);
+                Assert.LessOrEqual(row.productionOutputsDeferred, row.productionInputsDelivered);
                 if (!chains) Assert.AreEqual(0, row.productionStarted);
+                if (!backlog) Assert.AreEqual(0, row.productionOutputsDeferred);
+                Assert.AreEqual(0, row.fleetUpgradesPurchased);
+                Assert.AreEqual(0, row.fleetUpgradeSpending);
             }
         }
 
@@ -195,6 +377,9 @@ namespace CityHighways.Tests
             options.mode = BalanceMode.Magnate;
             options.policy = BalancePolicy.Logistics;
             options.magnateTrafficPolicy = (MagnateTrafficPolicy)99;
+            Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, null));
+            options.magnateTrafficPolicy = MagnateTrafficPolicy.LegacyGridlock;
+            options.magnateProductionBacklog = true;
             Assert.Throws<ArgumentException>(() => BalanceSimulation.Run(options, null));
         }
 
@@ -235,6 +420,186 @@ namespace CityHighways.Tests
             System.IO.File.WriteAllText(path, UnityEngine.JsonUtility.ToJson(matrix, true));
             Assert.AreEqual(16, reports.Count);
             Assert.AreEqual(64, reports.Sum(r => r.completed));
+        }
+
+        [Test, Timeout(1800000)]
+        public void RunOptInMagnateCityDemandMatrix()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cityHighwaysMagnateCityDemand") < 0)
+                Assert.Ignore("The Magnate city demand matrix is opt-in; use the dedicated workflow.");
+            var reports = new List<BalanceRunReport>();
+            foreach (var difficulty in new[] { MagnateDifficulty.Normal, MagnateDifficulty.Hard })
+            foreach (int players in new[] { 2, 5 })
+            foreach (bool specialized in new[] { false, true })
+            foreach (bool demand in new[] { false, true })
+            {
+                var report = BalanceSimulation.Run(new BalanceRunOptions
+                {
+                    mode = BalanceMode.Magnate, policy = BalancePolicy.Logistics, magnateDifficulty = difficulty,
+                    players = players, firstSeed = 14000, matches = 6,
+                    magnateTrafficPolicy = MagnateTrafficPolicy.PriorityAdmission,
+                    magnateProductionChains = true, magnateProductionBacklog = true,
+                    magnateSpecializedProduction = specialized, magnateDynamicCityDemand = demand
+                }, null);
+                reports.Add(report);
+                TestContext.WriteLine($"{difficulty}/{players}/specialized={specialized}/demand={demand}: {report.completed}/6 complete.");
+            }
+            var matrix = new MagnateExperimentMatrix
+            {
+                planId = "stage10-magnate-city-demand-v1", reports = reports.ToArray()
+            };
+            var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(UnityEngine.Application.dataPath,
+                "..", "artifacts", "magnate-city-demand"));
+            System.IO.Directory.CreateDirectory(folder);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "matrix.json"),
+                UnityEngine.JsonUtility.ToJson(matrix, true));
+            Assert.AreEqual(16, reports.Count);
+            Assert.AreEqual(96, reports.Sum(r => r.completed));
+        }
+
+        static LogisticsGame CreateRecordedMatch(int seats = 2, bool economy = true, bool opening = true,
+            MagnateDifficulty difficulty = MagnateDifficulty.Normal, bool recording = true)
+        {
+            var cfg = MagnateConfig.For(difficulty);
+            cfg.OpeningBuildRound = opening;
+            cfg.RandomFirstPlayer = true;
+            cfg.TrafficPolicy = economy ? MagnateTrafficPolicy.PriorityAdmission : MagnateTrafficPolicy.LegacyGridlock;
+            cfg.ProductionChains = cfg.ProductionBacklog = cfg.SpecializedProduction = cfg.DynamicCityDemand = economy;
+            return new LogisticsGame(CityGenerator.Generate(42), Enumerable.Range(0, seats).Select(i => "Company " + i).ToArray(),
+                Enumerable.Repeat(true, seats).ToArray(), 197, cfg, recording);
+        }
+
+        static MagnateCommandCheckpoint WireCopy(MagnateCommandCheckpoint checkpoint) =>
+            UnityEngine.JsonUtility.FromJson<MagnateCommandCheckpoint>(UnityEngine.JsonUtility.ToJson(checkpoint));
+
+        [TestCase(2, false, MagnateDifficulty.Normal)]
+        [TestCase(2, true, MagnateDifficulty.Hard)]
+        [TestCase(5, true, MagnateDifficulty.Normal)]
+        public void RecordedMatchRestoresAtBuildAndPlanAndFinishesIdentically(int seats, bool economy, MagnateDifficulty difficulty)
+        {
+            var original = CreateRecordedMatch(seats, economy, true, difficulty);
+            var rng = new Random(71);
+            // Real bot commands, including planned-traffic maps, not direct fixture mutation.
+            for (int step = 0; step < seats * 5; step++) Step(original, rng);
+            Assert.AreEqual(MagnatePhase.Build, original.Phase);
+            var restoredBuild = LogisticsGame.RestoreCommandCheckpoint(WireCopy(original.CaptureCommandCheckpoint()));
+            Assert.AreEqual(original.ReportRunId, restoredBuild.ReportRunId);
+            Assert.AreEqual(original.CheckpointFingerprint(), restoredBuild.CheckpointFingerprint());
+            Step(original, rng);
+            Assert.AreEqual(MagnatePhase.Plan, original.Phase);
+            var restored = LogisticsGame.RestoreCommandCheckpoint(WireCopy(original.CaptureCommandCheckpoint()));
+            Assert.AreEqual(original.ReportRunId, restored.ReportRunId);
+            Assert.AreEqual(original.CheckpointFingerprint(), restored.CheckpointFingerprint());
+            // The bot decision RNG is separate from the simulation RNG. Supply the
+            // same future command policy stream; UI bot RNG restoration is not implemented.
+            var a = new Random(93);
+            var b = new Random(93);
+            int steps = 0;
+            while (original.Phase != MagnatePhase.GameOver && steps++ < 2 * seats * original.TotalRounds)
+            {
+                Step(original, a);
+                Step(restored, b);
+                Assert.AreEqual(original.CheckpointFingerprint(), restored.CheckpointFingerprint());
+            }
+            Assert.AreEqual(MagnatePhase.GameOver, original.Phase);
+            Assert.AreEqual(original.ReportRunId, restored.ReportRunId);
+            var terminal = LogisticsGame.RestoreCommandCheckpoint(WireCopy(restored.CaptureCommandCheckpoint()));
+            Assert.AreEqual(original.CheckpointFingerprint(), terminal.CheckpointFingerprint());
+            Assert.AreEqual(original.ReportRunId, terminal.ReportRunId);
+        }
+
+        [Test]
+        public void RecordingDoesNotChangeLegacyOrEconomyGameplay()
+        {
+            foreach (bool economy in new[] { false, true })
+            {
+                var recorded = CreateRecordedMatch(economy: economy);
+                var plain = CreateRecordedMatch(economy: economy, recording: false);
+                var a = new Random(71); var b = new Random(71);
+                for (int i = 0; i < 10; i++)
+                {
+                    Step(recorded, a); Step(plain, b);
+                    Assert.AreEqual(recorded.CheckpointFingerprint(), plain.CheckpointFingerprint());
+                }
+                Assert.Throws<InvalidOperationException>(() => plain.CaptureCommandCheckpoint());
+                Assert.Greater(recorded.CaptureCommandCheckpoint().commands.Length, 0);
+            }
+        }
+
+        [Test]
+        public void RejectedCommandsAreNotRecordedAndCaptureDoesNotAliasLiveState()
+        {
+            var game = CreateRecordedMatch(opening: false);
+            var first = game.CaptureCommandCheckpoint();
+            Assert.IsNotNull(game.BuildOrUpgrade("missing-road"));
+            Assert.IsNotNull(game.UpgradeHub("missing-hub"));
+            game.ClearTruck(-1);
+            game.FinishPlanning();
+            Assert.AreEqual(0, game.CaptureCommandCheckpoint().commands.Length);
+            game.FinishBuild();
+            var truck = game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex);
+            var target = game.Map.RoadsAt(truck.Location).First(r => game.IsPublic(r.Id)).OtherEnd(truck.Location);
+            var planned = new Dictionary<string, int>();
+            var road = game.Map.RoadsAt(truck.Location).First(r => game.IsPublic(r.Id));
+            planned[road.Id] = 2;
+            Assert.IsNull(game.PlanTruck(truck.Id, null, target, planned));
+            planned[road.Id] = 25;
+            game.ClearTruck(truck.Id);
+            var data = game.CaptureCommandCheckpoint();
+            Assert.AreEqual(3, data.commands.Length);
+            Assert.AreEqual(MagnateCommandKind.PlanTruck, data.commands[1].kind);
+            Assert.AreEqual(2, data.commands[1].planned[0].count);
+            var copy = game.CaptureCommandCheckpoint();
+            copy.commands[1].planned[0].count = 9;
+            copy.config.HubUpgradeCost[2] = 999;
+            copy.names[0] = "changed";
+            Assert.AreEqual(2, game.CaptureCommandCheckpoint().commands[1].planned[0].count);
+            Assert.AreNotEqual(999, game.Config.HubUpgradeCost[2]);
+            Assert.AreNotEqual("changed", game.Players[0].Name);
+            Assert.AreEqual(0, first.commands.Length);
+            Assert.AreEqual(game.CheckpointFingerprint(), LogisticsGame.RestoreCommandCheckpoint(WireCopy(data)).CheckpointFingerprint());
+        }
+
+        [TestCase("future")]
+        [TestCase("bad-id")]
+        [TestCase("map")]
+        [TestCase("initial")]
+        [TestCase("final")]
+        [TestCase("boundary")]
+        [TestCase("invalid-command")]
+        [TestCase("config")]
+        [TestCase("too-many")]
+        [TestCase("null-entry")]
+        public void MalformedCheckpointFailsWithoutChangingLiveGame(string flaw)
+        {
+            var game = CreateRecordedMatch();
+            game.FinishBuild();
+            var before = game.CheckpointFingerprint();
+            var checkpoint = game.CaptureCommandCheckpoint();
+            switch (flaw)
+            {
+                case "future": checkpoint.version++; break;
+                case "bad-id": checkpoint.runId = "bad"; break;
+                case "map": checkpoint.mapSeed++; break;
+                case "initial": checkpoint.initialFingerprint = new string('0', 64); break;
+                case "final": checkpoint.finalFingerprint = new string('0', 64); break;
+                case "boundary": checkpoint.commands[0].seat = (checkpoint.commands[0].seat + 1) % 2; break;
+                case "invalid-command": checkpoint.commands[0].kind = MagnateCommandKind.BuildRoad; checkpoint.commands[0].id = "missing"; break;
+                case "config": checkpoint.config.Rounds = 100000; break;
+                case "too-many": checkpoint.commands = new MagnateRecordedCommand[MagnateCommandCheckpoint.MaxCommands + 1]; break;
+                case "null-entry": checkpoint.commands[0] = null; break;
+            }
+            Assert.Throws<System.IO.InvalidDataException>(() => LogisticsGame.RestoreCommandCheckpoint(checkpoint));
+            Assert.AreEqual(before, game.CheckpointFingerprint());
+        }
+
+        [Test]
+        public void UnrecordedStateMutationIsDetectedRatherThanSilentlyLost()
+        {
+            var game = CreateRecordedMatch();
+            game.Players[0].Score += 17;
+            Assert.Throws<System.IO.InvalidDataException>(() =>
+                LogisticsGame.RestoreCommandCheckpoint(game.CaptureCommandCheckpoint()));
         }
 
         static List<RoundReport> AssertCompletesDeterministically(LogisticsGame a,LogisticsGame b)

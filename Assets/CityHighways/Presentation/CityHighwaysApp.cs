@@ -134,6 +134,12 @@ namespace CityHighways.Presentation
             SocialCloud.Tick();
         }
 
+        void OnApplicationQuit() => _magnate?.SavePreviewOnSuspend();
+        void OnApplicationPause(bool paused)
+        {
+            if (paused) _magnate?.SavePreviewOnSuspend();
+        }
+
         void OnDestroy()
         {
             // Domain reload may be disabled in the Unity Editor. Never retain
@@ -407,8 +413,30 @@ namespace CityHighways.Presentation
 
         public void StartMagnate(GameSetup setup) => StartMagnate(setup, requestedSeed: null, recordResults: !setup.practice);
 
-        void StartMagnate(GameSetup setup, int? requestedSeed, bool recordResults)
+        internal void ContinueMagnatePreview(string owner)
         {
+            if (_root == null || _game != null || _magnate != null || _loading != null ||
+                owner != MagnatePreviewPersistence.CurrentOwner())
+                throw new InvalidOperationException("The active profile or session changed.");
+            var loaded = MagnatePreviewPersistence.Read(Application.persistentDataPath, owner);
+            if (loaded == null) throw new InvalidDataException("No saved preview.");
+            var setup = MagnatePreviewPersistence.RestoreSetup(loaded, GameSetup.Load());
+            StartMagnate(setup, null, false, loaded, owner);
+        }
+
+        void StartMagnate(GameSetup setup, int? requestedSeed, bool recordResults,
+            MagnateLoadedSession resumed = null, string previewOwner = null)
+        {
+            if (setup.IsMagnateEconomyPreview)
+            {
+                recordResults = false;
+                previewOwner = previewOwner ?? MagnatePreviewPersistence.CurrentOwner(true);
+                if (!CampaignStorage.ValidOwner(previewOwner) ||
+                    previewOwner != MagnatePreviewPersistence.CurrentOwner())
+                    throw new InvalidOperationException("A local or Steam profile is required for the preview.");
+                if (resumed == null && MagnatePreviewPersistence.HasSlot(Application.persistentDataPath, previewOwner))
+                    throw new InvalidOperationException("Continue or discard the saved preview first.");
+            }
             if (!setup.practice) setup.Save();
             Sound.Enabled = setup.sound;
             CloseNet();
@@ -421,6 +449,7 @@ namespace CityHighways.Presentation
             _magnate = null;
 
             var loading = LoadingScreen.Magnate();
+            _loading = loading;
             _root.Add(loading.Root);
             int seed = requestedSeed ?? (Environment.TickCount & 0x7FFFFFFF);
             var names = setup.players.Select(p => p.name).ToList();
@@ -432,27 +461,19 @@ namespace CityHighways.Presentation
             {
                 (LocalizationService.Language == "en" ? "Laying out rivers and districts…" : "Прокладываем реки и намечаем кварталы…", () =>
                 {
-                    city = setup.magnateTutorialMap ? CityGenerator.GenerateTutorial() : GenerateCheckedCity(seed);
+                    city = resumed != null ? resumed.Game.City :
+                        setup.magnateTutorialMap ? CityGenerator.GenerateTutorial() : GenerateCheckedCity(seed);
                     loading.SetCity(city.Map.Name);
                 }),
                 (LocalizationService.Language == "en" ? "Placing airports, stations and ports…" : "Расставляем аэропорты, вокзалы и порты…", () =>
                 {
-                    var config = MagnateConfig.For((MagnateDifficulty)Mathf.Clamp(setup.magnateDifficulty, 0, 3));
-                    // Против ботов первый ход — по жребию. Кроме партии с обучением: наставник ведёт с хода игрока.
-                    bool coach = setup.forceMagnateTutorial || (!setup.magnateTutorialDone && bots.Any(b => !b));
-                    config.RandomFirstPlayer = bots.Any(b => b) && !coach;
-                    // Раунд стройки — во всех партиях, кроме обучения: наставник с первого раунда ведёт к маршрутам.
-                    config.OpeningBuildRound = !coach && !setup.magnateTutorialMap;
-                    if (setup.magnateTutorialMap)
-                    {
-                        config.Rounds = GameSetup.TutorialMagnateRounds;
-                        config.TrucksPerPlayer = GameSetup.TutorialMagnateTrucks;
-                    }
-                    game = new LogisticsGame(city, names, bots, seed, config);
+                    var config = setup.CreateMagnateConfig();
+                    game = resumed != null ? resumed.Game :
+                        new LogisticsGame(city, names, bots, seed, config, recordCommands: setup.IsMagnateEconomyPreview);
                 }),
                 (LocalizationService.Language == "en" ? "Drawing the map and roads…" : "Рисуем карту и дороги…", () =>
                 {
-                    view = new MagnateView(this, setup, game, recordResults);
+                    view = new MagnateView(this, setup, game, recordResults, previewOwner, resumed);
                     _root.Insert(0, view.Root);
                     view.Begin();
                 }),
@@ -461,10 +482,21 @@ namespace CityHighways.Presentation
             };
             loading.Run(this, steps, () =>
             {
+                if (_loading != loading) { view?.Release3D(); return; }
+                _loading = null;
+                if (setup.IsMagnateEconomyPreview && previewOwner != MagnatePreviewPersistence.CurrentOwner())
+                {
+                    view?.Release3D();
+                    ShowMenu();
+                    return;
+                }
                 _magnate = view;
                 loading.Root.RemoveFromHierarchy();
+                view.EnablePreviewCheckpointing();
             }, () =>
             {
+                if (_loading != loading) { view?.Release3D(); return; }
+                _loading = null;
                 view?.Release3D();
                 ShowMenu();
             });
