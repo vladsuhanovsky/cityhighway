@@ -209,7 +209,8 @@ namespace CityHighways.Tests
         public void RehashedInvalidPayloadIsStillRejected(string kind)
         {
             var game = Match(); var rng = new MagnateBotRandom();
-            string payload = JsonUtility.ToJson(Capture(game, rng));
+            string original = JsonUtility.ToJson(Capture(game, rng));
+            string payload = original;
             switch (kind)
             {
                 case "missing-field": payload = payload.Replace("\"practice\":true,", ""); break;
@@ -219,7 +220,6 @@ namespace CityHighways.Tests
                 case "bot-count": payload = payload.Replace("\"botDraws\":0", "\"botDraws\":1000001"); break;
                 case "owner": payload = payload.Replace(Owner, Other); break;
             }
-            string original = JsonUtility.ToJson(Capture(game, rng));
             Assert.AreNotEqual(original, payload);
             string hash;
             using (var sha = SHA256.Create())
@@ -247,6 +247,8 @@ namespace CityHighways.Tests
             CollectionAssert.AreEqual(backup, File.ReadAllBytes(MagnateCheckpointStorage.BackupPath(path)));
             string classic = Path.Combine(root, "cityhighways_save.json");
             File.WriteAllText(classic, "classic");
+            Assert.Throws<InvalidDataException>(() => MagnateCheckpointStorage.Write(classic, Owner, Capture(game, rng, 22)));
+            Assert.Throws<InvalidDataException>(() => MagnateCheckpointStorage.Read(classic, Owner));
             MagnateCheckpointStorage.Discard(root, Other);
             Assert.IsTrue(File.Exists(path));
             MagnateCheckpointStorage.Discard(root, Owner);
