@@ -11,12 +11,15 @@ namespace CityHighways.Presentation
         MagnateEconomyCoach.Step _economyCoachStep;
         MagnateEconomyCoach.Context _economyCoachContext;
         string _economyCoachText;
+        (bool pending, bool blocked, bool human, bool narrow, bool popup, int seat, int round, MagnatePhase phase, int selected, bool en)? _economyCoachFrame;
+        int _economyCoachRound;
 
         void StartEconomyCoach()
         {
             if (!_setup.IsMagnateEconomyPreview || !_game.Players.Any(p => !p.IsBot)) return;
             _economyCoachEnabled = true;
             _economyCoachText = null;
+            _economyCoachFrame = null;
             _coach.name = "magnate-economy-live-coach";
             _coach.style.maxWidth = Length.Percent(85f);
             _coachButtons.style.flexWrap = Wrap.Wrap;
@@ -46,7 +49,13 @@ namespace CityHighways.Presentation
             bool pending = _animating != null || _game.LastReport != _shownReport;
             bool blocked = _modal != null || _awaitingHandoff || _resultsShown ||
                 _popupKind == "menu" || _popupKind == "log" || _popupKind == "rules";
-            var step = MagnateEconomyCoach.Observe(_game, true, true, HumanTurn, blocked, pending, _selectedTruck);
+            bool narrow = !float.IsNaN(Root.layout.width) && Root.layout.width < 1050f;
+            bool human = HumanTurn;
+            var frame = (pending, blocked, human, narrow, _popupKind != null, _game.CurrentPlayerIndex,
+                _game.Round, _game.Phase, _selectedTruck, En);
+            if (!_dirty && _economyCoachFrame.HasValue && _economyCoachFrame.Value == frame) return;
+            _economyCoachFrame = frame;
+            var step = MagnateEconomyCoach.Observe(_game, true, true, human, blocked, pending, _selectedTruck);
             string highlight = MagnateEconomyCoach.Highlight(step);
             if (_coachTarget != highlight)
             {
@@ -61,19 +70,20 @@ namespace CityHighways.Presentation
             }
             // Avoid covering the side panel on narrow screens. The active
             // control highlight remains even while the text card is hidden.
-            bool narrow = !float.IsNaN(Root.layout.width) && Root.layout.width < 1050f;
             bool visible = !narrow || _popupKind == null;
             Ui.Show(_coach, visible);
             var context = MagnateEconomyCoach.EconomyContext(_game, step);
             // Text changes only with state/locale, never creates controls per frame.
             string message = EconomyCoachInstruction(step) + EconomyCoachNote(context);
-            if (_economyCoachStep != step || _economyCoachContext != context || _economyCoachText != message)
+            int round = pending ? (_game.LastReport?.Round ?? _game.Round) : _game.Round;
+            if (_economyCoachStep != step || _economyCoachContext != context || _economyCoachText != message || _economyCoachRound != round)
             {
                 _economyCoachStep = step;
                 _economyCoachContext = context;
                 _economyCoachText = message;
                 _coachTitle.text = En ? "Magnate 2.0 · mentor" : "Магнат 2.0 · наставник";
-                _coachCounter.text = En ? $"Round {_game.Round}" : $"Раунд {_game.Round}";
+                _economyCoachRound = round;
+                _coachCounter.text = En ? $"Round {round}" : $"Раунд {round}";
                 _coachText.text = message;
             }
         }
