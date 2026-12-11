@@ -105,7 +105,9 @@ namespace CityHighways.Core
         public static LogisticsGame RestoreCommandCheckpoint(MagnateCommandCheckpoint data)
         {
             ValidateCheckpoint(data);
-            var city = CityGenerator.Generate(data.mapSeed);
+            GeneratedCity city;
+            try { city = CityGenerator.Generate(data.mapSeed); }
+            catch (InvalidOperationException ex) { throw new InvalidDataException("Recorded city cannot be generated.", ex); }
             if (city.Seed != data.mapSeed)
                 throw new InvalidDataException("Generated city seed changed.");
             var game = new LogisticsGame(city, data.names, data.bots, data.simulationSeed, data.config.CheckpointCopy(), true);
@@ -284,6 +286,8 @@ namespace CityHighways.Core
                 ProductionOutputsReleased, ProductionCompleted, ProductionOutputsDiscarded, ProductionOutputsDeferred,
                 DeliveriesToDevelopedDistricts }) w.Write(n);
             w.Write(_randomCalls);
+            w.Write((int)Board.Phase);
+            WriteSeq(w, Board.Players, p => w.Write(p.RoadPieces));
             WriteSeq(w, _order, n => w.Write(n));
             WriteSeq(w, Players, p =>
             {
