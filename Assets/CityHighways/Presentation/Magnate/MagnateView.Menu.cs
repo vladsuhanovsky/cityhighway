@@ -156,6 +156,14 @@ namespace CityHighways.Presentation
             {
                 var rules = AddAction(En ? "Interactive rules 2.0" : "Интерактивные правила 2.0", ButtonKind.Secondary, () => OpenModal("rules"));
                 rules.name = "gamepad-magnate-economy-rules";
+                var mentor = AddAction(_economyCoachEnabled ? (En ? "Hide mentor" : "Скрыть наставника") : (En ? "Show mentor" : "Показать наставника"),
+                    ButtonKind.Secondary, () =>
+                    {
+                        ClosePopup(false);
+                        if (_economyCoachEnabled) StopEconomyCoach();
+                        else StartEconomyCoach();
+                    });
+                mentor.name = "gamepad-magnate-economy-mentor";
             }
             if (_setup.IsMagnateEconomyPreview && _previewOwner != null)
             {
