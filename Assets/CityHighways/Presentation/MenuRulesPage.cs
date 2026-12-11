@@ -22,8 +22,12 @@ namespace CityHighways.Presentation
         /// <summary>Страница с доступом к переключению режима (из «Обучения» открываем правила нужного режима).</summary>
         internal static RulesView Create(GameConfig config, Action back) => new RulesView(config, back);
 
-        public static VisualElement BuildForGame(GameConfig config, Action back, GameMode mode, MagnateConfig magnate = null) =>
-            new RulesView(config, back, mode, magnate).Root;
+        public static VisualElement BuildForGame(GameConfig config, Action back, GameMode mode, MagnateConfig magnate = null, bool economyExamples = false)
+        {
+            var view = new RulesView(config, back, mode, magnate);
+            if (economyExamples) view.OpenEconomySection();
+            return view.Root;
+        }
     }
 
     /// <summary>
