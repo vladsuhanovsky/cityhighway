@@ -38,7 +38,7 @@ namespace CityHighways.Presentation
             return sceneReady && !animationPending && setup != null && setup.IsMagnateEconomyPreview &&
                 CampaignStorage.ValidOwner(boundOwner) && boundOwner == activeOwner &&
                 IsPreview(game) && game.Phase != MagnatePhase.GameOver &&
-                setup.players != null && setup.players.Count == game.Players.Count &&
+                setup.players != null && setup.players.Count == game.Players.Count && setup.players.All(p => p != null) &&
                 setup.players.Select(p => p.name).SequenceEqual(game.Players.Select(p => p.Name)) &&
                 setup.players.Select(p => p.isBot).SequenceEqual(game.Players.Select(p => p.IsBot));
         }
