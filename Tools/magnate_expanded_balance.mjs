@@ -20,7 +20,7 @@ const seatKeys = ["deliveries","tollsPaid","tollsEarned","hubFees","jams","reput
 const flags = ["magnateProductionChains","magnateProductionBacklog","magnateSpecializedProduction","magnateDynamicCityDemand"];
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 const total = (m,k) => sum(m.seats.map(s=>s[k]));
-const metrics = {
+export const metrics = {
   deliveries:m=>total(m,"deliveries"),
   scorePerSeat:m=>total(m,"score")/m.seats.length,
   jamStops:m=>m.jamStops,
@@ -38,7 +38,7 @@ const metrics = {
 
 // Fixed bootstrap seed, resample entire seed-pairs within each cell.
 // Marginal descriptive intervals, not multiple-comparison-adjusted.
-function interval(deltas) {
+export function interval(deltas) {
   let state=71;
   const samples=[];
   for(let i=0;i<2000;i++){
@@ -52,7 +52,7 @@ function interval(deltas) {
   samples.sort((a,b)=>a-b);
   return [samples[49],samples[1949]];
 }
-function groups(matches, players, by) {
+export function groups(matches, players, by) {
   return Array.from({length:players},(_,index)=>{
     const seats=matches.map(m=>({m,s:m.seats.find(s=>s[by]===index)}));
     return {index,games:seats.length,officialWins:seats.filter(x=>x.s.won).length,
@@ -64,7 +64,7 @@ function groups(matches, players, by) {
       meanJams:mean(seats.map(x=>x.s.jams)),meanHubInvestment:mean(seats.map(x=>x.s.hubInvestment))};
   });
 }
-function validateMatch(m,o,preview) {
+export function validateMatch(m,o,preview) {
   assert(m.status==="completed" && m.phase==="GameOver" && count(m.mapSeed) &&
     typeof m.mapName==="string" && m.mapName.length>0 && count(m.actions) &&
     m.actions>0 && m.actions<=o.actionLimit && count(m.rounds) && m.rounds>0,"Incomplete match");
@@ -113,7 +113,7 @@ export function summarize(shards) {
         o.mode===2&&o.policy===3&&o.scenario===0&&o.mapId==="generated"&&
         o.magnateDifficulty===shard.difficulty&&[2,3,4,5].includes(o.players)&&
         [0,1].includes(o.magnateTrafficPolicy)&&flags.every(k=>o[k]===preview)&&
-        o.magnateFleetUpgrades===false&&o.firstSeed===firstSeed&&o.matches===seeds&&o.actionLimit===5000,"Invalid options");
+        o.magnateFleetUpgrades===false&&(o.magnateRotateOrder===undefined||o.magnateRotateOrder===false)&&o.firstSeed===firstSeed&&o.matches===seeds&&o.actionLimit===5000,"Invalid options");
       const key=[shard.difficulty,o.players,preview?1:0].join("/");
       assert(!grid.has(key)&&report.completed===seeds&&report.cancelled===false&&
         ["actionLimitReached","rejectedActions","noProgress","generationFailed"].every(k=>report[k]===0)&&
