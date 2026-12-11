@@ -9,6 +9,30 @@ namespace CityHighways.Tests
     public sealed class CampaignTerminalAuditTests
     {
         const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
+
+        [TestCase("berlin", CoopDifficultyKind.Easy)]
+        [TestCase("berlin", CoopDifficultyKind.Normal)]
+        [TestCase("berlin", CoopDifficultyKind.Hard)]
+        [TestCase("paris", CoopDifficultyKind.Easy)]
+        [TestCase("paris", CoopDifficultyKind.Normal)]
+        [TestCase("paris", CoopDifficultyKind.Hard)]
+        public void NewCityCoopReachesTerminalStateAtEveryDifficulty(string city, CoopDifficultyKind difficulty)
+        {
+            var map = CityHighwaysApp.LoadMap("CityHighways/Maps/" + city);
+            var report = BalanceSimulation.Run(new BalanceRunOptions
+            {
+                mode = BalanceMode.Cooperative, policy = BalancePolicy.Smart, mapId = city,
+                scenario = ScenarioKind.Standard, coopDifficulty = difficulty, players = 3,
+                firstSeed = 17100, matches = 1
+            }, map);
+            Assert.AreEqual(1, report.completed, city + "/" + difficulty);
+            Assert.AreEqual(0, report.rejectedActions);
+            Assert.AreEqual(0, report.actionLimitReached);
+            var row = report.matches.Single();
+            Assert.AreEqual("GameOver", row.phase);
+            Assert.AreEqual(3, row.seats.Length);
+            TestContext.WriteLine($"coop/{city}/{difficulty} actions={row.actions} won={row.teamWon} outcome={row.detail}");
+        }
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(2)]
