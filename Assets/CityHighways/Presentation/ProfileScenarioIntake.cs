@@ -241,7 +241,7 @@ namespace CityHighways.Presentation
 
         // Shared review presets for the trial editor and the local game profile.
         // These are not catalog IDs, ownership grants, or certified PPE.
-        public enum RoadWorkerReview { Starter, Gloves, Vest }
+        public enum RoadWorkerReview { Starter, Gloves, Vest, HairAndGlasses }
 
         // Match the exact previously audited female outfits, not the general
         // road-worker presets (which hide hair under the helmet).
@@ -259,6 +259,7 @@ namespace CityHighways.Presentation
             var starter = DefaultTrialWear | TrialWear.Hardhat | TrialWear.Glasses;
             switch (preset)
             {
+                case RoadWorkerReview.HairAndGlasses: return starter & ~TrialWear.Hardhat;
                 case RoadWorkerReview.Starter: return starter;
                 case RoadWorkerReview.Gloves: return starter | TrialWear.Gloves;
                 // Keep the jacket selected underneath so removing the vest

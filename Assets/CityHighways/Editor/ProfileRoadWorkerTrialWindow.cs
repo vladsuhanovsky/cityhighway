@@ -17,7 +17,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
 {
     bool female, fbx, playing, loaded;
     int assetSet, selectedModule, selectedHair;
-    bool hairHelmet, maskFeet;
+    bool hairHelmet, maskFeet, reducedBeard, faceTrial;
+    bool IsFaceTrial => assetSet == 4 && !female && faceTrial;
     ProfileScenarioIntake.TrialWear wardrobeWear;
     int wardrobeTint;
     bool IsAccessoryRebuild => assetSet >= 5 && (ProfileScenarioIntake.GlbTrial)(assetSet - 5) == ProfileScenarioIntake.GlbTrial.WardrobeAccessoryRebuildStatic;
@@ -120,12 +121,14 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         EditorGUI.BeginChangeCheck();
         assetSet = EditorGUILayout.Popup("Asset set", assetSet, new[] {"V8 / original path", "V9 Workwear", "V9 Restored base", "V11 Hair trial", "V13 Auto hair", "Scenario V2 / Base", "Scenario V2 / Hair & facial hair", "Scenario V2 / Hardhat", "Scenario V2 / Trousers (skinned)", "Scenario V2 / Jacket + trousers (skinned)", "Scenario V2 / Workwear + boots", "Scenario V2 / Gloves diagnostic", "Scenario V2 / Vest diagnostic", "Scenario V2 / Safety glasses", "Scenario V2 / Modular wardrobe (2K)", "Scenario V2 / Modular wardrobe Lite (1K)", "Scenario V2 / Wardrobe LOD1 diagnostic", "Scenario V2 / Wardrobe LOD2 diagnostic", "Scenario V2 / Wardrobe fit review (2K)", "Scenario V2 / Wardrobe fit review (1K)", "Scenario V2 / PPE fit review (1K)", "Scenario V2 / Vest fit review (1K)", "Scenario V2 / Head variants (1K)", "Scenario V2 / Glove fit review (1K)", "Scenario V2 / Vest refinement (1K)", "Scenario V2 / Head fit review (1K)", "Scenario V2 / Hair fit review (1K)", "Scenario V2 / Head detail review (1K)", "Scenario V2 / Skin index review (1K)", "Scenario V2 / Hair motion candidate (1K)", "Scenario V2 / Workwear motion candidate (REJECTED)", "Scenario V2 / Vest rebuild (STATIC ONLY)", "Scenario V2 / Accessory rebuild (STATIC ONLY)"});
         female = EditorGUILayout.Popup("Character", female ? 1 : 0, assetSet >= 5 ? new[] {"M03-3", "F01-B3 v2"} : new[] {"M02", "F01"}) == 1;
+        if (assetSet == 4 && !female) faceTrial = EditorGUILayout.Toggle("V14 face trial", faceTrial);
         if (assetSet == 0)
             fbx = EditorGUILayout.Popup("Format", fbx ? 1 : 0, new[] {"GLB (direct)", "FBX (Humanoid trial)"}) == 1;
         else fbx = false;
         if (EditorGUI.EndChangeCheck()) { Release(); status = ""; }
         string path = assetSet >= 5 ? ProfileScenarioIntake.GlbTrialPath(female, (ProfileScenarioIntake.GlbTrial)(assetSet - 5)) :
             assetSet == 0 ? ProfileRoadWorkerTrial.AssetPath(female, fbx) :
+            IsFaceTrial ? ProfileHairTrial.FaceAssetPath :
             assetSet == 4 ? ProfileHairTrial.AutoAssetPath(female) :
             assetSet == 3 ? ProfileHairTrial.AssetPath(female) :
             ProfileRoadWorkerTrial.ModularAssetPath(female, assetSet == 2);
@@ -170,6 +173,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             EditorGUILayout.HelpBox("Profile demo uses explicitly selected looping Idle and Walk, shared across both bodies. Save only after reviewing both motions. Run remains in the trial window.", MessageType.Info);
             using (new EditorGUILayout.HorizontalScope())
             {
+                if (GUILayout.Button("Load saved Idle / Walk")) LoadSavedProfilePair();
                 if (GUILayout.Button("Save Idle / Walk for profile demo"))
                     status = ProfileScenarioMotionPreferences.TrySave(externalIdle, externalWalk, out var error) ?
                         "Local profile demo motions saved." : error;
@@ -210,26 +214,30 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             if (EditorGUI.EndChangeCheck()) playing = false;
             playbackRate = EditorGUILayout.Slider("Playback speed", playbackRate, .25f, 2f);
         }
-        if (assetSet == 3 || assetSet == 4)
+        if (assetSet >= 3 && assetSet < 5)
         {
             var ids = ProfileHairTrial.ItemIds(female);
             var names = ids.Select(id => CharacterCatalog.Item(id)?.DisplayName ?? id).ToArray();
             int requested = EditorGUILayout.Popup("Hairstyle", selectedHair, names);
-            bool helmet = EditorGUILayout.Toggle(assetSet == 4 ? "Hardhat (auto fit)" : "Show hardhat (fit test)", hairHelmet);
-            if (requested != selectedHair || helmet != hairHelmet)
+            bool helmet = EditorGUILayout.Toggle(assetSet >= 4 ? "Hardhat (auto fit)" : "Show hardhat (fit test)", hairHelmet);
+            bool face = IsFaceTrial && EditorGUILayout.Popup("Beard", reducedBeard ? 1 : 0,
+                new[] {"Original", "Reduced (prototype)"}) == 1;
+            if (requested != selectedHair || helmet != hairHelmet || face != reducedBeard)
             {
                 string error;
-                bool ok = assetSet == 4
-                    ? ProfileHairTrial.TrySelectWithHat(instance, female, ids[requested], helmet, out error)
-                    : ProfileHairTrial.TrySelect(instance, female, ids[requested], out error);
+                bool ok = IsFaceTrial
+                    ? ProfileHairTrial.TrySelectFaceWithHat(instance, ids[requested], helmet, face, out error)
+                    : assetSet == 4
+                        ? ProfileHairTrial.TrySelectWithHat(instance, female, ids[requested], helmet, out error)
+                        : ProfileHairTrial.TrySelect(instance, female, ids[requested], out error);
                 if (ok)
                 {
-                    selectedHair = requested; hairHelmet = helmet;
+                    selectedHair = requested; hairHelmet = helmet; reducedBeard = face;
                     if (assetSet == 3) ProfileHairTrial.SetHardhatVisible(instance, female, helmet);
                 }
                 else status = error;
             }
-            if (assetSet == 4)
+            if (assetSet >= 4)
                 EditorGUILayout.LabelField("Active mesh", hairHelmet ? "Hardhat fitted" : "Normal");
         }
         if (assetSet >= 5 && !IsStaticOnly)
@@ -360,7 +368,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             focusHead = EditorGUILayout.ToggleLeft("Head close-up (rest bounds)", focusHead);
         yaw = EditorGUILayout.Slider("Orbit", yaw, 0f, 360f);
         zoom = EditorGUILayout.Slider("Zoom", zoom, .7f, 2f);
-        Rect rect = GUILayoutUtility.GetRect(100f, Mathf.Clamp(position.height - (assetSet == 0 ? 330f : 370f), 180f, 900f), GUILayout.ExpandWidth(true));
+        Rect rect = GUILayoutUtility.GetRect(100f, Mathf.Clamp(position.height - (assetSet == 0 ? 330f : IsFaceTrial ? 405f : 370f), 180f, 900f), GUILayout.ExpandWidth(true));
         if (Event.current.type != EventType.Repaint || rect.width < 10 || rect.height < 10) return;
         try { Sample(); }
         catch (Exception ex)
@@ -430,20 +438,23 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             positions = nodes.Select(n => n.localPosition).ToArray();
             rotations = nodes.Select(n => n.localRotation).ToArray();
             scales = nodes.Select(n => n.localScale).ToArray();
-            if (assetSet == 3 || assetSet == 4)
+            if (assetSet >= 3 && assetSet < 5)
             {
                 selectedHair = 0;
                 hairHelmet = false;
+                reducedBeard = false;
                 var id = ProfileHairTrial.ItemIds(female)[0];
                 string hairError;
-                bool ok = assetSet == 4
-                    ? ProfileHairTrial.TrySelectWithHat(instance, female, id, false, out hairError)
-                    : ProfileHairTrial.TrySelect(instance, female, id, out hairError);
+                bool ok = IsFaceTrial
+                    ? ProfileHairTrial.TrySelectFaceWithHat(instance, id, false, false, out hairError)
+                    : assetSet == 4
+                        ? ProfileHairTrial.TrySelectWithHat(instance, female, id, false, out hairError)
+                        : ProfileHairTrial.TrySelect(instance, female, id, out hairError);
                 if (!ok) throw new InvalidOperationException(hairError);
                 if (assetSet == 3) ProfileHairTrial.SetHardhatVisible(instance, female, false);
             }
             var renderers = instance.GetComponentsInChildren<Renderer>(false);
-            if (assetSet == 3 || assetSet == 4) renderers = renderers.Where(r => r.enabled).ToArray();
+            if (assetSet >= 3 && assetSet < 5) renderers = renderers.Where(r => r.enabled).ToArray();
             if (renderers.Length == 0) throw new InvalidOperationException("No visible renderers.");
             bounds = renderers[0].bounds;
             foreach (var r in renderers) bounds.Encapsulate(r.bounds);
@@ -551,6 +562,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
                 assetSet >= 8 ? "Experimental workwear: shared skin and transferred weights. Inspect jacket seams, sleeves and trousers; body coverage and animated clipping are not verified." :
                 assetSet >= 5 ? "Scenario V2 rest-pose trial. No embedded clips; actual Humanoid retargeting and fit acceptance are pending." :
                 clips.Length == 0 ? "No imported animation clips. Check the importer's animation setting." :
+                IsFaceTrial ? "V14: original or reduced-beard material on identical face geometry. Not a clean scalp or finished shave; artistic work remains." :
                 assetSet == 4 ? "V13: paired normal and fitted meshes on one skeleton. Hardhat toggles the mesh automatically. Prototype fit still needs visual acceptance." :
                 assetSet == 3 ? "V11: seven hairstyle candidates, five are rough silhouette prototypes. Beard is baked into M02. Helmet fit is not corrected." :
                 assetSet == 2 ? "Full original surface; hair, shirt and shorts remain baked. Hiding segments reveals open boundaries." :
@@ -917,6 +929,8 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         {
             if (GUILayout.Button("Gloves review"))
                 next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.Gloves);
+            if (GUILayout.Button("Hair + glasses"))
+                next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.HairAndGlasses);
             if (GUILayout.Button("Vest + gloves review"))
                 next = ProfileScenarioIntake.RoadWorkerReviewWear(ProfileScenarioIntake.RoadWorkerReview.Vest);
         }
@@ -1107,6 +1121,25 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
             Load(path);
         }
         catch (Exception ex) { status = "Unity import failed: " + ex.Message; }
+    }
+
+    void LoadSavedProfilePair()
+    {
+        if (!loaded || !ProfileScenarioMotionPreferences.TryLoad(out var idle, out var walk))
+        { status = "Save two distinct usable profile Idle and Walk clips first."; return; }
+        try
+        {
+            StopGraph(); ResetPose(); playing = false; selectedClip = 0; phase = 0f;
+            ClearPoseAudits();
+            if (!EnsurePreviewHumanoid(out var report)) { status = report; return; }
+            externalIdle = idle; externalWalk = walk; externalRun = null;
+            clips = embeddedClips.Concat(new[] { idle, walk }).Distinct().ToArray();
+            selectedClip = Array.IndexOf(clips, idle) + 1;
+            repeatMotion = true; lockPreviewRoot = true; applyFootIK = false;
+            status = report + " Saved profile Idle and Walk loaded. Run is not required.";
+        }
+        catch (Exception ex) { status = "Saved motion setup failed: " + ex.Message; }
+        Repaint();
     }
 
     void ApplyExternalClips()
@@ -1699,7 +1732,7 @@ public sealed class ProfileRoadWorkerTrialWindow : EditorWindow
         if (preview != null) { preview.Cleanup(); preview = null; }
         nodes = null; positions = null; rotations = null; scales = null;
         moduleNames = Array.Empty<string>(); moduleRenderers = Array.Empty<Renderer[]>(); selectedModule = 0;
-        selectedHair = 0; hairHelmet = false;
+        selectedHair = 0; hairHelmet = false; reducedBeard = false;
         feetCoverage = Array.Empty<Renderer>(); leftBoot = Array.Empty<Renderer>(); rightBoot = Array.Empty<Renderer>(); maskFeet = false;
         clips = Array.Empty<AnimationClip>(); embeddedClips = Array.Empty<AnimationClip>(); selectedClip = 0; phase = 0f;
         repeatMotion = true; applyFootIK = false; lockPreviewRoot = true;

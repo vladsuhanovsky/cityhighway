@@ -572,6 +572,7 @@ namespace CityHighways.Presentation
                 StylePreviewButton(button);
                 ScenarioControls.Add(button);
             }
+            KitButton(en ? "Hair + glasses (review)" : "Причёска + очки (проверка)", ProfileScenarioIntake.RoadWorkerReview.HairAndGlasses);
             KitButton(en ? "Starter kit" : "Стартовый комплект", ProfileScenarioIntake.RoadWorkerReview.Starter);
             KitButton(en ? "Kit + gloves (review)" : "Комплект + перчатки (проверка)", ProfileScenarioIntake.RoadWorkerReview.Gloves);
             KitButton(en ? "Vest + gloves (review)" : "Жилет + перчатки (проверка)", ProfileScenarioIntake.RoadWorkerReview.Vest);

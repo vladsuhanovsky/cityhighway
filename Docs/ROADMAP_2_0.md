@@ -751,3 +751,12 @@ Begin Stage 11: authoritative mission evaluation and terminal debrief (victory p
 ### Stage 11 — live campaign goals and result navigation
 
 PR #320 at c103fe0 failed both Unity compiles before any tests ran due to a ProgressBar name collision. Explicit UI Toolkit type, live RU/EN victory requirement and mission counters, retry/next through guarded briefings, no replay while a win awaits saving. Eight result action cases and live/terminal comparisons in all 12 mission audits. No changes to scoring, objectives, unlock rules or save format. Pending CI and manual checks for narrow HUD, gamepad focus, recovery and chapter transitions.
+
+### Integration of outstanding branches
+
+#320 includes #306–307, #309–312 and #314–319. Conflict resolutions for the remaining five branches:
+- #177: enable the local M02 V14 face trial under V13 via a toggle so the Scenario V2 asset indices stay stable.
+- #214: keep the current expanded bank selector and existing two-motion batch exporter. Add saved Idle/Walk loading and hair/glasses preset without reverting newer wardrobe banks.
+- #245: merge painted crosswalk diagnostics into the current navigation lifecycle. Traffic cancels the preview. No automatic replanning for a crossing.
+- #308: retain #309's single truck type and no individual upgrades. Do not activate retired fleet experiments.
+- #313: retain the subsequent #314 district growth implementation and tests. Do not stack two mesh modifications.
