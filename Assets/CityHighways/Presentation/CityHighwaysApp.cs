@@ -357,6 +357,12 @@ namespace CityHighways.Presentation
             return many;
         }
 
+        public void ShowCampaignMission(string id, string owner)
+        {
+            ShowCampaign();
+            _menu?.OpenResultBriefing(id, owner);
+        }
+
         public void ShowCampaign()
         {
             ShowMenu();

@@ -284,7 +284,7 @@ namespace CityHighways.Presentation
         readonly VisualElement _statusBanner;
         readonly VisualElement _statusChip;
         readonly Label _statusName;
-        readonly Label _statusText;
+        readonly Label _statusText, _campaignGoal;
         readonly Label _finalRound;
         readonly Label _flashLabel;
         readonly UnityEngine.UIElements.Button _passButton;
@@ -529,6 +529,14 @@ namespace CityHighways.Presentation
             _statusText = Ui.Text("", 14f, Theme.Text);
             _statusText.style.marginTop = 2f;
             status.Add(_statusText);
+            if (_setup.IsCampaign)
+            {
+                _campaignGoal = Ui.Text("", 14f, Theme.Gold, true);
+                _campaignGoal.name = "campaign-live-goal";
+                _campaignGoal.style.whiteSpace = WhiteSpace.Normal;
+                _campaignGoal.style.marginTop = 2f;
+                status.Add(_campaignGoal);
+            }
             _finalRound = Ui.Text("", 14f, Theme.Gold, true);
             _finalRound.style.whiteSpace = WhiteSpace.Normal;
             _finalRound.style.marginTop = 4f;
@@ -2832,7 +2840,11 @@ namespace CityHighways.Presentation
             if (_setup.IsCampaign)
             {
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
-                if (mission != null) _statusText.tooltip = CampaignText.MissionTitle(mission) + " · " + CampaignText.Goal(mission);
+                if (mission != null && _campaignGoal != null)
+                {
+                    _campaignGoal.text = CampaignText.LiveGoal(mission, _game);
+                    _campaignGoal.tooltip = CampaignText.MissionTitle(mission) + " · " + CampaignText.Goal(mission);
+                }
             }
             MarkLogSeen();
             _finalRound.text = FinalText();
@@ -3594,13 +3606,21 @@ namespace CityHighways.Presentation
                 done.style.marginTop = 14f;
                 box.Add(done);
             }
-            var again = _setup.tutorial
-                ? Ui.Button(LocalizationService.Get("game.ui.146"), _app.StartTutorial, ButtonKind.Primary, 17f)
-                : Ui.Button(LocalizationService.Get("game.ui.147"), () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
-            again.style.marginRight = 12f;
-            buttons.Add(again);
             if (_setup.IsCampaign)
             {
+                buttons.style.flexWrap = Wrap.Wrap;
+                void AddMissionButton(bool next, string title, ButtonKind kind)
+                {
+                    var target = CampaignMenuPolicy.ResultMission(_setup.campaignMission, _campaignPassed, _campaignSaved, next);
+                    if (target == null) return;
+                    var button = Ui.Button(title, () => _app.ShowCampaignMission(target.Id, _setup.campaignOwner), kind, 17f);
+                    button.name = next ? "gamepad-campaign-next" : "gamepad-campaign-retry";
+                    button.style.marginRight = 12f;
+                    buttons.Add(button);
+                }
+                AddMissionButton(true, CampaignText.T("Next mission", "Следующая миссия"), ButtonKind.Primary);
+                AddMissionButton(false, CampaignText.T("Replay mission", "Повторить миссию"),
+                    _campaignPassed ? ButtonKind.Secondary : ButtonKind.Primary);
                 if (_campaignPassed && !_campaignSaved)
                     buttons.Add(Ui.Button(EnglishUi ? "Retry saving" : "Повторить сохранение", () =>
                     {
@@ -3610,7 +3630,15 @@ namespace CityHighways.Presentation
                     }, ButtonKind.Secondary, 17f));
                 buttons.Add(Ui.Button(CampaignText.Title, _app.ShowCampaign, ButtonKind.Secondary, 17f));
             }
-            else buttons.Add(Ui.Button(LocalizationService.Get("game.ui.031"), _app.ShowMenu, ButtonKind.Secondary, 17f));
+            else
+            {
+                var again = _setup.tutorial
+                    ? Ui.Button(LocalizationService.Get("game.ui.146"), _app.StartTutorial, ButtonKind.Primary, 17f)
+                    : Ui.Button(LocalizationService.Get("game.ui.147"), () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
+                again.style.marginRight = 12f;
+                buttons.Add(again);
+                buttons.Add(Ui.Button(LocalizationService.Get("game.ui.031"), _app.ShowMenu, ButtonKind.Secondary, 17f));
+            }
             box.Add(buttons);
 
             ShowOverlay(OverlayKind.GameOver, Centered(box), Theme.Shade);

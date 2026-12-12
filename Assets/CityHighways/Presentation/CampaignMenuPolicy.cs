@@ -15,6 +15,14 @@ namespace CityHighways.Presentation
             return CampaignCatalog.Index(id) < completed ? MissionState.Completed : MissionState.Available;
         }
 
+        public static CampaignMission ResultMission(string id, bool passed, bool saved, bool next)
+        {
+            int index = CampaignCatalog.Index(id);
+            if (index < 0 || (passed && !saved)) return null;
+            if (!next) return CampaignCatalog.All[index];
+            return passed && index + 1 < CampaignCatalog.All.Count ? CampaignCatalog.All[index + 1] : null;
+        }
+
         public static bool SlotExists(string path) =>
             !string.IsNullOrEmpty(path) && (File.Exists(path) || File.Exists(SaveFileStorage.BackupPath(path)));
 

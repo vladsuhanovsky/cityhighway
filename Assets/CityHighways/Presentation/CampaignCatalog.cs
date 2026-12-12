@@ -43,6 +43,20 @@ namespace CityHighways.Presentation
             setup.players != null && setup.players.Count == Seats && setup.players.All(p => p != null && p.character == 0) &&
             !setup.players[0].isBot && setup.players.Skip(1).All(p => p.isBot && p.botLevel == BotLevel.Smart);
 
+        public int CurrentAmount(Game game)
+        {
+            if (game == null || game.IsCooperative != Coop) return 0;
+            switch (Goal)
+            {
+                case CampaignGoal.Contracts:
+                    return game.Players[0].Contracts.Count(c => game.CheckContract(0, c).Completed);
+                case CampaignGoal.Bridges: return game.Players[0].Roads.Count(r => r.IsBridge);
+                case CampaignGoal.RoadPieces: return game.Players[0].Roads.Sum(r => r.Length);
+                case CampaignGoal.TeamCrisis: return game.Crisis;
+                default: return 0;
+            }
+        }
+
         // One authoritative evaluation for both progression and the debrief.
         // Active or wrong-mode games cannot satisfy a mission.
         public CampaignOutcome Evaluate(Game game)
@@ -61,15 +75,12 @@ namespace CityHighways.Presentation
                     objective = seat != null && actual >= Target;
                     break;
                 case CampaignGoal.Bridges:
-                    actual = game.Players[0].Roads.Count(r => r.IsBridge);
-                    objective = actual >= Target;
-                    break;
                 case CampaignGoal.RoadPieces:
-                    actual = game.Players[0].Roads.Sum(r => r.Length);
+                    actual = CurrentAmount(game);
                     objective = actual >= Target;
                     break;
                 case CampaignGoal.TeamCrisis:
-                    actual = game.Crisis;
+                    actual = CurrentAmount(game);
                     objective = actual <= Target;
                     break;
             }

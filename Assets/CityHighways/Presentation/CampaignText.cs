@@ -8,6 +8,21 @@ namespace CityHighways.Presentation
         public static string T(string en, string ru) => English ? en : ru;
         public static string Title => T("Campaign", "Кампания");
         public static string MissionTitle(CampaignMission mission) => English ? mission.En : mission.Ru;
+        public static string LiveGoal(CampaignMission mission, Game game)
+        {
+            string win = mission.Coop ? T("Team victory", "Победа команды") : T("Win the match", "Победить в партии");
+            int value = mission.CurrentAmount(game);
+            string count = value + "/" + mission.Target;
+            switch (mission.Goal)
+            {
+                case CampaignGoal.Contracts: return win + T(" · Contracts ", " · Контракты ") + count;
+                case CampaignGoal.Bridges: return win + T(" · Bridges ", " · Мосты ") + count;
+                case CampaignGoal.RoadPieces: return win + T(" · Road pieces ", " · Участки дорог ") + count;
+                case CampaignGoal.TeamCrisis: return win + T($" · Crisis {value} (finish ≤ {mission.Target})", $" · Кризис {value} (в конце ≤ {mission.Target})");
+                default: return win;
+            }
+        }
+
         public static string Goal(CampaignMission mission)
         {
             string win = mission.Coop ? T("Team victory", "Победа команды") : T("Win the match", "Победить в партии");

@@ -54,6 +54,7 @@ namespace CityHighways.Tests
                 setup.ResolveCharacters(new System.Random(mission.Seed)));
             Assert.IsFalse(mission.Evaluate(game).Finished);
             Assert.IsFalse(mission.Passed(game));
+            Assert.IsNotEmpty(CampaignText.LiveGoal(mission, game));
             var bots = Enumerable.Range(0, mission.Seats).Select(seat =>
                 ClassicBotFactory.Create(unchecked(mission.Seed * 397 + seat + 71), ClassicBotDifficulty.Standard)).ToArray();
             int actions = 0;
@@ -88,6 +89,9 @@ namespace CityHighways.Tests
             Assert.AreEqual(mission.Goal != CampaignGoal.Win, outcome.HasObjective);
             Assert.AreEqual(objective, outcome.ObjectiveMet);
             Assert.AreEqual(actual, outcome.Actual);
+            Assert.AreEqual(actual, mission.CurrentAmount(game), mission.Id);
+            if (outcome.HasObjective)
+                StringAssert.Contains(actual.ToString(), CampaignText.LiveGoal(mission, game));
             Assert.AreEqual(victory && objective, outcome.Passed);
             Assert.AreEqual(outcome.Passed, mission.Passed(game));
             var save = game.CreateSave();

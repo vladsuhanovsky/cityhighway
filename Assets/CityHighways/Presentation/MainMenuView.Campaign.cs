@@ -48,7 +48,7 @@ namespace CityHighways.Presentation
             var header = Ui.Card(12f);
             header.style.marginBottom = 8f;
             header.Add(CampaignLabel(CampaignText.T($"{profile.name} · {completed}/{CampaignCatalog.All.Count} missions complete", $"{profile.name} · пройдено {completed}/{CampaignCatalog.All.Count} миссий"), 17, Theme.Gold, true));
-            var progress = new ProgressBar { lowValue = 0, highValue = CampaignCatalog.All.Count, value = completed, title = $"{completed}/{CampaignCatalog.All.Count}" };
+            var progress = new UnityEngine.UIElements.ProgressBar { lowValue = 0, highValue = CampaignCatalog.All.Count, value = completed, title = $"{completed}/{CampaignCatalog.All.Count}" };
             progress.name = "campaign-progress";
             progress.style.height = 18f;
             progress.style.marginTop = 5f;
@@ -168,6 +168,13 @@ namespace CityHighways.Presentation
             _overlay.Add(card);
             Ui.Show(_overlay, true);
             return card;
+        }
+
+        public void OpenResultBriefing(string id, string owner)
+        {
+            var mission = CampaignCatalog.Find(id);
+            if (mission != null && CampaignStorage.ValidOwner(owner) && owner == CampaignStorage.Owner(Profiles.Active))
+                ShowCampaignBriefing(mission, owner);
         }
 
         void ShowCampaignBriefing(CampaignMission mission, string owner)

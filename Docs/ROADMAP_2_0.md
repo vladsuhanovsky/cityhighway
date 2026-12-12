@@ -747,3 +747,7 @@ Begin Stage 11: authoritative mission evaluation and terminal debrief (victory p
 ### Stage 11 — campaign chapter selection and briefings
 
 #319 head 73767055f4e026a856a4558579e5347ee6fe0de8 passed all six applicable workflows; Edit Mode 2534 passed / 0 failed / 7 ignored. All 12 missions legally ended, 8 passed objectives (4 competitive, 4 cooperative); all six Berlin/Paris difficulty samples won. Keep targets and difficulty unchanged. New package: chapter groups, progress bar and mission status, all 12 bilingual briefings with authoritative goals/start conditions, locked inspection without launch, revalidated active owner and slot, explicit confirmed recovery/discard even with unreadable primary or backup-only save. 17 new Edit Mode cases; CI pending. Manual layout/Deck and recovery acceptance required. Next live goal display and retry/next-mission navigation; optional medals and cooperative roles later. See [Stage 11](STAGE11_COOP_CAMPAIGN.md).
+
+### Stage 11 — live campaign goals and result navigation
+
+PR #320 at c103fe0 failed both Unity compiles before any tests ran due to a ProgressBar name collision. Explicit UI Toolkit type, live RU/EN victory requirement and mission counters, retry/next through guarded briefings, no replay while a win awaits saving. Eight result action cases and live/terminal comparisons in all 12 mission audits. No changes to scoring, objectives, unlock rules or save format. Pending CI and manual checks for narrow HUD, gamepad focus, recovery and chapter transitions.

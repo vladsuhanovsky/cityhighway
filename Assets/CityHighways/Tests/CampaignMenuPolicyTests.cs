@@ -11,6 +11,19 @@ namespace CityHighways.Tests
         const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
         const string Other = "local:12345678901234567890123456789012";
 
+        [TestCase("mission-01", false, true, false, "mission-01")]
+        [TestCase("mission-01", false, true, true, null)]
+        [TestCase("mission-08", true, true, true, "mission-09")]
+        [TestCase("mission-08", true, false, true, null)]
+        [TestCase("mission-08", true, false, false, null)]
+        [TestCase("mission-12", true, true, true, null)]
+        [TestCase("mission-12", true, true, false, "mission-12")]
+        [TestCase("missing", true, true, true, null)]
+        public void ResultActionsRespectSaveAndChapterBoundaries(string id, bool passed, bool saved, bool next, string expected)
+        {
+            Assert.AreEqual(expected, CampaignMenuPolicy.ResultMission(id, passed, saved, next)?.Id);
+        }
+
         [TestCase("mission-01", 0, CampaignMenuPolicy.MissionState.Available)]
         [TestCase("mission-02", 0, CampaignMenuPolicy.MissionState.Locked)]
         [TestCase("mission-01", 1, CampaignMenuPolicy.MissionState.Completed)]
