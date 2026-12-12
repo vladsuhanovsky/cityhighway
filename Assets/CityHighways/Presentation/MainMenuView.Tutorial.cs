@@ -50,7 +50,8 @@ namespace CityHighways.Presentation
             _tutorialCards.Add(TutorialCard(GameMode.Magnate, MagnateTutorialDone,
                 string.Format(LocalizationService.Get("menu.tutorial.dynamic.magnate"), GameSetup.TutorialMagnateRounds),
                 new[] { LocalizationService.Get("menu.tutorial.003"), LocalizationService.Get("menu.tutorial.004"), LocalizationService.Get("menu.tutorial.005"), LocalizationService.Get("menu.tutorial.006") },
-                LocalizationService.Get("menu.tutorial.007"), () => _app.StartTraining(GameMode.Magnate), null, null));
+                LocalizationService.Get("menu.tutorial.007"), () => _app.StartTraining(GameMode.Magnate),
+                LocalizationService.Language == "en" ? "Magnate 2.0 · interactive lesson" : "Магнат 2.0 · интерактивный урок", ShowMagnateEconomyLesson));
 
             _tutorialCards.Add(TutorialCard(GameMode.Classic, TutorialCoach.IsDone,
                 LocalizationService.Get("menu.tutorial.008"),
@@ -139,6 +140,34 @@ namespace CityHighways.Presentation
             _rulesReturn = from;
             if (mode.HasValue) _rules.SetMode(mode.Value);
             ShowPage(Page.Rules);
+        }
+
+        void ShowMagnateEconomyLesson()
+        {
+            bool en = LocalizationService.Language == "en";
+            _overlay.Clear();
+            var card = Ui.Card(18f);
+            card.name = "magnate-economy-training";
+            card.pickingMode = PickingMode.Position;
+            card.style.width = 820f;
+            card.style.maxWidth = Length.Percent(94f);
+            card.style.height = Length.Percent(86f);
+            card.style.backgroundColor = Theme.Panel;
+            var header = Ui.Row();
+            header.style.justifyContent = Justify.SpaceBetween;
+            header.Add(Ui.Text(en ? "Magnate 2.0 · practice lesson" : "Магнат 2.0 · учебные примеры", 20f, Theme.Gold, true));
+            var close = Ui.Button(en ? "Close" : "Закрыть", () => Ui.Show(_overlay, false), ButtonKind.Ghost, 14f);
+            close.name = "gamepad-magnate-lesson-close";
+            header.Add(close);
+            card.Add(header);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexGrow = 1f;
+            scroll.style.minHeight = 0f;
+            Ui.StyleScroller(scroll);
+            scroll.Add(MagnateEconomyLesson.BuildAll(MagnateEconomyLesson.PreviewConfig()));
+            card.Add(scroll);
+            _overlay.Add(card);
+            Ui.Show(_overlay, true);
         }
 
         void StartCoopPractice()

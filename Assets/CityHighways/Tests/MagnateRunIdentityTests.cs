@@ -54,6 +54,30 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void FreshGamesGetDistinctIdsAndRestoredGameKeepsOriginalId()
+        {
+            LogisticsGame NewMatch() => new LogisticsGame(CityGenerator.Generate(42),
+                new[] { "A", "B" }, new[] { false, true }, 42, MagnateConfig.For(MagnateDifficulty.Normal), true);
+            var first = NewMatch();
+            var second = NewMatch();
+            Assert.IsTrue(MagnateRunIdentity.IsValid(first.ReportRunId));
+            Assert.IsTrue(MagnateRunIdentity.IsValid(second.ReportRunId));
+            Assert.AreNotEqual(first.ReportRunId, second.ReportRunId);
+            Assert.AreEqual(first.CheckpointFingerprint(), second.CheckpointFingerprint());
+
+            first.FinishBuild();
+            var data = first.CaptureCommandCheckpoint();
+            var restored = LogisticsGame.RestoreCommandCheckpoint(data);
+            Assert.AreEqual(first.ReportRunId, restored.ReportRunId);
+            Assert.AreEqual(first.ReportRunId, restored.CaptureCommandCheckpoint().runId);
+            Assert.AreEqual(first.CheckpointFingerprint(), restored.CheckpointFingerprint());
+            restored.FinishBuild();
+            var restoredAgain = LogisticsGame.RestoreCommandCheckpoint(restored.CaptureCommandCheckpoint());
+            Assert.AreEqual(first.ReportRunId, restoredAgain.ReportRunId);
+            Assert.AreEqual(restored.CheckpointFingerprint(), restoredAgain.CheckpointFingerprint());
+        }
+
+        [Test]
         public void RunIdentityMustNotDependOnMatchSeedOrPlayerNames()
         {
             // A fixed procedural map seed can be reused in different matches;

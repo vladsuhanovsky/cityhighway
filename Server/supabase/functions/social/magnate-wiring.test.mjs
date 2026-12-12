@@ -6,13 +6,27 @@ const root = "../../../../";
 const load = (path) => readFileSync(new URL(root + path, import.meta.url), "utf8");
 const engine = load("Assets/CityHighways/Core/Logistics/LogisticsGame.cs");
 const identity = load("Assets/CityHighways/Core/Logistics/MagnateRunIdentity.cs");
+const checkpoint = load("Assets/CityHighways/Core/Logistics/LogisticsGame.Checkpoint.cs");
 const client = load("Assets/CityHighways/Presentation/SocialCloud.cs");
 const server = readFileSync(new URL("index.ts", import.meta.url), "utf8");
 
 test("every LogisticsGame owns a stable run ID instead of each report generating one", () => {
-  assert.match(engine, /public string ReportRunId \{ get; \} = MagnateRunIdentity\.Create\(\)/);
+  assert.match(engine, /public string ReportRunId\s*\{\s*get;\s*\}/);
+  assert.match(engine, /public LogisticsGame\([^)]*\)\s*:\s*this\(city,\s*names,\s*bots,\s*seed,\s*config,\s*recordCommands,\s*MagnateRunIdentity\.Create\(\)\)/);
+  assert.match(engine, /private LogisticsGame\([^)]*string runId\)\s*\{\s*if\s*\(!MagnateRunIdentity\.IsValid\(runId\)\)\s*throw[^;]+;\s*ReportRunId\s*=\s*runId;/);
+  assert.equal((engine.match(/\bReportRunId\s*=(?!=)/g) ?? []).length, 1);
+  assert.doesNotMatch(checkpoint, /\bReportRunId\s*=(?!=)/);
+  assert.doesNotMatch(engine, /public LogisticsGame\([^)]*string runId/);
   assert.match(identity, /Guid\.NewGuid\(\)\.ToString\("N"\)/);
   assert.doesNotMatch(client, /runId = MagnateRunIdentity\.Create\(\)/);
+});
+
+test("checkpoint restore validates and preserves the original run ID at construction", () => {
+  const validated = checkpoint.indexOf("ValidateCheckpoint(data);");
+  const restored = checkpoint.indexOf("var game = new LogisticsGame(city, data.names");
+  assert.ok(validated >= 0 && restored > validated);
+  assert.match(checkpoint, /MagnateRunIdentity\.IsValid\(data\.runId\)/);
+  assert.match(checkpoint, /new LogisticsGame\(city,\s*data\.names,\s*data\.bots,\s*data\.simulationSeed,\s*data\.config\.CheckpointCopy\(\),\s*true,\s*data\.runId\)/);
 });
 
 test("Unity JSON request has a runId field and the client sends the game property", () => {

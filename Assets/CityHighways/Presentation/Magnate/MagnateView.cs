@@ -28,7 +28,11 @@ namespace CityHighways.Presentation
         readonly GameSetup _setup;
         readonly LogisticsGame _game;
         readonly bool _recordResults;
-        readonly System.Random _botRandom = new System.Random(17);
+        readonly System.Random _botRandom;
+        readonly string _previewOwner;
+        readonly bool _resumedPreview;
+        bool _previewStorageReady;
+        int _previewAutosaveRound;
 
         public VisualElement Root { get; }
 #if CITY_HIGHWAYS_STANDALONE_SMOKE
@@ -69,12 +73,25 @@ namespace CityHighways.Presentation
         public MagnateView(CityHighwaysApp app, GameSetup setup, LogisticsGame game)
             : this(app,setup,game,true) { }
 
-        internal MagnateView(CityHighwaysApp app, GameSetup setup, LogisticsGame game, bool recordResults)
+        internal MagnateView(CityHighwaysApp app, GameSetup setup, LogisticsGame game, bool recordResults,
+            string previewOwner = null, MagnateLoadedSession resumed = null)
         {
             _app = app;
             _setup = setup;
             _game = game;
-            _recordResults = recordResults;
+            _recordResults = recordResults && !setup.IsMagnateEconomyPreview;
+            _previewOwner = setup.IsMagnateEconomyPreview ? previewOwner : null;
+            _resumedPreview = setup.IsMagnateEconomyPreview && resumed != null;
+            _botRandom = setup.IsMagnateEconomyPreview
+                ? (System.Random)(resumed?.BotRandom ?? new MagnateBotRandom())
+                : new System.Random(17);
+            if (_resumedPreview)
+            {
+                _time = resumed.Data.playSeconds;
+                // The logical state is already AFTER this report. Never animate it again.
+                _shownReport = game.LastReport;
+                _previewAutosaveRound = game.Round;
+            }
             _game.StateChanged += () => _dirty = true;
             _game.Log += message =>
             {
@@ -199,7 +216,7 @@ namespace CityHighways.Presentation
             _magnateTopBar.style.alignItems = Align.Center;
             Ui.Padding(_magnateTopBar, 0f, 16f);
             Root.Add(_magnateTopBar);
-            _magnateModeTitle = Ui.Text(LocalizationService.Get("magnate.ui.002"), 17f, Theme.Text, true);
+            _magnateModeTitle = Ui.Text(_setup.IsMagnateEconomyPreview ? (En ? "Magnate 2.0 · test" : "Магнат 2.0 · тест") : LocalizationService.Get("magnate.ui.002"), 17f, Theme.Text, true);
             _magnateModeTitle.style.marginRight = 14f;
             _magnateTopBar.Add(_magnateModeTitle);
             _roundLabel = Ui.Text("", 14f, Theme.TextDim);
@@ -306,14 +323,18 @@ namespace CityHighways.Presentation
             _log.Add((En ? $"City {Place(_game.Map.Name)}, difficulty: {DifficultyName(_game.Config.Difficulty)}. " : $"Город {_game.Map.Name}, сложность «{MagnateConfig.Title(_game.Config.Difficulty)}». ") +
                      (En ? $"Hubs: {string.Join(", ", _game.Hubs.Select(h => Place(_game.Map.LocationName(h.LocationId))))}." : $"Хабы: {string.Join(", ", _game.Hubs.Select(h => _game.Map.LocationName(h.LocationId)))}."));
             ApplyLayers();
-            if (_game.Config.RandomFirstPlayer)
+            if (_resumedPreview)
+                _log.Add(En ? "Saved preview restored." : "Тестовая партия восстановлена.");
+            else if (_game.Config.RandomFirstPlayer)
             {
                 var first = _game.CurrentPlayer;
                 _log.Add((En ? $"First turn: {first.Name}." : $"Жребий: первым ходит {first.Name}."));
                 Toast(first.IsBot ? (En ? $"First turn: {first.Name}." : $"Жребий: первым ходит {first.Name}.") : (En ? $"You go first, {first.Name}!" : $"Жребий: вы ходите первым, {first.Name}!"), 3.5f);
             }
             StartTurn();
-            if (_setup.forceMagnateTutorial || (!_setup.magnateTutorialDone && _game.Players.Any(p => !p.IsBot))) StartCoach();
+            if (!_setup.IsMagnateEconomyPreview && (_setup.forceMagnateTutorial || (!_setup.magnateTutorialDone && _game.Players.Any(p => !p.IsBot)))) StartCoach();
+            if (_setup.IsMagnateEconomyPreview && !_resumedPreview && _game.Players.Count(p => !p.IsBot) == 1)
+                StartEconomyCoach();
             _setup.forceMagnateTutorial = false;
             _dirty = true;
         }
@@ -339,6 +360,7 @@ namespace CityHighways.Presentation
                 if (_botTimer < 0f) BotStep();
             }
 
+            EconomyCoachTick();
             string selectedControllerControl = null;
             if (_dirty)
             {
@@ -380,7 +402,9 @@ namespace CityHighways.Presentation
         {
             StationNames = 1, DistrictNames = 2, Cargo = 4, Trucks = 8, Traffic = 16, FreeRoads = 32, Focus = 64,
             /// <summary>Цены свободных дорог. Бит хранится наоборот (1 — выключено), чтобы у старых настроек слой был включён.</summary>
-            RoadCost = 128
+            RoadCost = 128,
+            // Preview markers default on without migrating existing preferences.
+            DistrictGrowth = 256
         }
 
         static readonly (Layer layer, string title, string hint)[] LayerItems =
@@ -398,7 +422,7 @@ namespace CityHighways.Presentation
         bool Has(Layer layer)
         {
             bool bit = ((Layer)_setup.magnateLayers & layer) != 0;
-            return layer == Layer.RoadCost ? !bit : bit;
+            return layer == Layer.RoadCost || layer == Layer.DistrictGrowth ? !bit : bit;
         }
 
         void BuildLayersList()
@@ -407,7 +431,10 @@ namespace CityHighways.Presentation
             var caption = Ui.Text(LocalizationService.Get("magnate.ui.022"), 12f, Theme.TextDim, true);
             caption.style.marginBottom = 6f;
             _layersList.Add(caption);
-            foreach (var item in LayerItems)
+            var items = _setup.IsMagnateEconomyPreview
+                ? LayerItems.Concat(new[] { (layer: Layer.DistrictGrowth, title: En ? "District growth" : "Развитие районов", hint: En ? "One or two chevrons show the district demand level." : "Один или два шеврона показывают уровень спроса района.") })
+                : LayerItems.AsEnumerable();
+            foreach (var item in items)
             {
                 bool on = Has(item.layer);
                 var row = Ui.Row();
@@ -469,6 +496,7 @@ namespace CityHighways.Presentation
             }
             _selectedTruck = -1;
             _preview = null;
+            AutoSavePreviewRound();
             if (_game.Round != _roundShown)
             {
                 _roundShown = _game.Round;
@@ -663,6 +691,7 @@ namespace CityHighways.Presentation
 
         void DrawOverlay(Painter2D p)
         {
+            DrawDistrictGrowth(p, location => _map.ScreenPositionOf(location.Id), false);
             // Перекрытые событиями дороги: красно-белый шлагбаум поперёк и гаечный ключ рядом.
             foreach (var road in _game.Map.Roads)
             {
@@ -854,6 +883,7 @@ namespace CityHighways.Presentation
 
         void DrawMinimap(Painter2D p, Func<float, float, Vector2> toMini)
         {
+            DrawDistrictGrowth(p, location => toMini(location.X, location.Y), true);
             foreach (var hub in _game.Hubs)
             {
                 if (!Has(Layer.Cargo)) break;
@@ -1139,10 +1169,19 @@ namespace CityHighways.Presentation
             _map.SetConstructionPreview(null, false, false);
             var hub = _game.HubAt(location.Id);
             string text = Place(location.Name) + " · " + Place(_game.Map.DistrictName(location.DistrictId));
+            if (_game.Config.DynamicCityDemand)
+            {
+                int level = _game.DistrictDemandLevel(location.DistrictId);
+                text += En ? $"\nDistrict demand: {level}/2 · destination weight ×{level + 1}" : $"\nСпрос района: {level}/2 · вес получателя ×{level + 1}";
+            }
             if (hub != null)
             {
                 text += "\n" + (hub.Kind == HubKind.Airport ? LocalizationService.Get("magnate.ui.036") : hub.Kind == HubKind.Port ? LocalizationService.Get("magnate.ui.037") : LocalizationService.Get("magnate.ui.038")) +
                         (En ? $" · level {hub.Level}" : $" · уровень {hub.Level}") + (hub.Owner >= 0 ? (En ? $" · owner {_game.Players[hub.Owner].Name} (invested {_game.HubInvestment(location.Id, hub.Owner)})" : $" · владелец {_game.Players[hub.Owner].Name} (вложено {_game.HubInvestment(location.Id, hub.Owner)})") : LocalizationService.Get("magnate.ui.039"));
+                if (_game.Config.SpecializedProduction)
+                    text += En ? $"\nProcessing output: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))}" : $"\nПереработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))}";
+                if (_game.Config.ProductionBacklog)
+                    text += En ? $"\nAwaiting release: {_game.PendingProductionAt(hub.LocationId)}" : $"\nОжидают выпуска: {_game.PendingProductionAt(hub.LocationId)}";
                 foreach (var cargo in _game.WaitingAt(location.Id))
                     text += En ? $"\n• {LocalizationService.Get("rules.magnate.cargo." + cargo.Kind + ".name")} → {Place(_game.Map.LocationName(cargo.To))}: {cargo.Value} pts" : $"\n• {LogisticsGame.KindTitle(cargo.Kind)} → {_game.Map.LocationName(cargo.To)}: {cargo.Value} очк.";
                 bool construction = HumanTurn && _game.Phase == MagnatePhase.Build;
@@ -1249,6 +1288,7 @@ namespace CityHighways.Presentation
         {
             if (_resultsShown) return;
             _resultsShown = true;
+            FinishPreviewCheckpoint();
             var credits = _recordResults ? Profiles.CreditAfterMagnate(_game,_setup) : new List<Profiles.Credit>();
             // Журнал партий (Счётчик партий → вкладка «Логистический магнат»).
             var unlocked = credits.Where(c => c.Unlocked != null && c.Unlocked.Count > 0)
@@ -1270,6 +1310,12 @@ namespace CityHighways.Presentation
             var sub = Ui.Text(En ? $"{Place(_game.Map.Name)}, {rounds}, difficulty: {DifficultyName(_game.Config.Difficulty)}" : $"{_game.Map.Name}, {rounds}, сложность «{MagnateConfig.Title(_game.Config.Difficulty)}»", 14f, Theme.TextDim);
             sub.style.marginBottom = 16f;
             card.Add(sub);
+            if (_setup.IsMagnateEconomyPreview)
+            {
+                var preview = Ui.Text(En ? "Practice only · no profile rewards or statistics recorded" : "Тестовая партия · без наград профиля и записи статистики", 13f, Theme.Gold, true);
+                preview.style.whiteSpace = WhiteSpace.Normal;
+                card.Add(preview);
+            }
             int place = 1;
             foreach (var p in ranking)
             {
@@ -1292,7 +1338,16 @@ namespace CityHighways.Presentation
             }
             var buttons = Ui.Row();
             buttons.style.marginTop = 18f;
-            var again = Ui.Button(LocalizationService.Get("magnate.ui.045"), () => _app.StartGame(_setup), ButtonKind.Primary, 16f);
+            var again = Ui.Button(LocalizationService.Get("magnate.ui.045"), () =>
+            {
+                if (_setup.IsMagnateEconomyPreview)
+                {
+                    // Return to the preview slot controls rather than overwriting
+                    // a failed cleanup or a snapshot belonging to another run.
+                    _app.ShowMenu();
+                }
+                else _app.StartGame(_setup);
+            }, ButtonKind.Primary, 16f);
             again.style.marginRight = 10f;
             buttons.Add(again);
             var menu = Ui.Button(LocalizationService.Get("magnate.ui.046"), _app.ShowMenu, ButtonKind.Secondary, 16f);
@@ -1313,7 +1368,7 @@ namespace CityHighways.Presentation
             _map.CameraTiltDegrees = display != null ? display.tiltDegrees : 38f;
             if (display == null || display.city3D)
                 _city3D = City3DScene.TryCreate(_game.Map, display != null ? Mathf.Clamp(display.city3DQuality, 0, 2) : 2,
-                    _game.Hubs.Select(h => h.LocationId));
+                    _game.Hubs.Select(h => h.LocationId), districtGrowth: _setup.IsMagnateEconomyPreview && _game.Config.DynamicCityDemand);
             bool on = _city3D != null;
             _map.Use3D = on;
             var city = _city3D;
@@ -1333,6 +1388,7 @@ namespace CityHighways.Presentation
             Root.style.backgroundColor = on ? Color.clear : Theme.Background;
             _app.SetSceneBehind(on);
             SyncHubs();
+            SyncDistrictGrowth(sceneRebuilt: true);
         }
 
         CharacterObservationControl _characterObservationControl;

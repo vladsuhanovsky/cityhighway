@@ -1,0 +1,107 @@
+name: Magnate 2.0 held-out order
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/magnate-order-confirmation.yml"
+      - "Assets/CityHighways/Core/Bots/BalanceSimulation.cs"
+      - "Assets/CityHighways/Tests/MagnateOrderConfirmationTests.cs"
+      - "Tools/magnate_order_confirmation*.mjs"
+      - "Tools/magnate_expanded_balance.mjs"
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: "Enter stage10-magnate-order-heldout-v1 to run the 512-game matrix"
+        required: true
+        type: string
+permissions:
+  contents: read
+  checks: write
+concurrency:
+  group: cityhighways-unity-license
+  queue: max
+  cancel-in-progress: false
+jobs:
+  simulation:
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'magnate-2-order-confirmation') || (github.event_name == 'workflow_dispatch' && inputs.plan == 'stage10-magnate-order-heldout-v1')
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        difficulty: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ runner.os }}-6000.6.8f1-${{ hashFiles('Packages/packages-lock.json') }}
+          restore-keys: |
+            Library-${{ runner.os }}-6000.6.8f1-
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Check matrix validation contract
+        run: node --test Tools/magnate_order_confirmation.test.mjs
+      - uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_LICENSE_FILE: ${{ secrets.UNITY_LICENSE_FILE }}
+          UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}
+        with:
+          projectPath: .
+          unityVersion: 6000.6.8f1
+          testMode: editmode
+          cliVersion: v0.1.76
+          artifactsPath: artifacts/magnate-order-test-results
+          customParameters: -testFilter CityHighways.Tests.MagnateOrderConfirmationTests.RunOptInOrderConfirmationShard -cityHighwaysMagnateOrder ${{ matrix.difficulty }}
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          checkName: Magnate order difficulty ${{ matrix.difficulty }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magnate-order-shard-${{ matrix.difficulty }}-attempt-${{ github.run_attempt }}
+          path: artifacts/magnate-order/shard-${{ matrix.difficulty }}.json
+          if-no-files-found: error
+          retention-days: 30
+      # Optional duplicate diagnostics must not hide a successful required shard.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: magnate-order-diagnostics-${{ matrix.difficulty }}-attempt-${{ github.run_attempt }}
+          path: |
+            artifacts/magnate-order/
+            artifacts/magnate-order-test-results/
+          if-no-files-found: warn
+          retention-days: 30
+  summary:
+    needs: simulation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: magnate-order-shard-*-attempt-${{ github.run_attempt }}
+          path: shards
+          merge-multiple: true
+      - name: Verify the complete paired matrix
+        run: node Tools/magnate_order_confirmation.mjs shards "$RUNNER_TEMP/magnate-order-summary.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magnate-order-summary-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/magnate-order-summary.json
+          if-no-files-found: error
+          retention-days: 30
