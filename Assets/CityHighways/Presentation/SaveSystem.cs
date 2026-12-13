@@ -12,6 +12,7 @@ namespace CityHighways.Presentation
         public GameSaveData game;
         public string savedAt;
         public float playSeconds;
+        public CoopAssignment[] coopAssignments;
     }
 
     /// <summary>
@@ -30,7 +31,7 @@ namespace CityHighways.Presentation
         // Practice flags are transient: never serialize them into an ordinary checkpoint.
         public static bool AllowsCheckpoint(GameSetup setup) => setup == null || (!setup.practice && !setup.tutorial);
 
-        public static void Save(GameSetup setup, Game game, float playSeconds)
+        public static void Save(GameSetup setup, Game game, float playSeconds, CoopAssignment[] assignments = null)
         {
             if (!AllowsCheckpoint(setup) || game == null || game.Phase == GamePhase.GameOver) return;
             try
@@ -39,6 +40,7 @@ namespace CityHighways.Presentation
                 {
                     setup = setup,
                     game = game.CreateSave(),
+                    coopAssignments = game.IsCooperative ? assignments : null,
                     savedAt = DateTime.Now.ToString("dd.MM.yyyy HH:mm"),
                     playSeconds = playSeconds
                 };

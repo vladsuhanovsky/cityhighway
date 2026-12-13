@@ -416,6 +416,14 @@ namespace CityHighways.Core
             return plan.RoadsToBuild.Where(r => r.Length <= me.RoadPieces).ToList();
         }
 
+        public Func<int, string, int> OrderPriority { get; set; }
+
+        public List<Contract> PriorityOrders(IEnumerable<CityOrder> orders, int seat) =>
+            orders.OrderBy(o => o.RoundsLeft)
+                .ThenBy(o => OrderPriority?.Invoke(seat, o.Contract.Id) ?? 2)
+                .ThenBy(o => o.Contract.Points)
+                .Take(2).Select(o => o.Contract).ToList();
+
         Analysis Analyze(Game game, int? who = null)
         {
             var me = who.HasValue ? game.Players[who.Value] : game.CurrentPlayer;
@@ -424,9 +432,10 @@ namespace CityHighways.Core
             List<Road> desired = null;
             if (game.IsCooperative)
             {
-                var urgent = game.CityOrders.OrderBy(o => o.RoundsLeft).ThenBy(o => o.Contract.Points)
-                    .Take(2).Select(o => o.Contract).ToList();
-                desired = Desire(game, me, urgent);
+                var urgent = PriorityOrders(game.CityOrders, me.Index);
+                if (urgent.Count > 0 && OrderPriority != null && OrderPriority(me.Index, urgent[0].Id) < 2)
+                    desired = Desire(game, me, urgent.Take(1));
+                if (desired == null || desired.Count == 0) desired = Desire(game, me, urgent);
                 if (desired.Count == 0) desired = Desire(game, me, game.CityOrderContracts);
             }
             if (desired == null || desired.Count == 0) desired = Desire(game, me, me.Contracts);

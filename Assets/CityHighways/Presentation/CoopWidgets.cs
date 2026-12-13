@@ -6,7 +6,13 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
-    // Local planning notes only. Keep the two roles distinct and prune closed orders.
+    [Serializable]
+    public sealed class CoopAssignment
+    {
+        public string id;
+        // Zero means unassigned, including missing JSON fields.
+        public int lead, support;
+    }
     public sealed class CoopOrderPlan
     {
         readonly Dictionary<string, (int lead, int support)> _roles = new Dictionary<string, (int, int)>();
@@ -39,6 +45,32 @@ namespace CityHighways.Presentation
             }
         }
 
+        public int Priority(int seat, string id) =>
+            Seat(id, false) == seat ? 0 : Seat(id, true) == seat ? 1 : 2;
+
+        public CoopAssignment[] Capture()
+        {
+            if (_roles.Count == 0) return null;
+            var result = new List<CoopAssignment>();
+            foreach (var item in _roles)
+                result.Add(new CoopAssignment { id = item.Key, lead = item.Value.lead + 1, support = item.Value.support + 1 });
+            return result.ToArray();
+        }
+
+        public void Restore(CoopAssignment[] saved, int count, IEnumerable<string> active)
+        {
+            Clear();
+            if (saved == null) return;
+            var allowed = new HashSet<string>(active);
+            foreach (var item in saved)
+            {
+                if (item == null || string.IsNullOrEmpty(item.id) || !allowed.Contains(item.id) ||
+                    item.lead < 0 || item.support < 0 || item.lead > count || item.support > count ||
+                    item.lead == item.support || _roles.ContainsKey(item.id)) continue;
+                _roles[item.id] = (item.lead - 1, item.support - 1);
+            }
+        }
+
         public void Clear() => _roles.Clear();
     }
 
@@ -63,6 +95,28 @@ namespace CityHighways.Presentation
         readonly CoopOrderPlan _plan = new CoopOrderPlan();
         readonly Button _planning;
         Game _session;
+        Action _changed;
+        public int Priority(int seat, string id) => _plan.Priority(seat, id);
+
+        public CoopAssignment[] Capture(Game game)
+        {
+            if (game == null || !game.IsCooperative || game != _session) return null;
+            _plan.Retain(game.CityOrders);
+            return _plan.Capture();
+        }
+
+        public void Bind(Game game, CoopAssignment[] saved, Action changed)
+        {
+            _session = game;
+            _changed = changed;
+            _editing = false;
+            _signature = null;
+            _plan.Clear();
+            if (game == null || !game.IsCooperative || saved == null) return;
+            var active = new List<string>();
+            foreach (var order in game.CityOrders) active.Add(order.Contract.Id);
+            _plan.Restore(saved, game.Players.Count, active);
+        }
         bool _editing;
         bool _collapsed;
         string _signature;
@@ -150,10 +204,7 @@ namespace CityHighways.Presentation
         {
             if (!ReferenceEquals(game, _session))
             {
-                _session = game;
-                _plan.Clear();
-                _editing = false;
-                _signature = null;
+                Bind(game, null, null);
             }
             if (game == null || !game.IsCooperative)
             {
@@ -201,7 +252,9 @@ namespace CityHighways.Presentation
                 (english ? "Assign orders" : "Распределить заказы");
             if (_editing && game.CityOrders.Count > 0)
             {
-                var hint = Ui.Text(english ? "Tap to cycle companies. Local notes only, cleared on reload. Bots play independently." :
+                var hint = Ui.Text(_changed != null
+                    ? (english ? "Tap to assign. Smart bots use roles to break deadline ties." : "Нажмите для назначения. При равных сроках умные боты учитывают роли.")
+                    : english ? "Tap to cycle companies. Local notes only, cleared on reload. Bots play independently." :
                     "Нажимайте для смены компании. Пометки видны только здесь до перезагрузки. Боты играют самостоятельно.", 12f, Theme.TextDim);
                 hint.style.whiteSpace = WhiteSpace.Normal;
                 _orders.Add(hint);
@@ -214,6 +267,8 @@ namespace CityHighways.Presentation
             }
             foreach (var order in game.CityOrders)
             {
+                if (order.RoundsLeft <= 1 && _plan.Seat(order.Contract.Id, false) < 0)
+                    _orders.Add(Ui.Text(english ? "Last round · assign a lead" : "Последний круг · назначьте ведущего", 11f, GameColors.Warning, true));
                 _orders.Add(OrderRow(game, order));
                 var id = order.Contract.Id;
                 string Role(bool support)
@@ -232,6 +287,7 @@ namespace CityHighways.Presentation
                         {
                             _plan.Cycle(id, support, game.Players.Count);
                             button.text = Role(support);
+                            _changed?.Invoke();
                         }, ButtonKind.Secondary, 11f);
                         button.name = "gamepad-coop-" + (support ? "support-" : "lead-") + id;
                         button.style.flexBasis = 0f;

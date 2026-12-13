@@ -98,4 +98,4 @@ visibility and result/retry navigation after CI.
 
 ### Local order assignments
 
-Open Assign orders in the cooperative HUD. Cycle lead and support independently per city order. The same company cannot fill both roles on one order. Done shows a compact summary. Notes follow the order ID until closure or session reset. They do not direct bots, change scoring, serialize or sync across clients. Check the scroll area and focus on Deck and verify the hover highlights in both languages.
+Open Assign orders in the cooperative HUD. Cycle lead and support independently per city order. The same company cannot fill both roles on one order. Done shows a compact summary. Offline checkpoint games save roles immediately and restore valid assignments on open orders. Old checkpoints default to no assignments. Smart bots prioritize deadlines, then lead, support and unassigned orders, falling back to the original planner when needed. Unassigned final-round orders prompt for a lead. Online, training and practice notes stay local and transient. No scoring or replay format changes. Check the scroll area and focus on Deck and verify the hover highlights in both languages.

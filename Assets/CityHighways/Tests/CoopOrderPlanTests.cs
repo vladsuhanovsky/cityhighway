@@ -6,6 +6,69 @@ namespace CityHighways.Tests
 {
     public sealed class CoopOrderPlanTests
     {
+        [Test]
+        public void SnapshotIsIndependentAndPrioritiesSurviveReload()
+        {
+            var plan = new CoopOrderPlan();
+            plan.Cycle("a", false, 3);
+            plan.Cycle("a", true, 3);
+            var saved = plan.Capture();
+            plan.Clear();
+            plan.Restore(saved, 3, new[] { "a" });
+            Assert.AreEqual(0, plan.Priority(0, "a"));
+            Assert.AreEqual(1, plan.Priority(1, "a"));
+            Assert.AreEqual(2, plan.Priority(2, "a"));
+            plan.Restore(null, 3, new[] { "a" });
+            Assert.IsNull(plan.Capture());
+        }
+
+        [TestCase(1, 1)]
+        [TestCase(0, 0)]
+        [TestCase(-1, 2)]
+        [TestCase(1, 4)]
+        public void RejectsInvalidAndExpiredAssignments(int lead, int support)
+        {
+            var plan = new CoopOrderPlan();
+            plan.Restore(new[] { null, new CoopAssignment { id = "expired", lead = 1 },
+                new CoopAssignment { id = "a", lead = lead, support = support } }, 3, new[] { "a" });
+            Assert.IsNull(plan.Capture());
+        }
+
+        [Test]
+        public void CheckpointJsonKeepsSupportWithoutLead()
+        {
+            var plan = new CoopOrderPlan();
+            plan.Cycle("a", true, 2);
+            var json = UnityEngine.JsonUtility.ToJson(new SaveFile { coopAssignments = plan.Capture() });
+            var file = UnityEngine.JsonUtility.FromJson<SaveFile>(json);
+            plan.Restore(file.coopAssignments, 2, new[] { "a" });
+            Assert.AreEqual(-1, plan.Seat("a", false));
+            Assert.AreEqual(0, plan.Seat("a", true));
+        }
+
+        [Test]
+        public void BotRespectsDeadlinesBeforeAssignments()
+        {
+            var bot = new SmartBot(42);
+            var orders = new[]
+            {
+                new CityOrder(new Contract("later", "a", "b", 1), 2),
+                new CityOrder(new Contract("open", "a", "b", 2), 1),
+                new CityOrder(new Contract("help", "a", "b", 3), 1),
+                new CityOrder(new Contract("lead", "a", "b", 4), 1)
+            };
+            Assert.AreEqual("open", bot.PriorityOrders(orders, 0)[0].Id);
+            var plan = new CoopOrderPlan();
+            plan.Cycle("later", false, 2);
+            plan.Cycle("lead", false, 2);
+            plan.Cycle("help", true, 2);
+            bot.OrderPriority = plan.Priority;
+            var targets = bot.PriorityOrders(orders, 0);
+            Assert.AreEqual("lead", targets[0].Id);
+            Assert.AreEqual("help", targets[1].Id);
+            Assert.AreEqual("open", bot.PriorityOrders(orders, 1)[0].Id);
+        }
+
         [TestCase(2)]
         [TestCase(3)]
         [TestCase(4)]

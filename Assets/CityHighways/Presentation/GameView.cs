@@ -1160,6 +1160,12 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Продолжить сохранённую партию.</summary>
+        void SaveLocalSession()
+        {
+            if (!Online && _game != null)
+                SaveSystem.Save(_setup, _game, _playSeconds, _setup.IsCoopTraining ? null : _coopPanel.Capture(_game));
+        }
+
         public void ContinueGame(SaveFile file)
         {
             Game game;
@@ -1176,11 +1182,11 @@ namespace CityHighways.Presentation
                 ShowError((EnglishUi ? "Could not load the save. The original file was preserved.\n" : "Не удалось загрузить сохранение. Исходный файл сохранён.\n") + e.Message);
                 return;
             }
-            Begin(game, file.playSeconds, EnglishUi ? $"Game resumed (saved {file.savedAt})." : $"Партия продолжена (сохранена {file.savedAt}).");
+            Begin(game, file.playSeconds, EnglishUi ? $"Game resumed (saved {file.savedAt})." : $"Партия продолжена (сохранена {file.savedAt}).", assignments: file.coopAssignments);
         }
 
         void Begin(Game game, float playSeconds, string firstLogLine,
-            bool skipTutorialPrompt = false, bool preserveRedoHistory = false)
+            bool skipTutorialPrompt = false, bool preserveRedoHistory = false, CoopAssignment[] assignments = null)
         {
             ResetGameEffects();
             ClearUndoConfirmation();
@@ -1190,6 +1196,8 @@ namespace CityHighways.Presentation
                 _gamepadFocusReturn.Reset();
             }
             _game = game;
+            bool planEnabled = !Online && game.IsCooperative && !_setup.IsCoopTraining && SaveSystem.AllowsCheckpoint(_setup);
+            _coopPanel.Bind(game, planEnabled ? assignments : null, planEnabled ? (Action)SaveLocalSession : null);
             _playSeconds = playSeconds;
             _game.Log += AddLog;
             _lastTradeShown = _game.TradeNumber;
@@ -1242,7 +1250,7 @@ namespace CityHighways.Presentation
             HideOverlay();
             _snapshot = TakeSnapshot();
             _dirty = true;
-            if (!Online && !_setup.tutorial) SaveSystem.Save(_setup, _game, _playSeconds);
+            if (!Online && !_setup.tutorial) SaveLocalSession();
 
             if (_coach != null) _coach.Panel.RemoveFromHierarchy();
             _coach = _setup.tutorial ? new TutorialCoach(_game, _map) : null;
@@ -1523,6 +1531,9 @@ namespace CityHighways.Presentation
             if (_botTimer < BotDelay) return;
             _botTimer = 0f;
 
+            if (_bots[acting] is SmartBot planner && !Online && _game.IsCooperative &&
+                !_setup.IsCoopTraining && SaveSystem.AllowsCheckpoint(_setup))
+                planner.OrderPriority = _coopPanel.Priority;
             var result = _bots[acting].Act(_game);
             if (!result.Success) Flash(result.Error, "game.ui.034");
         }
@@ -1802,7 +1813,7 @@ namespace CityHighways.Presentation
             }
             else if (now.Phase != GamePhase.GameOver && !Online && !_setup.tutorial)
             {
-                SaveSystem.Save(_setup, _game, _playSeconds);
+                SaveLocalSession();
             }
         }
 
