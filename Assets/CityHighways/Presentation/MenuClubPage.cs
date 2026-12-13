@@ -522,10 +522,10 @@ namespace CityHighways.Presentation
                 empty.style.whiteSpace = WhiteSpace.Normal;
                 card.Add(empty);
             }
-            foreach (var group in records.GroupBy(r => (r.mode, r.mapPath)).OrderBy(g => g.First().mapName))
+            foreach (var group in records.GroupBy(r => (r.mode, r.mapPath, r.ruleCode)).OrderBy(g => g.First().mapName))
             {
                 var first = group.First();
-                var groupTitle = Ui.Text($"{first.mapName} · {(first.mode == "coop" ? LocalizationService.Get("menu.clubs.054") : LocalizationService.Get("menu.clubs.055"))}", 15f, Theme.Gold, true);
+                var groupTitle = Ui.Text(RecordTitle(first), 15f, Theme.Gold, true);
                 groupTitle.style.marginTop = 10f;
                 groupTitle.style.marginBottom = 4f;
                 card.Add(groupTitle);
@@ -558,10 +558,23 @@ namespace CityHighways.Presentation
             _body.Add(card);
         }
 
+        static string RecordTitle(SocialCloud.RecordInfo record)
+        {
+            string mode = LocalizationService.Get(record.mode == "coop" ? "menu.clubs.054" : "menu.clubs.055");
+            string rules = LocalizationService.Language == "en" ? "Legacy record" : "Архивный рекорд";
+            if (record.ruleCode > 0)
+            {
+                int value = record.ruleCode - 1;
+                rules = ScenarioMenuLocalization.Title((ScenarioKind)(value / 3));
+                if (record.mode == "coop") rules += " · " + CoopDifficultyText.Title(value % 3);
+            }
+            return $"{record.mapName} · {mode} · {rules}";
+        }
+
         VisualElement RecordRow(SocialCloud.RecordInfo record, string source)
         {
             var ghost = Ghost.FromRecord(record, source);
-            return GhostRow(ghost, $"{record.mapName} · {(record.mode == "coop" ? LocalizationService.Get("menu.clubs.054") : LocalizationService.Get("menu.clubs.055"))}");
+            return GhostRow(ghost, RecordTitle(record));
         }
 
         VisualElement GhostRow(Ghost ghost, string where)

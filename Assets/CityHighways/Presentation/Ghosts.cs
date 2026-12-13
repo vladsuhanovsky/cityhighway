@@ -25,6 +25,7 @@ namespace CityHighways.Presentation
         public string Date = "";
         /// <summary>Облачный рекорд (друг, клуб); 0 — местный.</summary>
         public long RecordId;
+        public int RuleCode;
         /// <summary>Местный повтор (Replays).</summary>
         public string ReplayId;
         /// <summary>Повтор, загруженный для рейда.</summary>
@@ -81,6 +82,7 @@ namespace CityHighways.Presentation
             Won = record.won,
             Seats = record.seats,
             Mode = record.mode,
+            RuleCode = record.ruleCode,
             MapPath = record.mapPath,
             MapName = record.mapName,
             Source = source,
@@ -138,6 +140,7 @@ namespace CityHighways.Presentation
                     id = RecordId,
                     name = Name,
                     mode = Mode,
+                    ruleCode = RuleCode,
                     mapPath = MapPath,
                     mapName = MapName,
                     score = Score,
@@ -214,17 +217,17 @@ namespace CityHighways.Presentation
             string me = Profiles.Active?.name ?? "";
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            bool cloudRanked = scenario == 0 && (mode != "coop" ||
-                CooperativeDifficulty.Normalize(coopDifficulty) == CoopDifficultyKind.Normal);
-            if (cloudRanked)
-            foreach (var record in SocialCloud.FriendRecords.Where(r => r.mode == mode && r.mapPath == mapPath).OrderByDescending(r => r.score))
+            bool Eligible(SocialCloud.RecordInfo record) =>
+                record.mode == mode && record.mapPath == mapPath &&
+                SocialReplayMatch.SameRules(record, scenario, coopDifficulty);
+            foreach (var record in SocialCloud.FriendRecords.Where(Eligible).OrderByDescending(r => r.score))
                 if (seen.Add("f:" + record.playerId)) list.Add(Ghost.FromRecord(record, "friend"));
 
             var club = SocialCloud.Club;
-            if (cloudRanked && club != null && club.HasClub && club.records != null)
+            if (club != null && club.HasClub && club.records != null)
             {
                 var mine = club.members?.FirstOrDefault(m => m.me)?.name ?? me;
-                foreach (var record in club.records.Where(r => r.mode == mode && r.mapPath == mapPath).OrderByDescending(r => r.score))
+                foreach (var record in club.records.Where(Eligible).OrderByDescending(r => r.score))
                 {
                     if (string.Equals(record.name, mine, StringComparison.OrdinalIgnoreCase)) continue;
                     if (seen.Add("f:" + record.playerId)) list.Add(Ghost.FromRecord(record, "club"));

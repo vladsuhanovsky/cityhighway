@@ -50,6 +50,42 @@ namespace CityHighways.Tests
             seats = 2
         };
 
+        [Test]
+        public void ScopedRecordRequiresExactScenarioAndCoopTier()
+        {
+            var record = Record();
+            var replay = ValidReplay();
+            record.mode = replay.mode = "coop";
+            record.ruleCode = 6;
+            replay.start.config.Scenario = 1;
+            replay.start.config.CoopDifficulty = 2;
+            Assert.IsTrue(SocialReplayMatch.Matches(record, replay));
+            replay.start.config.Scenario = 0;
+            Assert.IsFalse(SocialReplayMatch.Matches(record, replay));
+            replay.start.config.Scenario = 1;
+            replay.start.config.CoopDifficulty = 1;
+            Assert.IsFalse(SocialReplayMatch.Matches(record, replay));
+        }
+
+        [Test]
+        public void LegacyRecordIsWatchableButCannotEnterScopedBanner()
+        {
+            var record = Record();
+            Assert.IsTrue(SocialReplayMatch.Matches(record, ValidReplay()));
+            Assert.IsFalse(SocialReplayMatch.SameRules(record, 0, 0));
+        }
+
+        [Test]
+        public void ClassicIgnoresCoopTierButRejectsUnknownScenario()
+        {
+            var record = Record();
+            record.ruleCode = 16;
+            Assert.IsTrue(SocialReplayMatch.SameRules(record, 5, 2));
+            Assert.IsFalse(SocialReplayMatch.SameRules(record, 6, 0));
+            record.ruleCode = 17;
+            Assert.IsFalse(SocialReplayMatch.SameRules(record, 5, 1));
+        }
+
         static string GzipBase64(string raw)
         {
             var bytes = Encoding.UTF8.GetBytes(raw);

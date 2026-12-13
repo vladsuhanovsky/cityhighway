@@ -28,6 +28,7 @@ namespace CityHighways.Presentation
             public long id;
             public string playerId;
             public string name;
+            public int ruleCode;
             public string mode;
             public string mapPath;
             public string mapName;
@@ -160,6 +161,7 @@ namespace CityHighways.Presentation
             public string claimedId;
             public string action;
             public string version;
+            public int rulesVersion;
             // report
             public string mode;
             public string mapPath;
@@ -328,7 +330,17 @@ namespace CityHighways.Presentation
                     request.ticket = ticket ?? "";
                     request.claimedId = steam.SteamId;
                     request.version = Application.version;
-                    var body = System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
+                    request.rulesVersion = 1;
+                    // Older functions must reject scoped results instead of replacing a shared best.
+                    string action = request.action;
+                    byte[] body;
+                    try
+                    {
+                        if (action == "report" && (request.mode == "classic" || request.mode == "coop"))
+                            request.action = "report_rules";
+                        body = System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
+                    }
+                    finally { request.action = action; }
                     var web = new UnityWebRequest(CloudProfiles.Url + Function, UnityWebRequest.kHttpVerbPOST)
                     {
                         uploadHandler = new UploadHandlerRaw(body),
@@ -599,8 +611,7 @@ namespace CityHighways.Presentation
         {
             if (game?.Result == null || setup == null || setup.tutorial || setup.practice ||
                 replay == null || string.IsNullOrEmpty(replay.id)) return;
-            // The current server keys records only by mode/map; do not mix difficulty tiers.
-            if (game.IsCooperative && CooperativeDifficulty.Normalize(game.Config.CoopDifficulty) != CoopDifficultyKind.Normal) return;
+            if (!GameSetup.Maps.Any(map => map.Path == replay.mapPath)) return;
             int seat = replay.authorSeat;
             if (seat < 0 || seat >= game.Players.Count || replay.humans == null || !replay.humans[seat]) return;
             var player = game.Players[seat];

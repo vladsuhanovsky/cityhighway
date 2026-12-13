@@ -802,3 +802,12 @@ PR #325 passed Edit Mode (2633 passed, 12 skipped), Play Mode (21 passed) and so
 - Upgrade older index entries from the replay start config, ignoring translated titles. Unreadable or mismatched legacy files cannot claim a standard score. The replay file format stays unchanged.
 - Verify on the same map with standard and winter games, then switch cooperative tiers and restart the game. Check the local club rows, new game banner and replay opening.
 - Cloud records still lack scenario metadata. Offer cloud ghosts only for the standard scenario and normal cooperative difficulty. Existing cloud scores may mix scenarios. Server-side record keys, official map eligibility, and concurrent cloud profile conflicts remain pending.
+
+### Stage 12 — cloud replay records by rules
+
+PR #326 passed Edit Mode (2638 passed, 12 skipped), Play Mode (21 passed) and social validation.
+
+- Deploy the social function before releasing the updated client. New Classic and Co-op uploads use report_rules on the wire, so an older function cannot silently write them to the shared leaderboard. The persisted queue still uses report. Magnate is unchanged.
+- Storage only — use rules1:<code>:<resource path> in the existing atomic record RPC. Code is 1 + 3 × scenario + cooperative tier (zero tier for Classic). The API returns the original resource path and ruleCode. Existing rows remain accessible by ID with code 0, labelled as legacy and excluded from automatic ghost matching. No data rewrite or schema migration.
+- Five official resource paths, six scenarios, three cooperative tiers. Non-normal cooperative games have separate scores without weekly credit. This validates replay metadata, not the complete simulation. Update the server allowlist and tests when adding official maps.
+- Staging acceptance — submit the same map on two tiers, retry, inspect friend and club titles, download both replays, check the selected banner and confirm legacy playback. No live deployment in this PR. Concurrent profile edits still need conflict handling.

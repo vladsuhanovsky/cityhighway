@@ -18,6 +18,7 @@
 // Секреты: те же, что у player-sync (STEAM_WEB_API_KEY, STEAM_APP_ID, для разработки ALLOW_UNVERIFIED=1).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { recordScope, recordMetadata, recordPaths } from "./record-rules.mjs";
 import { validateReplayReport } from "./report-validator.mjs";
 import { replayFingerprint } from "./report-fingerprint.mjs";
 import { magnateReportFingerprint } from "./magnate-report.mjs";
@@ -174,10 +175,11 @@ Deno.serve(async (req: Request) => {
   const action = str(body.action, 32);
   try {
     switch (action) {
+      case "report_rules":
       case "report": return json(await report(db, me, body));
       case "friends": return json(await friends(db, body));
       case "replay": return json(await replay(db, body));
-      case "club": return json(await clubInfo(db, me));
+      case "club": return json(await clubInfo(db, me, body));
       case "club_list": return json(await clubList(db, body));
       case "club_create": return json(await clubCreate(db, me, body));
       case "club_join": return json(await clubJoin(db, me, body));
@@ -201,9 +203,14 @@ async function report(db: Db, me: string, body: any) {
   // A client-provided score is not authoritative. Reject malformed
   // or internally inconsistent compressed replays before any DB write
   // or club contribution; do not silently clamp a forged result.
+  let recordPath = mapPath;
   let gameFingerprint: string | null = null;
   if (mode === "classic" || mode === "coop") {
     const validated = await validateReplayReport(body);
+    const scope = recordScope(validated.replay);
+    recordPath = scope.path;
+    // Keep easy/hard co-op out of the existing weekly club competition.
+    if (scope.tier !== 0) body.skipClub = true;
     gameFingerprint = await replayFingerprint(mode, mapPath, validated.replay);
   } else if (mode === "magnate") {
     // Legacy Magnate requests without a runId cannot be credited safely:
@@ -222,7 +229,7 @@ async function report(db: Db, me: string, body: any) {
   if (mode === "classic" || mode === "coop") {
     const row = {
       mode,
-      map_path: mapPath,
+      map_path: recordPath,
       map_name: body.mapName,
       score,
       won: body.won,
@@ -288,10 +295,10 @@ async function friends(db: Db, body: any) {
     .in("player_id", ids);
   const mode = str(body.mode, 16), mapPath = str(body.mapPath, 200);
   if (mode) query = query.eq("mode", mode);
-  if (mapPath) query = query.eq("map_path", mapPath);
+  if (mapPath) query = query.in("map_path", recordPaths(mapPath, mode));
   const { data, error } = await query.order("score", { ascending: false }).limit(200);
   if (error) throw new Error(error.message);
-  return { records: (data ?? []).map(recordOut) };
+  return { records: (data ?? []).map(recordOut).filter((r: ReturnType<typeof recordOut>) => body.rulesVersion === 1 || r.ruleCode <= 1) };
 }
 
 function recordOut(r: any) {
@@ -300,7 +307,7 @@ function recordOut(r: any) {
     playerId: String(r.player_id).replace(/^steam:/, ""),
     name: r.players?.name ?? "",
     mode: r.mode,
-    mapPath: r.map_path,
+    ...recordMetadata(r.mode, r.map_path),
     mapName: r.map_name,
     score: r.score,
     won: r.won,
@@ -324,7 +331,7 @@ async function myMembership(db: Db, me: string) {
   return data as { club_id: string; role: string } | null;
 }
 
-async function clubInfo(db: Db, me: string) {
+async function clubInfo(db: Db, me: string, body: any) {
   const membership = await myMembership(db, me);
   if (!membership) return { club: null };
   const clubId = membership.club_id;
@@ -362,7 +369,7 @@ async function clubInfo(db: Db, me: string) {
     week: { id: week.id, endsAt: week.endsAt, ...goal },
     weeksDone: (done ?? []).length,
     logos: (logos ?? []).map((l: any) => ({ logo: l.logo, week: l.week })),
-    records: (records ?? []).map(recordOut),
+    records: (records ?? []).map(recordOut).filter((r: ReturnType<typeof recordOut>) => body.rulesVersion === 1 || r.ruleCode <= 1),
   };
 }
 
@@ -392,7 +399,7 @@ async function clubCreate(db: Db, me: string, body: any) {
   if (error) throw new Error(error.code === "23505" ? "name taken" : error.message);
   await db.from("club_members").insert({ player_id: me, club_id: club.id, role: "owner" });
   await db.from("club_logos").insert({ club_id: club.id, logo, week: "" });
-  return clubInfo(db, me);
+  return clubInfo(db, me, body);
 }
 
 async function clubJoin(db: Db, me: string, body: any) {
@@ -407,7 +414,7 @@ async function clubJoin(db: Db, me: string, body: any) {
   if ((count ?? 0) >= 30) throw new Error("club is full");
   const { error } = await db.from("club_members").insert({ player_id: me, club_id: club.id, role: "member" });
   if (error) throw new Error(error.message);
-  return clubInfo(db, me);
+  return clubInfo(db, me, body);
 }
 
 async function clubLeave(db: Db, me: string) {
@@ -428,12 +435,12 @@ async function clubLogo(db: Db, me: string, body: any) {
   const { data: owned } = await db.from("club_logos").select("logo").eq("club_id", membership.club_id).eq("logo", logo).maybeSingle();
   if (!owned) throw new Error("logo not earned");
   await db.from("clubs").update({ logo }).eq("id", membership.club_id);
-  return clubInfo(db, me);
+  return clubInfo(db, me, body);
 }
 
 async function clubOpen(db: Db, me: string, body: any) {
   const membership = await myMembership(db, me);
   if (!membership || membership.role !== "owner") throw new Error("owner only");
   await db.from("clubs").update({ is_open: !!body.open }).eq("id", membership.club_id);
-  return clubInfo(db, me);
+  return clubInfo(db, me, body);
 }
