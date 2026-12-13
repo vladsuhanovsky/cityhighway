@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -28,6 +29,13 @@ namespace CityHighways.Core
         readonly Game _game;
         readonly int _me;
         readonly float _foreignCost;
+        readonly Func<Road, bool> _available;
+
+        public BotPlanner(Game game, int playerIndex, float foreignCost, Func<Road, bool> available)
+            : this(game, playerIndex, foreignCost)
+        {
+            _available = available;
+        }
 
         public BotPlanner(Game game, int playerIndex, float foreignCost)
         {
@@ -89,6 +97,7 @@ namespace CityHighways.Core
                     else if (!owner.HasValue)
                     {
                         if (!_game.IsRoadOpen(road.Id)) continue; // район ещё не открыт
+                        if (_available != null && !_available(road)) continue;
                         weight = road.Length;
                     }
                     else

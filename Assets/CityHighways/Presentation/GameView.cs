@@ -2399,7 +2399,7 @@ namespace CityHighways.Presentation
             RefreshEvent();
             RefreshGoals();
             RefreshGhost();
-            _coopPanel?.Set(_game);
+            _coopPanel?.Set(_game, HumanToAct && _game.Phase == GamePhase.AwaitingAction ? _game.ActingPlayerIndex : -1);
             RefreshTabs();
             _map.RefreshVisibility();
             RefreshFaceUp();

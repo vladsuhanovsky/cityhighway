@@ -10,6 +10,48 @@ namespace CityHighways.Tests
     {
         const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
 
+        [Test, Explicit("Seeded three-policy co-op comparison, 1440 matches")]
+        public void CompareCoopLeadPolicies()
+        {
+            foreach (string city in new[] { "berlin", "paris", "moscow", "amsterdam" })
+            {
+                var map = CityHighwaysApp.LoadMap("CityHighways/Maps/" + city);
+                foreach (var scenario in new[] { ScenarioKind.Standard, ScenarioKind.RepairYear, ScenarioKind.GreaterMoscow })
+                foreach (var difficulty in new[] { CoopDifficultyKind.Normal, CoopDifficultyKind.Hard })
+                foreach (int count in new[] { 2, 3, 5 })
+                {
+                    int start = scenario == ScenarioKind.Standard ? 18100 : scenario == ScenarioKind.RepairYear ? 18200 : 18300;
+                    for (int seed = start; seed < start + (scenario == ScenarioKind.Standard ? 4 : 8); seed++)
+                    for (int mode = 0; mode < 3; mode++)
+                    {
+                        var config = CooperativeDifficulty.Apply(Scenarios.Apply(new GameConfig(), scenario), difficulty);
+                        var game = new Game(map, Enumerable.Range(1, count).Select(i => "P" + i).ToArray(), config, seed);
+                        var bots = Enumerable.Range(0, count).Select(i => new SmartBot(seed * 397 + i + 71)).ToArray();
+                        var plan = new CoopOrderPlan();
+                        string previous = "";
+                        int actions = 0;
+                        while (game.Phase != GamePhase.GameOver && actions < 5000)
+                        {
+                            string ids = string.Join(",", game.CityOrders.Select(o => o.Contract.Id));
+                            if (mode > 0 && previous != ids)
+                            {
+                                previous = ids;
+                                var advice = new CoopRouteAdvice(game, -1);
+                                plan = plan.SuggestLeads(game.CityOrders, game.Players.Select(p => p.RoadPieces).ToArray(),
+                                    mode == 1 ? null : (System.Func<string, int, bool>)advice.Eligible);
+                                foreach (var bot in bots) bot.OrderPriority = plan.Priority;
+                            }
+                            var action = bots[game.ActingPlayerIndex].Act(game);
+                            Assert.IsTrue(action.Success, action.Error);
+                            actions++;
+                        }
+                        Assert.AreEqual(GamePhase.GameOver, game.Phase);
+                        TestContext.WriteLine($"{city},{scenario},{difficulty},{count},{seed},{mode},{game.CoopWon},{game.OrdersDone},{game.OrdersFailed},{game.Crisis},{actions}");
+                    }
+                }
+            }
+        }
+
         [TestCase("berlin", CoopDifficultyKind.Easy)]
         [TestCase("berlin", CoopDifficultyKind.Normal)]
         [TestCase("berlin", CoopDifficultyKind.Hard)]
@@ -60,6 +102,19 @@ namespace CityHighways.Tests
             int actions = 0;
             while (game.Phase != GamePhase.GameOver && actions < 5000)
             {
+                if (mission.Coop && actions % 12 == 0 && game.Phase == GamePhase.AwaitingAction)
+                {
+                    var hidden = new CoopRouteAdvice(game, -1);
+                    var current = new CoopRouteAdvice(game, game.CurrentPlayerIndex);
+                    foreach (var order in game.CityOrders)
+                    {
+                        string id = order.Contract.Id;
+                        Assert.IsFalse(hidden.Ready(id));
+                        if (current.Ready(id)) Assert.IsTrue(current.Eligible(id, game.CurrentPlayerIndex));
+                        for (int i = 0; i < mission.Seats; i++)
+                            Assert.AreEqual(hidden.Eligible(id, i), current.Eligible(id, i));
+                    }
+                }
                 var action = bots[game.ActingPlayerIndex].Act(game);
                 Assert.IsTrue(action.Success, mission.Id + " action " + actions + ": " + action.Error);
                 actions++;

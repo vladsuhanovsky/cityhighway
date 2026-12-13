@@ -490,6 +490,14 @@ namespace CityHighways.Core
             for (int i = 0; i < config.MachineryCards; i++) yield return Resource.Machinery;
         }
 
+        // Public construction constraints only. Do not query another player's hand.
+        public bool CanPlanRoad(int seat, string roadId)
+        {
+            if (seat < 0 || seat >= _players.Count || string.IsNullOrEmpty(roadId)) return false;
+            var road = Map.GetRoad(roadId);
+            return road != null && CheckRoadAvailable(_players[seat], road) == null;
+        }
+
         string CheckRoadAvailable(PlayerState player, Road road)
         {
             if (_roadOwners.TryGetValue(road.Id, out var owner))

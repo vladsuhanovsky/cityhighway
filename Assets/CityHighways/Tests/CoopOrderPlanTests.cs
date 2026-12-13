@@ -124,6 +124,18 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void AvailabilityOverridesStockWithoutChangingManualRoles()
+        {
+            var plan = new CoopOrderPlan();
+            plan.Cycle("manual", false, 3);
+            var active = new[] { Order("manual", 2), Order("closed", 1), Order("open", 2) };
+            var next = plan.SuggestLeads(active, new[] { 10, 4, 9 }, (id, seat) => id == "open" && seat == 1);
+            Assert.AreEqual(0, next.Seat("manual", false));
+            Assert.AreEqual(-1, next.Seat("closed", false));
+            Assert.AreEqual(1, next.Seat("open", false));
+        }
+
+        [Test]
         public void SupportFirstAndSessionReset()
         {
             var plan = new CoopOrderPlan();

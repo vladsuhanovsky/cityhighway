@@ -102,6 +102,23 @@ Open Assign orders in the cooperative HUD. Cycle lead and support independently 
 
 ### Team planning and results
 
-In Assign orders, review proposed leads by numbered order before applying. Vacancies are processed earliest deadline first. Load counts two per lead and one per support. Ties favor more remaining pieces, then seat order. Existing roles are preserved. No new lead is proposed for a company with zero pieces or one already supporting that order. This heuristic does not check cards or route feasibility.
+In Assign orders, review proposed leads by numbered order before applying. Vacancies are processed earliest deadline first. Load counts two per lead and one per support. Ties favor more remaining pieces, then seat order. Existing roles are preserved. No new lead is proposed for a company with zero pieces or one already supporting that order. See the route checks below for eligibility and private payment hints.
 
 Cooperative results start with company contributions in seat order. Roads count links, pieces sum lengths, bridges count bridge links and completed contracts use final personal scoring. City orders and crisis are team-wide. Switch to Score breakdown to inspect the existing ranking. Replay tests compare both team and individual totals across the four cooperative missions. Manual checks pending for Deck, long names and focus after accepting suggestions.
+
+### Route eligibility and cooperative screening
+
+Lead suggestions now require a planned shared route through currently available roads, enough combined pieces and a candidate who can contribute at least one segment. The path is a heuristic, not a guarantee of affordability or an optimal allocation. Only the acting human after handoff can see an immediate build hint based on legal payments or a free build. That signal never enters the public recommendation. Manual assignments remain unchanged.
+
+Local .NET screening using Unity-compiled assemblies and verified map files. Repeat with the explicit CompareCoopLeadPolicies Edit Mode test. Berlin, Paris, Moscow and Amsterdam, 2/3/5 companies, identical bot seeds within each comparison. Standard seeds 18100–18103, RepairYear 18200–18207, GreaterMoscow 18300–18307. Mode 0 has no assignments, 1 fills vacant leads by workload and pieces, 2 adds route eligibility. Both assisted modes accept recommendations when the open order IDs change. No manual roles or private hand signals.
+
+| Scenario | Difficulty | Games per policy | Wins 0 / 1 / 2 | Expired orders 0 / 1 / 2 |
+|---|---|---:|---|---|
+| Standard | Normal | 48 | 48 / 48 / 48 | 7 / 1 / 1 |
+| Standard | Hard | 48 | 41 / 47 / 47 | 16 / 9 / 9 |
+| RepairYear | Normal | 96 | 96 / 96 / 96 | 19 / 10 / 10 |
+| RepairYear | Hard | 96 | 83 / 87 / 87 | 39 / 22 / 22 |
+| GreaterMoscow | Normal | 96 | 96 / 96 / 96 | 13 / 4 / 4 |
+| GreaterMoscow | Hard | 96 | 85 / 93 / 93 | 29 / 10 / 10 |
+
+All 1440 games finished without rejected actions. Only two of 480 matched cases changed any recorded terminal metric between modes 1 and 2. No additional wins from route filtering in this sample. Strong ceiling effect for Normal smart bots. Keep rules and difficulty unchanged pending human playtests and held-out seeds. Check private hints during hot-seat handoff, repairs and permit use.
