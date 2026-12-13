@@ -97,6 +97,24 @@ namespace CityHighways.Tests
             var save = game.CreateSave();
             var replay = Game.Replay(map, save.start, save.history);
             Assert.IsTrue(game.SameGameState(replay));
+            if (mission.Coop)
+            {
+                Assert.AreEqual(game.OrdersDone, replay.OrdersDone);
+                Assert.AreEqual(game.OrdersFailed, replay.OrdersFailed);
+                Assert.AreEqual(game.Crisis, replay.Crisis);
+                foreach (var member in game.Result.Ranking)
+                {
+                    int seat = member.PlayerIndex;
+                    var roads = game.Players[seat].Roads;
+                    var restored = replay.Players[seat].Roads;
+                    Assert.AreEqual(roads.Count, restored.Count);
+                    Assert.AreEqual(roads.Sum(r => r.Length), restored.Sum(r => r.Length));
+                    Assert.AreEqual(roads.Count(r => r.IsBridge), restored.Count(r => r.IsBridge));
+                    var score = replay.Result.Ranking.Single(r => r.PlayerIndex == seat);
+                    Assert.AreEqual(member.CompletedContracts, score.CompletedContracts);
+                    Assert.AreEqual(member.Total, score.Total);
+                }
+            }
             var after = mission.Evaluate(replay);
             Assert.AreEqual(outcome.Passed, after.Passed);
             Assert.AreEqual(outcome.Victory, after.Victory);

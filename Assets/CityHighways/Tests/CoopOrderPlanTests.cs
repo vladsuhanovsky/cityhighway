@@ -69,6 +69,39 @@ namespace CityHighways.Tests
             Assert.AreEqual("open", bot.PriorityOrders(orders, 1)[0].Id);
         }
 
+        static CityOrder Order(string id, int rounds) => new CityOrder(new Contract(id, "a", "b", 2), rounds);
+
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        [TestCase(5)]
+        public void RecommendationsAreUrgentFirstAndDoNotMutatePlan(int count)
+        {
+            var plan = new CoopOrderPlan();
+            var pieces = new int[count];
+            for (int i = 0; i < count; i++) pieces[i] = i + 1;
+            var orders = new[] { Order("later", 3), Order("now", 1) };
+            var next = plan.SuggestLeads(orders, pieces);
+            Assert.AreEqual(count - 1, next.Seat("now", false));
+            Assert.AreEqual(count - 2, next.Seat("later", false));
+            Assert.IsNull(plan.Capture());
+            Assert.AreEqual(count - 1, next.SuggestLeads(orders, pieces).Seat("now", false));
+        }
+
+        [Test]
+        public void RecommendationKeepsManualRolesAndSkipsEmptySeats()
+        {
+            var plan = new CoopOrderPlan();
+            plan.Cycle("a", false, 3);
+            plan.Cycle("b", true, 3);
+            var active = new[] { Order("a", 3), Order("b", 1) };
+            var next = plan.SuggestLeads(active, new[] { 10, 0, 3 });
+            Assert.AreEqual(0, next.Seat("a", false));
+            Assert.AreEqual(0, next.Seat("b", true));
+            Assert.AreEqual(2, next.Seat("b", false));
+            Assert.AreEqual(-1, plan.SuggestLeads(active, new[] { 10, 0, 0 }).Seat("b", false));
+        }
+
         [TestCase(2)]
         [TestCase(3)]
         [TestCase(4)]

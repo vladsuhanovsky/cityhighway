@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CityHighways.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -69,6 +70,36 @@ namespace CityHighways.Presentation
                     item.lead == item.support || _roles.ContainsKey(item.id)) continue;
                 _roles[item.id] = (item.lead - 1, item.support - 1);
             }
+        }
+
+        // Simulate each placement on a copy so merely opening the panel never assigns a role.
+        public CoopOrderPlan SuggestLeads(IReadOnlyList<CityOrder> active, int[] pieces)
+        {
+            var next = new CoopOrderPlan();
+            next.Restore(Capture(), pieces.Length, active.Select(o => o.Contract.Id));
+            var load = new int[pieces.Length];
+            foreach (var pair in next._roles.Values)
+            {
+                if (pair.lead >= 0) load[pair.lead] += 2;
+                if (pair.support >= 0) load[pair.support]++;
+            }
+            foreach (var order in active.OrderBy(o => o.RoundsLeft))
+            {
+                string id = order.Contract.Id;
+                if (next.Seat(id, false) >= 0) continue;
+                int support = next.Seat(id, true);
+                int best = -1;
+                for (int i = 0; i < pieces.Length; i++)
+                {
+                    if (i == support || pieces[i] <= 0) continue;
+                    if (best < 0 || load[i] < load[best] || (load[i] == load[best] && pieces[i] > pieces[best]))
+                        best = i;
+                }
+                if (best < 0) continue;
+                next._roles[id] = (best, support);
+                load[best] += 2;
+            }
+            return next;
         }
 
         public void Clear() => _roles.Clear();
@@ -242,6 +273,7 @@ namespace CityHighways.Presentation
 
             // Карточки заказов пересобираем, только когда что-то изменилось.
             var signature = LocalizationService.Language + ";" + string.Join(";", Signature(game));
+            if (_editing) signature += "|" + string.Join(",", game.Players.Select(p => p.RoadPieces));
             if (signature == _signature) return;
             _signature = signature;
             _hover?.Invoke(null);
@@ -250,6 +282,8 @@ namespace CityHighways.Presentation
             Ui.Show(_planning, game.CityOrders.Count > 0);
             _planning.text = _editing ? (english ? "Done" : "Готово") :
                 (english ? "Assign orders" : "Распределить заказы");
+            Action refreshSuggestions = null;
+            var warnings = new Dictionary<string, Label>();
             if (_editing && game.CityOrders.Count > 0)
             {
                 var hint = Ui.Text(_changed != null
@@ -258,6 +292,36 @@ namespace CityHighways.Presentation
                     "Нажимайте для смены компании. Пометки видны только здесь до перезагрузки. Боты играют самостоятельно.", 12f, Theme.TextDim);
                 hint.style.whiteSpace = WhiteSpace.Normal;
                 _orders.Add(hint);
+                var preview = Ui.Text("", 12f, Theme.Gold);
+                preview.style.whiteSpace = WhiteSpace.Normal;
+                _orders.Add(preview);
+                CoopOrderPlan suggested = null;
+                var accept = Ui.Button(english ? "Fill vacant leads" : "Назначить свободных ведущих", () =>
+                {
+                    if (_session != game || suggested == null) return;
+                    _plan.Restore(suggested.Capture(), game.Players.Count, game.CityOrders.Select(o => o.Contract.Id));
+                    _changed?.Invoke();
+                    _signature = null;
+                    Set(game);
+                }, ButtonKind.Secondary, 12f);
+                accept.name = "gamepad-coop-fill-leads";
+                _orders.Add(accept);
+                refreshSuggestions = () =>
+                {
+                    suggested = _plan.SuggestLeads(game.CityOrders, game.Players.Select(p => p.RoadPieces).ToArray());
+                    var lines = new List<string>();
+                    for (int i = 0; i < game.CityOrders.Count; i++)
+                    {
+                        string key = game.CityOrders[i].Contract.Id;
+                        bool vacant = _plan.Seat(key, false) < 0;
+                        if (warnings.TryGetValue(key, out var warning)) Ui.Show(warning, vacant);
+                        int seat = suggested.Seat(key, false);
+                        if (vacant && seat >= 0) lines.Add($"#{i + 1} · {game.Players[seat].Name}");
+                    }
+                    preview.text = (english ? "By workload and road pieces — " : "По нагрузке и запасу участков — ") + string.Join(", ", lines);
+                    Ui.Show(preview, lines.Count > 0);
+                    Ui.Show(accept, lines.Count > 0);
+                };
             }
             if (game.CityOrders.Count == 0)
             {
@@ -265,11 +329,17 @@ namespace CityHighways.Presentation
                 none.style.whiteSpace = WhiteSpace.Normal;
                 _orders.Add(none);
             }
+            int number = 0;
             foreach (var order in game.CityOrders)
             {
-                if (order.RoundsLeft <= 1 && _plan.Seat(order.Contract.Id, false) < 0)
-                    _orders.Add(Ui.Text(english ? "Last round · assign a lead" : "Последний круг · назначьте ведущего", 11f, GameColors.Warning, true));
-                _orders.Add(OrderRow(game, order));
+                if (order.RoundsLeft <= 1)
+                {
+                    var warning = Ui.Text(english ? "Last round · assign a lead" : "Последний круг · назначьте ведущего", 11f, GameColors.Warning, true);
+                    warnings[order.Contract.Id] = warning;
+                    Ui.Show(warning, _plan.Seat(order.Contract.Id, false) < 0);
+                    _orders.Add(warning);
+                }
+                _orders.Add(OrderRow(game, order, ++number));
                 var id = order.Contract.Id;
                 string Role(bool support)
                 {
@@ -287,6 +357,7 @@ namespace CityHighways.Presentation
                         {
                             _plan.Cycle(id, support, game.Players.Count);
                             button.text = Role(support);
+                            refreshSuggestions?.Invoke();
                             _changed?.Invoke();
                         }, ButtonKind.Secondary, 11f);
                         button.name = "gamepad-coop-" + (support ? "support-" : "lead-") + id;
@@ -310,6 +381,7 @@ namespace CityHighways.Presentation
                     _orders.Add(summary);
                 }
             }
+            refreshSuggestions?.Invoke();
         }
 
         static IEnumerable<string> Signature(Game game)
@@ -317,7 +389,7 @@ namespace CityHighways.Presentation
             foreach (var order in game.CityOrders) yield return order.Contract.Id + ":" + order.RoundsLeft;
         }
 
-        VisualElement OrderRow(Game game, CityOrder order)
+        VisualElement OrderRow(Game game, CityOrder order, int number)
         {
             var contract = order.Contract;
             var map = game.Map;
@@ -337,7 +409,7 @@ namespace CityHighways.Presentation
             texts.style.flexGrow = 1f;
             texts.style.flexShrink = 1f;
             string route = $"{MagnateLocationText.Name(map.DistrictName(contract.DistrictA))} — {MagnateLocationText.Name(map.DistrictName(contract.DistrictB))}";
-            var name = Ui.Text(route, 13f, Theme.Text, true);
+            var name = Ui.Text(_editing ? $"#{number} · {route}" : route, 13f, Theme.Text, true);
             name.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(name);
             if (contract.IsComplex)

@@ -99,3 +99,9 @@ visibility and result/retry navigation after CI.
 ### Local order assignments
 
 Open Assign orders in the cooperative HUD. Cycle lead and support independently per city order. The same company cannot fill both roles on one order. Done shows a compact summary. Offline checkpoint games save roles immediately and restore valid assignments on open orders. Old checkpoints default to no assignments. Smart bots prioritize deadlines, then lead, support and unassigned orders, falling back to the original planner when needed. Unassigned final-round orders prompt for a lead. Online, training and practice notes stay local and transient. No scoring or replay format changes. Check the scroll area and focus on Deck and verify the hover highlights in both languages.
+
+### Team planning and results
+
+In Assign orders, review proposed leads by numbered order before applying. Vacancies are processed earliest deadline first. Load counts two per lead and one per support. Ties favor more remaining pieces, then seat order. Existing roles are preserved. No new lead is proposed for a company with zero pieces or one already supporting that order. This heuristic does not check cards or route feasibility.
+
+Cooperative results start with company contributions in seat order. Roads count links, pieces sum lengths, bridges count bridge links and completed contracts use final personal scoring. City orders and crisis are team-wide. Switch to Score breakdown to inspect the existing ranking. Replay tests compare both team and individual totals across the four cooperative missions. Manual checks pending for Deck, long names and focus after accepting suggestions.

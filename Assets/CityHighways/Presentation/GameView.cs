@@ -3518,8 +3518,48 @@ namespace CityHighways.Presentation
             subtitle.style.marginBottom = 20f;
             box.Add(subtitle);
 
+            var scores = result.Cooperative ? Ui.Column() : box;
+            if (result.Cooperative)
+            {
+                var contributions = Ui.Column();
+                var summary = Ui.Text(EnglishUi
+                    ? $"City orders {_game.OrdersDone}/{_game.OrdersTarget} · Expired {_game.OrdersFailed} · Crisis {_game.Crisis}/{_game.CrisisMax}"
+                    : $"Заказы города {_game.OrdersDone}/{_game.OrdersTarget} · Просрочено {_game.OrdersFailed} · Кризис {_game.Crisis}/{_game.CrisisMax}", 14f, Theme.Gold, true);
+                contributions.Add(summary);
+                float[] sizes = { 210f, 115f, 110f, 110f, 160f, 105f };
+                contributions.Add(ResultRow(EnglishUi
+                    ? new[] { "Company", "Roads", "Pieces", "Bridges", "Contracts done", "Score" }
+                    : new[] { "Компания", "Дороги", "Участки", "Мосты", "Контракты ✓", "Очки" },
+                    sizes, Theme.TextDim, -1, false));
+                foreach (var member in result.Ranking.OrderBy(r => r.PlayerIndex))
+                {
+                    var roads = _game.Players[member.PlayerIndex].Roads;
+                    contributions.Add(ResultRow(new[] { member.PlayerName, roads.Count.ToString(),
+                        roads.Sum(r => r.Length).ToString(), roads.Count(r => r.IsBridge).ToString(),
+                        member.CompletedContracts.ToString(), member.Total.ToString() },
+                        sizes, Theme.Text, member.PlayerIndex, false));
+                }
+                bool detailed = false;
+                Button switchView = null;
+                string teamLabel = EnglishUi ? "Team contributions" : "Вклад компаний";
+                string scoreLabel = EnglishUi ? "Score breakdown" : "Подсчёт очков";
+                switchView = Ui.Button(scoreLabel, () =>
+                {
+                    detailed = !detailed;
+                    Ui.Show(scores, detailed);
+                    Ui.Show(subtitle, detailed);
+                    Ui.Show(contributions, !detailed);
+                    switchView.text = detailed ? teamLabel : scoreLabel;
+                }, ButtonKind.Secondary, 14f);
+                switchView.name = "gamepad-coop-results";
+                box.Add(switchView);
+                box.Add(contributions);
+                box.Add(scores);
+                Ui.Show(scores, false);
+                Ui.Show(subtitle, false);
+            }
             float[] widths = { 190f, 64f, 140f, 70f, 100f, 58f, 62f, 82f, 70f, 64f };
-            box.Add(ResultRow(new[] { LocalizationService.Get("game.ui.136"), LocalizationService.Get("game.ui.137"), LocalizationService.Get("game.ui.018"), LocalizationService.Get("game.ui.138"), LocalizationService.Get("game.ui.139"), LocalizationService.Get("game.ui.140"), LocalizationService.Get("game.ui.017"), LocalizationService.Get("game.ui.141"), LocalizationService.Get("game.ui.142"), LocalizationService.Get("game.ui.143") }, widths, Theme.TextDim, -1, false));
+            scores.Add(ResultRow(new[] { LocalizationService.Get("game.ui.136"), LocalizationService.Get("game.ui.137"), LocalizationService.Get("game.ui.018"), LocalizationService.Get("game.ui.138"), LocalizationService.Get("game.ui.139"), LocalizationService.Get("game.ui.140"), LocalizationService.Get("game.ui.017"), LocalizationService.Get("game.ui.141"), LocalizationService.Get("game.ui.142"), LocalizationService.Get("game.ui.143") }, widths, Theme.TextDim, -1, false));
 
             int place = 1;
             foreach (var s in result.Ranking)
@@ -3532,7 +3572,7 @@ namespace CityHighways.Presentation
                 string character = s.Character == CharacterKind.None ? "—" : s.CharacterPoints > 0 ? "+" + s.CharacterPoints : "0";
                 var cells = new[] { $"{place}. {s.PlayerName}", s.RoadPoints.ToString(), contracts, tolls, network,
                     s.GoalPoints.ToString(), $"{s.LuckPoints:+#;-#;0}", character, s.Penalties == 0 ? "—" : s.Penalties.ToString(), s.Total.ToString() };
-                box.Add(ResultRow(cells, widths, Theme.Text, s.PlayerIndex, place == 1));
+                scores.Add(ResultRow(cells, widths, Theme.Text, s.PlayerIndex, place == 1));
                 place++;
             }
 
