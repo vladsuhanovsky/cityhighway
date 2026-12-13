@@ -16,20 +16,27 @@ namespace CityHighways.Tests
         [Test, Explicit("Held-out co-op policy comparison, 3456 matches")]
         public void CompareHeldOutCoopLeadPolicies() => ComparePolicies(true);
 
-        static void ComparePolicies(bool heldOut)
+        [Test, Explicit("Hard seat scaling: 3456 paired games, test-only overrides")]
+        public void CompareHardSeatScaling() => ComparePolicies(true, true);
+
+        static void ComparePolicies(bool heldOut, bool scaling = false)
         {
             foreach (string city in new[] { "berlin", "paris", "moscow", "amsterdam" })
             {
                 var map = CityHighwaysApp.LoadMap("CityHighways/Maps/" + city);
                 foreach (var scenario in new[] { ScenarioKind.Standard, ScenarioKind.RepairYear, ScenarioKind.GreaterMoscow })
-                foreach (var difficulty in new[] { CoopDifficultyKind.Normal, CoopDifficultyKind.Hard })
+                foreach (var difficulty in scaling ? new[] { CoopDifficultyKind.Hard } : new[] { CoopDifficultyKind.Normal, CoopDifficultyKind.Hard })
                 foreach (int count in heldOut ? new[] { 2, 3, 4, 5 } : new[] { 2, 3, 5 })
                 {
-                    int start = heldOut ? 19100 : scenario == ScenarioKind.Standard ? 18100 : scenario == ScenarioKind.RepairYear ? 18200 : 18300;
+                    int start = scaling ? 20100 : heldOut ? 19100 : scenario == ScenarioKind.Standard ? 18100 : scenario == ScenarioKind.RepairYear ? 18200 : 18300;
                     for (int seed = start; seed < start + (heldOut ? 12 : scenario == ScenarioKind.Standard ? 4 : 8); seed++)
-                    for (int mode = 0; mode < 3; mode++)
+                    foreach (int mode in scaling ? new[] { 0, 2 } : new[] { 0, 1, 2 })
+                    for (int trial = 0; trial < (scaling ? 3 : 1); trial++)
                     {
                         var config = CooperativeDifficulty.Apply(Scenarios.Apply(new GameConfig(), scenario), difficulty);
+                        int delta = count == 2 ? -1 : count - 2;
+                        if (trial == 1) config.CoopOrdersToWinByPlayers[count] += delta;
+                        if (trial == 2) config.CoopCrisisMax -= delta;
                         var game = new Game(map, Enumerable.Range(1, count).Select(i => "P" + i).ToArray(), config, seed);
                         var bots = Enumerable.Range(0, count).Select(i => new SmartBot(seed * 397 + i + 71)).ToArray();
                         var plan = new CoopOrderPlan();
@@ -51,7 +58,7 @@ namespace CityHighways.Tests
                             actions++;
                         }
                         Assert.AreEqual(GamePhase.GameOver, game.Phase);
-                        TestContext.WriteLine($"{city},{scenario},{difficulty},{count},{seed},{mode},{game.CoopWon},{game.OrdersDone},{game.OrdersFailed},{game.Crisis},{actions}");
+                        TestContext.WriteLine($"{city},{scenario},{difficulty},{count},{seed},{mode},{game.CoopWon},{game.OrdersDone},{game.OrdersFailed},{game.Crisis},{actions}" + (scaling ? $",{trial}" : ""));
                     }
                 }
             }
@@ -109,6 +116,9 @@ namespace CityHighways.Tests
             {
                 if (mission.Coop && actions % 12 == 0 && game.Phase == GamePhase.AwaitingAction)
                 {
+                    var forecast = game.NextCrisis;
+                    Assert.AreEqual(game.CityOrders.Count(o => o.RoundsLeft <= 1), forecast.Due);
+                    Assert.AreEqual(game.Crisis + forecast.Growth + forecast.ExpiryCost, forecast.Projected);
                     var hidden = new CoopRouteAdvice(game, -1);
                     var current = new CoopRouteAdvice(game, game.CurrentPlayerIndex);
                     foreach (var order in game.CityOrders)

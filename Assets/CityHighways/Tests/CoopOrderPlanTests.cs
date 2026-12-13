@@ -136,6 +136,43 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void CrisisForecastCombinesGrowthAndDeadlines()
+        {
+            var config = CooperativeDifficulty.Apply(new GameConfig(), CoopDifficultyKind.Hard);
+            var forecast = CoopCrisisForecast.Calculate(config, 3, 3, 2);
+            Assert.AreEqual(1, forecast.Growth);
+            Assert.AreEqual(6, forecast.ExpiryCost);
+            Assert.AreEqual(10, forecast.Projected);
+            Assert.IsTrue(forecast.AtLimit);
+            Assert.IsFalse(forecast.EventRisk);
+        }
+
+        [TestCase(0, 1, 0, 0)]
+        [TestCase(1, 1, 1, 1)]
+        [TestCase(2, 2, 0, 1)]
+        [TestCase(3, 2, 1, 1)]
+        [TestCase(3, 0, 0, 1)]
+        public void ForecastRespectsFirstRoundAndInterval(int round, int interval, int growth, int due)
+        {
+            var config = new GameConfig { CoopCrisisEveryRounds = interval, CoopCrisisPerFailedOrder = 2 };
+            var forecast = CoopCrisisForecast.Calculate(config, round, 2, 1);
+            Assert.AreEqual(growth, forecast.Growth);
+            Assert.AreEqual(due, forecast.Due);
+            Assert.AreEqual(2 + growth + 2 * due, forecast.Projected);
+        }
+
+        [TestCase(1, true)]
+        [TestCase(0, false)]
+        public void EventRiskIsSeparateFromScheduledGrowth(int badEvent, bool risk)
+        {
+            var config = new GameConfig { CoopCrisisMax = 10, CoopCrisisEveryRounds = 2, CoopCrisisPerBadEvent = badEvent };
+            var forecast = CoopCrisisForecast.Calculate(config, 2, 9, 0);
+            Assert.AreEqual(9, forecast.Projected);
+            Assert.AreEqual(risk, forecast.EventRisk);
+            Assert.IsFalse(forecast.AtLimit);
+        }
+
+        [Test]
         public void SupportFirstAndSessionReset()
         {
             var plan = new CoopOrderPlan();

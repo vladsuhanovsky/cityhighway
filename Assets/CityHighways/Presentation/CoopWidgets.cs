@@ -162,6 +162,7 @@ namespace CityHighways.Presentation
         readonly Label _crisisCaption;
         readonly VisualElement _meter;
         readonly Label _crisisLabel;
+        readonly Label _forecast;
         readonly VisualElement _orders;
         readonly VisualElement _body;
         readonly MenuIcon _chevron;
@@ -255,6 +256,11 @@ namespace CityHighways.Presentation
             _crisisLabel.style.unityTextAlign = TextAnchor.MiddleRight;
             crisisRow.Add(_crisisLabel);
             _body.Add(crisisRow);
+            _forecast = Ui.Text("", 12f, Theme.TextDim);
+            _forecast.name = "coop-crisis-forecast";
+            _forecast.style.marginTop = 4f;
+            _forecast.style.whiteSpace = WhiteSpace.Normal;
+            _body.Add(_forecast);
 
             _orders = Ui.Column();
             _orders.style.marginTop = 6f;
@@ -317,6 +323,35 @@ namespace CityHighways.Presentation
                     : new Color(1f, 1f, 1f, 0.10f);
             _crisisLabel.text = $"{game.Crisis}/{game.CrisisMax}";
             _crisisLabel.style.color = CrisisColor(game.Crisis / (float)Mathf.Max(1, game.CrisisMax));
+
+            var forecast = game.NextCrisis;
+            bool showForecast = game.Phase != GamePhase.GameOver &&
+                (forecast.Growth > 0 || forecast.ExpiryCost > 0 || forecast.EventRisk);
+            Ui.Show(_forecast, showForecast);
+            if (showForecast)
+            {
+                var lines = new List<string>();
+                if (forecast.Growth > 0 || forecast.ExpiryCost > 0)
+                {
+                    string total = $"{forecast.Projected}/{game.CrisisMax}";
+                    string label = english ? "Next round if no orders completed" : "Следующий круг без сдачи заказов";
+                    lines.Add(label + " · " + total + (forecast.AtLimit ? (english ? " · Defeat" : " · Поражение") : ""));
+                    var causes = new List<string>();
+                    if (forecast.Growth > 0) causes.Add(english ? "Growth +1" : "Рост +1");
+                    if (forecast.ExpiryCost > 0) causes.Add(english
+                        ? $"Expiring orders ({forecast.Due}) +{forecast.ExpiryCost}"
+                        : $"Просрочки ({forecast.Due}) +{forecast.ExpiryCost}");
+                    lines.Add(string.Join(" · ", causes));
+                }
+                if (forecast.EventRisk) lines.Add(english
+                    ? "One adverse event could end the game."
+                    : "Одно неблагоприятное событие может привести к поражению.");
+                _forecast.text = string.Join("\n", lines);
+                _forecast.style.color = forecast.AtLimit || forecast.EventRisk ? GameColors.Danger : Theme.Text;
+                _forecast.tooltip = english
+                    ? $"Events excluded. Each completed order reduces crisis by up to {game.Config.CoopCrisisReliefPerOrder}."
+                    : $"Без учёта событий. Каждый выполненный заказ снижает кризис максимум на {game.Config.CoopCrisisReliefPerOrder}.";
+            }
 
             // Карточки заказов пересобираем, только когда что-то изменилось.
             var signature = LocalizationService.Language + ";" + string.Join(";", Signature(game));

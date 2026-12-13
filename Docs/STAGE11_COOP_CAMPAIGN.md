@@ -141,3 +141,22 @@ Run CompareHeldOutCoopLeadPolicies explicitly for seeds 19100–19111 across the
 Hard, 144 games per seat count and policy. Wins without assignments versus route-filtered assignments were 94 vs 115 (2), 134 vs 136 (3), 137 vs 139 (4) and 143 vs 143 (5). Across 576 matched Hard cases the latter turned 47 losses into wins and 22 wins into losses. No win/loss changed between the two assisted modes. Fewer expired orders came with more actions. Leave difficulty unchanged pending human sessions. Inspect two-seat reversals before tuning the policy.
 
 Both local runs produced identical outcome CSVs including action counts. For two seats on Hard, 33 losses became wins and 12 wins became losses. The latter all reached crisis 10–12. Start the next audit with Amsterdam / GreaterMoscow / 19107 and Berlin / GreaterMoscow / 19103. Both losses had zero expired orders. Other reversals: Amsterdam GreaterMoscow 19104 and 19108, RepairYear and Standard 19101, Berlin Standard 19103 and 19111, Moscow GreaterMoscow 19104, Paris RepairYear 19103 and Standard 19100 and 19110.
+
+### Crisis forecast and Hard scaling experiment
+
+The HUD previews scheduled growth and all orders due at the next round boundary if none are completed. It excludes future events and separately flags a potentially fatal adverse event at the current crisis. A completed order can reduce crisis before that boundary. The first round never charges growth or deadlines. No new save fields.
+
+Two Hard two-seat GreaterMoscow losses with assigned leads and zero missed orders (seeds from the earlier comparison) reached the same limit by different paths. Both started at 2, had seven growth ticks, three adverse events and one completion worth two points of relief. Berlin 19103 reached 10 on growth after round 13. Amsterdam 19107 reached 10 on an adverse event in round 14. The unassigned runs completed five orders with final crisis 3 and 0 respectively.
+
+Run CompareHardSeatScaling explicitly. Local .NET simulation, four cities and three scenarios as above, Hard, seeds 20100–20111. Each cell has 144 games. Values are wins without assignments / with automatic route-filtered leads. Each variant changes only one setting on a fresh test config.
+
+| Companies | Default target / limit | Default wins | Trial target | Wins | Trial limit | Wins |
+|---|---|---|---|---|---|---|
+| 2 | 5 / 10 | 93 / 109 | 4 | 98 / 111 | 11 | 103 / 121 |
+| 3 | 6 / 10 | 133 / 138 | 7 | 132 / 138 | 9 | 128 / 134 |
+| 4 | 7 / 10 | 140 / 141 | 9 | 137 / 140 | 8 | 138 / 137 |
+| 5 | 8 / 10 | 142 / 142 | 11 | 123 / 129 | 7 | 129 / 132 |
+
+For five assigned companies the larger target took 13668 actions versus 10963 by default (+24.7%). The lower limit took 10669. Prioritize testing the limit changes with humans before adopting any preset. These are smart-bot results and the seed numbers repeat across maps and scenarios. No production difficulty changes. Verify HUD height at 720p, long translated text, and the warning before/after an order is delivered.
+
+All 3456 games completed. The pre-change and forecast-enabled local outcome CSVs had identical SHA-256 hashes, including terminal crisis, order counts and action counts.
