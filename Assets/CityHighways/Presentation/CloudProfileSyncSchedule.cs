@@ -1,7 +1,28 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace CityHighways.Presentation
 {
+    // Never infer an acknowledgement from absence in a (possibly truncated) action list.
+    public static class CloudActionReceipts
+    {
+        public const int BatchSize = 500;
+
+        public static long[] Batch(List<long> pending) =>
+            pending == null ? Array.Empty<long>() :
+            pending.Where(id => id > 0).Distinct().Take(BatchSize).ToArray();
+
+        public static bool Confirm(List<long> pending, long[] sent, long[] acknowledged, IEnumerable<long> outstanding)
+        {
+            if (acknowledged == null || acknowledged.Length == 0) return false;
+            var confirmed = new HashSet<long>(sent);
+            confirmed.IntersectWith(acknowledged);
+            confirmed.ExceptWith(outstanding);
+            return pending.RemoveAll(confirmed.Contains) > 0;
+        }
+    }
+
     /// <summary>Single-flight sync schedule. Ticket callbacks are fenced by token;
     /// HTTP completion uses Unity's existing request timeout.</summary>
     public sealed class CloudProfileSyncSchedule

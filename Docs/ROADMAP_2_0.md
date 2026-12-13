@@ -785,3 +785,11 @@ Manual acceptance on Windows with a second machine hosting:
 2. Restart the client without Windows sign-out. Join with the same profile, account and address or lobby identifier. Check the original seat, bot removal and matching histories after one more move.
 3. Repeat with a different profile and identical nickname. Verify that it cannot reclaim the seat. Repeat after Windows sign-out to check session expiry.
 4. Repeat on Steam and UGS. A lobby code and a lobby ID are distinct destinations. Host restart, automatic discovery and cloud recovery are separate work.
+
+### Stage 12 — cloud action acknowledgements
+
+PR #324 passed Edit Mode (2629 passed, 12 skipped), Play Mode (21 passed) and Interface Editor. Cross-process Windows rejoin still needs manual acceptance.
+
+- Send up to 500 distinct positive action IDs per request. Clear only explicitly acknowledged IDs from this batch that are absent from outstanding actions. A missing acknowledgement on a legacy server retains local receipts until the function is updated.
+- Deploy player-sync before rolling out the updated client. No schema migration. Database errors while checking player status, recording receipts or retrieving actions must fail the request. Retry after a lost response must preserve the wallet and inventory.
+- Run the player-sync Node tests with mocked storage. Staging acceptance still needs a real Steam ticket, an interrupted sync and a check of the next successful upload. This protocol does not resolve concurrent profile edits on different devices.

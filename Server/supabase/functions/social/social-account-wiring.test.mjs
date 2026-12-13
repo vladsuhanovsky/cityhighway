@@ -38,9 +38,9 @@ test("cloud profile sync clears stale state and ignores old ticket or HTTP callb
 test("profile sync response must match the authenticated Steam identity before applying actions", () => {
   const send = sync.slice(sync.indexOf("static void Send(PlayerProfile"), sync.indexOf("static bool Apply("));
   assert.match(send, /if \(!string\.Equals\(response\.id, "steam:" \+ steamId, StringComparison\.Ordinal\) \|\|\s*!string\.Equals\(response\.platformUserId, steamId, StringComparison\.Ordinal\)\)\s*\{\s*Fail\(token, "Steam profile sync identity mismatch"\);\s*return;\s*\}/);
-  assert.match(send, /if \(!ReferenceEquals\(Target, profile\)\)\s*\{[\s\S]*?return;\s*\}\s*if \(!Apply\(profile, response\)\)\s*\{\s*Fail\(token, "Local profile could not be saved\."\);\s*return;\s*\}[\s\S]*?ServerId = response\.id;\s*Schedule\.Complete\(token, Now\);/);
-  assert.ok(send.indexOf("Steam profile sync identity mismatch") < send.indexOf("Apply(profile, response)"));
-  assert.ok(send.indexOf("Apply(profile, response)") < send.indexOf("ServerId = response.id"));
+  assert.match(send, /if \(!ReferenceEquals\(Target, profile\)\)\s*\{[\s\S]*?return;\s*\}\s*if \(!Apply\(profile, response, request\.applied\)\)\s*\{\s*Fail\(token, "Local profile could not be saved\."\);\s*return;\s*\}[\s\S]*?ServerId = response\.id;\s*Schedule\.Complete\(token, Now\);/);
+  assert.ok(send.indexOf("Steam profile sync identity mismatch") < send.indexOf("Apply(profile, response, request.applied)"));
+  assert.ok(send.indexOf("Apply(profile, response, request.applied)") < send.indexOf("ServerId = response.id"));
 });
 
 test("cloud profile upload and receipt acknowledgement require successful local persistence", () => {
@@ -48,7 +48,10 @@ test("cloud profile upload and receipt acknowledgement require successful local 
   const apply = sync.slice(sync.indexOf("static bool Apply("), sync.indexOf("static void ApplyAction("));
   assert.match(begin, /if \(!Profiles\.TrySaveLocal\(\)\)\s*\{\s*Fail\(token, "Local profile could not be saved\."\);\s*return;\s*\}\s*if \(!Schedule\.BeginHttp\(token\)\) return;/);
   assert.match(apply, /if \(response\.actions == null \|\| response\.actions\.Any\(a => a == null \|\| a\.id <= 0\)\)\s*throw new InvalidOperationException/);
-  assert.match(apply, /bool receiptsChanged = profile\.appliedActions\.RemoveAll/);
+  const send = sync.slice(sync.indexOf("static void Send(PlayerProfile"), sync.indexOf("static bool Apply("));
+  assert.match(send, /applied = CloudActionReceipts\.Batch\(profile\.appliedActions\)/);
+  assert.match(apply, /bool receiptsChanged = CloudActionReceipts\.Confirm\(profile\.appliedActions, sent,\s*response\.acknowledged, response\.actions\.Select\(a => a\.id\)\)/);
+  assert.match(schedule, /new HashSet<long>\(sent\);[\s\S]*?confirmed\.IntersectWith\(acknowledged\);[\s\S]*?confirmed\.ExceptWith\(outstanding\);[\s\S]*?pending\.RemoveAll\(confirmed\.Contains\)/);
   assert.match(apply, /if \(changed \|\| appliedNew \|\| receiptsChanged\)[\s\S]*?if \(!Profiles\.TrySaveLocal\(\)\) return false;/);
   assert.match(profiles, /public static bool TrySaveLocal\(\)[\s\S]*?ReplayStorageIO\.WriteAtomic\(FilePath, JsonUtility\.ToJson\(Book, true\)\);\s*return true;[\s\S]*?catch \(Exception e\)[\s\S]*?return false;/);
 });

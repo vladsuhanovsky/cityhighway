@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
@@ -8,6 +10,47 @@ namespace CityHighways.Tests
 {
     public class CloudProfileSyncScheduleTests
     {
+        [Test]
+        public void LostResponseOrLegacyServerRetainsReceipts()
+        {
+            var pending = new List<long> { 7, 9 };
+            var sent = CloudActionReceipts.Batch(pending);
+            Assert.IsFalse(CloudActionReceipts.Confirm(pending, sent, null, Array.Empty<long>()));
+            Assert.IsFalse(CloudActionReceipts.Confirm(pending, sent, Array.Empty<long>(), Array.Empty<long>()));
+            CollectionAssert.AreEqual(sent, CloudActionReceipts.Batch(pending));
+            Assert.IsTrue(CloudActionReceipts.Confirm(pending, sent, sent, Array.Empty<long>()));
+            Assert.IsFalse(CloudActionReceipts.Confirm(pending, sent, sent, Array.Empty<long>()));
+            Assert.IsEmpty(pending);
+        }
+
+        [Test]
+        public void OnlySentAndAcknowledgedReceiptsCanBeCleared()
+        {
+            var pending = new List<long> { 1, 2, 3 };
+            var sent = CloudActionReceipts.Batch(pending);
+            pending.Add(4);
+            Assert.IsTrue(CloudActionReceipts.Confirm(pending, sent, new long[] { 1, 2, 4, 99 }, new long[] { 2 }));
+            CollectionAssert.AreEqual(new long[] { 2, 3, 4 }, pending);
+        }
+
+        [Test]
+        public void ReceiptBacklogDrainsInBoundedBatches()
+        {
+            var pending = Enumerable.Range(1, 503).Select(i => (long)i).ToList();
+            var sent = CloudActionReceipts.Batch(pending);
+            Assert.AreEqual(500, sent.Length);
+            Assert.IsTrue(CloudActionReceipts.Confirm(pending, sent, sent, Array.Empty<long>()));
+            CollectionAssert.AreEqual(new long[] { 501, 502, 503 }, CloudActionReceipts.Batch(pending));
+        }
+
+        [Test]
+        public void BatchSkipsInvalidAndRepeatedIdentifiers()
+        {
+            CollectionAssert.AreEqual(new long[] { 8, 3 },
+                CloudActionReceipts.Batch(new List<long> { 0, 8, -1, 8, 3 }));
+            Assert.IsEmpty(CloudActionReceipts.Batch(null));
+        }
+
         [Test]
         public void TicketTimeoutRejectsLateCallbackEvenWithinSameAccount()
         {

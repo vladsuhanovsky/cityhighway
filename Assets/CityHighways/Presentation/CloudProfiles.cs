@@ -58,6 +58,7 @@ namespace CityHighways.Presentation
             public bool banned;
             public string banReason;
             public AdminAction[] actions;
+            public long[] acknowledged;
             public string error;
         }
 
@@ -144,7 +145,7 @@ namespace CityHighways.Presentation
             EnsureSteamAccount();
             var profile = Target;
             var steam = NetPlatforms.Steam;
-            if (profile == null || steam == null)
+            if (profile == null || steam == null || _observedSteamId == null)
             {
                 Schedule.Defer(Now);
                 return;
@@ -158,6 +159,11 @@ namespace CityHighways.Presentation
                 {
                     EnsureSteamAccount();
                     if (!Current(epoch, owner, token) || !Schedule.WaitingForTicket) return;
+                    if (Schedule.TicketExpired(Now))
+                    {
+                        Fail(token, "Steam auth ticket timed out.");
+                        return;
+                    }
                     if (string.IsNullOrWhiteSpace(ticket))
                     {
                         Fail(token, "Steam auth ticket unavailable.");
@@ -193,7 +199,7 @@ namespace CityHighways.Presentation
                 ticket = ticket,
                 claimedId = steamId,
                 version = Application.version,
-                applied = (profile.appliedActions ?? new List<long>()).ToArray(),
+                applied = CloudActionReceipts.Batch(profile.appliedActions),
                 profile = profile
             };
             var body = System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
@@ -240,7 +246,7 @@ namespace CityHighways.Presentation
                         Fail(token, "Steam profile changed during sync.");
                         return;
                     }
-                    if (!Apply(profile, response))
+                    if (!Apply(profile, response, request.applied))
                     {
                         Fail(token, "Local profile could not be saved.");
                         return;
@@ -262,7 +268,7 @@ namespace CityHighways.Presentation
             };
         }
 
-        static bool Apply(PlayerProfile profile, SyncResponse response)
+        static bool Apply(PlayerProfile profile, SyncResponse response, long[] sent)
         {
             // Invalid response entries must never clear the pending receipt set.
             if (response.actions == null || response.actions.Any(a => a == null || a.id <= 0))
@@ -271,9 +277,8 @@ namespace CityHighways.Presentation
             profile.cloudBanned = response.banned;
             profile.cloudBanReason = response.banReason ?? "";
             if (profile.appliedActions == null) profile.appliedActions = new List<long>();
-            // Сервер вернул только неприменённые: подтверждённые им номера можно забыть.
-            var pending = new HashSet<long>((response.actions ?? Array.Empty<AdminAction>()).Select(a => a.id));
-            bool receiptsChanged = profile.appliedActions.RemoveAll(id => !pending.Contains(id)) > 0;
+            bool receiptsChanged = CloudActionReceipts.Confirm(profile.appliedActions, sent,
+                response.acknowledged, response.actions.Select(a => a.id));
             bool appliedNew = false;
             foreach (var action in response.actions ?? Array.Empty<AdminAction>())
             {
@@ -289,9 +294,10 @@ namespace CityHighways.Presentation
                 if (!Profiles.TrySaveLocal()) return false;
                 Changed?.Invoke();
             }
-            // A failed local save leaves receipts in memory; any outstanding
-            // IDs still need acknowledgement after the next successful attempt.
-            if (profile.appliedActions.Count > 0) Schedule.MarkDirty(Now, 1f);
+            // Legacy servers omit acknowledgements. Retain the receipts, but do not
+            // retry every second when the last request made no progress.
+            if (appliedNew || (receiptsChanged && profile.appliedActions.Count > 0))
+                Schedule.MarkDirty(Now, 1f);
             return true;
         }
 

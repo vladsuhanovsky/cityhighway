@@ -68,7 +68,8 @@ Deno.serve(async (req: Request) => {
 
   // Без проверки (режим разработки) нельзя перезаписать профиль, который уже входил с настоящим билетом.
   if (!who.verified) {
-    const { data: existing } = await db.from("players").select("verified").eq("id", id).maybeSingle();
+    const { data: existing, error: existingError } = await db.from("players").select("verified").eq("id", id).maybeSingle();
+    if (existingError) return json({ error: "profile lookup failed" }, 503);
     if (existing?.verified) return json({ error: "profile is verified; ticket required" }, 401);
   }
 
@@ -98,21 +99,25 @@ Deno.serve(async (req: Request) => {
   if (upsertError) return json({ error: upsertError.message }, 500);
 
   // Действия, которые игра уже применила, — отмечаем; остальные отдаём.
-  const applied = Array.isArray(body.applied) ? body.applied.map(int).filter((n: number) => n > 0).slice(0, 500) : [];
+  const applied = Array.isArray(body.applied) ? body.applied.filter((n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0).slice(0, 500) : [];
   if (applied.length > 0) {
-    await db.from("admin_actions").update({ applied_at: new Date().toISOString() })
+    const { error: ackError } = await db.from("admin_actions").update({ applied_at: new Date().toISOString() })
       .eq("player_id", id).is("applied_at", null).in("id", applied);
+    if (ackError) return json({ error: "action acknowledgement failed" }, 503);
   }
-  const { data: player } = await db.from("players").select("banned, ban_reason").eq("id", id).single();
-  const { data: actions } = await db.from("admin_actions").select("id, kind, amount, item_id, note")
+  const { data: player, error: playerError } = await db.from("players").select("banned, ban_reason").eq("id", id).single();
+  if (playerError || !player || typeof player.banned !== "boolean") return json({ error: "player status unavailable" }, 503);
+  const { data: actions, error: actionsError } = await db.from("admin_actions").select("id, kind, amount, item_id, note")
     .eq("player_id", id).is("applied_at", null).order("id");
+  if (actionsError || !Array.isArray(actions)) return json({ error: "actions unavailable" }, 503);
 
   return json({
     id,
     platformUserId: who.userId,
     verified: who.verified,
-    banned: player?.banned ?? false,
+    banned: player.banned,
+    acknowledged: applied,
     banReason: player?.ban_reason ?? "",
-    actions: (actions ?? []).map((a) => ({ id: a.id, kind: a.kind, amount: a.amount, item: a.item_id, note: a.note })),
+    actions: actions.map((a) => ({ id: a.id, kind: a.kind, amount: a.amount, item: a.item_id, note: a.note })),
   });
 });
