@@ -764,3 +764,12 @@ PR #320 at c103fe0 failed both Unity compiles before any tests ran due to a Prog
 ### Stage 11 — mixed teams and checkpoint acceptance
 
 PR #322 at e9f9401 passed Edit Mode (2608 passed, 10 skipped), Play Mode (21 passed) and Interface Editor. Mixed-team comparison and recovery tests added in the next revision. Keep production presets unchanged. See [Stage 11](STAGE11_COOP_CAMPAIGN.md) for seed ranges, results and remaining manual acceptance. Network and cloud acceptance remains in Stage 12.
+
+### Stage 12 — client recovery in a running session
+
+Stage 11 baseline #322 at bc66d76 passed Edit Mode (2615 passed, 12 skipped), Play Mode (21 passed) and Interface Editor.
+
+- Bound the wait for a lobby assignment to 15 seconds after hello. Check the assigned seat before joining. A joined client may wait in the lobby indefinitely.
+- Verify overlapping commands and the accepted history prefix before continuing play. Keep the current game while requesting a consistent snapshot. Never resubmit the pending move automatically.
+- NetSessionTests exercise loopback recovery. For transport acceptance, delay the host response, reconnect during a turn and compare both peers' histories after the next move. Repeat on LAN and Steam.
+- Still pending — recovery after process restart and cloud acceptance.
