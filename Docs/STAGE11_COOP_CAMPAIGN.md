@@ -95,3 +95,7 @@ Check actual visual layout and existing overlay back behavior. RU/EN copy
 uses the existing RU fallback for other languages. No medals, live
 objective tracker or co-op roles yet. Next implement live mission objective
 visibility and result/retry navigation after CI.
+
+### Local order assignments
+
+Open Assign orders in the cooperative HUD. Cycle lead and support independently per city order. The same company cannot fill both roles on one order. Done shows a compact summary. Notes follow the order ID until closure or session reset. They do not direct bots, change scoring, serialize or sync across clients. Check the scroll area and focus on Deck and verify the hover highlights in both languages.

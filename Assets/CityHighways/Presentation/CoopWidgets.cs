@@ -6,6 +6,42 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    // Local planning notes only. Keep the two roles distinct and prune closed orders.
+    public sealed class CoopOrderPlan
+    {
+        readonly Dictionary<string, (int lead, int support)> _roles = new Dictionary<string, (int, int)>();
+
+        public int Seat(string id, bool support)
+        {
+            if (!_roles.TryGetValue(id, out var pair)) return -1;
+            return support ? pair.support : pair.lead;
+        }
+
+        public void Cycle(string id, bool support, int count)
+        {
+            int other = Seat(id, !support);
+            int next = Seat(id, support) + 1;
+            if (next == other) next++;
+            if (next >= count) next = -1;
+            if (next < 0 && other < 0) _roles.Remove(id);
+            else _roles[id] = support ? (other, next) : (next, other);
+        }
+
+        public void Retain(IReadOnlyList<CityOrder> active)
+        {
+            if (_roles.Count == 0) return;
+            foreach (string id in new List<string>(_roles.Keys))
+            {
+                bool found = false;
+                foreach (var order in active)
+                    if (order.Contract.Id == id) { found = true; break; }
+                if (!found) _roles.Remove(id);
+            }
+        }
+
+        public void Clear() => _roles.Clear();
+    }
+
     /// <summary>
     /// Панель кооператива «Город против всех» в правом верхнем углу поля: сколько заказов выполнено из нужного,
     /// шкала кризиса (делениями, зелёный → оранжевый → красный) и открытые заказы города с таймером в кругах.
@@ -24,6 +60,10 @@ namespace CityHighways.Presentation
         readonly VisualElement _body;
         readonly MenuIcon _chevron;
         readonly List<VisualElement> _cells = new List<VisualElement>();
+        readonly CoopOrderPlan _plan = new CoopOrderPlan();
+        readonly Button _planning;
+        Game _session;
+        bool _editing;
         bool _collapsed;
         string _signature;
 
@@ -87,7 +127,20 @@ namespace CityHighways.Presentation
 
             _orders = Ui.Column();
             _orders.style.marginTop = 6f;
-            _body.Add(_orders);
+            var viewport = new ScrollView(ScrollViewMode.Vertical);
+            viewport.style.maxHeight = 250f;
+            Ui.StyleScroller(viewport);
+            viewport.Add(_orders);
+            _body.Add(viewport);
+            _planning = Ui.Button("", () =>
+            {
+                _editing = !_editing;
+                _signature = null;
+                Set(_session);
+            }, ButtonKind.Secondary, 12f);
+            _planning.name = "gamepad-coop-plan";
+            _planning.style.marginTop = 6f;
+            _body.Add(_planning);
         }
 
         public static Color CrisisColor(float t) =>
@@ -95,6 +148,13 @@ namespace CityHighways.Presentation
 
         public void Set(Game game)
         {
+            if (!ReferenceEquals(game, _session))
+            {
+                _session = game;
+                _plan.Clear();
+                _editing = false;
+                _signature = null;
+            }
             if (game == null || !game.IsCooperative)
             {
                 Ui.Show(this, false);
@@ -133,14 +193,67 @@ namespace CityHighways.Presentation
             var signature = LocalizationService.Language + ";" + string.Join(";", Signature(game));
             if (signature == _signature) return;
             _signature = signature;
+            _hover?.Invoke(null);
             _orders.Clear();
+            _plan.Retain(game.CityOrders);
+            Ui.Show(_planning, game.CityOrders.Count > 0);
+            _planning.text = _editing ? (english ? "Done" : "Готово") :
+                (english ? "Assign orders" : "Распределить заказы");
+            if (_editing && game.CityOrders.Count > 0)
+            {
+                var hint = Ui.Text(english ? "Tap to cycle companies. Local notes only, cleared on reload. Bots play independently." :
+                    "Нажимайте для смены компании. Пометки видны только здесь до перезагрузки. Боты играют самостоятельно.", 12f, Theme.TextDim);
+                hint.style.whiteSpace = WhiteSpace.Normal;
+                _orders.Add(hint);
+            }
             if (game.CityOrders.Count == 0)
             {
                 var none = Ui.Text(english ? "No city orders: the contract deck is empty." : "Заказов нет — колода контрактов пуста.", 12f, Theme.TextDim);
                 none.style.whiteSpace = WhiteSpace.Normal;
                 _orders.Add(none);
             }
-            foreach (var order in game.CityOrders) _orders.Add(OrderRow(game, order));
+            foreach (var order in game.CityOrders)
+            {
+                _orders.Add(OrderRow(game, order));
+                var id = order.Contract.Id;
+                string Role(bool support)
+                {
+                    int seat = _plan.Seat(id, support);
+                    string role = support ? (english ? "Support" : "Помощник") : (english ? "Lead" : "Ведущий");
+                    return role + " · " + (seat < 0 ? "—" : game.Players[seat].Name);
+                }
+                if (_editing)
+                {
+                    var controls = Ui.Row();
+                    foreach (bool support in new[] { false, true })
+                    {
+                        Button button = null;
+                        button = Ui.Button(Role(support), () =>
+                        {
+                            _plan.Cycle(id, support, game.Players.Count);
+                            button.text = Role(support);
+                        }, ButtonKind.Secondary, 11f);
+                        button.name = "gamepad-coop-" + (support ? "support-" : "lead-") + id;
+                        button.style.flexBasis = 0f;
+                        button.style.flexGrow = 1f;
+                        button.style.minWidth = 0f;
+                        button.style.overflow = Overflow.Hidden;
+                        button.style.textOverflow = TextOverflow.Ellipsis;
+                        controls.Add(button);
+                    }
+                    _orders.Add(controls);
+                }
+                else
+                {
+                    var notes = new List<string>();
+                    if (_plan.Seat(id, false) >= 0) notes.Add(Role(false));
+                    if (_plan.Seat(id, true) >= 0) notes.Add(Role(true));
+                    if (notes.Count == 0) continue;
+                    var summary = Ui.Text(string.Join(" / ", notes), 11f, Theme.Gold);
+                    summary.style.whiteSpace = WhiteSpace.Normal;
+                    _orders.Add(summary);
+                }
+            }
         }
 
         static IEnumerable<string> Signature(Game game)
