@@ -265,6 +265,8 @@ namespace CityHighways.Tests
         [TestCase(true, ProfileScenarioIntake.RoadWorkerReview.Gloves)]
         [TestCase(false, ProfileScenarioIntake.RoadWorkerReview.Vest)]
         [TestCase(true, ProfileScenarioIntake.RoadWorkerReview.Vest)]
+        [TestCase(false, ProfileScenarioIntake.RoadWorkerReview.HairAndGlasses)]
+        [TestCase(true, ProfileScenarioIntake.RoadWorkerReview.HairAndGlasses)]
         public void RoadWorkerKitsKeepBodyAndApplyPairedGearWithReversibleCoverage(
             bool female, ProfileScenarioIntake.RoadWorkerReview preset)
         {
@@ -297,13 +299,14 @@ namespace CityHighways.Tests
                 var hair = female ? "FH04" : "MH04";
                 var choices = new System.Collections.Generic.Dictionary<string,string> { ["Hair"] = hair };
                 var wear = ProfileScenarioIntake.RoadWorkerReviewWear(preset);
-                bool gloves = preset != ProfileScenarioIntake.RoadWorkerReview.Starter;
+                bool gloves = preset == ProfileScenarioIntake.RoadWorkerReview.Gloves || preset == ProfileScenarioIntake.RoadWorkerReview.Vest;
+                bool helmet = preset != ProfileScenarioIntake.RoadWorkerReview.HairAndGlasses;
                 bool vest = preset == ProfileScenarioIntake.RoadWorkerReview.Vest;
                 Assert.IsTrue(ProfileScenarioWardrobePreview.TryApplySelection(root, female, wear, 2,
                     out var error, true, choices), error);
                 Assert.IsTrue(skins["Mesh_0"].enabled);
                 Assert.IsFalse(skins["Feet_CoverageTrial"].enabled);
-                Assert.IsTrue(skins["RW04_FitTrial"].enabled);
+                Assert.AreEqual(helmet, skins["RW04_FitTrial"].enabled);
                 Assert.IsTrue(skins["RW07_FitTrial"].enabled);
                 Assert.IsTrue(skins["RW03_SkinnedTrial"].enabled);
                 Assert.IsTrue(skins["RW05_Left_BootTrial"].enabled);
@@ -314,7 +317,7 @@ namespace CityHighways.Tests
                 Assert.AreEqual(!vest, skins["RW02_SkinnedTrial"].enabled);
                 Assert.IsTrue((wear & Wear.Jacket) != 0);
                 Assert.IsTrue((wear & Wear.Hair) != 0);
-                Assert.IsFalse(skins[hair + "_FitTrial"].enabled);
+                Assert.AreEqual(!helmet, skins[hair + "_FitTrial"].enabled);
                 Assert.IsTrue(ProfileScenarioWardrobePreview.TryApplySelection(root, female,
                     wear & ~(Wear.Vest | Wear.Hardhat | Wear.Boots), 2, out error, true, choices), error);
                 Assert.IsTrue(skins["RW02_SkinnedTrial"].enabled);
