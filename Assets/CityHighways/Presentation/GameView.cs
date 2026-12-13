@@ -463,7 +463,7 @@ namespace CityHighways.Presentation
             _coopPanel = new CoopPanel(contract =>
             {
                 if (contract == null) _map.ClearContractHighlight();
-                else _map.SetContractHighlight(contract.DistrictA, contract.DistrictB, contract.IsComplex ? contract.DistrictC : null);
+                else _map.ShowCoopRoute(contract);
             });
             Ui.Show(_coopPanel, false);
             _coopPanel.style.top = 58f; // под кнопкой «Слои карты»
@@ -2904,6 +2904,7 @@ namespace CityHighways.Presentation
                     if (_game.GetPaymentOptions(route.Id).Count > 0 || _game.CanBuildRoadFree(route.Id)) _map.Affordable.Add(route.Id);
             }
             _map.Interactive = _overlayKind == OverlayKind.None;
+            _map.RefreshCoopRoute();
         }
 
         // ================================================================== Оверлеи

@@ -11,17 +11,22 @@ namespace CityHighways.Tests
         const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
 
         [Test, Explicit("Seeded three-policy co-op comparison, 1440 matches")]
-        public void CompareCoopLeadPolicies()
+        public void CompareCoopLeadPolicies() => ComparePolicies(false);
+
+        [Test, Explicit("Held-out co-op policy comparison, 3456 matches")]
+        public void CompareHeldOutCoopLeadPolicies() => ComparePolicies(true);
+
+        static void ComparePolicies(bool heldOut)
         {
             foreach (string city in new[] { "berlin", "paris", "moscow", "amsterdam" })
             {
                 var map = CityHighwaysApp.LoadMap("CityHighways/Maps/" + city);
                 foreach (var scenario in new[] { ScenarioKind.Standard, ScenarioKind.RepairYear, ScenarioKind.GreaterMoscow })
                 foreach (var difficulty in new[] { CoopDifficultyKind.Normal, CoopDifficultyKind.Hard })
-                foreach (int count in new[] { 2, 3, 5 })
+                foreach (int count in heldOut ? new[] { 2, 3, 4, 5 } : new[] { 2, 3, 5 })
                 {
-                    int start = scenario == ScenarioKind.Standard ? 18100 : scenario == ScenarioKind.RepairYear ? 18200 : 18300;
-                    for (int seed = start; seed < start + (scenario == ScenarioKind.Standard ? 4 : 8); seed++)
+                    int start = heldOut ? 19100 : scenario == ScenarioKind.Standard ? 18100 : scenario == ScenarioKind.RepairYear ? 18200 : 18300;
+                    for (int seed = start; seed < start + (heldOut ? 12 : scenario == ScenarioKind.Standard ? 4 : 8); seed++)
                     for (int mode = 0; mode < 3; mode++)
                     {
                         var config = CooperativeDifficulty.Apply(Scenarios.Apply(new GameConfig(), scenario), difficulty);
@@ -109,6 +114,14 @@ namespace CityHighways.Tests
                     foreach (var order in game.CityOrders)
                     {
                         string id = order.Contract.Id;
+                        var roads = CoopRouteAdvice.MissingRoads(game, order.Contract);
+                        Assert.AreEqual(roads.Count, roads.Select(r => r.Id).Distinct().Count());
+                        foreach (var road in roads)
+                        {
+                            Assert.IsNull(game.GetRoadOwner(road.Id));
+                            Assert.IsTrue(game.Players.Any(p => game.CanPlanRoad(p.Index, road.Id)));
+                        }
+                        Assert.AreEqual(roads.Any(r => game.CanBuildRoadFree(r.Id) || game.GetPaymentOptions(r.Id).Count > 0), current.Ready(id));
                         Assert.IsFalse(hidden.Ready(id));
                         if (current.Ready(id)) Assert.IsTrue(current.Eligible(id, game.CurrentPlayerIndex));
                         for (int i = 0; i < mission.Seats; i++)

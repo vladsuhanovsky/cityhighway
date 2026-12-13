@@ -951,6 +951,7 @@ namespace CityHighways.Presentation
                 return;
             }
             _game = game;
+            _coopOrder = null;
             Affordable.Clear();
             PathRoads.Clear();
             ResetTransientEffects();
@@ -976,6 +977,7 @@ namespace CityHighways.Presentation
             EndCharacterObservation(false);
             StopGamepadTargeting();
             _game = game;
+            _coopOrder = null;
             _layout = new BoardLayout(game.Map) { GroundQuads = _groundRoads };
             Affordable.Clear();
             HighlightFrom = null;
@@ -1103,6 +1105,7 @@ namespace CityHighways.Presentation
         /// </summary>
         public void SetContractHighlight(string fromDistrict, string toDistrict, string thirdDistrict = null)
         {
+            _coopOrder = null;
             HighlightFrom = fromDistrict;
             HighlightTo = toDistrict;
             HighlightThird = thirdDistrict;
@@ -1110,8 +1113,32 @@ namespace CityHighways.Presentation
             Repaint();
         }
 
+        Contract _coopOrder;
+        int _coopHistory;
+
+        public void ShowCoopRoute(Contract contract)
+        {
+            if (_game == null || contract == null) return;
+            SetContractHighlight(contract.DistrictA, contract.DistrictB, contract.IsComplex ? contract.DistrictC : null);
+            _coopOrder = contract;
+            _coopHistory = _game.History.Count;
+            PathRoads.Clear();
+            foreach (var road in CoopRouteAdvice.MissingRoads(_game, contract))
+                PathRoads[road.Id] = Theme.Gold;
+            Repaint();
+        }
+
+        public void RefreshCoopRoute()
+        {
+            if (_coopOrder == null) return;
+            if (_game == null || !_game.CityOrders.Any(o => ReferenceEquals(o.Contract, _coopOrder)))
+                ClearContractHighlight();
+            else if (_coopHistory != _game.History.Count) ShowCoopRoute(_coopOrder);
+        }
+
         public void ClearContractHighlight()
         {
+            _coopOrder = null;
             HighlightFrom = null;
             HighlightTo = null;
             HighlightThird = null;
@@ -2059,6 +2086,22 @@ namespace CityHighways.Presentation
                 {
                     DrawRoadFlat(p, road);
                     DrawRoadOver(p, road);
+                    if (_coopOrder != null)
+                    {
+                        bool ready = Interactive && Affordable.Contains(road.Id);
+                        foreach (var segment in _layout.GetSegments(road))
+                        {
+                            p.strokeColor = Theme.Gold;
+                            p.lineWidth = 2f;
+                            SegmentPath(p, segment, 2f, Vector2.zero);
+                            p.Stroke();
+                            if (!ready) continue;
+                            p.strokeColor = Color.white;
+                            p.lineWidth = 2f;
+                            SegmentPath(p, segment, 6f, Vector2.zero);
+                            p.Stroke();
+                        }
+                    }
                 }
 
             foreach (var location in _game.Map.Locations)

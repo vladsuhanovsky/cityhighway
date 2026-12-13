@@ -23,18 +23,27 @@ namespace CityHighways.Presentation
             _eligible.TryGetValue(id, out var seats) && Array.IndexOf(seats, seat) >= 0;
         public bool Ready(string id) => _ready.Contains(id);
 
+        public static IReadOnlyList<Road> MissingRoads(Game game, Contract contract)
+        {
+            if (game == null || !game.IsCooperative || contract == null ||
+                !game.CityOrders.Any(o => ReferenceEquals(o.Contract, contract))) return Array.Empty<Road>();
+            var planner = new BotPlanner(game, 0, 1f, road => game.Players.Any(p => game.CanPlanRoad(p.Index, road.Id)));
+            var route = planner.BuildPlan(new[] { contract });
+            if (route.PiecesNeeded > game.Players.Sum(p => p.RoadPieces)) return Array.Empty<Road>();
+            return route.RoadsToBuild;
+        }
+
         public CoopRouteAdvice(Game game, int viewer)
         {
             var seats = Enumerable.Range(0, game.Players.Count).ToArray();
-            var planner = new BotPlanner(game, 0, 1f, road => seats.Any(i => game.CanPlanRoad(i, road.Id)));
             foreach (var order in game.CityOrders)
             {
                 var contract = order.Contract;
-                var route = planner.BuildPlan(new[] { contract });
-                if (route.RoadsToBuild.Count == 0 || route.PiecesNeeded > game.Players.Sum(p => p.RoadPieces)) continue;
-                _eligible[contract.Id] = seats.Where(i => route.RoadsToBuild.Any(r => game.CanPlanRoad(i, r.Id))).ToArray();
+                var missing = MissingRoads(game, contract);
+                if (missing.Count == 0) continue;
+                _eligible[contract.Id] = seats.Where(i => missing.Any(r => game.CanPlanRoad(i, r.Id))).ToArray();
                 if (viewer == game.CurrentPlayerIndex && viewer >= 0 && game.Phase == GamePhase.AwaitingAction &&
-                    route.RoadsToBuild.Any(r => game.CanBuildRoadFree(r.Id) || game.GetPaymentOptions(r.Id).Count > 0))
+                    missing.Any(r => game.CanBuildRoadFree(r.Id) || game.GetPaymentOptions(r.Id).Count > 0))
                     _ready.Add(contract.Id);
             }
         }
@@ -140,6 +149,14 @@ namespace CityHighways.Presentation
     public sealed class CoopPanel : VisualElement
     {
         readonly Action<Contract> _hover;
+        Contract _pointerOrder, _focusedOrder;
+
+        void EndPreview()
+        {
+            if (_pointerOrder == null && _focusedOrder == null) return;
+            _pointerOrder = _focusedOrder = null;
+            _hover?.Invoke(null);
+        }
         readonly Label _score;
         readonly Label _titleLabel;
         readonly Label _crisisCaption;
@@ -165,6 +182,7 @@ namespace CityHighways.Presentation
 
         public void Bind(Game game, CoopAssignment[] saved, Action changed)
         {
+            EndPreview();
             _session = game;
             _changed = changed;
             _editing = false;
@@ -211,6 +229,7 @@ namespace CityHighways.Presentation
             head.RegisterCallback<ClickEvent>(_ =>
             {
                 _collapsed = !_collapsed;
+                if (_collapsed) EndPreview();
                 _chevron.Level = _collapsed ? 0 : 1;
                 Ui.Show(_body, !_collapsed);
                 Ui.ButtonClicked?.Invoke();
@@ -304,7 +323,7 @@ namespace CityHighways.Presentation
             if (_editing) signature += $"|{viewer}|{game.History.Count}|{game.Phase}|" + string.Join(",", game.Players.Select(p => p.RoadPieces));
             if (signature == _signature) return;
             _signature = signature;
-            _hover?.Invoke(null);
+            EndPreview();
             _orders.Clear();
             _plan.Retain(game.CityOrders);
             Ui.Show(_planning, game.CityOrders.Count > 0);
@@ -469,15 +488,34 @@ namespace CityHighways.Presentation
             right.Add(timer);
             row.Add(right);
 
+            row.focusable = true;
+            row.name = "gamepad-coop-order-" + contract.Id;
+            row.tooltip = LocalizationService.Language == "en"
+                ? "Outlined roads show a suggested route. A double outline means you can build now."
+                : "Контуром отмечены дороги предлагаемого маршрута. Двойной контур — можно строить сейчас.";
+            row.RegisterCallback<FocusEvent>(_ =>
+            {
+                _focusedOrder = contract;
+                _hover?.Invoke(_pointerOrder ?? contract);
+            });
+            row.RegisterCallback<BlurEvent>(_ =>
+            {
+                if (_focusedOrder != contract) return;
+                _focusedOrder = null;
+                _hover?.Invoke(_pointerOrder);
+            });
             row.RegisterCallback<PointerEnterEvent>(_ =>
             {
+                _pointerOrder = contract;
                 row.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
                 _hover?.Invoke(contract);
             });
             row.RegisterCallback<PointerLeaveEvent>(_ =>
             {
                 row.style.backgroundColor = new Color(0f, 0f, 0f, 0.22f);
-                _hover?.Invoke(null);
+                if (_pointerOrder != contract) return;
+                _pointerOrder = null;
+                _hover?.Invoke(_focusedOrder);
             });
             return row;
         }

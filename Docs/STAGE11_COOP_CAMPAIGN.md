@@ -122,3 +122,22 @@ Local .NET screening using Unity-compiled assemblies and verified map files. Rep
 | GreaterMoscow | Hard | 96 | 85 / 93 / 93 | 29 / 10 / 10 |
 
 All 1440 games finished without rejected actions. Only two of 480 matched cases changed any recorded terminal metric between modes 1 and 2. No additional wins from route filtering in this sample. Strong ceiling effect for Normal smart bots. Keep rules and difficulty unchanged pending human playtests and held-out seeds. Check private hints during hot-seat handoff, repairs and permit use.
+
+### Map hints and independent comparison
+
+Hover or focus a city order to highlight its districts and the missing roads in the suggested route. An additional outline marks roads the active human can build now using the existing affordability display. Built links remain part of the shared network. The preview does not select or construct a road. Manual verification remains for 2D and 3D contrast, controller focus, overlay transitions and hot-seat handoff.
+
+Run CompareHeldOutCoopLeadPolicies explicitly for seeds 19100–19111 across the same four cities, three scenarios and two difficulties with 2, 3, 4 and 5 seats. All 1152 combinations completed under all three policies in a local .NET harness using the project assemblies. The matched scenarios reuse seed numbers. These counts describe the simulation, not human win probabilities.
+
+| Difficulty | Policy | Wins / 576 | Expired orders | Actions |
+|---|---|---:|---:|---:|
+| Normal | No assignments | 576 | 79 | 32416 |
+| Normal | Load and pieces | 576 | 18 | 33545 |
+| Normal | Route filter | 576 | 18 | 33605 |
+| Hard | No assignments | 508 | 191 | 34208 |
+| Hard | Load and pieces | 533 | 109 | 36020 |
+| Hard | Route filter | 533 | 107 | 36027 |
+
+Hard, 144 games per seat count and policy. Wins without assignments versus route-filtered assignments were 94 vs 115 (2), 134 vs 136 (3), 137 vs 139 (4) and 143 vs 143 (5). Across 576 matched Hard cases the latter turned 47 losses into wins and 22 wins into losses. No win/loss changed between the two assisted modes. Fewer expired orders came with more actions. Leave difficulty unchanged pending human sessions. Inspect two-seat reversals before tuning the policy.
+
+Both local runs produced identical outcome CSVs including action counts. For two seats on Hard, 33 losses became wins and 12 wins became losses. The latter all reached crisis 10–12. Start the next audit with Amsterdam / GreaterMoscow / 19107 and Berlin / GreaterMoscow / 19103. Both losses had zero expired orders. Other reversals: Amsterdam GreaterMoscow 19104 and 19108, RepairYear and Standard 19101, Berlin Standard 19103 and 19111, Moscow GreaterMoscow 19104, Paris RepairYear 19103 and Standard 19100 and 19110.
