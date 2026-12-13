@@ -30,11 +30,20 @@ namespace CityHighways.Presentation
             !slotExists && CampaignStorage.ValidOwner(owner) && owner == activeOwner &&
             State(id, completed) != MissionState.Locked;
 
+        // Older snapshot-only saves lack a replay header. When one exists the seed must match.
+        public static bool MatchesMission(SaveFile file)
+        {
+            if (file?.setup == null || file.game == null) return false;
+            var mission = CampaignCatalog.Find(file.setup.campaignMission);
+            return mission != null && mission.Matches(file.setup) &&
+                (file.game.start == null || file.game.start.seed == mission.Seed);
+        }
+
         public static bool CanResume(SaveFile file, string owner, string activeOwner, int completed)
         {
             return file?.setup != null && CampaignStorage.ValidOwner(owner) && owner == activeOwner &&
                 file.setup.campaignOwner == owner && CampaignCatalog.Unlocked(file.setup.campaignMission, completed) &&
-                CampaignCatalog.Find(file.setup.campaignMission)?.Matches(file.setup) == true;
+                MatchesMission(file);
         }
     }
 }

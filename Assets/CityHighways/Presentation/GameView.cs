@@ -3506,7 +3506,7 @@ namespace CityHighways.Presentation
             box.Add(hero);
             if (result.Cooperative)
             {
-                var outcome = Ui.Text((EnglishUi ? (result.TeamWon ? "The team saved the city." : "The city defeated the team.") : result.CoopOutcome) + (EnglishUi ? $" Team score: {result.TeamTotal}." : $" Очки команды: {result.TeamTotal}."), 16f, Theme.Text, true);
+                var outcome = Ui.Text((EnglishUi ? (result.TeamWon ? "The team saved the city." : _game.Crisis >= _game.CrisisMax ? "The crisis reached its limit." : "The match ended before the team completed enough city orders.") : result.CoopOutcome) + (EnglishUi ? $" Team score: {result.TeamTotal}." : $" Очки команды: {result.TeamTotal}."), 16f, Theme.Text, true);
                 outcome.style.whiteSpace = WhiteSpace.Normal;
                 outcome.style.unityTextAlign = TextAnchor.MiddleCenter;
                 outcome.style.marginBottom = 6f;
@@ -3637,7 +3637,7 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission != null)
                 {
-                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + (_campaignPassed ? " · " + CampaignText.MedalName(mission.Medal(_game)) : "") + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
+                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + (_campaignPassed ? " · " + CampaignText.MedalName(mission.Medal(_game)) : "") + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)) + (_campaignPassed ? "\n" + CampaignText.MedalFeedback(mission, _game) : ""), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
                     outcome.style.whiteSpace = WhiteSpace.Normal;
                     outcome.style.marginTop = 10f;
                     box.Add(outcome);

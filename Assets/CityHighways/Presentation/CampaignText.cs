@@ -1,4 +1,5 @@
 using CityHighways.Core;
+using System.Linq;
 
 namespace CityHighways.Presentation
 {
@@ -17,6 +18,21 @@ namespace CityHighways.Presentation
             return (mission.Coop ? T("Team contracts. ", "Контракты всей команды. ") : T("Your contracts. ", "Ваши контракты. ")) +
                 T($"Bronze for clearing the mission. Silver for {n}+ completed contracts. Gold for {2*n}+ completed and none failed.",
                   $"Бронза за прохождение. Серебро за {n} и более выполненных контрактов. Золото за {2*n} и более без провалов.");
+        }
+
+        public static string MedalFeedback(CampaignMission mission, Game game)
+        {
+            if (!mission.Passed(game)) return "";
+            int tier = mission.Medal(game);
+            if (tier == 3) return T("Highest medal earned.", "Получена высшая медаль.");
+            var scores = game.Result.Ranking.Where(s => mission.Coop || s.PlayerIndex == 0).ToArray();
+            int target = (mission.Coop ? mission.Seats : 1) * tier;
+            int done = scores.Sum(s => s.CompletedContracts);
+            int failed = scores.Sum(s => s.FailedContracts);
+            string label = T("Next medal · ", "Следующая медаль · ") + MedalName(tier + 1);
+            string progress = mission.Coop ? T("team contracts", "контракты команды") : T("your contracts", "ваши контракты");
+            return $"{label} · {progress} {done}/{target}" + (tier == 2 ?
+                T($" · failed {failed} (need 0)", $" · провалено {failed} (нужно 0)") : "");
         }
 
         public static string LiveGoal(CampaignMission mission, Game game)

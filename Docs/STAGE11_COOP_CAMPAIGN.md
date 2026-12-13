@@ -160,3 +160,18 @@ Run CompareHardSeatScaling explicitly. Local .NET simulation, four cities and th
 For five assigned companies the larger target took 13668 actions versus 10963 by default (+24.7%). The lower limit took 10669. Prioritize testing the limit changes with humans before adopting any preset. These are smart-bot results and the seed numbers repeat across maps and scenarios. No production difficulty changes. Verify HUD height at 720p, long translated text, and the warning before/after an order is delivered.
 
 All 3456 games completed. The pre-change and forecast-enabled local outcome CSVs had identical SHA-256 hashes, including terminal crisis, order counts and action counts.
+
+### Mixed-team screening and campaign acceptance
+
+Local .NET harness, seeds 21120–21131, four cities, three scenarios, 2–5 seats. One Training (random policy) bot at seed modulo seat count, remaining bots Standard. Only Smart bots respond to assignment priorities. A training bot is not a proxy for a human. CompareMixedHardScaling covers 3456 games with the previous target and crisis trials. CompareTeamCompositions covers 6912 games with default settings, three difficulties and matched all-Smart controls. Each cell below shows wins out of 144 with route-filtered leads.
+
+| Companies | Easy mixed | Normal mixed | Hard mixed | Hard all Smart | Hard mixed trial target | Hard mixed trial limit |
+|---|---:|---:|---:|---:|---:|---:|
+| 2 | 138 | 67 | 6 | 100 | 10 | 8 |
+| 3 | 144 | 143 | 84 | 133 | 84 | 66 |
+| 4 | 144 | 144 | 119 | 142 | 119 | 105 |
+| 5 | 144 | 144 | 138 | 141 | 130 | 122 |
+
+The two experiments share the 1152 default mixed Hard cases. Of 144 mixed two-company games with assignments, 138 hit the crisis limit on Hard, 74 on Normal and 1 on Easy. Other losses ended below the cap. The lower cap hurts three-company mixed teams, while raising it by one for two companies yields only two more wins. Do not select a global preset from all-Smart outcomes. Keep existing balance until observed human sessions.
+
+Campaign briefings now show personal bests. Passed missions show the next medal threshold or top award. Resume checks require a game payload and validate the catalog seed when a start header exists. Legacy snapshots remain eligible for normal load validation. Temporary-file tests exercise backup rotation, foreign owner rejection, archival and restoration in missions 1, 8, 9 and 12. Manual acceptance remains for actual user profiles, controller focus, small-screen layout and retry after a failed write.

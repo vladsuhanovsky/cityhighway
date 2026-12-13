@@ -191,11 +191,16 @@ namespace CityHighways.Presentation
             var goal = CampaignLabel(CampaignText.Goal(mission), 16, Theme.Gold, true);
             goal.name = "campaign-briefing-goal";
             scroll.Add(goal);
+            bool readable = CampaignStorage.TryRead(owner, out int completed, out var medals);
+            scroll.Add(Ui.SectionTitle(CampaignText.T("Optional medals", "Дополнительные медали")));
+            int index = CampaignCatalog.Index(mission.Id);
+            if (readable && index >= 0 && index < completed)
+                scroll.Add(CampaignLabel(CampaignText.T("Personal best · ", "Лучший результат · ") +
+                    CampaignText.MedalName(medals[index]), 14, Theme.Gold, true));
             scroll.Add(CampaignLabel(CampaignText.MedalRules(mission), 14, Theme.TextDim));
             scroll.Add(Ui.SectionTitle(CampaignText.T("Starting conditions", "Стартовые условия")));
             scroll.Add(CampaignLabel(CampaignText.StartingRules(mission), 14, Theme.Text));
             card.Add(scroll);
-            bool readable = CampaignStorage.TryRead(owner, out int completed);
             bool slot = readable && CampaignMenuPolicy.SlotExists(CampaignStorage.CheckpointPath(owner));
             bool launch = readable && CampaignMenuPolicy.CanLaunch(mission.Id, completed, slot, owner, CampaignStorage.Owner(Profiles.Active));
             var state = CampaignMenuPolicy.State(mission.Id, completed);

@@ -149,6 +149,39 @@ namespace CityHighways.Tests
             SaveFileStorage.Delete(path);
         }
 
+        [TestCase(0)]
+        [TestCase(7)]
+        [TestCase(8)]
+        [TestCase(11)]
+        public void CampaignCheckpointRecoveryPreservesScopeAndState(int index)
+        {
+            const string owner = "local:abcdefabcdefabcdefabcdefabcdefab";
+            const string other = "local:12345678901234567890123456789012";
+            var mission = CampaignCatalog.All[index];
+            var setup = mission.CreateSetup("Tester", owner, false);
+            var map = CityHighwaysApp.LoadMap(mission.Map);
+            var game = new Game(map, setup.PlayerNames(), setup.CreateConfig(), mission.Seed,
+                setup.ResolveCharacters(new System.Random(mission.Seed ^ 0x5bd1e995)));
+            var file = new SaveFile { setup = setup, game = game.CreateSave(), playSeconds = 12 };
+            SaveFileStorage.Write(path, file);
+            file.playSeconds = 35;
+            SaveFileStorage.Write(path, file);
+            Assert.IsNull(SaveFileStorage.Read(path, other));
+            Assert.IsNull(SaveFileStorage.Read(path, null));
+            Assert.Throws<InvalidDataException>(() => SaveFileStorage.RestoreBackup(path, other));
+            Assert.AreEqual(35f, SaveFileStorage.Read(path, owner).playSeconds);
+            File.WriteAllText(path, "corrupt");
+            var archive = SaveFileStorage.RestoreBackup(path, owner);
+            Assert.AreEqual("corrupt", File.ReadAllText(archive));
+            var restored = SaveFileStorage.Read(path, owner);
+            Assert.AreEqual(12f, restored.playSeconds);
+            Assert.IsTrue(CampaignMenuPolicy.CanResume(restored, owner, owner, index));
+            Assert.IsFalse(CampaignMenuPolicy.CanResume(restored, owner, other, index));
+            Assert.IsTrue(game.SameGameState(Game.Load(map, restored.game)));
+            restored.game.start.seed++;
+            Assert.IsFalse(CampaignMenuPolicy.CanResume(restored, owner, owner, index));
+        }
+
         [Test]
         public void NormalSaveCannotBeReadAsCampaign()
         {

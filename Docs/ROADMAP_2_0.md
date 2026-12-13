@@ -760,3 +760,7 @@ PR #320 at c103fe0 failed both Unity compiles before any tests ran due to a Prog
 - #245: merge painted crosswalk diagnostics into the current navigation lifecycle. Traffic cancels the preview. No automatic replanning for a crossing.
 - #308: retain #309's single truck type and no individual upgrades. Do not activate retired fleet experiments.
 - #313: retain the subsequent #314 district growth implementation and tests. Do not stack two mesh modifications.
+
+### Stage 11 — mixed teams and checkpoint acceptance
+
+PR #322 at e9f9401 passed Edit Mode (2608 passed, 10 skipped), Play Mode (21 passed) and Interface Editor. Mixed-team comparison and recovery tests added in the next revision. Keep production presets unchanged. See [Stage 11](STAGE11_COOP_CAMPAIGN.md) for seed ranges, results and remaining manual acceptance. Network and cloud acceptance remains in Stage 12.

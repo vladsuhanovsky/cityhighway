@@ -530,7 +530,7 @@ namespace CityHighways.Presentation
 
         public void ContinueGame(SaveFile file)
         {
-            if (file?.setup == null || (file.setup.IsCampaign && !CampaignStorage.CanEnter(file.setup))) return;
+            if (file?.setup == null || (file.setup.IsCampaign && (!CampaignMenuPolicy.MatchesMission(file) || !CampaignStorage.CanEnter(file.setup)))) return;
             Sound.Enabled = file.setup.sound;
             CloseNet();
             Tweener.Clear();

@@ -86,6 +86,9 @@ namespace CityHighways.Tests
 
         [TestCase("valid", true)]
         [TestCase("changed-profile", false)]
+        [TestCase("no-game", false)]
+        [TestCase("wrong-seed", false)]
+        [TestCase("matching-seed", true)]
         [TestCase("foreign-save", false)]
         [TestCase("locked", false)]
         [TestCase("changed-rules", false)]
@@ -93,11 +96,16 @@ namespace CityHighways.Tests
         public void ResumeRequiresCurrentOwnerAndUnlockedExactSetup(string kind, bool expected)
         {
             var setup = CampaignCatalog.All[1].CreateSetup("Tester", Owner, false);
-            var file = new SaveFile { setup = setup };
+            var file = new SaveFile { setup = setup, game = new CityHighways.Core.GameSaveData() };
             string active = Owner;
             int completed = 1;
             switch (kind)
             {
+                case "no-game": file.game = null; break;
+                case "wrong-seed":
+                case "matching-seed":
+                    file.game.start = new CityHighways.Core.GameStartInfo { seed = CampaignCatalog.All[1].Seed + (kind == "wrong-seed" ? 1 : 0) };
+                    break;
                 case "changed-profile": active = Other; break;
                 case "foreign-save": setup.campaignOwner = Other; break;
                 case "locked": completed = 0; break;

@@ -19,26 +19,34 @@ namespace CityHighways.Tests
         [Test, Explicit("Hard seat scaling: 3456 paired games, test-only overrides")]
         public void CompareHardSeatScaling() => ComparePolicies(true, true);
 
-        static void ComparePolicies(bool heldOut, bool scaling = false)
+        [Test, Explicit("Mixed Hard team with one rotating training bot, 3456 games")]
+        public void CompareMixedHardScaling() => ComparePolicies(true, true, true);
+
+        [Test, Explicit("Matched smart and mixed teams across three difficulties, 6912 games")]
+        public void CompareTeamCompositions() => ComparePolicies(true, false, false, true);
+
+        static void ComparePolicies(bool heldOut, bool scaling = false, bool mixed = false, bool controls = false)
         {
             foreach (string city in new[] { "berlin", "paris", "moscow", "amsterdam" })
             {
                 var map = CityHighwaysApp.LoadMap("CityHighways/Maps/" + city);
                 foreach (var scenario in new[] { ScenarioKind.Standard, ScenarioKind.RepairYear, ScenarioKind.GreaterMoscow })
-                foreach (var difficulty in scaling ? new[] { CoopDifficultyKind.Hard } : new[] { CoopDifficultyKind.Normal, CoopDifficultyKind.Hard })
+                foreach (var difficulty in controls ? new[] { CoopDifficultyKind.Easy, CoopDifficultyKind.Normal, CoopDifficultyKind.Hard } : scaling ? new[] { CoopDifficultyKind.Hard } : new[] { CoopDifficultyKind.Normal, CoopDifficultyKind.Hard })
                 foreach (int count in heldOut ? new[] { 2, 3, 4, 5 } : new[] { 2, 3, 5 })
                 {
-                    int start = scaling ? 20100 : heldOut ? 19100 : scenario == ScenarioKind.Standard ? 18100 : scenario == ScenarioKind.RepairYear ? 18200 : 18300;
+                    int start = mixed || controls ? 21120 : scaling ? 20100 : heldOut ? 19100 : scenario == ScenarioKind.Standard ? 18100 : scenario == ScenarioKind.RepairYear ? 18200 : 18300;
                     for (int seed = start; seed < start + (heldOut ? 12 : scenario == ScenarioKind.Standard ? 4 : 8); seed++)
-                    foreach (int mode in scaling ? new[] { 0, 2 } : new[] { 0, 1, 2 })
-                    for (int trial = 0; trial < (scaling ? 3 : 1); trial++)
+                    foreach (int mode in scaling || controls ? new[] { 0, 2 } : new[] { 0, 1, 2 })
+                    for (int trial = 0; trial < (controls ? 2 : scaling ? 3 : 1); trial++)
                     {
                         var config = CooperativeDifficulty.Apply(Scenarios.Apply(new GameConfig(), scenario), difficulty);
                         int delta = count == 2 ? -1 : count - 2;
-                        if (trial == 1) config.CoopOrdersToWinByPlayers[count] += delta;
-                        if (trial == 2) config.CoopCrisisMax -= delta;
+                        if (scaling && trial == 1) config.CoopOrdersToWinByPlayers[count] += delta;
+                        if (scaling && trial == 2) config.CoopCrisisMax -= delta;
                         var game = new Game(map, Enumerable.Range(1, count).Select(i => "P" + i).ToArray(), config, seed);
-                        var bots = Enumerable.Range(0, count).Select(i => new SmartBot(seed * 397 + i + 71)).ToArray();
+                        bool training = mixed || (controls && trial == 1);
+                        var bots = Enumerable.Range(0, count).Select(i => ClassicBotFactory.Create(seed * 397 + i + 71,
+                            training && i == seed % count ? ClassicBotDifficulty.Training : ClassicBotDifficulty.Standard)).ToArray();
                         var plan = new CoopOrderPlan();
                         string previous = "";
                         int actions = 0;
@@ -51,14 +59,14 @@ namespace CityHighways.Tests
                                 var advice = new CoopRouteAdvice(game, -1);
                                 plan = plan.SuggestLeads(game.CityOrders, game.Players.Select(p => p.RoadPieces).ToArray(),
                                     mode == 1 ? null : (System.Func<string, int, bool>)advice.Eligible);
-                                foreach (var bot in bots) bot.OrderPriority = plan.Priority;
+                                foreach (var bot in bots.OfType<SmartBot>()) bot.OrderPriority = plan.Priority;
                             }
                             var action = bots[game.ActingPlayerIndex].Act(game);
                             Assert.IsTrue(action.Success, action.Error);
                             actions++;
                         }
                         Assert.AreEqual(GamePhase.GameOver, game.Phase);
-                        TestContext.WriteLine($"{city},{scenario},{difficulty},{count},{seed},{mode},{game.CoopWon},{game.OrdersDone},{game.OrdersFailed},{game.Crisis},{actions}" + (scaling ? $",{trial}" : ""));
+                        TestContext.WriteLine($"{city},{scenario},{difficulty},{count},{seed},{mode},{game.CoopWon},{game.OrdersDone},{game.OrdersFailed},{game.Crisis},{actions}" + (controls || mixed ? $",{trial},{training},{game.Crisis >= game.CrisisMax}" : scaling ? $",{trial}" : ""));
                     }
                 }
             }
@@ -193,6 +201,8 @@ namespace CityHighways.Tests
                     Assert.AreEqual(member.Total, score.Total);
                 }
             }
+            Assert.AreEqual(mission.Medal(game), mission.Medal(replay));
+            Assert.AreEqual(mission.Passed(game), !string.IsNullOrEmpty(CampaignText.MedalFeedback(mission, game)));
             var after = mission.Evaluate(replay);
             Assert.AreEqual(outcome.Passed, after.Passed);
             Assert.AreEqual(outcome.Victory, after.Victory);
