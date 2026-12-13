@@ -793,3 +793,12 @@ PR #324 passed Edit Mode (2629 passed, 12 skipped), Play Mode (21 passed) and In
 - Send up to 500 distinct positive action IDs per request. Clear only explicitly acknowledged IDs from this batch that are absent from outstanding actions. A missing acknowledgement on a legacy server retains local receipts until the function is updated.
 - Deploy player-sync before rolling out the updated client. No schema migration. Database errors while checking player status, recording receipts or retrieving actions must fail the request. Retry after a lost response must preserve the wallet and inventory.
 - Run the player-sync Node tests with mocked storage. Staging acceptance still needs a real Steam ticket, an interrupted sync and a check of the next successful upload. This protocol does not resolve concurrent profile edits on different devices.
+
+### Stage 12 — local replay records by rules
+
+PR #325 passed Edit Mode (2633 passed, 12 skipped), Play Mode (21 passed) and social validation. No live function deployment.
+
+- The local records list, ghost selection and replay retention now group by author, mode, exact map resource path, scenario and cooperative difficulty. Classic ignores the cooperative tier. The shared storage cap remains 60. Ties use date then replay ID.
+- Upgrade older index entries from the replay start config, ignoring translated titles. Unreadable or mismatched legacy files cannot claim a standard score. The replay file format stays unchanged.
+- Verify on the same map with standard and winter games, then switch cooperative tiers and restart the game. Check the local club rows, new game banner and replay opening.
+- Cloud records still lack scenario metadata. Offer cloud ghosts only for the standard scenario and normal cooperative difficulty. Existing cloud scores may mix scenarios. Server-side record keys, official map eligibility, and concurrent cloud profile conflicts remain pending.

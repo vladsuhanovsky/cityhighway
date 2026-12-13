@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CityHighways.Core;
 
 namespace CityHighways.Presentation
 {
@@ -12,6 +13,21 @@ namespace CityHighways.Presentation
     /// </summary>
     public static class ReplayRetention
     {
+        static CoopDifficultyKind Tier(string mode, int value) =>
+            mode == "coop" ? CooperativeDifficulty.Normalize(value) : CoopDifficultyKind.Normal;
+
+        public static bool Matches(Replays.Entry entry, string mode, string mapPath, int difficulty, int scenario) =>
+            entry.mode == mode && (mapPath == null || entry.mapPath == mapPath) &&
+            scenario >= 0 && scenario < Scenarios.All.Count && entry.ScenarioId == scenario &&
+            Tier(mode, entry.coopDifficulty) == Tier(mode, difficulty);
+
+        public static IEnumerable<Replays.Entry> Leaders(IEnumerable<Replays.Entry> entries) =>
+            entries.GroupBy(e => (e.mode ?? "", e.mapPath ?? "", (e.author ?? "").ToLowerInvariant(),
+                    Tier(e.mode, e.coopDifficulty), e.ScenarioId))
+                .Select(g => g.OrderByDescending(e => e.authorScore)
+                    .ThenByDescending(e => e.date ?? "", StringComparer.Ordinal)
+                    .ThenBy(e => e.id, StringComparer.Ordinal).First());
+
         public static List<Replays.Entry> Select(IEnumerable<Replays.Entry> source, int keep)
         {
             if (source == null || keep <= 0) return new List<Replays.Entry>();
@@ -23,11 +39,7 @@ namespace CityHighways.Presentation
 
             // A winning score from each author/mode/map is protected, but
             // the protection itself must not exceed the finite quota.
-            var best = entries
-                .GroupBy(e => (e.mode ?? "", e.mapPath ?? "", (e.author ?? "").ToLowerInvariant(), e.mode == "coop" ? (int)CityHighways.Core.CooperativeDifficulty.Normalize(e.coopDifficulty) : 0))
-                .Select(g => g.OrderByDescending(e => e.authorScore)
-                    .ThenByDescending(e => e.date ?? "", StringComparer.Ordinal)
-                    .ThenBy(e => e.id, StringComparer.Ordinal).First())
+            var best = Leaders(entries)
                 .OrderByDescending(e => e.date ?? "", StringComparer.Ordinal)
                 .ThenBy(e => e.id, StringComparer.Ordinal)
                 .Take(keep).ToList();

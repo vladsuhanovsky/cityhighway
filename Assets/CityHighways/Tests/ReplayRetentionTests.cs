@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CityHighways.Presentation;
+using CityHighways.Core;
 using NUnit.Framework;
 
 namespace CityHighways.Tests
@@ -15,6 +16,76 @@ namespace CityHighways.Tests
                 id = id, date = date, authorScore = score,
                 mapPath = map, author = author, mode = mode
             };
+
+        [Test]
+        public void LegacyIndexUsesReplayRulesInsteadOfTranslatedLabel()
+        {
+            var entry = Entry("a", "2026", 90, mode: "coop");
+            Assert.IsFalse(ReplayRetention.Matches(entry, "coop", entry.mapPath, 0, 0));
+            var replay = new ReplayFile
+            {
+                id = entry.id, mode = entry.mode, mapPath = entry.mapPath, scenario = "Standard",
+                start = new GameStartInfo { config = new GameConfig
+                    { Scenario = (int)ScenarioKind.Winter, CoopDifficulty = (int)CoopDifficultyKind.Hard } }
+            };
+            Assert.IsTrue(Replays.UpgradeRules(entry, replay));
+            Assert.IsTrue(ReplayRetention.Matches(entry, "coop", entry.mapPath, 2, 1));
+            Assert.IsFalse(ReplayRetention.Matches(entry, "coop", entry.mapPath, 0, 1));
+            Assert.IsFalse(ReplayRetention.Matches(entry, "coop", entry.mapPath, 2, 0));
+            Assert.IsFalse(ReplayRetention.Matches(entry, "coop", "Maps/other", 2, 1));
+            Assert.IsFalse(Replays.UpgradeRules(entry, replay));
+        }
+
+        [Test]
+        public void UnreadableOrMismatchedReplayCannotClaimStandardRecord()
+        {
+            var entry = Entry("a", "2026", 90);
+            Assert.IsFalse(Replays.UpgradeRules(entry, null));
+            var replay = new ReplayFile { id = "b", mode = entry.mode, mapPath = entry.mapPath,
+                start = new GameStartInfo { config = new GameConfig() } };
+            Assert.IsFalse(Replays.UpgradeRules(entry, replay));
+            Assert.IsFalse(ReplayRetention.Matches(entry, entry.mode, null, 0, 0));
+            replay.id = entry.id;
+            Assert.IsTrue(Replays.UpgradeRules(entry, replay));
+            Assert.IsTrue(ReplayRetention.Matches(entry, entry.mode, null, 0, 0));
+        }
+
+        [Test]
+        public void UnknownScenarioIsNotRankedAsStandard()
+        {
+            var entry = Entry("a", "2026", 90);
+            var replay = new ReplayFile { id = "a", mode = entry.mode, mapPath = entry.mapPath,
+                start = new GameStartInfo { config = new GameConfig { Scenario = 999 } } };
+            Assert.IsTrue(Replays.UpgradeRules(entry, replay));
+            Assert.IsFalse(ReplayRetention.Matches(entry, entry.mode, null, 0, 0));
+        }
+
+        [Test]
+        public void LowerScoringScenarioAndDifficultyLeadersSurvivePruning()
+        {
+            var normal = Entry("normal", "2024", 90, mode: "coop");
+            var winter = Entry("winter", "2023", 20, mode: "coop");
+            var hard = Entry("hard", "2022", 10, mode: "coop");
+            var recent = Entry("recent", "2026", 80, mode: "coop");
+            normal.scenarioCode = recent.scenarioCode = hard.scenarioCode = 1;
+            winter.scenarioCode = 2;
+            hard.coopDifficulty = 2;
+            var input = new[] { normal, winter, hard, recent };
+            CollectionAssert.AreEquivalent(new[] { normal, winter, hard }, ReplayRetention.Leaders(input));
+            CollectionAssert.AreEquivalent(new[] { normal, winter, hard }, ReplayRetention.Select(input, 3));
+        }
+
+        [Test]
+        public void ClassicIgnoresCoopTierAndBreaksTiesByDateThenId()
+        {
+            var first = Entry("a", "2026", 80, author: "Alice");
+            var second = Entry("b", "2026", 80, author: "ALICE");
+            var old = Entry("old", "2025", 80, author: "alice");
+            first.coopDifficulty = 2;
+            first.scenarioCode = second.scenarioCode = old.scenarioCode = 1;
+            Assert.IsTrue(ReplayRetention.Matches(first, "classic", first.mapPath, 0, 0));
+            Assert.AreSame(first, ReplayRetention.Leaders(new[] { old, second, first }).Single());
+        }
 
         [Test]
         public void BelowQuotaPreservesEntriesAndTheirOrder()

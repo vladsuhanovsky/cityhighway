@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CityHighways.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -538,18 +539,21 @@ namespace CityHighways.Presentation
         void BuildLocalRecords()
         {
             string me = Profiles.Active?.name ?? "";
-            var entries = Replays.Entries.Where(e => !string.IsNullOrEmpty(e.author))
-                .GroupBy(e => (e.mode, e.mapPath, (e.author ?? "").ToLowerInvariant()))
-                .Select(g => g.OrderByDescending(e => e.authorScore).First())
+            var entries = ReplayRetention.Leaders(Replays.Entries.Where(e => !string.IsNullOrEmpty(e.author) &&
+                e.ScenarioId >= 0 && e.ScenarioId < Scenarios.All.Count))
                 .OrderBy(e => e.map).ThenByDescending(e => e.authorScore).ToList();
             if (entries.Count == 0) return;
             var card = Card();
             card.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.056")));
-            foreach (var entry in entries.Take(20))
+            foreach (var entry in entries.Take(Replays.Keep))
             {
                 bool self = string.Equals(entry.author, me, StringComparison.OrdinalIgnoreCase);
                 var ghost = Ghost.FromEntry(entry, self);
-                card.Add(GhostRow(ghost, $"{entry.map} · {(entry.mode == "coop" ? LocalizationService.Get("menu.clubs.054") : LocalizationService.Get("menu.clubs.055"))}"));
+                string mode = entry.mode == "coop"
+                    ? LocalizationService.Get("menu.clubs.054") + " · " + CoopDifficultyText.Title(entry.coopDifficulty)
+                    : LocalizationService.Get("menu.clubs.055");
+                string scenario = ScenarioMenuLocalization.Title((ScenarioKind)entry.ScenarioId);
+                card.Add(GhostRow(ghost, $"{entry.map} · {mode} · {scenario}"));
             }
             _body.Add(card);
         }
