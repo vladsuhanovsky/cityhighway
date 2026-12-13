@@ -1766,7 +1766,7 @@ namespace CityHighways.Presentation
                 {
                     var mission = CampaignCatalog.Find(_setup.campaignMission);
                     _campaignPassed = mission != null && mission.Passed(_game);
-                    _campaignSaved = !_campaignPassed || CampaignStorage.TryComplete(_setup.campaignOwner, mission.Id);
+                    _campaignSaved = !_campaignPassed || CampaignStorage.TryComplete(_setup.campaignOwner, mission.Id, mission.Medal(_game));
                     if (_campaignSaved) SaveSystem.Delete(_setup);
                     return; // no ordinary wallet, achievements, stats, replay or cloud records
                 }
@@ -3585,7 +3585,7 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission != null)
                 {
-                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
+                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + (_campaignPassed ? " · " + CampaignText.MedalName(mission.Medal(_game)) : "") + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
                     outcome.style.whiteSpace = WhiteSpace.Normal;
                     outcome.style.marginTop = 10f;
                     box.Add(outcome);
@@ -3624,7 +3624,7 @@ namespace CityHighways.Presentation
                 if (_campaignPassed && !_campaignSaved)
                     buttons.Add(Ui.Button(EnglishUi ? "Retry saving" : "Повторить сохранение", () =>
                     {
-                        _campaignSaved = CampaignStorage.TryComplete(_setup.campaignOwner, _setup.campaignMission);
+                        _campaignSaved = CampaignStorage.TryComplete(_setup.campaignOwner, _setup.campaignMission, CampaignCatalog.Find(_setup.campaignMission).Medal(_game));
                         if (_campaignSaved) SaveSystem.Delete(_setup);
                         ShowGameOver();
                     }, ButtonKind.Secondary, 17f));

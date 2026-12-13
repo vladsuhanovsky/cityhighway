@@ -40,7 +40,7 @@ namespace CityHighways.Presentation
             _campaignBody.Clear();
             _campaignScrollOwner = owner;
             _campaignScroll = null;
-            if (!CampaignStorage.TryRead(owner, out int completed))
+            if (!CampaignStorage.TryRead(owner, out int completed, out var medals))
             {
                 _campaignBody.Add(CampaignLabel(CampaignText.T("Campaign progress could not be read. Check profile storage.", "Не удалось прочитать прогресс кампании. Проверьте сохранения профиля."), 16, Theme.Danger));
                 return;
@@ -94,7 +94,7 @@ namespace CityHighways.Presentation
                 var statusColor = state == CampaignMenuPolicy.MissionState.Completed ? Theme.Gold
                     : state == CampaignMenuPolicy.MissionState.Available ? Theme.Text : Theme.TextDim;
                 content.Add(CampaignLabel($"{i + 1:00} · {CampaignText.MissionTitle(mission)}", 17, statusColor, true));
-                content.Add(CampaignLabel(CampaignText.StateTitle(state) + " · " + CampaignText.MissionDetails(mission), 13, statusColor));
+                content.Add(CampaignLabel(CampaignText.StateTitle(state) + (i < completed ? " · " + CampaignText.MedalName(medals[i]) : "") + " · " + CampaignText.MissionDetails(mission), 13, statusColor));
                 content.Add(CampaignLabel(CampaignText.Goal(mission), 13, Theme.TextDim));
                 row.Add(content);
                 // Inspect even locked missions, but never start them.
@@ -191,6 +191,7 @@ namespace CityHighways.Presentation
             var goal = CampaignLabel(CampaignText.Goal(mission), 16, Theme.Gold, true);
             goal.name = "campaign-briefing-goal";
             scroll.Add(goal);
+            scroll.Add(CampaignLabel(CampaignText.MedalRules(mission), 14, Theme.TextDim));
             scroll.Add(Ui.SectionTitle(CampaignText.T("Starting conditions", "Стартовые условия")));
             scroll.Add(CampaignLabel(CampaignText.StartingRules(mission), 14, Theme.Text));
             card.Add(scroll);

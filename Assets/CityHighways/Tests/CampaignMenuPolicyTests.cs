@@ -8,6 +8,27 @@ namespace CityHighways.Tests
 {
     public sealed class CampaignMenuPolicyTests
     {
+        [TestCase(false, 10, 0, 1, 0)]
+        [TestCase(true, 0, 0, 1, 1)]
+        [TestCase(true, 1, 0, 1, 2)]
+        [TestCase(true, 2, 0, 1, 3)]
+        [TestCase(true, 2, 1, 1, 2)]
+        [TestCase(true, 2, 0, 3, 1)]
+        [TestCase(true, 3, 0, 3, 2)]
+        [TestCase(true, 6, 0, 3, 3)]
+        [TestCase(true, 8, 1, 4, 2)]
+        public void MedalThresholds(bool won, int done, int failed, int seats, int expected)
+        {
+            Assert.AreEqual(expected, CampaignMission.MedalTier(won, done, failed, seats));
+        }
+
+        [Test]
+        public void MedalMigrationIgnoresLockedAndInvalidAwards()
+        {
+            CollectionAssert.AreEqual(new[] {1,1,0}, CampaignStorage.BestMedals(2, null).Take(3));
+            CollectionAssert.AreEqual(new[] {3,1,0}, CampaignStorage.BestMedals(2, new[] {3,9,3}).Take(3));
+        }
+
         const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
         const string Other = "local:12345678901234567890123456789012";
 

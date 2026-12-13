@@ -8,6 +8,17 @@ namespace CityHighways.Presentation
         public static string T(string en, string ru) => English ? en : ru;
         public static string Title => T("Campaign", "Кампания");
         public static string MissionTitle(CampaignMission mission) => English ? mission.En : mission.Ru;
+        public static string MedalName(int tier) => tier == 3 ? T("Gold", "Золото") :
+            tier == 2 ? T("Silver", "Серебро") : tier == 1 ? T("Bronze", "Бронза") : "";
+
+        public static string MedalRules(CampaignMission mission)
+        {
+            int n = mission.Coop ? mission.Seats : 1;
+            return (mission.Coop ? T("Team contracts. ", "Контракты всей команды. ") : T("Your contracts. ", "Ваши контракты. ")) +
+                T($"Bronze for clearing the mission. Silver for {n}+ completed contracts. Gold for {2*n}+ completed and none failed.",
+                  $"Бронза за прохождение. Серебро за {n} и более выполненных контрактов. Золото за {2*n} и более без провалов.");
+        }
+
         public static string LiveGoal(CampaignMission mission, Game game)
         {
             string win = mission.Coop ? T("Team victory", "Победа команды") : T("Win the match", "Победить в партии");
