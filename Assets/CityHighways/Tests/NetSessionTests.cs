@@ -165,6 +165,32 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void FreshClientReclaimsRunningGameWithStoredKey()
+        {
+            var store = new ReconnectCredentialCacheTests.Store();
+            var hub = new LoopbackHub();
+            var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var cache = new ReconnectCredentialCache(store);
+            string key = cache.For(new object(), "", "lan:host", "owner");
+            var first = new ClientSession(hub.Connect(), LoadSmall, "Client", reconnectKey: key);
+            first.Started += () => cache.Remember("owner", "", "lan:host", key);
+            Pump(new NetSession[] { host, first });
+            Assert.IsNull(store.Key);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(new NetSession[] { host, first });
+            Assert.AreEqual(key, store.Key);
+            first.Transport.Dispose();
+            Pump(new NetSession[] { host });
+            var fresh = new ReconnectCredentialCache(store);
+            var back = new ClientSession(hub.Connect(), LoadSmall, "Client",
+                reconnectKey: fresh.For(new object(), "", "lan:host", "owner"));
+            Pump(new NetSession[] { host, back });
+            Assert.IsTrue(back.InGame);
+            Assert.AreEqual(1, back.LocalSeat);
+            Assert.AreEqual(Json(host.Game), Json(back.Game));
+        }
+
+        [Test]
         public void SameNicknameCannotTakeDisconnectedSeat()
         {
             var hub = new LoopbackHub();

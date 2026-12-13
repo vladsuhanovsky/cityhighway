@@ -37,7 +37,11 @@ namespace CityHighways.Presentation
 
         /// <summary>Текущая сетевая сессия (лобби или партия); null — сети нет.</summary>
         public NetSession Net { get; private set; }
+#if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
+        public ReconnectCredentialCache ReconnectCredentials { get; } = new ReconnectCredentialCache(new WindowsReconnectStore());
+#else
         public ReconnectCredentialCache ReconnectCredentials { get; } = new ReconnectCredentialCache();
+#endif
 
         IEnumerator Start()
         {

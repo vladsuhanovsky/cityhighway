@@ -773,3 +773,15 @@ Stage 11 baseline #322 at bc66d76 passed Edit Mode (2615 passed, 12 skipped), Pl
 - Verify overlapping commands and the accepted history prefix before continuing play. Keep the current game while requesting a consistent snapshot. Never resubmit the pending move automatically.
 - NetSessionTests exercise loopback recovery. For transport acceptance, delay the host response, reconnect during a turn and compare both peers' histories after the next move. Repeat on LAN and Steam.
 - Still pending — recovery after process restart and cloud acceptance.
+
+### Stage 12 — rejoin after restarting the Windows client
+
+PR #323 passed Edit Mode (2624 passed, 12 skipped) and Play Mode (21 passed).
+On Windows the client remembers the key only after accepting the game start. Windows Credential Manager session persistence limits recovery to the same Windows logon. The target hashes the stable profile ID, active platform account and exact destination. Keys stay out of profile JSON, cloud data and saves. Missing owner IDs, unsupported platforms and denied writes retain in-process recovery only.
+
+Manual acceptance on Windows with a second machine hosting:
+
+1. Join a game, complete one turn and close the client. Keep the host running and let the bot take a turn.
+2. Restart the client without Windows sign-out. Join with the same profile, account and address or lobby identifier. Check the original seat, bot removal and matching histories after one more move.
+3. Repeat with a different profile and identical nickname. Verify that it cannot reclaim the seat. Repeat after Windows sign-out to check session expiry.
+4. Repeat on Steam and UGS. A lobby code and a lobby ID are distinct destinations. Host restart, automatic discovery and cloud recovery are separate work.
