@@ -50,6 +50,8 @@ namespace CityHighways.Presentation
         public int containersOpened;
         /// <summary>Облако: номера применённых действий администратора (ждут подтверждения сервера), бан и его причина.</summary>
         public List<long> appliedActions = new List<long>();
+        public string cloudRevision = "";
+        public string pendingCloudRevision = "";
         public bool cloudBanned;
         public string cloudBanReason = "";
         /// <summary>Мастерство персонажей: счётчики по каждому и открытые узлы древа (CharacterMastery).</summary>

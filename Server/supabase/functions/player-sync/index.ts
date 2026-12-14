@@ -73,7 +73,34 @@ Deno.serve(async (req: Request) => {
     if (existing?.verified) return json({ error: "profile is verified; ticket required" }, 401);
   }
 
-  const p = body.profile ?? {};
+  const p = body.profile;
+  const revision = p?.pendingCloudRevision;
+  const base = p?.cloudRevision ?? "";
+  const valid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+  if (!valid(revision) || (base !== "" && !valid(base)) || base === revision)
+    return json({ error: "profile client update required" }, 426);
+  const conflict = () => json({ error: "profile_conflict" }, 409);
+  const { data: current, error: readError } = await db.from("players")
+    .select("profile, verified").eq("id", id).maybeSingle();
+  if (readError) return json({ error: "profile lookup failed" }, 503);
+  if (!who.verified && current?.verified) return json({ error: "profile is verified; ticket required" }, 401);
+  const previous = current?.profile?.cloudRevision ?? "";
+  const repeated = previous === revision;
+  if (!repeated && (previous !== base || (!current && base !== ""))) return conflict();
+
+  // An unversioned save can be adopted only by a matching local snapshot.
+  // JSONB object ordering is independent of Unity serialization order.
+  let unchanged = false;
+  if (current && !repeated) {
+    const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) :
+      value && typeof value === "object" ? Object.fromEntries(
+        Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
+    const snapshot = ({ cloudRevision, pendingCloudRevision, ...progress }: any) =>
+      JSON.stringify(canonical(progress));
+    const same = snapshot(current.profile) === snapshot(p);
+    if (!previous && !same) return conflict();
+    unchanged = same && !!previous && current.verified === who.verified;
+  }
   const row = {
     id,
     platform,
@@ -91,12 +118,26 @@ Deno.serve(async (req: Request) => {
     title: str(p.title, 64),
     frame: str(p.frame, 64),
     achievements: list(p.achievements),
-    profile: p,
+    profile: { ...p, cloudRevision: revision, pendingCloudRevision: "" },
     game_version: str(body.version, 32),
     last_seen: new Date().toISOString(),
   };
-  const { error: upsertError } = await db.from("players").upsert(row, { onConflict: "id" });
-  if (upsertError) return json({ error: upsertError.message }, 500);
+  if (!repeated && !unchanged) {
+    if (!current) {
+      const { error } = await db.from("players").insert(row);
+      if (error?.code === "23505") return conflict();
+      if (error) return json({ error: "profile insert failed" }, 503);
+    } else {
+      // The version predicate is evaluated by PostgreSQL in the write itself.
+      let update = db.from("players").update(row).eq("id", id);
+      update = base ? update.eq("profile->>cloudRevision", base)
+                    : update.is("profile->>cloudRevision", null);
+      if (!who.verified) update = update.eq("verified", false);
+      const { data, error } = await update.select("id").maybeSingle();
+      if (error) return json({ error: "profile update failed" }, 503);
+      if (!data) return conflict();
+    }
+  }
 
   // Действия, которые игра уже применила, — отмечаем; остальные отдаём.
   const applied = Array.isArray(body.applied) ? body.applied.filter((n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0).slice(0, 500) : [];
@@ -116,6 +157,7 @@ Deno.serve(async (req: Request) => {
     platformUserId: who.userId,
     verified: who.verified,
     banned: player.banned,
+    revision, repeated, unchanged,
     acknowledged: applied,
     banReason: player?.ban_reason ?? "",
     actions: actions.map((a) => ({ id: a.id, kind: a.kind, amount: a.amount, item: a.item_id, note: a.note })),

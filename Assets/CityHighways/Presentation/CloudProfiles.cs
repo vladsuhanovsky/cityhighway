@@ -55,6 +55,9 @@ namespace CityHighways.Presentation
             public string id;
             public string platformUserId;
             public bool verified;
+            public string revision;
+            public bool repeated;
+            public bool unchanged;
             public bool banned;
             public string banReason;
             public AdminAction[] actions;
@@ -65,6 +68,7 @@ namespace CityHighways.Presentation
         static bool _started;
         static readonly CloudProfileSyncSchedule Schedule = new CloudProfileSyncSchedule();
         static string _observedSteamId;
+        static bool _conflict;
         static int _accountEpoch;
         static float Now => Time.realtimeSinceStartup;
 
@@ -81,6 +85,7 @@ namespace CityHighways.Presentation
             if (string.Equals(_observedSteamId, owner, StringComparison.Ordinal)) return;
 
             _observedSteamId = owner;
+            _conflict = false;
             unchecked { _accountEpoch++; }
             // A stale in-flight Steam request must not keep a new account
             // busy or apply another person's admin actions and sync receipt.
@@ -127,7 +132,7 @@ namespace CityHighways.Presentation
             {
                 Fail(Schedule.Token, "Steam auth ticket timed out.");
             }
-            if (Schedule.Due(now)) SyncNow();
+            if (!_conflict && Schedule.Due(now)) SyncNow();
         }
 
         static bool Current(int epoch, string owner, int token) =>
@@ -174,6 +179,8 @@ namespace CityHighways.Presentation
                         Fail(token, "Steam profile changed during sync.");
                         return;
                     }
+                    if (string.IsNullOrEmpty(profile.pendingCloudRevision))
+                        profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
                     // Persist all pending receipts and progress before sending them.
                     if (!Profiles.TrySaveLocal())
                     {
@@ -193,6 +200,7 @@ namespace CityHighways.Presentation
 
         static void Send(PlayerProfile profile, string steamId, string ticket, int epoch, int token)
         {
+            string revision = profile.pendingCloudRevision;
             var request = new SyncRequest
             {
                 platform = "steam",
@@ -230,6 +238,16 @@ namespace CityHighways.Presentation
                 {
                     var text = web.downloadHandler?.text ?? "";
                     var response = string.IsNullOrEmpty(text) ? null : JsonUtility.FromJson<SyncResponse>(text);
+                    if (web.responseCode == 409 && response?.error == "profile_conflict" && ReferenceEquals(Target, profile))
+                    {
+                        string message = LocalizationService.Language == "en"
+                            ? "Cloud profile differs. Progress is saved on this device. Cloud upload paused."
+                            : "Облачный профиль отличается. Прогресс сохранён на этом устройстве. Загрузка в облако приостановлена.";
+                        _conflict = true;
+                        if (Problem != message) Messages.Add(message);
+                        Fail(token, message);
+                        return;
+                    }
                     if (web.result != UnityWebRequest.Result.Success || response == null || !string.IsNullOrEmpty(response.error))
                     {
                         Fail(token, response?.error ?? web.error ?? "No profile sync response.");
@@ -246,6 +264,16 @@ namespace CityHighways.Presentation
                         Fail(token, "Steam profile changed during sync.");
                         return;
                     }
+                    if (response.revision != revision || profile.pendingCloudRevision != revision)
+                    {
+                        Fail(token, "Cloud profile revision mismatch.");
+                        return;
+                    }
+                    _conflict = false;
+                    if (!response.unchanged) profile.cloudRevision = revision;
+                    profile.pendingCloudRevision = "";
+                    // An earlier attempt committed but its response was lost. Send any newer local changes.
+                    if (response.repeated) Schedule.MarkDirty(Now, 1f);
                     if (!Apply(profile, response, request.applied))
                     {
                         Fail(token, "Local profile could not be saved.");
@@ -287,7 +315,7 @@ namespace CityHighways.Presentation
                 profile.appliedActions.Add(action.id);
                 appliedNew = true;
             }
-            if (changed || appliedNew || receiptsChanged)
+            if (changed || appliedNew || receiptsChanged || !string.IsNullOrEmpty(profile.cloudRevision))
             {
                 // Keep in-memory receipts after an I/O error; the next attempt
                 // must persist them before it can acknowledge them to the server.

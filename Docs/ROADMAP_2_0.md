@@ -811,3 +811,12 @@ PR #326 passed Edit Mode (2638 passed, 12 skipped), Play Mode (21 passed) and so
 - Storage only — use rules1:<code>:<resource path> in the existing atomic record RPC. Code is 1 + 3 × scenario + cooperative tier (zero tier for Classic). The API returns the original resource path and ruleCode. Existing rows remain accessible by ID with code 0, labelled as legacy and excluded from automatic ghost matching. No data rewrite or schema migration.
 - Five official resource paths, six scenarios, three cooperative tiers. Non-normal cooperative games have separate scores without weekly credit. This validates replay metadata, not the complete simulation. Update the server allowlist and tests when adding official maps.
 - Staging acceptance — submit the same map on two tiers, retry, inspect friend and club titles, download both replays, check the selected banner and confirm legacy playback. No live deployment in this PR. Concurrent profile edits still need conflict handling.
+
+### Stage 12 — prevent stale cloud profile uploads
+
+PR #327 at 80bc744 passed Edit Mode (2641 passed, 12 skipped), Play Mode (21 passed) and social validation.
+
+- The client persists a pending write ID before sending a Steam profile. The server conditionally updates the JSONB profile by its previous revision, or inserts a new row under the unique player ID. Concurrent writers get HTTP 409. A lost response can be retried with the same ID. Idle uploads retain the previous revision.
+- A divergent unversioned save also enters conflict. Keep both copies, notify the player and pause automatic uploads for this account. No automatic wallet or inventory merge. Manual choice and recovery UI are pending, so do not roll this out to production yet.
+- Coordinate function and client rollout. Older clients without write IDs receive 426. An old function cannot enforce conditional writes. No schema migration or live deployment in this PR.
+- Before release, test the JSONB predicate against staging PostgreSQL with two devices, a dropped response, an existing legacy profile, and account switching. The mock handler tests do not establish database isolation.
