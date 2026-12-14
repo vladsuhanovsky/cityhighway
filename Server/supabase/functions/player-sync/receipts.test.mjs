@@ -9,7 +9,7 @@ const source = stripTypeScriptTypes(readFileSync(new URL("./index.ts", import.me
   .replace(/^import .*$/gm, ""));
 
 const a = "a".repeat(32), b = "b".repeat(32), c = "c".repeat(32);
-function fixture(failure, initial = null) {
+function fixture(failure, initial = null, verified = false) {
   let player = initial;
   let handler;
   const applied = new Set();
@@ -44,11 +44,13 @@ function fixture(failure, initial = null) {
     },
   };
   vm.runInNewContext(source, {
-    Request, Response, createClient: () => db,
-    Deno: { env: { get: key => key === "ALLOW_UNVERIFIED" ? "1" : "" }, serve: fn => { handler = fn; } },
+    Request, Response, crypto,
+    fetch: async () => Response.json({ response: { params: { result: "OK", steamid: "123456" } } }),
+    createClient: () => db,
+    Deno: { env: { get: key => verified ? "test" : key === "ALLOW_UNVERIFIED" ? "1" : "" }, serve: fn => { handler = fn; } },
   });
   const sync = (applied, base = "", revision = a, wallet = 10) => handler(new Request("https://example.invalid", {
-    method: "POST", body: JSON.stringify({ platform: "steam", claimedId: "123456", applied, profile: { wallet, cloudRevision: base, pendingCloudRevision: revision } }),
+    method: "POST", body: JSON.stringify({ platform: "steam", ticket: "mock", claimedId: "123456", applied, profile: { steamId: "123456", wallet, cloudRevision: base, pendingCloudRevision: revision } }),
   }));
   sync.player = () => player;
   return sync;
@@ -112,7 +114,7 @@ test("atomic update and first insert reject simultaneous writers", async () => {
 test("unknown base, invalid revision and divergent legacy data fail closed", async () => {
   assert.equal((await fixture()([], b, a)).status, 409);
   assert.equal((await fixture()([], "", "bad")).status, 426);
-  const sync = fixture(null, { profile: { wallet: 15 } });
+  const sync = fixture(null, { profile: { steamId: "123456", wallet: 15 } });
   assert.equal((await sync([])).status, 409);
   assert.equal((await sync([], "", a, 15)).status, 200);
 });
@@ -124,4 +126,31 @@ test("periodic upload without changes keeps the shared revision", async () => {
   assert.equal(result.unchanged, true);
   assert.equal(sync.player().profile.cloudRevision, a);
   assert.equal((await sync([], a, c, 20)).status, 200);
+});
+
+test("only verified matching owners receive conflict data", async () => {
+  const profile = { steamId: "123456", wallet: 90, cloudRevision: b };
+  const authorized = fixture(null, { verified: true, profile }, true);
+  const response = await authorized([], a, c);
+  assert.equal(response.status, 409);
+  assert.deepEqual((await response.json()).remote, profile);
+  const dev = fixture(null, { verified: false, profile });
+  assert.equal((await (await dev([], a, c)).json()).remote, undefined);
+  const mismatch = fixture(null, { verified: true, profile: { ...profile, steamId: "999999" } }, true);
+  assert.equal((await (await mismatch([], a, c)).json()).remote, undefined);
+});
+
+test("a choice based on a superseded preview cannot overwrite a third device", async () => {
+  const sync = fixture(null, { verified: true, profile: { steamId: "123456", wallet: 10, cloudRevision: a } }, true);
+  const preview = (await (await sync([], "", b)).json()).remote;
+  assert.equal((await sync([], a, c, 30)).status, 200);
+  assert.equal((await sync([], preview.cloudRevision, b, 25)).status, 409);
+  assert.equal(sync.player().wallet, 30);
+});
+
+test("legacy preview stamps only the revision and preserves the remote wallet", async () => {
+  const sync = fixture(null, { verified: true, profile: { steamId: "123456", wallet: 70 } }, true);
+  const result = await (await sync([])).json();
+  assert.match(result.remote.cloudRevision, /^[a-f0-9]{32}$/);
+  assert.equal(result.remote.wallet, 70);
 });

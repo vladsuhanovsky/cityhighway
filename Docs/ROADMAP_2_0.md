@@ -820,3 +820,12 @@ PR #327 at 80bc744 passed Edit Mode (2641 passed, 12 skipped), Play Mode (21 pas
 - A divergent unversioned save also enters conflict. Keep both copies, notify the player and pause automatic uploads for this account. No automatic wallet or inventory merge. Manual choice and recovery UI are pending, so do not roll this out to production yet.
 - Coordinate function and client rollout. Older clients without write IDs receive 426. An old function cannot enforce conditional writes. No schema migration or live deployment in this PR.
 - Before release, test the JSONB predicate against staging PostgreSQL with two devices, a dropped response, an existing legacy profile, and account switching. The mock handler tests do not establish database isolation.
+
+### Stage 12 — profile conflict choice
+
+PR #328 passed Edit Mode (2641 passed, 12 skipped), Play Mode (21 passed) and social validation.
+The profile overview compares games, wins, influence and achievements. Both choices require confirmation. Before applying either choice the client writes a JSON backup of both profiles under persistentDataPath/profile-backups. Backups contain personal data and stay local. Keep the local Steam display identity, avatar path, campaign ID, onboarding and moderation state. No wallet addition or inventory merge.
+
+Only verified Steam sessions may receive the matching verified remote profile. Legacy records without revisions receive a conditional revision stamp. Local replacement is fenced by the reviewed snapshot. Upload uses the reviewed cloud revision and returns to conflict if another writer wins. Cancel leaves sync paused.
+
+Staging acceptance before rollout — exercise both choices and cancel, switch accounts during review, simulate disk failure and concurrent update, inspect backups and verify the next sync. No live deployment or schema changes.

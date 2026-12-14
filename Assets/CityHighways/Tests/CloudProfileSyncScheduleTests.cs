@@ -11,6 +11,48 @@ namespace CityHighways.Tests
     public class CloudProfileSyncScheduleTests
     {
         [Test]
+        public void FailedConflictSaveRestoresOriginalProfileAndLeavesOtherSlotsAlone()
+        {
+            var book = new ProfileBook();
+            var other = new PlayerProfile();
+            var local = new PlayerProfile { steamId = "123456", wallet = 22 };
+            var cloud = new PlayerProfile { steamId = local.steamId, wallet = 60 };
+            book.profiles.Add(other);
+            book.profiles.Add(local);
+            Assert.IsFalse(CloudProfiles.CommitChoice(book, local, cloud, () => false));
+            Assert.AreSame(local, book.profiles[1]);
+            Assert.Throws<IOException>(() => CloudProfiles.CommitChoice(book, local, cloud, () => throw new IOException()));
+            Assert.AreSame(local, book.profiles[1]);
+            Assert.IsTrue(CloudProfiles.CommitChoice(book, local, cloud, () => true));
+            Assert.AreSame(cloud, book.profiles[1]);
+            Assert.AreSame(other, book.profiles[0]);
+            Assert.IsFalse(CloudProfiles.CommitChoice(book, local, cloud, () => true));
+        }
+
+        [Test]
+        public void ConflictSnapshotRequiresSameOwnerAndCommittedRevision()
+        {
+            var profile = new PlayerProfile { steamId = "123456", cloudRevision = Guid.NewGuid().ToString("N") };
+            Assert.IsTrue(CloudProfiles.ValidSnapshot(profile, "123456"));
+            Assert.IsFalse(CloudProfiles.ValidSnapshot(profile, "123457"));
+            profile.pendingCloudRevision = "pending";
+            Assert.IsFalse(CloudProfiles.ValidSnapshot(profile, "123456"));
+            profile.pendingCloudRevision = "";
+            profile.cloudRevision = "";
+            Assert.IsFalse(CloudProfiles.ValidSnapshot(profile, "123456"));
+        }
+
+        [Test]
+        public void ConflictSnapshotRejectsImpossibleCountersAndMissingInventory()
+        {
+            var profile = new PlayerProfile { steamId = "123456", cloudRevision = Guid.NewGuid().ToString("N"), wins = 3, games = 2 };
+            Assert.IsFalse(CloudProfiles.ValidSnapshot(profile, "123456"));
+            profile.games = 3;
+            profile.owned = null;
+            Assert.IsFalse(CloudProfiles.ValidSnapshot(profile, "123456"));
+        }
+
+        [Test]
         public void LostResponseOrLegacyServerRetainsReceipts()
         {
             var pending = new List<long> { 7, 9 };

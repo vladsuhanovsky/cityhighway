@@ -79,7 +79,23 @@ Deno.serve(async (req: Request) => {
   const valid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
   if (!valid(revision) || (base !== "" && !valid(base)) || base === revision)
     return json({ error: "profile client update required" }, 426);
-  const conflict = () => json({ error: "profile_conflict" }, 409);
+  const conflict = async () => {
+    const unavailable = () => json({ error: "profile_conflict" }, 409);
+    // Never return private profile data on the development identity fallback.
+    if (!who.verified || body.claimedId !== who.userId) return unavailable();
+    const { data, error } = await db.from("players").select("profile, verified").eq("id", id).maybeSingle();
+    if (error || !data?.verified || data.profile?.steamId !== who.userId) return unavailable();
+    let remote = data.profile;
+    if (remote.cloudRevision == null) {
+      // Give a legacy snapshot a revision before offering the user a conditional replacement.
+      remote = { ...remote, cloudRevision: crypto.randomUUID().replaceAll("-", ""), pendingCloudRevision: "" };
+      const stamped = await db.from("players").update({ profile: remote })
+        .eq("id", id).eq("verified", true).is("profile->>cloudRevision", null).select("id").maybeSingle();
+      if (stamped.error || !stamped.data) return unavailable();
+    }
+    if (!valid(remote.cloudRevision)) return unavailable();
+    return json({ error: "profile_conflict", id, platformUserId: who.userId, verified: true, remote }, 409);
+  };
   const { data: current, error: readError } = await db.from("players")
     .select("profile, verified").eq("id", id).maybeSingle();
   if (readError) return json({ error: "profile lookup failed" }, 503);

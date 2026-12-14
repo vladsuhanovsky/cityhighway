@@ -246,6 +246,8 @@ namespace CityHighways.Presentation
         /// <summary>Анимации вкладки: поворот персонажа, рамки, «пульс» новых достижений.</summary>
         public void Tick(float dt)
         {
+            if (_tab == Tab.Overview && !ReferenceEquals(_visibleConflict, CloudProfiles.ConflictFor(_shownProfile)))
+                Rebuild();
             _time += dt;
             if (_tab == Tab.Overview || _tab == Tab.Wardrobe)
             {
@@ -1621,8 +1623,65 @@ namespace CityHighways.Presentation
             _content.Add(button);
         }
 
+        PlayerProfile _visibleConflict;
+
+        void ConflictCard(PlayerProfile local, PlayerProfile cloud)
+        {
+            bool en = LocalizationService.Language == "en";
+            string reviewed = JsonUtility.ToJson(local);
+            var card = Card(14f);
+            card.style.marginBottom = 12f;
+            card.Add(Ui.Text(en ? "Choose your profile" : "Выберите версию профиля", 19f, Theme.Gold, true));
+            var note = Ui.Text(en ? "Cloud uploads are paused. Both copies will be backed up on this device."
+                : "Отправка в облако приостановлена. Обе копии будут сохранены на этом устройстве.", 14f, Theme.Text);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(note);
+            var choices = Ui.Row();
+            var confirm = Ui.Column();
+            void Option(PlayerProfile profile, bool remote)
+            {
+                var column = Ui.Column();
+                column.style.flexGrow = 1;
+                column.style.flexBasis = 0;
+                column.style.marginRight = 8f;
+                column.style.marginTop = 10f;
+                string title = remote ? (en ? "Steam cloud" : "Облако Steam") : (en ? "This device" : "Это устройство");
+                column.Add(Ui.Text(title, 16f, Theme.Text, true));
+                column.Add(Ui.Text(en
+                    ? $"Games {profile.games}   Wins {profile.wins}\nInfluence {profile.wallet}   Achievements {profile.achievements.Count}"
+                    : $"Партий {profile.games}   Побед {profile.wins}\nВлияние {profile.wallet}   Достижений {profile.achievements.Count}",
+                    14f, Theme.Text));
+                column.Add(Btn(remote ? (en ? "Use cloud copy" : "Взять из облака") :
+                    (en ? "Keep local copy" : "Оставить местную"), () =>
+                {
+                    confirm.Clear();
+                    string warning = remote ? (en ? "Replace progress on this device?" : "Заменить прогресс на этом устройстве?")
+                        : (en ? "Replace cloud progress on next sync?" : "Заменить облачный прогресс при синхронизации?");
+                    confirm.Add(Ui.Text(warning, 15f, Theme.Gold, true));
+                    var buttons = Ui.Row();
+                    buttons.Add(Btn(en ? "Confirm" : "Подтвердить", () =>
+                    {
+                        bool saved = CloudProfiles.Resolve(local, cloud, remote, reviewed);
+                        _status = saved ? (en ? "Profile saved. Sync scheduled." : "Профиль сохранён. Синхронизация запланирована.")
+                            : (en ? "Could not apply selection. Review the copies again." : "Не удалось применить выбор. Сравните копии ещё раз.");
+                        Rebuild();
+                    }, ButtonKind.Primary, 14f));
+                    buttons.Add(Btn(en ? "Cancel" : "Отмена", () => confirm.Clear(), ButtonKind.Ghost, 14f));
+                    confirm.Add(buttons);
+                }, ButtonKind.Secondary, 14f));
+                choices.Add(column);
+            }
+            Option(local, false);
+            Option(cloud, true);
+            card.Add(choices);
+            card.Add(confirm);
+            _content.Add(card);
+        }
+
         void OverviewTab(PlayerProfile profile)
         {
+            _visibleConflict = CloudProfiles.ConflictFor(profile);
+            if (_visibleConflict != null) ConflictCard(profile, _visibleConflict);
             var row = Ui.Row();
             row.style.alignItems = Align.Stretch;
             row.style.marginBottom = 12f;
