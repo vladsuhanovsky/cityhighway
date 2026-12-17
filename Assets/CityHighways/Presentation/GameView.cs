@@ -97,7 +97,8 @@ namespace CityHighways.Presentation
         /// <summary>Сколько влияния ушло в профили после партии — показывается в итогах.</summary>
         List<Profiles.Credit> _profileCredits;
         bool _campaignPassed, _campaignSaved;
-        int? _dailyBest;
+        int? _dailyBest, _dailyPrevious;
+        int _dailyScore;
 
         PlayerLook LookOf(int index) => index >= 0 && index < _looks.Length ? _looks[index] : PlayerLook.None;
 
@@ -1788,8 +1789,13 @@ namespace CityHighways.Presentation
                     if (_setup.daily != null && !Online && _game.Result != null)
                     {
                         var own = _game.Result.Ranking.FirstOrDefault(r => r.PlayerIndex == 0);
-                        if (own != null && !_setup.daily.Record(CampaignStorage.Owner(Profiles.Active), own.Total, out _dailyBest))
-                            _dailyBest = null;
+                        _dailyBest = null;
+                        if (own != null)
+                        {
+                            _dailyScore = own.Total;
+                            if (!_setup.daily.Record(CampaignStorage.Owner(Profiles.Active), _dailyScore, out _dailyBest, out _dailyPrevious))
+                                _dailyBest = null;
+                        }
                     }
                     if (_setup.IsCoopTraining && _game.CoopWon && _setup.players.Count > 0)
                     {
@@ -3653,7 +3659,7 @@ namespace CityHighways.Presentation
             if (_setup.daily != null)
             {
                 string status = _dailyBest.HasValue
-                    ? CampaignText.T($"Personal best: {_dailyBest}", $"Личный рекорд: {_dailyBest}")
+                    ? DailyMatch.ResultText(_dailyScore, _dailyPrevious, EnglishUi)
                     : CampaignText.T("Score could not be saved", "Не удалось сохранить результат");
                 box.Add(Ui.Text(CampaignText.T("Daily match", "Партия дня") + " · " + _setup.daily.Day + " UTC · " + status,
                     16f, _dailyBest.HasValue ? Theme.Gold : Theme.Danger, true));

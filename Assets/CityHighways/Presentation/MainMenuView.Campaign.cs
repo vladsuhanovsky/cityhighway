@@ -93,6 +93,25 @@ namespace CityHighways.Presentation
                 }
                 _app.StartGame(daily.Create(profile.name, _setup.sound));
             }, ButtonKind.Secondary, 15f));
+            var history = Ui.Column();
+            var toggle = Ui.Button(CampaignText.T("Last 7 days", "Последние 7 дней"), () =>
+            {
+                if (history.childCount > 0) { history.Clear(); return; }
+                if (CampaignStorage.Owner(Profiles.Active) != owner) { RefreshCampaign(); return; }
+                var scores = daily.Week();
+                for (int i = 0; i < scores.Length; i++)
+                {
+                    var (match, ok, points) = scores[i];
+                    var map = Array.Find(GameSetup.Maps, m => m.Path == match.MapPath);
+                    string value = !ok ? CampaignText.T("Read error", "Ошибка чтения") :
+                        points?.ToString() ?? CampaignText.T("No score", "Нет результата");
+                    history.Add(CampaignLabel($"{match.Day}  ·  {map.DisplayTitle}  ·  {value}", 14,
+                        i == 0 ? Theme.Gold : Theme.Text));
+                }
+            }, ButtonKind.Ghost, 14f);
+            toggle.name = "daily-history";
+            dailyCard.Add(toggle);
+            dailyCard.Add(history);
             scroll.Add(dailyCard);
 
             for (int i = 0; i < CampaignCatalog.All.Count; i++)

@@ -13,11 +13,36 @@ namespace CityHighways.Presentation
         public readonly string Day;
         public readonly string MapPath;
         public readonly int Seed;
+        readonly DateTimeOffset _instant;
+
+        internal DailyMatch DaysAgo(int days) => new DailyMatch(_instant.AddDays(-days), Owner);
+
+        internal (DailyMatch match, bool readable, int? score)[] Week(string folder = null)
+        {
+            var rows = new (DailyMatch, bool, int?)[7];
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var match = DaysAgo(i);
+                bool ok = match.TryScore(folder ?? Folder, null, out var value);
+                rows[i] = (match, ok, value);
+            }
+            return rows;
+        }
+
+        internal static string ResultText(int score, int? previous, bool english)
+        {
+            if (!previous.HasValue) return english ? $"First score: {score}" : $"Первый результат: {score}";
+            long delta = (long)score - previous.Value;
+            if (delta > 0) return english ? $"New best: {score} (+{delta})" : $"Новый рекорд: {score} (+{delta})";
+            if (delta == 0) return english ? $"Matched best: {score}" : $"Рекорд повторён: {score}";
+            return english ? $"Best: {previous} · Gap: {-delta}" : $"Рекорд: {previous} · Отставание: {-delta}";
+        }
 
         public DailyMatch(DateTimeOffset instant, string owner)
         {
             if (!CampaignStorage.ValidOwner(owner)) throw new ArgumentException(nameof(owner));
             Owner = owner;
+            _instant = instant.ToUniversalTime();
             var date = instant.UtcDateTime.Date;
             Day = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             int number = (int)(date.Ticks / TimeSpan.TicksPerDay);
@@ -53,15 +78,20 @@ namespace CityHighways.Presentation
 
         string Folder => Path.GetDirectoryName(CampaignStorage.CheckpointPath(Owner));
         public bool Read(out int? best) => TryScore(Folder, null, out best);
-        public bool Record(string owner, int score, out int? best)
+        public bool Record(string owner, int score, out int? best) => Record(owner, score, out best, out _);
+
+        public bool Record(string owner, int score, out int? best, out int? previous)
         {
-            best = null;
-            return Owner == owner && TryScore(Folder, score, out best);
+            previous = best = null;
+            return Owner == owner && TryScore(Folder, score, out best, out previous);
         }
 
-        internal bool TryScore(string folder, int? score, out int? best)
+        internal bool TryScore(string folder, int? score, out int? best) =>
+            TryScore(folder, score, out best, out _);
+
+        internal bool TryScore(string folder, int? score, out int? best, out int? previous)
         {
-            best = null;
+            previous = best = null;
             try
             {
                 string path = Path.Combine(folder, "daily-v1", Day + ".txt");
@@ -69,7 +99,7 @@ namespace CityHighways.Presentation
                 {
                     if (!int.TryParse(ReplayStorageIO.ReadBoundedUtf8(path, 32), NumberStyles.Integer,
                         CultureInfo.InvariantCulture, out int stored)) return false;
-                    best = stored;
+                    previous = best = stored;
                 }
                 if (score.HasValue && (!best.HasValue || score.Value > best.Value))
                 {

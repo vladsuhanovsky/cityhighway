@@ -99,6 +99,40 @@ namespace CityHighways.Tests
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }
 
+        [Test]
+        public void DailyHistoryUsesUtcAndKeepsMissingDaysAcrossNewYear()
+        {
+            var match = new DailyMatch(new DateTimeOffset(2027, 1, 2, 1, 0, 0, TimeSpan.FromHours(3)), OwnerA);
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                Assert.IsTrue(match.TryScore(root, 0, out _));
+                Assert.IsTrue(match.DaysAgo(2).TryScore(root, -4, out _));
+                Assert.IsTrue(match.DaysAgo(7).TryScore(root, 99, out _));
+                var rows = match.Week(root);
+                Assert.AreEqual(7, rows.Length);
+                Assert.AreEqual("2027-01-01", rows[0].match.Day);
+                Assert.AreEqual("2026-12-26", rows[6].match.Day);
+                Assert.IsTrue(rows.All(r => r.readable && r.match.Owner == OwnerA));
+                CollectionAssert.AreEqual(new int?[] { 0, null, -4, null, null, null, null }, rows.Select(r => r.score));
+                File.WriteAllText(Path.Combine(root, "daily-v1", match.Day + ".txt"), "bad");
+                rows = match.Week(root);
+                Assert.IsFalse(rows[0].readable);
+                Assert.AreEqual(-4, rows[2].score);
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void DailyFeedbackDistinguishesFirstImprovedEqualAndLowerScores()
+        {
+            StringAssert.Contains("Первый результат", DailyMatch.ResultText(-2, null, false));
+            StringAssert.Contains("+10", DailyMatch.ResultText(8, -2, false));
+            StringAssert.Contains("Matched best", DailyMatch.ResultText(8, 8, true));
+            StringAssert.Contains("Gap: 5", DailyMatch.ResultText(3, 8, true));
+            StringAssert.Contains("4294967295", DailyMatch.ResultText(int.MaxValue, int.MinValue, true));
+        }
+
         [TestCase(false, 10, 0, 1, 0)]
         [TestCase(true, 0, 0, 1, 1)]
         [TestCase(true, 1, 0, 1, 2)]
