@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from steam_release_preflight import validate
+from steam_release_preflight import validate, validate_windows_build
 
 
 class SteamPreflightTests(unittest.TestCase):
@@ -170,6 +170,57 @@ class SteamPreflightTests(unittest.TestCase):
 
     def test_configured_release_passes(self):
         self.assertEqual(validate(self.root, release=True, app_id="123456"), [])
+
+
+class WindowsDepotTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.data = self.root / "CityHighways_Data"
+        self.pe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86"
+        for path in (self.root / "CityHighways.exe", self.root / "UnityPlayer.dll",
+                     self.data / "boot.config", self.data / "globalgamemanagers",
+                     self.data / "Plugins/x86_64/steam_api64.dll"):
+            self.write(path)
+
+    def write(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.pe)
+
+    def mono(self):
+        self.write(self.root / "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll")
+        for part in ("Core", "Presentation", "Steam"):
+            self.write(self.data / "Managed" / ("CityHighways." + part + ".dll"))
+
+    def test_mono(self):
+        self.mono()
+        self.assertEqual(validate_windows_build(self.root), [])
+
+    def test_il2cpp_requires_metadata(self):
+        self.write(self.root / "GameAssembly.dll")
+        self.assertIn("global-metadata.dat", str(validate_windows_build(self.root)))
+        self.write(self.data / "il2cpp_data/Metadata/global-metadata.dat")
+        self.assertEqual(validate_windows_build(self.root), [])
+
+    def test_rejects_missing_steam_and_empty_data(self):
+        self.mono()
+        (self.data / "Plugins/x86_64/steam_api64.dll").unlink()
+        (self.data / "boot.config").write_bytes(b"")
+        self.assertEqual(len(validate_windows_build(self.root)), 2)
+
+    def test_rejects_truncated_and_x86(self):
+        self.mono()
+        (self.root / "CityHighways.exe").write_bytes(b"MZ")
+        (self.root / "UnityPlayer.dll").write_bytes(self.pe[:-2] + b"\x4c\x01")
+        self.assertEqual(len(validate_windows_build(self.root)), 2)
+
+    def test_nested_private_data_and_dev_files_are_reported_without_deletion(self):
+        self.mono()
+        for name in ("Steam_AppID.txt", "profile-backups/a.json", "CityHighways_profiles.json", "Player.log"):
+            self.write(self.data / name)
+        self.assertEqual(len(validate_windows_build(self.root)), 4)
+        self.assertTrue((self.data / "profile-backups/a.json").exists())
 
 
 if __name__ == "__main__":
