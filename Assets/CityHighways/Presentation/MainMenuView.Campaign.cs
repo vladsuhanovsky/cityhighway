@@ -70,6 +70,30 @@ namespace CityHighways.Presentation
             Ui.StyleScroller(scroll);
             _campaignBody.Add(scroll);
             _campaignScroll = scroll;
+            var daily = new DailyMatch(DateTimeOffset.UtcNow, owner);
+            var dailyCard = Ui.Card(12f);
+            dailyCard.name = "daily-match";
+            string city = Array.Find(GameSetup.Maps, m => m.Path == daily.MapPath).DisplayTitle;
+            dailyCard.Add(CampaignLabel(CampaignText.T($"Daily match · {city} · {daily.Day} UTC",
+                $"Партия дня · {city} · {daily.Day} UTC"), 17, Theme.Gold, true));
+            bool readable = daily.Read(out var best);
+            string score = !readable ? CampaignText.T("Score unavailable", "Рекорд недоступен") :
+                best.HasValue ? CampaignText.T($"Personal best: {best}", $"Личный рекорд: {best}") :
+                CampaignText.T("No attempts yet", "Попыток пока нет");
+            dailyCard.Add(CampaignLabel(CampaignText.T(
+                $"Beat two bots on the same deal. Unlimited retries. Local score only. {score}",
+                $"Обыграйте двух ботов на одной раздаче. Попытки без ограничений. Только местный зачёт. {score}"), 14, Theme.TextDim));
+            dailyCard.Add(Ui.Button(CampaignText.T("Play daily match", "Сыграть партию дня"), () =>
+            {
+                if (CampaignStorage.Owner(Profiles.Active) != owner ||
+                    new DailyMatch(DateTimeOffset.UtcNow, owner).Day != daily.Day)
+                {
+                    RefreshCampaign();
+                    return;
+                }
+                _app.StartGame(daily.Create(profile.name, _setup.sound));
+            }, ButtonKind.Secondary, 15f));
+            scroll.Add(dailyCard);
 
             for (int i = 0; i < CampaignCatalog.All.Count; i++)
             {

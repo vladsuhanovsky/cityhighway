@@ -97,6 +97,7 @@ namespace CityHighways.Presentation
         /// <summary>Сколько влияния ушло в профили после партии — показывается в итогах.</summary>
         List<Profiles.Credit> _profileCredits;
         bool _campaignPassed, _campaignSaved;
+        int? _dailyBest;
 
         PlayerLook LookOf(int index) => index >= 0 && index < _looks.Length ? _looks[index] : PlayerLook.None;
 
@@ -1095,7 +1096,7 @@ namespace CityHighways.Presentation
             try
             {
                 var map = CityHighwaysApp.LoadMap(_setup.mapResourcePath);
-                int seed = _setup.IsCoopTraining ? GameSetup.CoopTrainingSeed : UnityEngine.Random.Range(0, int.MaxValue);
+                int seed = _setup.daily?.Seed ?? (_setup.IsCoopTraining ? GameSetup.CoopTrainingSeed : UnityEngine.Random.Range(0, int.MaxValue));
                 if (_setup.IsCampaign)
                 {
                     var mission = CampaignCatalog.Find(_setup.campaignMission);
@@ -1211,7 +1212,7 @@ namespace CityHighways.Presentation
 
             _bots = new IBot[_game.Players.Count];
             for (int i = 0; i < _bots.Length; i++)
-                if (IsRealBot(i)) _bots[i] = _setup.CreateBotForSeat(i, _setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue), Online);
+                if (IsRealBot(i)) _bots[i] = _setup.CreateBotForSeat(i, _setup.daily?.BotSeed(i) ?? (_setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue)), Online);
 
             _map.TiltEnabled = _app.Display == null || _app.Display.tiltedBoard;
             _map.SetGame(_game);
@@ -1784,6 +1785,12 @@ namespace CityHighways.Presentation
                 // Practice must not delete an existing ordinary checkpoint or award match progression.
                 if (_setup.practice)
                 {
+                    if (_setup.daily != null && !Online && _game.Result != null)
+                    {
+                        var own = _game.Result.Ranking.FirstOrDefault(r => r.PlayerIndex == 0);
+                        if (own != null && !_setup.daily.Record(CampaignStorage.Owner(Profiles.Active), own.Total, out _dailyBest))
+                            _dailyBest = null;
+                    }
                     if (_setup.IsCoopTraining && _game.CoopWon && _setup.players.Count > 0)
                     {
                         var learner = Profiles.Find(_setup.players[0].name);
@@ -3642,6 +3649,14 @@ namespace CityHighways.Presentation
                     outcome.style.marginTop = 10f;
                     box.Add(outcome);
                 }
+            }
+            if (_setup.daily != null)
+            {
+                string status = _dailyBest.HasValue
+                    ? CampaignText.T($"Personal best: {_dailyBest}", $"Личный рекорд: {_dailyBest}")
+                    : CampaignText.T("Score could not be saved", "Не удалось сохранить результат");
+                box.Add(Ui.Text(CampaignText.T("Daily match", "Партия дня") + " · " + _setup.daily.Day + " UTC · " + status,
+                    16f, _dailyBest.HasValue ? Theme.Gold : Theme.Danger, true));
             }
             box.Add(GameSummary(result));
 

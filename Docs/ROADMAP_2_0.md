@@ -829,3 +829,11 @@ The profile overview compares games, wins, influence and achievements. Both choi
 Only verified Steam sessions may receive the matching verified remote profile. Legacy records without revisions receive a conditional revision stamp. Local replacement is fenced by the reviewed snapshot. Upload uses the reviewed cloud revision and returns to conflict if another writer wins. Cancel leaves sync paused.
 
 Staging acceptance before rollout — exercise both choices and cancel, switch accounts during review, simulate disk failure and concurrent update, inspect backups and verify the next sync. No live deployment or schema changes.
+
+### Stage 14 experiment — daily match v1
+
+PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.
+
+The campaign page offers a daily competitive practice match. UTC date selects one of five official maps, a fixed deal and two seeded Smart bots. Retries from the result screen retain the launch date. No checkpoint, ordinary profile rewards, campaign medals, club credit or cloud leaderboard. The local best is kept per owner and UTC date, including negative scores. This is separate from the existing reward task.
+
+Check the campaign card, result and retry on desktop and Deck. Keep an existing ordinary save and campaign checkpoint, finish a daily match, restart and verify both saves plus the daily best. The local clock and score are unverified. Any future online leaderboard needs independent server verification.

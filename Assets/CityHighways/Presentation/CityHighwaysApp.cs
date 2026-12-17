@@ -376,6 +376,7 @@ namespace CityHighways.Presentation
         public void StartGame(GameSetup setup)
         {
             if (setup == null) return;
+            if (setup.daily != null && !setup.daily.CanStart(setup, CampaignStorage.Owner(Profiles.Active))) return;
             if (setup.IsCampaign && !CampaignStorage.CanEnter(setup)) return;
             if (setup.tutorial)
             {
