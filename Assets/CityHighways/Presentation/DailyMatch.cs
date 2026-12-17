@@ -37,6 +37,16 @@ namespace CityHighways.Presentation
             return rows;
         }
 
+        internal static string PracticeText(int score, int? best, bool english)
+        {
+            string label = english ? "Practice" : "Тренировка";
+            if (!best.HasValue) return label + (english ? " · No saved score" : " · Нет сохранённого результата");
+            long delta = (long)score - best.Value;
+            string diff = delta > 0 ? "+" + delta : delta.ToString(CultureInfo.InvariantCulture);
+            return english ? $"{label} · Best: {best} · Difference: {diff}"
+                : $"{label} · Рекорд: {best} · Разница: {diff}";
+        }
+
         internal static string ResultText(int score, int? previous, bool english)
         {
             if (!previous.HasValue) return english ? $"First score: {score}" : $"Первый результат: {score}";

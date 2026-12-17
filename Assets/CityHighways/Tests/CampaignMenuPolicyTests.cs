@@ -10,20 +10,29 @@ namespace CityHighways.Tests
     {
         const string OwnerA = "local:0123456789abcdef0123456789abcdef";
         [Test]
+        public void DailyPracticeFeedbackComparesWithoutAwardingRecords()
+        {
+            StringAssert.Contains("+9", DailyMatch.PracticeText(19, 10, true));
+            StringAssert.Contains("-5", DailyMatch.PracticeText(-5, 0, false));
+            StringAssert.Contains("Разница: 0", DailyMatch.PracticeText(7, 7, false));
+            StringAssert.Contains("No saved score", DailyMatch.PracticeText(1, null, true));
+        }
+
+        [Test]
         public void DailyRetriesReproduceAllFiveMatchHistories()
         {
             for (int day = 0; day < 5; day++)
             {
                 var daily = new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(day), OwnerA);
-                var setup = daily.Create("Player", false);
                 var path = Path.Combine(UnityEngine.Application.dataPath, "CityHighways/Resources", daily.MapPath + ".json");
                 string json = File.ReadAllText(path);
-                CityHighways.Core.Game Play()
+                CityHighways.Core.Game Play(DailyMatch deal)
                 {
+                    var setup = deal.Create("Player", false);
                     var map = UnityEngine.JsonUtility.FromJson<CityHighways.Core.CityMapDto>(json).ToMap();
-                    var game = new CityHighways.Core.Game(map, setup.PlayerNames(), setup.CreateConfig(), daily.Seed,
-                        setup.ResolveCharacters(new Random(daily.Seed ^ 0x5bd1e995)));
-                    var bots = Enumerable.Range(0, 3).Select(i => setup.CreateBotForSeat(i, daily.BotSeed(i))).ToArray();
+                    var game = new CityHighways.Core.Game(map, setup.PlayerNames(), setup.CreateConfig(), deal.Seed,
+                        setup.ResolveCharacters(new Random(deal.Seed ^ 0x5bd1e995)));
+                    var bots = Enumerable.Range(0, 3).Select(i => setup.CreateBotForSeat(i, deal.BotSeed(i))).ToArray();
                     for (int i = 0; i < 2500 && game.Result == null; i++)
                     {
                         var action = bots[game.ActingPlayerIndex].Act(game);
@@ -32,8 +41,12 @@ namespace CityHighways.Tests
                     Assert.IsNotNull(game.Result, daily.MapPath);
                     return game;
                 }
-                var first = Play();
-                var retry = Play();
+                var first = Play(daily);
+                var retry = Play(daily);
+                var archive = Play(daily.Archive(DateTimeOffset.UnixEpoch.AddDays(day + 1), OwnerA));
+                Assert.AreEqual(first.History.Count, archive.History.Count);
+                for (int i = 0; i < first.History.Count; i++)
+                    Assert.IsTrue(CityHighways.Core.GameRedo.SameCommand(first.History[i], archive.History[i]), daily.MapPath);
                 Assert.AreEqual(first.History.Count, retry.History.Count);
                 for (int i = 0; i < first.History.Count; i++)
                     Assert.IsTrue(CityHighways.Core.GameRedo.SameCommand(first.History[i], retry.History[i]), daily.MapPath);

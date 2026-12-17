@@ -1786,14 +1786,19 @@ namespace CityHighways.Presentation
                 // Practice must not delete an existing ordinary checkpoint or award match progression.
                 if (_setup.practice)
                 {
-                    if (_setup.daily != null && !_setup.daily.IsArchive && !Online && _game.Result != null)
+                    if (_setup.daily != null && !Online && _game.Result != null)
                     {
                         var own = _game.Result.Ranking.FirstOrDefault(r => r.PlayerIndex == 0);
                         _dailyBest = null;
                         if (own != null)
                         {
                             _dailyScore = own.Total;
-                            if (!_setup.daily.Record(CampaignStorage.Owner(Profiles.Active), _dailyScore, out _dailyBest, out _dailyPrevious))
+                            if (_setup.daily.IsArchive)
+                            {
+                                if (_setup.daily.Owner == CampaignStorage.Owner(Profiles.Active))
+                                    _setup.daily.Read(out _dailyBest);
+                            }
+                            else if (!_setup.daily.Record(CampaignStorage.Owner(Profiles.Active), _dailyScore, out _dailyBest, out _dailyPrevious))
                                 _dailyBest = null;
                         }
                     }
@@ -3660,7 +3665,7 @@ namespace CityHighways.Presentation
             {
                 bool archived = _setup.daily.IsArchive;
                 string status = archived
-                    ? CampaignText.T("Practice · Records unchanged", "Тренировка · Рекорды не изменены")
+                    ? DailyMatch.PracticeText(_dailyScore, _dailyBest, EnglishUi)
                     : _dailyBest.HasValue
                     ? DailyMatch.ResultText(_dailyScore, _dailyPrevious, EnglishUi)
                     : CampaignText.T("Score could not be saved", "Не удалось сохранить результат");
@@ -3704,6 +3709,14 @@ namespace CityHighways.Presentation
                         if (_campaignSaved) SaveSystem.Delete(_setup);
                         ShowGameOver();
                     }, ButtonKind.Secondary, 17f));
+                buttons.Add(Ui.Button(CampaignText.Title, _app.ShowCampaign, ButtonKind.Secondary, 17f));
+            }
+            else if (_setup.daily != null)
+            {
+                var retryDaily = Ui.Button(CampaignText.T("Retry deal", "Повторить раздачу"),
+                    () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
+                retryDaily.style.marginRight = 12f;
+                buttons.Add(retryDaily);
                 buttons.Add(Ui.Button(CampaignText.Title, _app.ShowCampaign, ButtonKind.Secondary, 17f));
             }
             else
