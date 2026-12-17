@@ -133,6 +133,49 @@ namespace CityHighways.Tests
             StringAssert.Contains("4294967295", DailyMatch.ResultText(int.MaxValue, int.MinValue, true));
         }
 
+        [Test]
+        public void ArchiveUsesSixPreviousUtcDaysAndRequiresTheSameProfile()
+        {
+            var now = new DateTimeOffset(2027, 1, 1, 2, 0, 0, TimeSpan.FromHours(3));
+            var today = new DailyMatch(now, OwnerA);
+            Assert.IsNull(today.Archive(now, OwnerA));
+            Assert.IsNull(today.DaysAgo(-1).Archive(now, OwnerA));
+            Assert.IsNull(today.DaysAgo(7).Archive(now, OwnerA));
+            Assert.IsNull(today.DaysAgo(1).Archive(now, OwnerB));
+            for (int i = 1; i <= 6; i++)
+            {
+                var original = today.DaysAgo(i);
+                var archived = original.Archive(now, OwnerA);
+                Assert.IsTrue(archived.IsArchive);
+                Assert.IsFalse(original.IsArchive);
+                Assert.AreEqual(original.Seed, archived.Seed);
+                Assert.AreEqual(original.MapPath, archived.MapPath);
+                Assert.AreEqual(original.BotSeed(2), archived.BotSeed(2));
+                var setup = archived.Create("Player", true);
+                Assert.IsTrue(archived.CanStart(setup, OwnerA));
+                Assert.IsFalse(SaveSystem.AllowsCheckpoint(setup));
+                Assert.IsFalse(archived.Record(OwnerA, 100, out _));
+            }
+        }
+
+        [Test]
+        public void ArchiveCannotCreateOrImprovePastRecords()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var day = new DailyMatch(DateTimeOffset.UnixEpoch, OwnerA);
+                var archived = day.Archive(DateTimeOffset.UnixEpoch.AddDays(1), OwnerA);
+                Assert.IsFalse(archived.TryScore(root, 99, out _));
+                Assert.IsFalse(Directory.Exists(root));
+                Assert.IsTrue(day.TryScore(root, 42, out _));
+                Assert.IsFalse(archived.TryScore(root, 99, out _));
+                Assert.IsTrue(archived.TryScore(root, null, out var best));
+                Assert.AreEqual(42, best);
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
         [TestCase(false, 10, 0, 1, 0)]
         [TestCase(true, 0, 0, 1, 1)]
         [TestCase(true, 1, 0, 1, 2)]

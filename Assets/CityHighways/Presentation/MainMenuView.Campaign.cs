@@ -98,6 +98,8 @@ namespace CityHighways.Presentation
             {
                 if (history.childCount > 0) { history.Clear(); return; }
                 if (CampaignStorage.Owner(Profiles.Active) != owner) { RefreshCampaign(); return; }
+                history.Add(CampaignLabel(CampaignText.T("Practice past deals without changing your records.",
+                    "Прошлые раздачи можно переиграть без изменения рекордов."), 13, Theme.TextDim));
                 var scores = daily.Week();
                 for (int i = 0; i < scores.Length; i++)
                 {
@@ -105,8 +107,31 @@ namespace CityHighways.Presentation
                     var map = Array.Find(GameSetup.Maps, m => m.Path == match.MapPath);
                     string value = !ok ? CampaignText.T("Read error", "Ошибка чтения") :
                         points?.ToString() ?? CampaignText.T("No score", "Нет результата");
-                    history.Add(CampaignLabel($"{match.Day}  ·  {map.DisplayTitle}  ·  {value}", 14,
-                        i == 0 ? Theme.Gold : Theme.Text));
+                    var row = Ui.Row();
+                    row.style.alignItems = Align.Center;
+                    var label = CampaignLabel($"{match.Day}  ·  {map.DisplayTitle}  ·  {value}", 14,
+                        i == 0 ? Theme.Gold : Theme.Text);
+                    label.style.flexGrow = 1f;
+                    label.style.flexShrink = 1f;
+                    row.Add(label);
+                    if (i > 0)
+                    {
+                        var practice = Ui.Button(CampaignText.T("Practice", "Тренировка"), () =>
+                        {
+                            var current = Profiles.Active;
+                            var now = DateTimeOffset.UtcNow;
+                            var archive = match.Archive(now, CampaignStorage.Owner(current));
+                            if (archive == null || new DailyMatch(now, owner).Day != daily.Day)
+                            {
+                                RefreshCampaign();
+                                return;
+                            }
+                            _app.StartGame(archive.Create(current.name, _setup.sound));
+                        }, ButtonKind.Secondary, 13f);
+                        practice.name = "daily-practice-" + match.Day;
+                        row.Add(practice);
+                    }
+                    history.Add(row);
                 }
             }, ButtonKind.Ghost, 14f);
             toggle.name = "daily-history";

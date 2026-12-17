@@ -1786,7 +1786,7 @@ namespace CityHighways.Presentation
                 // Practice must not delete an existing ordinary checkpoint or award match progression.
                 if (_setup.practice)
                 {
-                    if (_setup.daily != null && !Online && _game.Result != null)
+                    if (_setup.daily != null && !_setup.daily.IsArchive && !Online && _game.Result != null)
                     {
                         var own = _game.Result.Ranking.FirstOrDefault(r => r.PlayerIndex == 0);
                         _dailyBest = null;
@@ -3658,11 +3658,14 @@ namespace CityHighways.Presentation
             }
             if (_setup.daily != null)
             {
-                string status = _dailyBest.HasValue
+                bool archived = _setup.daily.IsArchive;
+                string status = archived
+                    ? CampaignText.T("Practice · Records unchanged", "Тренировка · Рекорды не изменены")
+                    : _dailyBest.HasValue
                     ? DailyMatch.ResultText(_dailyScore, _dailyPrevious, EnglishUi)
                     : CampaignText.T("Score could not be saved", "Не удалось сохранить результат");
                 box.Add(Ui.Text(CampaignText.T("Daily match", "Партия дня") + " · " + _setup.daily.Day + " UTC · " + status,
-                    16f, _dailyBest.HasValue ? Theme.Gold : Theme.Danger, true));
+                    16f, archived || _dailyBest.HasValue ? Theme.Gold : Theme.Danger, true));
             }
             box.Add(GameSummary(result));
 

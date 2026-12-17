@@ -14,6 +14,14 @@ namespace CityHighways.Presentation
         public readonly string MapPath;
         public readonly int Seed;
         readonly DateTimeOffset _instant;
+        public bool IsArchive { get; private set; }
+
+        internal DailyMatch Archive(DateTimeOffset now, string owner)
+        {
+            int age = (now.UtcDateTime.Date - _instant.UtcDateTime.Date).Days;
+            if (owner != Owner || age < 1 || age > 6) return null;
+            return new DailyMatch(_instant, Owner) { IsArchive = true };
+        }
 
         internal DailyMatch DaysAgo(int days) => new DailyMatch(_instant.AddDays(-days), Owner);
 
@@ -83,7 +91,7 @@ namespace CityHighways.Presentation
         public bool Record(string owner, int score, out int? best, out int? previous)
         {
             previous = best = null;
-            return Owner == owner && TryScore(Folder, score, out best, out previous);
+            return !IsArchive && Owner == owner && TryScore(Folder, score, out best, out previous);
         }
 
         internal bool TryScore(string folder, int? score, out int? best) =>
@@ -92,6 +100,7 @@ namespace CityHighways.Presentation
         internal bool TryScore(string folder, int? score, out int? best, out int? previous)
         {
             previous = best = null;
+            if (IsArchive && score.HasValue) return false;
             try
             {
                 string path = Path.Combine(folder, "daily-v1", Day + ".txt");
