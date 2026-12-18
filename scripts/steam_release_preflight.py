@@ -155,10 +155,25 @@ def validate_windows_build(folder):
         require(folder / name, native=True)
     for name in ("boot.config", "globalgamemanagers"):
         require(data / name)
+    boot = data / "boot.config"
+    if boot.is_file():
+        try:
+            for line in boot.read_text(encoding="utf-8-sig").splitlines():
+                key, _, value = line.partition("=")
+                if key.strip().lower() in {"player-connection-debug", "wait-for-managed-debugger",
+                                           "profiler-enable", "connect-profiler"} and value.strip().lower() in {"1", "true"}:
+                    errors.append("Disable Unity debugging/profiling in boot.config: " + key.strip())
+        except (OSError, UnicodeError) as exc:
+            errors.append("Cannot read boot.config: " + str(exc))
+
     if (folder / "GameAssembly.dll").exists():
+        if (folder / "MonoBleedingEdge").exists() or (data / "Managed/CityHighways.Core.dll").exists():
+            errors.append("Mixed Mono and IL2CPP files: rebuild into an empty directory")
         require(folder / "GameAssembly.dll", native=True)
         require(data / "il2cpp_data/Metadata/global-metadata.dat")
     else:
+        if (data / "il2cpp_data").exists():
+            errors.append("Found il2cpp_data without GameAssembly.dll: check build backend")
         for name in ("Core", "Presentation", "Steam"):
             require(data / "Managed" / ("CityHighways." + name + ".dll"))
         require(folder / "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll", native=True)
@@ -167,6 +182,8 @@ def validate_windows_build(folder):
     found = [path for path in candidates if path.exists()]
     if not found:
         errors.append("Missing steam_api64.dll in root or CityHighways_Data/Plugins/x86_64")
+    if len(found) > 1:
+        errors.append("Duplicate steam_api64.dll: keep only one copy in root or Plugins/x86_64")
     for path in found:
         require(path, native=True)
 

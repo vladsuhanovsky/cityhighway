@@ -184,6 +184,38 @@ class WindowsDepotTests(unittest.TestCase):
                      self.data / "Plugins/x86_64/steam_api64.dll"):
             self.write(path)
 
+        (self.data / "boot.config").write_text("player-connection-debug=0\n", encoding="utf-8")
+
+    def test_mixed_backends(self):
+        self.mono()
+        self.write(self.root / "GameAssembly.dll")
+        self.write(self.data / "il2cpp_data/Metadata/global-metadata.dat")
+        self.assertIn("Mixed Mono", str(validate_windows_build(self.root)))
+
+    def test_stale_metadata(self):
+        self.mono()
+        self.write(self.data / "il2cpp_data/Metadata/global-metadata.dat")
+        self.assertIn("without GameAssembly", str(validate_windows_build(self.root)))
+
+    def test_duplicate_steam_runtime(self):
+        self.mono()
+        self.write(self.root / "steam_api64.dll")
+        self.assertIn("Duplicate", str(validate_windows_build(self.root)))
+        (self.data / "Plugins/x86_64/steam_api64.dll").unlink()
+        self.assertEqual(validate_windows_build(self.root), [])
+
+    def test_debug_flags(self):
+        self.mono()
+        boot = self.data / "boot.config"
+        boot.write_text("player-connection-debug = 1\nwait-for-managed-debugger=True\n"
+                        "profiler-enable=1\nconnect-profiler=1\n", encoding="utf-8-sig")
+        self.assertEqual(len(validate_windows_build(self.root)), 4)
+
+    def test_invalid_boot_encoding(self):
+        self.mono()
+        (self.data / "boot.config").write_bytes(bytes([255]))
+        self.assertIn("Cannot read boot.config", str(validate_windows_build(self.root)))
+
     def write(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.pe)
