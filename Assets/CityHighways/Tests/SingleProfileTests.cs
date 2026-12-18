@@ -1,4 +1,6 @@
 using System.IO;
+using System.Linq;
+using CityHighways.Core;
 using CityHighways.Presentation;
 using NUnit.Framework;
 
@@ -6,6 +8,59 @@ namespace CityHighways.Tests
 {
     public class SingleProfileTests
     {
+        [Test]
+        public void DailyAndAchievementRewardsAreCountedOnceAtMatchTime()
+        {
+            var profile = new PlayerProfile { wallet = 9, earnedTotal = 40, achievements = null };
+            var day = new System.DateTime(2026, 1, 1);
+            var facts = new GameFacts { Completed = 1, Upgrades = 1 };
+            var first = Achievements.Apply(profile, facts, day);
+            Assert.IsTrue(first.DailyDone);
+            Assert.IsTrue(first.Unlocked.Any(a => a.Id == "first_contract"));
+            Assert.AreEqual(9 + first.Reward, profile.wallet);
+            Assert.AreEqual(40 + first.Reward, profile.earnedTotal);
+            Assert.AreEqual(first.Reward, profile.history.Sum(e => e.amount));
+            Assert.AreEqual(Achievements.TaskFor(day).Title, profile.history.Single(e => e.source == "daily").note);
+            int count = profile.history.Count;
+            Assert.AreEqual(0, Achievements.Apply(profile, facts, day).Reward);
+            Assert.AreEqual(count, profile.history.Count);
+            Assert.AreEqual(1, profile.dailyTotal);
+            Assert.AreEqual(40 + first.Reward, profile.earnedTotal);
+        }
+
+        [Test]
+        public void DeliveryPaysOnceWithoutDailyReward()
+        {
+            var profile = new PlayerProfile();
+            var facts = new GameFacts { Magnate = true, Delivered = 1, Upgrades = 1 };
+            var day = new System.DateTime(2026, 1, 1);
+            var outcome = Achievements.Apply(profile, facts, day);
+            Assert.IsTrue(outcome.Unlocked.Any(a => a.Id == "mg_first"));
+            Assert.IsFalse(outcome.DailyDone);
+            Assert.AreEqual(outcome.Reward, profile.wallet);
+            Assert.AreEqual(outcome.Reward, profile.earnedTotal);
+            Assert.AreEqual(outcome.Reward, profile.history.Sum(e => e.amount));
+            Assert.AreEqual(0, Achievements.Apply(profile, facts, day.AddDays(1)).Reward);
+        }
+
+        [Test]
+        public void AlreadyOwnedMasterFramePaysCompensationOnlyOnce()
+        {
+            var profile = new PlayerProfile();
+            var kind = Characters.All.First();
+            profile.owned.Add(CharacterMastery.MasterFrame);
+            var progress = CharacterMastery.Progress(profile, kind);
+            progress.games = progress.wins = progress.metric = 10000;
+            var nodes = CharacterMastery.Unlock(profile, kind);
+            Assert.IsTrue(nodes.Any(n => n.Item == CharacterMastery.MasterFrame));
+            int expected = nodes.Sum(n => n.Influence) + Profiles.Item(CharacterMastery.MasterFrame).Price;
+            Assert.IsEmpty(CharacterMastery.Unlock(profile, kind));
+            Assert.AreEqual(expected, profile.wallet);
+            Assert.AreEqual(expected, profile.earnedTotal);
+            Assert.AreEqual(expected, profile.history.Sum(e => e.amount));
+            Assert.AreEqual(1, profile.owned.Count(id => id == CharacterMastery.MasterFrame));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void FailedContainerSaveRestoresWalletInventoryAndFullHistory(bool duplicate)

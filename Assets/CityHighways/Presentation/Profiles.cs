@@ -628,8 +628,6 @@ namespace CityHighways.Presentation
                 Record(profile, Math.Max(0, player.Influence), "game",
                     winners.Contains(i) ? "Остаток влияния с партии · победа" : "Остаток влияния с партии");
                 var outcome = Achievements.Apply(profile, GameFacts.Of(game, i), DateTime.Now);
-                foreach (var achievement in outcome.Unlocked) Record(profile, achievement.Reward, "achievement", achievement.Title);
-                if (outcome.DailyDone) Record(profile, Achievements.DailyReward, "daily", Achievements.Today.Title);
                 // Мастерство персонажа: счётчики и новые узлы древа (награды — сразу в профиль).
                 var mastery = CharacterMastery.AfterGame(profile, GameFacts.Of(game, i));
                 credits.Add(new Credit
@@ -667,7 +665,6 @@ namespace CityHighways.Presentation
                 if (profile.achievements == null) profile.achievements = new List<string>();
                 Record(profile, left, "game", won ? "Остаток влияния с партии магната · победа" : "Остаток влияния с партии магната");
                 var outcome = Achievements.Apply(profile, GameFacts.Of(game, i), DateTime.Now);
-                foreach (var achievement in outcome.Unlocked) Record(profile, achievement.Reward, "achievement", achievement.Title);
                 credits.Add(new Credit { Profile = profile.name, Seat = i, Amount = left, Unlocked = outcome.Unlocked, DailyDone = false, Bonus = outcome.Reward });
             }
             if (credits.Count > 0) Save();

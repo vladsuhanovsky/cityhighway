@@ -273,6 +273,7 @@ namespace CityHighways.Presentation
         public static Outcome Apply(PlayerProfile profile, GameFacts facts, DateTime now)
         {
             var outcome = new Outcome();
+            if (profile.achievements == null) profile.achievements = new List<string>();
             if (!string.IsNullOrEmpty(facts.Map)) profile.AddMark("map:" + facts.Map);
             if (facts.Won && !facts.Magnate)
             {
@@ -296,7 +297,12 @@ namespace CityHighways.Presentation
                 profile.dailyTotal++;
                 outcome.DailyDone = true;
             }
-            profile.wallet += outcome.Reward;
+            int reward = outcome.Reward;
+            profile.wallet += reward;
+            profile.earnedTotal += reward;
+            foreach (var achievement in outcome.Unlocked)
+                Profiles.Record(profile, achievement.Reward, "achievement", achievement.Title);
+            if (outcome.DailyDone) Profiles.Record(profile, DailyReward, "daily", TaskFor(now).Title);
             return outcome;
         }
     }
