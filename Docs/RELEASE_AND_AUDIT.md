@@ -1,6 +1,6 @@
 # City Highways — завершение этапа 15 и аудит проекта
 
-На ef205e2 прошли Unity Edit Mode, Play Mode и Steam preflight. В Packages/manifest.json отсутствует com.rlabrecque.steamworks.net. Проверки CI не подтверждают работоспособность конкретного пакета Steam.
+На ef205e2 прошли Unity Edit Mode, Play Mode и Steam preflight. На этом коммите Steamworks.NET отсутствовал. Для первой интеграции закреплена версия 2024.8.0 (a2fc889ab2672981ec3e6225d551d86ce6923121). При обновлении SDK проверьте наличие RequestCurrentStats и обработку UserStatsReceived до отправки достижений. Проверки CI не подтверждают работоспособность конкретного пакета Steam.
 
 ## Условия закрытия этапа 15
 
