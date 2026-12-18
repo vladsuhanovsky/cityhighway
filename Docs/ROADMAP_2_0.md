@@ -68,7 +68,7 @@ Daily fixed-seed challenge first (evaluate existing related systems, separate lo
 
 Real registered AppID rather than 480, package dependency and native callbacks, published achievements, cloud quotas and privacy/recovery; standalone Windows release builds; Deck/controller; actual multiplayer and cloud service QA; closed playtest, demo/store assets and release notes. Workshop and custom maps are outside product scope, including the initial launch. No final signoff until all required gates pass.
 
-Track release evidence and the full-project audit requested immediately after Stage 15 in [Release and audit checklist](RELEASE_AND_AUDIT.md).
+Track release evidence and the full-project audit requested after Stage 15.1, independently of deferred Steam acceptance (15.2), in [Release and audit checklist](RELEASE_AND_AUDIT.md).
 
 ## Proposed measurements (not current performance claims)
 
