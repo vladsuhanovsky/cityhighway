@@ -111,6 +111,7 @@ namespace CityHighways.Presentation
     {
         public List<PlayerProfile> profiles = new List<PlayerProfile>();
         public string active = "";
+        public string playerId = ""; // Local statistics identity, never included in the cloud payload.
         public List<string> paidMatches = new List<string>();
         public List<PlayerProfile> archivedProfiles = new List<PlayerProfile>();
         public List<CompanyIdentityRecord> companies = new List<CompanyIdentityRecord>();
@@ -244,6 +245,7 @@ namespace CityHighways.Presentation
             book.profiles.Clear();
             book.profiles.Add(primary);
             book.active = primary.name;
+            EnsurePlayerId(book);
             if (primary.owned == null) primary.owned = new List<string>();
         }
 
@@ -368,11 +370,19 @@ namespace CityHighways.Presentation
         public static PlayerProfile Find(string name) =>
             string.IsNullOrWhiteSpace(name) ? null : Book.profiles.FirstOrDefault(p => Key(p.name) == Key(name));
 
+        internal static string EnsurePlayerId(ProfileBook book)
+        {
+            if (!Guid.TryParseExact(book.playerId, "N", out var id) || id == Guid.Empty)
+                book.playerId = Guid.NewGuid().ToString("N");
+            return book.playerId;
+        }
+
         static PlayerProfile CreatePrimary(string name)
         {
             var profile = new PlayerProfile { name = name };
             Book.profiles.Add(profile);
             Book.active = name;
+            EnsurePlayerId(Book);
             return profile;
         }
 

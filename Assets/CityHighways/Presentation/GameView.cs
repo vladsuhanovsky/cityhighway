@@ -1825,7 +1825,7 @@ namespace CityHighways.Presentation
                     int localSeat = Online ? _net.LocalSeat : -1;
                     var replay = Replays.Capture(_game, _setup, _playSeconds, Online, localSeat);
                     string replayId = replay != null && Replays.Store(replay) ? replay.id : null;
-                    StatsLog.Append(_game, _setup, _playSeconds, Online, achievements, replayId, _ghost?.Name, _ghost?.Score ?? 0);
+                    StatsLog.Append(_game, _setup, _playSeconds, Online, achievements, replayId, _ghost?.Name, _ghost?.Score ?? 0, localSeat);
                     SocialCloud.ReportGame(_game, _setup, replay, _ghost);
                     RaidFinished(replay);
                 }
