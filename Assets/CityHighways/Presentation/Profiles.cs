@@ -227,6 +227,8 @@ namespace CityHighways.Presentation
         static ProfileBook _book;
         static bool _readFailed;
         static bool _backupBeforeSave;
+        public static bool RestoredFromBackup { get; private set; }
+        public static bool BackupFailed { get; private set; }
         public static bool ReadFailed => _readFailed;
 
         public static void SelectPrimary(ProfileBook book)
@@ -281,15 +283,12 @@ namespace CityHighways.Presentation
         {
             try
             {
-                string json = MatchJournal.Read(FilePath);
-                if (!json.Contains("\"profiles\"")) throw new InvalidDataException("Missing profiles");
-                var book = JsonUtility.FromJson<ProfileBook>(json);
+                var book = ProfileBackups.Load(FilePath, out bool restored);
+                RestoredFromBackup = restored;
                 _backupBeforeSave = book?.profiles != null && book.profiles.Count > 1;
                 SelectPrimary(book);
                 return book;
             }
-            catch (FileNotFoundException) { return new ProfileBook(); }
-            catch (DirectoryNotFoundException) { return new ProfileBook(); }
             catch (Exception e)
             {
                 _readFailed = true;
@@ -326,6 +325,17 @@ namespace CityHighways.Presentation
                 if (match) MatchJournal.Stage(FilePath, json);
                 ReplayStorageIO.WriteAtomic(FilePath, json);
                 MatchJournal.Clear(FilePath);
+                try
+                {
+                    ProfileBackups.Capture(FilePath, json);
+                    BackupFailed = false;
+                }
+                catch (Exception backupError)
+                {
+                    // The primary write has committed. Do not roll back a purchase in memory.
+                    BackupFailed = true;
+                    Debug.LogWarning("City Highways: резервная копия не создана. " + backupError.Message);
+                }
                 return true;
             }
             catch (Exception e)

@@ -1838,6 +1838,12 @@ namespace CityHighways.Presentation
             var card = Card(14f);
             card.style.marginBottom = 12f;
             card.Add(Ui.Text(LocalizationService.Get("menu.profile.087"), 16f, Theme.Text, true));
+            if (Profiles.RestoredFromBackup)
+                card.Add(Ui.Text(IsEnglish ? "Profile restored from backup. Check your recent progress."
+                    : "Профиль восстановлен из резервной копии. Проверьте последние изменения.", 14f, Theme.Gold, true));
+            if (Profiles.BackupFailed)
+                card.Add(Ui.Text(IsEnglish ? "Profile saved, but backup failed. Check free disk space."
+                    : "Профиль сохранён, но копию создать не удалось. Проверьте свободное место.", 14f, Theme.Gold, true));
             if (Profiles.ReadFailed)
                 card.Add(Ui.Text(IsEnglish ? "Could not load your profile. Saving is disabled for this session."
                     : "Не удалось загрузить профиль. Сохранение профиля отключено до перезапуска.", 14f, Theme.Gold, true));
