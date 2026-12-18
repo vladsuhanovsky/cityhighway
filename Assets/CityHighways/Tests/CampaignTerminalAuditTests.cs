@@ -24,7 +24,11 @@ namespace CityHighways.Tests
             Assert.AreEqual(!facts.Magnate && facts.Completed > 0, ids.Contains("first_contract"));
             Assert.AreEqual(facts.Magnate && facts.Delivered > 0, ids.Contains("mg_first"));
             Assert.AreEqual(facts.Magnate && facts.Won, ids.Contains("mg_win"));
-            if (facts.Magnate) Assert.IsFalse(outcome.DailyDone);
+            if (facts.Magnate)
+            {
+                Assert.IsFalse(outcome.DailyDone);
+                Assert.AreEqual(facts.Won && facts.Difficulty == MagnateDifficulty.Expert, ids.Contains("mg_expert"));
+            }
             int entries = profile.history.Count;
             var repeat = Achievements.Apply(profile, facts, date);
             Assert.AreEqual(0, repeat.Reward);
@@ -40,25 +44,31 @@ namespace CityHighways.Tests
             var mission = CampaignCatalog.All.Single(m => m.Id == "mission-03");
             Assert.AreEqual(CampaignGoal.Contracts, mission.Goal);
             var map = CityHighwaysApp.LoadMap(mission.Map);
-            for (int sample = 1; sample <= 6; sample++)
+            Assert.AreEqual(2, mission.Seats);
+            // Cross the original pair and all six samples. Only bot decisions vary.
+            for (int own = 0; own <= 6; own++)
+            for (int rival = 0; rival <= 6; rival++)
             {
                 var setup = mission.CreateSetup("Tester", Owner, false);
                 var game = new Game(map, setup.PlayerNames(), setup.CreateConfig(), mission.Seed,
                     setup.ResolveCharacters(new System.Random(mission.Seed)));
-                int seed = unchecked(mission.Seed * 397 + 71 + sample * 101);
+                int seed = unchecked(mission.Seed * 397 + 71 + own * 101);
+                int opponent = unchecked(mission.Seed * 397 + 72 + rival * 101);
                 var bots = Enumerable.Range(0, mission.Seats).Select(i =>
-                    ClassicBotFactory.Create(unchecked(seed + i), ClassicBotDifficulty.Standard)).ToArray();
+                    ClassicBotFactory.Create(i == 0 ? seed : opponent, ClassicBotDifficulty.Standard)).ToArray();
                 int actions = 0;
                 while (game.Phase != GamePhase.GameOver && actions < 5000)
                 {
                     var action = bots[game.ActingPlayerIndex].Act(game);
-                    Assert.IsTrue(action.Success, $"seed={seed} step={actions} {action.Error}");
+                    Assert.IsTrue(action.Success, $"seed={seed} rival={opponent} step={actions} {action.Error}");
                     actions++;
                 }
                 Assert.AreEqual(GamePhase.GameOver, game.Phase, $"seed={seed}");
                 var facts = GameFacts.Of(game, 0);
                 Assert.AreEqual(facts.Won && facts.Completed >= mission.Target, mission.Passed(game));
-                TestContext.WriteLine($"ContractAudit seed={seed} completed={facts.Completed} failed={facts.Failed} " +
+                var other = GameFacts.Of(game, 1);
+                TestContext.WriteLine($"ContractAudit seed={seed} rival={opponent} rivalCompleted={other.Completed} " +
+                    $"score={facts.Total} rivalScore={other.Total} completed={facts.Completed} failed={facts.Failed} " +
                     $"won={facts.Won} passed={mission.Passed(game)} actions={actions}");
             }
         }
