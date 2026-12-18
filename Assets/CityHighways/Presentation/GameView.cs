@@ -3632,26 +3632,9 @@ namespace CityHighways.Presentation
                 }, ButtonKind.Primary, 16f);
                 box.Add(retry);
             }
-            if (_profileCredits != null && _profileCredits.Count > 0)
-            {
-                var credit = Ui.Text(LocalizationService.Get("game.ui.145") + string.Join(" · ", _profileCredits.Select(c => $"{c.Profile} +{c.Amount + c.Bonus}"))
-                                     + (EnglishUi ? " — spend it on profile cosmetics." : " — тратится на оформление в «Профиле»."), 14f, Theme.Gold, true);
-                credit.style.whiteSpace = WhiteSpace.Normal;
-                credit.style.unityTextAlign = TextAnchor.MiddleCenter;
-                credit.style.marginTop = 10f;
-                box.Add(credit);
-                // Новые достижения и задание дня — их награда уже в сумме выше.
-                foreach (var c in _profileCredits.Where(x => (x.Unlocked != null && x.Unlocked.Count > 0) || x.DailyDone))
-                {
-                    var parts = (c.Unlocked ?? new List<Achievement>()).Select(a => $"«{a.Title}» +{a.Reward}").ToList();
-                    if (c.DailyDone) parts.Add(EnglishUi ? $"daily challenge +{Achievements.DailyReward}" : $"задание дня +{Achievements.DailyReward}");
-                    var line = Ui.Text($"★ {c.Profile}: " + string.Join(", ", parts), 13f, Theme.Gold);
-                    line.style.whiteSpace = WhiteSpace.Normal;
-                    line.style.unityTextAlign = TextAnchor.MiddleCenter;
-                    line.style.marginTop = 4f;
-                    box.Add(line);
-                }
-            }
+            if (_profileCredits != null)
+                foreach (var payment in _profileCredits)
+                    MatchReceipt.AddTo(box, payment, EnglishUi);
 
             if (_game.Config.InfluenceEnabled)
             {

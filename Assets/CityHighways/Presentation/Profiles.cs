@@ -645,6 +645,13 @@ namespace CityHighways.Presentation
             public List<Achievement> Unlocked;
             public bool DailyDone;
             public int Bonus;
+            public int WalletAfter;
+            public int Total => Amount + Bonus;
+            public int WalletBefore => WalletAfter - Total;
+            public int AchievementReward => Unlocked?.Sum(a => a.Reward) ?? 0;
+            public int DailyReward => DailyDone ? Achievements.DailyReward : 0;
+            public int MasteryReward => Mastery?.Sum(n => n.Influence) ?? 0;
+            public int Compensation => Bonus - AchievementReward - DailyReward - MasteryReward;
             /// <summary>Узлы древа мастерства, открытые этой партией.</summary>
             public List<MasteryNode> Mastery;
         }
@@ -681,7 +688,7 @@ namespace CityHighways.Presentation
                 var mastery = CharacterMastery.AfterGame(profile, GameFacts.Of(game, i));
                 credits.Add(new Credit
                 {
-                    Profile = profile.name, Seat = i, Amount = Math.Max(0, player.Influence),
+                    Profile = profile.name, WalletAfter = profile.wallet, Seat = i, Amount = Math.Max(0, player.Influence),
                     Unlocked = outcome.Unlocked, DailyDone = outcome.DailyDone, Bonus = profile.wallet - before - Math.Max(0, player.Influence), Mastery = mastery
                 });
             }
@@ -719,7 +726,7 @@ namespace CityHighways.Presentation
                 if (profile.achievements == null) profile.achievements = new List<string>();
                 Record(profile, left, "game", won ? "Остаток влияния с партии магната · победа" : "Остаток влияния с партии магната");
                 var outcome = Achievements.Apply(profile, GameFacts.Of(game, i), DateTime.Now);
-                credits.Add(new Credit { Profile = profile.name, Seat = i, Amount = left, Unlocked = outcome.Unlocked, DailyDone = false, Bonus = outcome.Reward });
+                credits.Add(new Credit { Profile = profile.name, WalletAfter = profile.wallet, Seat = i, Amount = left, Unlocked = outcome.Unlocked, DailyDone = false, Bonus = outcome.Reward });
             }
             saved = FinishMatch(credits, id);
             return credits;

@@ -1337,15 +1337,7 @@ namespace CityHighways.Presentation
                 card.Add(row);
             }
             foreach (var credit in credits)
-            {
-                if (credit.Unlocked == null) continue;
-                foreach (var achievement in credit.Unlocked)
-                {
-                    var line = Ui.Text(En ? $"Achievement “{achievement.Title}” — {credit.Profile} (+{achievement.Reward} influence to wallet)" : $"Достижение «{achievement.Title}» — {credit.Profile} (+{achievement.Reward} влияния в кошелёк)", 14f, Theme.Gold, true);
-                    line.style.marginTop = 4f;
-                    card.Add(line);
-                }
-            }
+                MatchReceipt.AddTo(card, credit, En);
             var buttons = Ui.Row();
             buttons.style.marginTop = 18f;
             var again = Ui.Button(LocalizationService.Get("magnate.ui.045"), () =>
