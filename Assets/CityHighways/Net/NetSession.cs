@@ -89,6 +89,30 @@ namespace CityHighways.Net
         protected abstract void OnPeerConnected(ulong peer);
         protected abstract void OnPeerDisconnected(ulong peer);
 
+        // Validate the unseen suffix before any live game events can fire.
+        protected bool ValidBatch(GameCommand[] commands, int first, int seat = -1)
+        {
+            if (first >= commands.Length) return false;
+            if (commands.Length - first == 1) return true; // Normal single move is checked inline.
+            try
+            {
+                var preview = Game.Replay(Map, Game.StartInfo, Game.History);
+                for (int i = first; i < commands.Length; i++)
+                {
+                    var command = commands[i];
+                    if (command == null || (seat >= 0 && command.player != seat)) return false;
+                    int before = preview.History.Count;
+                    if (!preview.Execute(command).Success || preview.History.Count != before + 1)
+                        return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         protected Game BuildGame(GameStartInfo start, IEnumerable<GameCommand> history)
         {
             var map = LoadMap(MapPath);
@@ -364,8 +388,8 @@ namespace CityHighways.Net
         void OnSubmit(ulong peer, NetMessage message)
         {
             int seat = SeatOf(peer);
-            if (!InGame || seat < 0 || message.commands == null) return;
-            if (message.from != Game.History.Count)
+            if (!InGame || seat < 0) return;
+            if (message.from != Game.History.Count || message.commands == null || !ValidBatch(message.commands, 0, seat))
             {
                 // Клиент отстал или опередил — пусть возьмёт партию целиком.
                 Send(peer, new NetMessage { type = NetMessage.Sync, start = Game.StartInfo, commands = Game.History.ToArray(), seats = Seats.ToArray() });
@@ -630,6 +654,11 @@ namespace CityHighways.Net
                 return;
             }
             if (skip >= message.commands.Length) return;
+            if (!ValidBatch(message.commands, skip))
+            {
+                RequestSync();
+                return;
+            }
             try
             {
                 for (int i = skip; i < message.commands.Length; i++)

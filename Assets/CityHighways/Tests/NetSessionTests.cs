@@ -499,6 +499,46 @@ namespace CityHighways.Tests
             Assert.AreEqual(Json(host.Game), Json(client.Game));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void InvalidBatchDoesNotCommitItsValidPrefix(bool submit)
+        {
+            var hub = new LoopbackHub();
+            var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var client = new ClientSession(hub.Connect(), LoadSmall, "Client");
+            var sessions = new NetSession[] { host, client };
+            Pump(sessions);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(sessions);
+            if (submit)
+            {
+                Assert.IsTrue(host.Perform(g => g.KeepInitialContracts(0,
+                    g.Players[0].PendingContracts.Take(2).Select(c => c.Id).ToList())).Success);
+                Pump(sessions);
+            }
+            int player = submit ? 1 : 0;
+            var preview = Game.Replay(LoadSmall("small"), host.Game.StartInfo, host.Game.History);
+            Assert.IsTrue(preview.KeepInitialContracts(player,
+                preview.Players[player].PendingContracts.Take(2).Select(c => c.Id).ToList()).Success);
+            var keep = preview.History.Last();
+            var sender = sessions[player];
+            var receiver = sessions[1 - player];
+            string before = Json(receiver.Game);
+            sender.Transport.Send(receiver.Transport.LocalId, NetCodec.Encode(new NetMessage
+            {
+                type = submit ? NetMessage.Submit : NetMessage.Commands,
+                from = receiver.Game.History.Count,
+                commands = new[] { keep, keep }
+            }));
+            receiver.Poll();
+            Assert.AreEqual(before, Json(receiver.Game));
+            if (!submit) Assert.IsTrue(client.Synchronizing);
+            Pump(sessions);
+            Assert.IsFalse(client.IsClosed);
+            Assert.IsFalse(client.AwaitingHost);
+            Assert.AreEqual(before, Json(client.Game));
+        }
+
         [Test]
         public void ClosedHostCannotPerformOrChangeLobby()
         {
