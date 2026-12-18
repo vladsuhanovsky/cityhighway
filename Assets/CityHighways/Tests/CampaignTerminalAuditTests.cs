@@ -8,6 +8,61 @@ namespace CityHighways.Tests
 {
     public sealed class CampaignTerminalAuditTests
     {
+        // Evaluate terminal facts on a fresh profile only. Campaign play itself grants no ordinary rewards.
+        internal static void AuditRewards(GameFacts facts, string source, int seat)
+        {
+            var profile = new PlayerProfile { games = 1, wins = facts.Won ? 1 : 0 };
+            var date = new System.DateTime(2026, 1, 1);
+            var outcome = Achievements.Apply(profile, facts, date);
+            var ids = outcome.Unlocked.Select(a => a.Id).ToArray();
+            CollectionAssert.AllItemsAreUnique(ids);
+            Assert.AreEqual(outcome.Reward, profile.wallet);
+            Assert.AreEqual(outcome.Reward, profile.earnedTotal);
+            Assert.AreEqual(outcome.Reward, profile.history.Sum(e => e.amount));
+            Assert.AreEqual(!facts.Magnate && facts.Won, ids.Contains("first_win"));
+            Assert.AreEqual(facts.Cooperative && facts.Won, ids.Contains("coop_win"));
+            Assert.AreEqual(!facts.Magnate && facts.Completed > 0, ids.Contains("first_contract"));
+            Assert.AreEqual(facts.Magnate && facts.Delivered > 0, ids.Contains("mg_first"));
+            Assert.AreEqual(facts.Magnate && facts.Won, ids.Contains("mg_win"));
+            if (facts.Magnate) Assert.IsFalse(outcome.DailyDone);
+            int entries = profile.history.Count;
+            var repeat = Achievements.Apply(profile, facts, date);
+            Assert.AreEqual(0, repeat.Reward);
+            Assert.AreEqual(entries, profile.history.Count);
+            Assert.AreEqual(outcome.Reward, profile.wallet);
+            TestContext.WriteLine($"RewardAudit {source} seat={seat} won={facts.Won} " +
+                $"achievements={string.Join(",", ids)} daily={outcome.DailyDone} reward={outcome.Reward}");
+        }
+
+        [Test]
+        public void MountainRoutesContractSample()
+        {
+            var mission = CampaignCatalog.All.Single(m => m.Id == "mission-03");
+            Assert.AreEqual(CampaignGoal.Contracts, mission.Goal);
+            var map = CityHighwaysApp.LoadMap(mission.Map);
+            for (int sample = 1; sample <= 6; sample++)
+            {
+                var setup = mission.CreateSetup("Tester", Owner, false);
+                var game = new Game(map, setup.PlayerNames(), setup.CreateConfig(), mission.Seed,
+                    setup.ResolveCharacters(new System.Random(mission.Seed)));
+                int seed = unchecked(mission.Seed * 397 + 71 + sample * 101);
+                var bots = Enumerable.Range(0, mission.Seats).Select(i =>
+                    ClassicBotFactory.Create(unchecked(seed + i), ClassicBotDifficulty.Standard)).ToArray();
+                int actions = 0;
+                while (game.Phase != GamePhase.GameOver && actions < 5000)
+                {
+                    var action = bots[game.ActingPlayerIndex].Act(game);
+                    Assert.IsTrue(action.Success, $"seed={seed} step={actions} {action.Error}");
+                    actions++;
+                }
+                Assert.AreEqual(GamePhase.GameOver, game.Phase, $"seed={seed}");
+                var facts = GameFacts.Of(game, 0);
+                Assert.AreEqual(facts.Won && facts.Completed >= mission.Target, mission.Passed(game));
+                TestContext.WriteLine($"ContractAudit seed={seed} completed={facts.Completed} failed={facts.Failed} " +
+                    $"won={facts.Won} passed={mission.Passed(game)} actions={actions}");
+            }
+        }
+
         const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
 
         [Test, Explicit("Seeded three-policy co-op comparison, 1440 matches")]
@@ -151,6 +206,13 @@ namespace CityHighways.Tests
                 actions++;
             }
             Assert.AreEqual(GamePhase.GameOver, game.Phase, mission.Id);
+            for (int seat = 0; seat < game.Players.Count; seat++)
+            {
+                var facts = GameFacts.Of(game, seat);
+                Assert.AreEqual(mission.Coop, facts.Cooperative);
+                if (mission.Coop) Assert.AreEqual(game.Result.TeamWon, facts.Won, mission.Id);
+                AuditRewards(facts, mission.Id, seat);
+            }
             var outcome = mission.Evaluate(game);
             bool victory = mission.Coop ? game.Result.TeamWon : game.Result.Winners.Any(w => w.PlayerIndex == 0);
             bool objective = true;

@@ -45,6 +45,9 @@ namespace CityHighways.Tests
             var a = CreateMatch();
             var reports = AssertCompletesDeterministically(a,CreateMatch());
             Assert.AreEqual(a.Config.Rounds,reports.Count);
+            for (int seat = 0; seat < a.Players.Count; seat++)
+                CampaignTerminalAuditTests.AuditRewards(CityHighways.Presentation.GameFacts.Of(a, seat),
+                    "magnate-" + seed, seat);
             int deliveries = reports.Sum(report => report.Moves.Count(move => move.Delivered != null));
             int bridgeCrossings = 0;
             foreach (var move in reports.SelectMany(report => report.Moves))
