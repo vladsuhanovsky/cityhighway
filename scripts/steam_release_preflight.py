@@ -40,7 +40,7 @@ def valid_release_app_id(value):
             0 < int(value) <= 4294967295 and int(value) != 480)
 
 
-def validate(root, release=False, app_id=None):
+def validate(root, release=False, app_id=None, check_sdk=False):
     errors = []
     try:
         ids = catalog_ids((root / CATALOG).read_text(encoding="utf-8"))
@@ -66,6 +66,8 @@ def validate(root, release=False, app_id=None):
     if release:
         if not valid_release_app_id(app_id):
             errors.append("Release requires --app-id with the real, non-480 Steam AppID")
+    if release or check_sdk:
+        package_ref = None
         try:
             packages = json.loads((root / MANIFEST).read_text(encoding="utf-8"))["dependencies"]
             if not isinstance(packages, dict):
@@ -86,6 +88,13 @@ def validate(root, release=False, app_id=None):
                     not resolved["version"].strip() or
                     resolved.get("depth") != 0):
                 errors.append("Steamworks.NET package is missing or unresolved as a direct dependency in Unity packages-lock.json")
+            elif resolved["version"] != package_ref:
+                errors.append("Steamworks.NET version differs between manifest and lockfile")
+            elif resolved.get("source") == "git" or ".git?" in package_ref:
+                revision = package_ref.rpartition("#")[2]
+                if (resolved.get("source") != "git" or not re.fullmatch("[0-9a-f]{40}", revision)
+                        or resolved.get("hash") != revision):
+                    errors.append("Steamworks.NET Git dependency requires a matching pinned commit SHA")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append("Cannot validate Unity packages-lock.json: " + str(exc))
 
@@ -115,10 +124,10 @@ def validate(root, release=False, app_id=None):
         except OSError as exc:
             errors.append("Cannot validate Steam native platform source: " + str(exc))
 
-        if (root / APPID_FILE).exists():
-            value = (root / APPID_FILE).read_text(encoding="utf-8").strip()
-            if not app_id or value != app_id:
-                errors.append("steam_appid.txt differs from --app-id; remove development ID or configure the real one")
+    if release and (root / APPID_FILE).exists():
+        value = (root / APPID_FILE).read_text(encoding="utf-8").strip()
+        if not app_id or value != app_id:
+            errors.append("steam_appid.txt differs from --app-id; remove development ID or configure the real one")
     return errors
 
 
@@ -201,11 +210,12 @@ def validate_windows_build(folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--check-sdk", action="store_true", help="check Unity Steam integration without a release AppID")
     parser.add_argument("--release", action="store_true", help="also enforce release Steam package/AppID safeguards")
     parser.add_argument("--app-id", help="real Steamworks AppID (required for --release)")
     parser.add_argument("--windows-build", type=Path, help="also inspect an unpacked Windows x64 Steam depot")
     args = parser.parse_args(argv)
-    errors = validate(args.root, args.release, args.app_id)
+    errors = validate(args.root, args.release, args.app_id, args.check_sdk)
     if args.windows_build is not None:
         errors.extend(validate_windows_build(args.windows_build))
     if errors:
@@ -213,6 +223,8 @@ def main(argv=None):
             print("FAIL: " + error, file=sys.stderr)
         return 1
     print("PASS: Steam achievement catalog matches Partner API ID table" + ("; release configuration checked" if args.release else ""))
+    if args.check_sdk:
+        print("PASS: Steamworks.NET dependency and assembly configuration checked")
     if args.windows_build is not None:
         print("PASS: Windows x64 depot layout and native headers checked")
     return 0

@@ -168,6 +168,30 @@ class SteamPreflightTests(unittest.TestCase):
         (self.root / "Assets/CityHighways/Steam/CityHighways.Steam.asmdef").unlink()
         self.assertEqual(validate(self.root), [])
 
+    def test_sdk_check_without_app_id(self):
+        self.assertEqual(validate(self.root, check_sdk=True), [])
+        (self.root / "Packages/manifest.json").unlink()
+        self.assertTrue(validate(self.root, check_sdk=True))
+
+    def test_sdk_lock_mismatch(self):
+        path = self.root / "Packages/packages-lock.json"
+        path.write_text(path.read_text().replace("1.0.0", "2.0.0"))
+        self.assertIn("version differs", str(validate(self.root, check_sdk=True)))
+        self.assertIn("version differs", str(validate(self.root, True, "123456")))
+
+    def test_git_pin(self):
+        key = "com.rlabrecque.steamworks.net"
+        sha = "a" * 40
+        for ref, actual, source, valid in [(sha, sha, "git", True), ("main", sha, "git", False),
+                                           (sha, "b" * 40, "git", False), (sha, sha, "registry", False)]:
+            with self.subTest(ref=ref, actual=actual, source=source):
+                url = "https://example.org/sdk.git?path=/sdk#" + ref
+                lock = dict(version=url, hash=actual, source=source, depth=0)
+                for name, value in [("manifest", url), ("packages-lock", lock)]:
+                    (self.root / "Packages" / (name + ".json")).write_text(
+                        json.dumps({"dependencies": {key: value}}))
+                self.assertEqual(validate(self.root, check_sdk=True) == [], valid)
+
     def test_configured_release_passes(self):
         self.assertEqual(validate(self.root, release=True, app_id="123456"), [])
 
