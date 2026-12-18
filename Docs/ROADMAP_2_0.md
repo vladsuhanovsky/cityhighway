@@ -68,6 +68,8 @@ Daily fixed-seed challenge first (evaluate existing related systems, separate lo
 
 Real registered AppID rather than 480, package dependency and native callbacks, published achievements, cloud quotas and privacy/recovery; standalone Windows release builds; Deck/controller; actual multiplayer and cloud service QA; closed playtest, demo/store assets and release notes. Workshop and custom maps are outside product scope, including the initial launch. No final signoff until all required gates pass.
 
+Track release evidence and the full-project audit requested immediately after Stage 15 in [Release and audit checklist](RELEASE_AND_AUDIT.md).
+
 ## Proposed measurements (not current performance claims)
 
 60 FPS desktop and stable 30 FPS Deck at agreed hardware/settings; target P95 frame <=16.7ms for a 60 FPS configuration; ordinary map <=3s, complex generation <=5s, action response <=100ms; no sustained memory growth over repeated matches. Validate feasibility on actual hardware and define the workload before using these as gates.
