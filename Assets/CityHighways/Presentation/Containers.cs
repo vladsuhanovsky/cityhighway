@@ -126,29 +126,32 @@ namespace CityHighways.Presentation
             if (profile.wallet < kind.Price) return $"Нужно {kind.Price} влияния, в кошельке {profile.wallet}.";
             var pool = Pool(profile);
             if (pool.Count == 0) return "В контейнерах пока пусто.";
-            profile.wallet -= kind.Price;
-            Profiles.Record(profile, -kind.Price, "container", kind.Name);
-            profile.containersOpened++;
-
             int tier = RollTier(pool, kind, Random);
             var sameTier = pool.Where(i => (int)i.Level == tier).ToList();
             var fresh = sameTier.Where(i => !Owns(profile, i)).ToList();
-            result = new ContainerResult { Container = kind };
-            if (fresh.Count > 0)
+            var candidates = fresh.Count > 0 ? fresh : sameTier;
+            return CommitDrop(profile, kind, candidates[Random.Next(candidates.Count)], null, out result);
+        }
+
+        internal static string CommitDrop(PlayerProfile profile, ContainerKind kind, LootItem item,
+            Func<bool> persist, out ContainerResult result)
+        {
+            var drop = new ContainerResult { Container = kind, Item = item, Duplicate = Owns(profile, item) };
+            string error = Profiles.Purchase(profile, () =>
             {
-                result.Item = fresh[Random.Next(fresh.Count)];
-                profile.owned.Add(result.Item.Id);
-            }
-            else
-            {
-                result.Item = sameTier[Random.Next(sameTier.Count)];
-                result.Duplicate = true;
-                result.Refund = Mathf.Max(2, result.Item.Value / 2);
-                profile.wallet += result.Refund;
-                Profiles.Record(profile, result.Refund, "container", $"Дубликат: {result.Item.Name}");
-            }
-            Profiles.Save();
-            return null;
+                profile.wallet -= kind.Price;
+                Profiles.Record(profile, -kind.Price, "container", kind.Name);
+                profile.containersOpened++;
+                if (!drop.Duplicate) profile.owned.Add(item.Id);
+                else
+                {
+                    drop.Refund = Mathf.Max(2, item.Value / 2);
+                    profile.wallet += drop.Refund;
+                    Profiles.Record(profile, drop.Refund, "container", $"Дубликат: {item.Name}");
+                }
+            }, persist);
+            result = error == null ? drop : null;
+            return error;
         }
 
         /// <summary>Надеть выпавшую вещь.</summary>

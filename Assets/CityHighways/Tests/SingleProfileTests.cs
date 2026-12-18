@@ -6,6 +6,64 @@ namespace CityHighways.Tests
 {
     public class SingleProfileTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FailedContainerSaveRestoresWalletInventoryAndFullHistory(bool duplicate)
+        {
+            var profile = new PlayerProfile { wallet = 40, containersOpened = 2 };
+            var item = new LootItem { Id = "test", Value = 10 };
+            if (duplicate) profile.owned.Add(item.Id);
+            for (int i = 0; i < 400; i++) profile.history.Add(new WalletEntry { amount = i });
+            var history = profile.history;
+            var error = Containers.CommitDrop(profile, new ContainerKind { Price = 15 }, item,
+                () => false, out var drop);
+            Assert.IsNotNull(error);
+            Assert.IsNull(drop);
+            Assert.AreEqual(40, profile.wallet);
+            Assert.AreEqual(2, profile.containersOpened);
+            Assert.AreEqual(duplicate, profile.Owns(item.Id));
+            Assert.AreSame(history, profile.history);
+            Assert.AreEqual(400, history.Count);
+            Assert.AreEqual(0, history[0].amount);
+        }
+
+        [TestCase(false, 25, 1)]
+        [TestCase(true, 30, 2)]
+        public void ContainerCommitsOnceAndLogsRefundOnlyForDuplicates(bool duplicate, int balance, int entries)
+        {
+            var profile = new PlayerProfile { wallet = 40 };
+            var item = new LootItem { Id = "test", Value = 10 };
+            if (duplicate) profile.owned.Add(item.Id);
+            int writes = 0;
+            Assert.IsNull(Containers.CommitDrop(profile, new ContainerKind { Price = 15 }, item,
+                () => { writes++; return true; }, out var drop));
+            Assert.AreEqual(1, writes);
+            Assert.AreEqual(duplicate, drop.Duplicate);
+            Assert.AreEqual(balance, profile.wallet);
+            Assert.AreEqual(1, profile.owned.Count);
+            Assert.AreEqual(1, profile.containersOpened);
+            Assert.AreEqual(entries, profile.history.Count);
+            Assert.AreEqual(-15, profile.history[0].amount);
+            if (duplicate) Assert.AreEqual(5, profile.history[1].amount);
+        }
+
+        [Test]
+        public void InterruptedPurchaseRestoresEquippedItems()
+        {
+            var profile = new PlayerProfile { wallet = 30, title = "old", outfit = "top=old" };
+            Assert.Throws<IOException>(() => Profiles.Purchase(profile, () =>
+            {
+                profile.wallet -= 10;
+                profile.owned.Add("new");
+                profile.title = "new";
+                profile.outfit = "top=new";
+            }, () => throw new IOException()));
+            Assert.AreEqual(30, profile.wallet);
+            Assert.IsEmpty(profile.owned);
+            Assert.AreEqual("old", profile.title);
+            Assert.AreEqual("top=old", profile.outfit);
+        }
+
         [Test]
         public void ClassicLessonShowsOwnerWithoutGrantingMatchRewards()
         {

@@ -498,18 +498,55 @@ namespace CityHighways.Presentation
             if (profile.history.Count > 400) profile.history.RemoveRange(0, profile.history.Count - 400);
         }
 
+        // Stage collection edits so a failed write also restores a full, capped history.
+        internal static string Purchase(PlayerProfile profile, Action apply, Func<bool> persist = null)
+        {
+            var owned = profile.owned;
+            var history = profile.history;
+            int wallet = profile.wallet, opened = profile.containersOpened;
+            string emblem = profile.emblem, title = profile.title, frame = profile.frame, outfit = profile.outfit;
+            bool committed = false;
+            try
+            {
+                profile.owned = new List<string>(owned);
+                profile.history = history == null ? new List<WalletEntry>() : new List<WalletEntry>(history);
+                apply();
+                committed = persist == null ? TrySaveLocal() : persist();
+            }
+            finally
+            {
+                if (!committed)
+                {
+                    profile.owned = owned;
+                    profile.history = history;
+                    profile.wallet = wallet;
+                    profile.containersOpened = opened;
+                    profile.emblem = emblem;
+                    profile.title = title;
+                    profile.frame = frame;
+                    profile.outfit = outfit;
+                }
+            }
+            if (!committed) return LocalizationService.Language == "en"
+                ? "Could not save the purchase. No influence was spent."
+                : "Не удалось сохранить покупку. Влияние не списано.";
+            if (persist == null) CloudProfiles.MarkDirty();
+            return null;
+        }
+
         public static string Buy(PlayerProfile profile, ShopItem item)
         {
             if (profile.Owns(item.Id)) return "Уже куплено.";
             if (item.Mastery) return "Эта вещь — награда за мастерство персонажа.";
             if (item.Exclusive) return "Эта вещь выпадает только из контейнеров.";
             if (profile.wallet < item.Price) return $"Нужно {item.Price} влияния, в кошельке {profile.wallet}.";
-            profile.wallet -= item.Price;
-            Record(profile, -item.Price, "shop", item.Name);
-            profile.owned.Add(item.Id);
-            profile.Equip(item.Kind, item.Id);
-            Save();
-            return null;
+            return Purchase(profile, () =>
+            {
+                profile.wallet -= item.Price;
+                Record(profile, -item.Price, "shop", item.Name);
+                profile.owned.Add(item.Id);
+                profile.Equip(item.Kind, item.Id);
+            });
         }
 
         // ================================================================== Одежда персонажа
@@ -520,11 +557,15 @@ namespace CityHighways.Presentation
             if (item == null) return "Такой вещи нет.";
             if (profile.HasClothing(item)) return "Уже есть.";
             if (profile.wallet < item.price) return $"Нужно {item.price} влияния, в кошельке {profile.wallet}.";
-            profile.wallet -= item.price;
-            Record(profile, -item.price, "clothing", item.name);
-            profile.owned.Add(item.id);
-            Wear(profile, item.slot, item.id);
-            return null;
+            if (!CharacterCatalog.IsKnownSlot(item.slot) || (item.slot != "body" && !item.Fits(profile.Outfit.Gender)))
+                return "Вещь не подходит персонажу.";
+            return Purchase(profile, () =>
+            {
+                profile.wallet -= item.price;
+                Record(profile, -item.price, "clothing", item.name);
+                profile.owned.Add(item.id);
+                profile.outfit = profile.Outfit.With(item.slot, item.id).Serialize();
+            });
         }
 
         /// <summary>Сменить пол персонажа: наряд текущего пола откладывается, надевается отложенный (или наряд по умолчанию).</summary>
