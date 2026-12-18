@@ -8,6 +8,79 @@ namespace CityHighways.Tests
 {
     public class ProfileEconomyTests
     {
+        [TestCase("bridges5")]
+        [TestCase("upgrades3")]
+        [TestCase("score130")]
+        [TestCase("big_win")]
+        [TestCase("mg_nojam")]
+        [TestCase("mg_cold")]
+        [TestCase("mg_legend")]
+        public void RewardRequiresCorrectModeAndThresholdAndPaysOnce(string id)
+        {
+            var date = new DateTime(2026, 1, 1);
+            var profile = new PlayerProfile();
+            var facts = new GameFacts { Magnate = id.StartsWith("mg_", StringComparison.Ordinal) };
+            bool Earned() => Achievements.Apply(profile, facts, date).Unlocked.Any(a => a.Id == id);
+            switch (id)
+            {
+                case "bridges5":
+                    facts.Bridges = 4;
+                    Assert.IsFalse(Earned());
+                    facts.Bridges++;
+                    break;
+                case "upgrades3":
+                    facts.Upgrades = 2;
+                    Assert.IsFalse(Earned());
+                    facts.Upgrades++;
+                    break;
+                case "score130":
+                    facts.Total = 129;
+                    Assert.IsFalse(Earned());
+                    facts.Total++;
+                    break;
+                case "big_win":
+                    facts.Players = 5;
+                    Assert.IsFalse(Earned());
+                    facts.Won = true;
+                    facts.Cooperative = true;
+                    Assert.IsFalse(Earned());
+                    facts.Cooperative = false;
+                    facts.Players = 4;
+                    Assert.IsFalse(Earned());
+                    facts.Players = 5;
+                    break;
+                case "mg_nojam":
+                    facts.Delivered = 5;
+                    Assert.IsFalse(Earned());
+                    facts.Delivered++;
+                    facts.Jams = 1;
+                    Assert.IsFalse(Earned());
+                    facts.Jams = 0;
+                    break;
+                case "mg_cold":
+                    facts.PerishableOnTime = 3;
+                    Assert.IsFalse(Earned());
+                    facts.PerishableOnTime++;
+                    break;
+                case "mg_legend":
+                    facts.Reputation = Enum.GetValues(typeof(ReputationLevel)).Cast<ReputationLevel>()
+                        .First(level => level != ReputationLevel.Legendary);
+                    Assert.IsFalse(Earned());
+                    facts.Reputation = ReputationLevel.Legendary;
+                    break;
+            }
+            facts.Magnate = !facts.Magnate;
+            Assert.IsFalse(Earned());
+            facts.Magnate = !facts.Magnate;
+            int before = profile.wallet;
+            var result = Achievements.Apply(profile, facts, date);
+            Assert.AreEqual(1, result.Unlocked.Count(a => a.Id == id));
+            Assert.AreEqual(before + result.Reward, profile.wallet);
+            Assert.IsFalse(Earned());
+            Assert.AreEqual(before + result.Reward, profile.wallet);
+            Assert.AreEqual(1, profile.achievements.Count(key => key == id));
+        }
+
         [TestCase("travel")]
         [TestCase("seasons")]
         [TestCase("companies")]

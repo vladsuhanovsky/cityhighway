@@ -62,13 +62,12 @@ namespace CityHighways.Tests
                 while (game.Phase != GamePhase.GameOver && actions < 5000)
                 {
                     var action = bots[game.ActingPlayerIndex].Act(game);
-                    if (opening.Count < 6)
+                    for (int seat = 0; seat < mission.Seats; seat++)
                     {
-                        for (int seat = 0; seat < mission.Seats; seat++)
                         foreach (var road in game.Players[seat].Roads)
                         {
                             string key = $"{seat}:{road.Id}";
-                            if (opening.Count < 6 && seen.Add(key)) opening.Add($"{actions + 1}@{key}");
+                            if (seen.Add(key)) opening.Add($"{actions + 1}@{key}");
                         }
                     }
                     Assert.IsTrue(action.Success, $"seed={seed} rival={opponent} step={actions} {action.Error}");
@@ -78,8 +77,11 @@ namespace CityHighways.Tests
                 var facts = GameFacts.Of(game, 0);
                 Assert.AreEqual(facts.Won && facts.Completed >= mission.Target, mission.Passed(game));
                 var other = GameFacts.Of(game, 1);
-                TestContext.WriteLine($"OpeningAudit seed={seed} rival={opponent} roads={string.Join("|", opening)} " +
+                TestContext.WriteLine($"OpeningAudit seed={seed} rival={opponent} roads={string.Join("|", opening.Take(6))} " +
                     $"built={facts.RoadsBuilt} rivalBuilt={other.RoadsBuilt} completed={facts.Completed}");
+                TestContext.WriteLine($"RouteAudit seed={seed} rival={opponent} completed={facts.Completed} " +
+                    $"piecesLeft={game.Players[0].RoadPieces} rivalPiecesLeft={game.Players[1].RoadPieces} " +
+                    $"roads={string.Join("|", opening)}");
                 TestContext.WriteLine($"ContractAudit seed={seed} rival={opponent} rivalCompleted={other.Completed} " +
                     $"score={facts.Total} rivalScore={other.Total} completed={facts.Completed} failed={facts.Failed} " +
                     $"won={facts.Won} passed={mission.Passed(game)} actions={actions}");
