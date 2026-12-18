@@ -1,12 +1,56 @@
 using System;
 using System.Linq;
 using CityHighways.Presentation;
+using CityHighways.Core;
 using NUnit.Framework;
 
 namespace CityHighways.Tests
 {
     public class ProfileEconomyTests
     {
+        [TestCase("travel")]
+        [TestCase("seasons")]
+        [TestCase("companies")]
+        [TestCase("veteran")]
+        public void CumulativeRewardSurvivesReloadAndPaysOnce(string id)
+        {
+            var date = new DateTime(2026, 1, 1);
+            var profile = new PlayerProfile();
+            var goal = Achievements.All.Single(a => a.Id == id);
+            var cities = new[] { "Москва", "Амстердам", "Чунцин" };
+            var seasons = new[] { ScenarioKind.Winter, ScenarioKind.GreaterMoscow,
+                ScenarioKind.RepairYear, ScenarioKind.Elections };
+            var characters = Characters.All.ToArray();
+            GameFacts facts = null;
+            for (int i = 0; i < goal.Target; i++)
+            {
+                facts = new GameFacts { Character = CharacterKind.None, Won = id == "seasons" || id == "companies" };
+                if (id == "travel") facts.Map = cities[i];
+                if (id == "seasons") facts.Scenario = seasons[i];
+                if (id == "companies") facts.Character = characters[i];
+                if (i == goal.Target - 1)
+                {
+                    profile = Reload(profile);
+                    Assert.AreEqual(goal.Target - 1, goal.Progress(profile));
+                }
+                profile.games++;
+                if (facts.Won) profile.wins++;
+                var outcome = Achievements.Apply(profile, facts, date);
+                Assert.AreEqual(i == goal.Target - 1, outcome.Unlocked.Any(a => a.Id == id));
+            }
+            profile = Reload(profile);
+            int wallet = profile.wallet, earned = profile.earnedTotal;
+            int entries = profile.history.Count;
+            Assert.AreEqual(1, profile.achievements.Count(key => key == id));
+            Assert.AreEqual(0, Achievements.Apply(profile, facts, date).Reward);
+            Assert.AreEqual(wallet, profile.wallet);
+            Assert.AreEqual(earned, profile.earnedTotal);
+            Assert.AreEqual(entries, profile.history.Count);
+        }
+
+        static PlayerProfile Reload(PlayerProfile profile) =>
+            UnityEngine.JsonUtility.FromJson<PlayerProfile>(UnityEngine.JsonUtility.ToJson(profile));
+
         sealed class FixedRoll : Random
         {
             readonly int roll;

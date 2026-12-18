@@ -57,9 +57,20 @@ namespace CityHighways.Tests
                 var bots = Enumerable.Range(0, mission.Seats).Select(i =>
                     ClassicBotFactory.Create(i == 0 ? seed : opponent, ClassicBotDifficulty.Standard)).ToArray();
                 int actions = 0;
+                var opening = new System.Collections.Generic.List<string>();
+                var seen = new System.Collections.Generic.HashSet<string>();
                 while (game.Phase != GamePhase.GameOver && actions < 5000)
                 {
                     var action = bots[game.ActingPlayerIndex].Act(game);
+                    if (opening.Count < 6)
+                    {
+                        for (int seat = 0; seat < mission.Seats; seat++)
+                        foreach (var road in game.Players[seat].Roads)
+                        {
+                            string key = $"{seat}:{road.Id}";
+                            if (opening.Count < 6 && seen.Add(key)) opening.Add($"{actions + 1}@{key}");
+                        }
+                    }
                     Assert.IsTrue(action.Success, $"seed={seed} rival={opponent} step={actions} {action.Error}");
                     actions++;
                 }
@@ -67,6 +78,8 @@ namespace CityHighways.Tests
                 var facts = GameFacts.Of(game, 0);
                 Assert.AreEqual(facts.Won && facts.Completed >= mission.Target, mission.Passed(game));
                 var other = GameFacts.Of(game, 1);
+                TestContext.WriteLine($"OpeningAudit seed={seed} rival={opponent} roads={string.Join("|", opening)} " +
+                    $"built={facts.RoadsBuilt} rivalBuilt={other.RoadsBuilt} completed={facts.Completed}");
                 TestContext.WriteLine($"ContractAudit seed={seed} rival={opponent} rivalCompleted={other.Completed} " +
                     $"score={facts.Total} rivalScore={other.Total} completed={facts.Completed} failed={facts.Failed} " +
                     $"won={facts.Won} passed={mission.Passed(game)} actions={actions}");
