@@ -11,6 +11,10 @@ namespace CityHighways.Presentation
         public GameSetup setup;
         public GameSaveData game;
         public string savedAt;
+        public string matchId;
+
+        internal string MatchKey => !string.IsNullOrEmpty(matchId) ? matchId :
+            "legacy-" + MatchJournal.Fingerprint(JsonUtility.ToJson(game));
         public float playSeconds;
         public CoopAssignment[] coopAssignments;
     }
@@ -31,13 +35,14 @@ namespace CityHighways.Presentation
         // Practice flags are transient: never serialize them into an ordinary checkpoint.
         public static bool AllowsCheckpoint(GameSetup setup) => setup == null || (!setup.practice && !setup.tutorial);
 
-        public static void Save(GameSetup setup, Game game, float playSeconds, CoopAssignment[] assignments = null)
+        public static void Save(GameSetup setup, Game game, float playSeconds, CoopAssignment[] assignments = null, string matchId = null)
         {
             if (!AllowsCheckpoint(setup) || game == null || game.Phase == GamePhase.GameOver) return;
             try
             {
                 var file = new SaveFile
                 {
+                    matchId = matchId,
                     setup = setup,
                     game = game.CreateSave(),
                     coopAssignments = game.IsCooperative ? assignments : null,
@@ -54,7 +59,11 @@ namespace CityHighways.Presentation
             }
         }
 
-        public static SaveFile Load() => Read(SavePath, null);
+        public static SaveFile Load()
+        {
+            var file = Read(SavePath, null);
+            return file != null && Profiles.Paid(Profiles.Book, file.MatchKey) ? null : file;
+        }
 
         public static SaveFile LoadCampaign(string owner)
         {

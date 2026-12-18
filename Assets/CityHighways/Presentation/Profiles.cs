@@ -111,6 +111,7 @@ namespace CityHighways.Presentation
     {
         public List<PlayerProfile> profiles = new List<PlayerProfile>();
         public string active = "";
+        public List<string> paidMatches = new List<string>();
         public List<PlayerProfile> archivedProfiles = new List<PlayerProfile>();
         public List<CompanyIdentityRecord> companies = new List<CompanyIdentityRecord>();
     }
@@ -280,7 +281,7 @@ namespace CityHighways.Presentation
         {
             try
             {
-                string json = File.ReadAllText(FilePath);
+                string json = MatchJournal.Read(FilePath);
                 if (!json.Contains("\"profiles\"")) throw new InvalidDataException("Missing profiles");
                 var book = JsonUtility.FromJson<ProfileBook>(json);
                 _backupBeforeSave = book?.profiles != null && book.profiles.Count > 1;
@@ -308,7 +309,9 @@ namespace CityHighways.Presentation
 
         // Cloud acknowledgements must not be sent before the corresponding
         // local progress and receipt have been persisted successfully.
-        public static bool TrySaveLocal()
+        public static bool TrySaveLocal() => WriteBook(false);
+
+        static bool WriteBook(bool match)
         {
             try
             {
@@ -320,7 +323,9 @@ namespace CityHighways.Presentation
                     BackUpLegacyBook(FilePath);
                     _backupBeforeSave = false;
                 }
+                if (match) MatchJournal.Stage(FilePath, json);
                 ReplayStorageIO.WriteAtomic(FilePath, json);
+                MatchJournal.Clear(FilePath);
                 return true;
             }
             catch (Exception e)
@@ -328,6 +333,24 @@ namespace CityHighways.Presentation
                 Debug.LogWarning("City Highways: профили не сохранились. " + e.Message);
                 return false;
             }
+        }
+
+        internal static bool RetryMatch()
+        {
+            if (!WriteBook(true)) return false;
+            CloudProfiles.MarkDirty();
+            return true;
+        }
+
+        internal static bool Paid(ProfileBook book, string id) =>
+            !string.IsNullOrEmpty(id) && book.paidMatches != null && book.paidMatches.Contains(id);
+
+        static bool FinishMatch(List<Credit> credits, string id)
+        {
+            if (credits.Count == 0) return true;
+            if (Book.paidMatches == null) Book.paidMatches = new List<string>();
+            Book.paidMatches.Add(id);
+            return RetryMatch();
         }
 
         static string Key(string name) => (name ?? "").Trim().ToLowerInvariant();
@@ -609,17 +632,23 @@ namespace CityHighways.Presentation
         /// <summary>
         /// Один профиль получает прогресс только за своё место.
         /// </summary>
-        public static List<Credit> CreditAfterGame(Game game, GameSetup setup, int? onlineSeat)
+        public static List<Credit> CreditAfterGame(Game game, GameSetup setup, int? onlineSeat) =>
+            CreditAfterGame(game, setup, onlineSeat, Guid.NewGuid().ToString("N"), out _);
+
+        internal static List<Credit> CreditAfterGame(Game game, GameSetup setup, int? onlineSeat, string id, out bool saved)
         {
+            saved = true;
             var credits = new List<Credit>();
             int recipient = RewardSeat(setup, onlineSeat);
             if (recipient < 0 || game.Result == null) return credits;
+            if (Paid(Book, id)) { saved = RetryMatch(); return credits; }
             var winners = new HashSet<int>(game.Result.Winners.Select(w => w.PlayerIndex));
             for (int i = 0; i < game.Players.Count; i++)
             {
                 if (i != recipient) continue;
                 var profile = Active;
                 var player = game.Players[i];
+                int before = profile.wallet;
                 profile.wallet += Math.Max(0, player.Influence);
                 profile.earnedTotal += player.InfluenceEarned;
                 profile.games++;
@@ -633,10 +662,10 @@ namespace CityHighways.Presentation
                 credits.Add(new Credit
                 {
                     Profile = profile.name, Seat = i, Amount = Math.Max(0, player.Influence),
-                    Unlocked = outcome.Unlocked, DailyDone = outcome.DailyDone, Bonus = outcome.Reward, Mastery = mastery
+                    Unlocked = outcome.Unlocked, DailyDone = outcome.DailyDone, Bonus = profile.wallet - before - Math.Max(0, player.Influence), Mastery = mastery
                 });
             }
-            if (credits.Count > 0) Save();
+            saved = FinishMatch(credits, id);
             return credits;
         }
 
@@ -644,11 +673,16 @@ namespace CityHighways.Presentation
         /// Конец партии «Логистического магната»: прогресс только основного игрока,
         /// счётчики партий и побед, достижения режима «Логистика». Задание дня здесь не засчитывается.
         /// </summary>
-        public static List<Credit> CreditAfterMagnate(LogisticsGame game, GameSetup setup)
+        public static List<Credit> CreditAfterMagnate(LogisticsGame game, GameSetup setup) =>
+            CreditAfterMagnate(game, setup, Guid.NewGuid().ToString("N"), out _);
+
+        internal static List<Credit> CreditAfterMagnate(LogisticsGame game, GameSetup setup, string id, out bool saved)
         {
+            saved = true;
             var credits = new List<Credit>();
             int recipient = RewardSeat(setup);
             if (recipient < 0 || game == null || game.Phase != MagnatePhase.GameOver) return credits;
+            if (Paid(Book, id)) { saved = RetryMatch(); return credits; }
             int best = game.Players.Max(p => p.Score);
             for (int i = 0; i < game.Players.Count; i++)
             {
@@ -667,7 +701,7 @@ namespace CityHighways.Presentation
                 var outcome = Achievements.Apply(profile, GameFacts.Of(game, i), DateTime.Now);
                 credits.Add(new Credit { Profile = profile.name, Seat = i, Amount = left, Unlocked = outcome.Unlocked, DailyDone = false, Bonus = outcome.Reward });
             }
-            if (credits.Count > 0) Save();
+            saved = FinishMatch(credits, id);
             return credits;
         }
     }

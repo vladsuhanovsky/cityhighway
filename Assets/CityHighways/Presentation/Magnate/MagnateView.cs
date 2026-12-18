@@ -1289,7 +1289,8 @@ namespace CityHighways.Presentation
             if (_resultsShown) return;
             _resultsShown = true;
             FinishPreviewCheckpoint();
-            var credits = _recordResults ? Profiles.CreditAfterMagnate(_game,_setup) : new List<Profiles.Credit>();
+            bool rewardsSaved = true;
+            var credits = _recordResults ? Profiles.CreditAfterMagnate(_game, _setup, Guid.NewGuid().ToString("N"), out rewardsSaved) : new List<Profiles.Credit>();
             // Журнал партий (Счётчик партий → вкладка «Логистический магнат»).
             var unlocked = credits.Where(c => c.Unlocked != null && c.Unlocked.Count > 0)
                 .GroupBy(c => _game.Players[c.Seat].Name).ToDictionary(g => g.Key, g => g.SelectMany(c => c.Unlocked).Select(a => a.Title).ToList());
@@ -1304,6 +1305,15 @@ namespace CityHighways.Presentation
             var card = Ui.Card(26f);
             card.style.backgroundColor = Theme.Panel;
             card.style.minWidth = 620f;
+            if (!rewardsSaved)
+            {
+                Button retry = null;
+                retry = Ui.Button(En ? "Rewards not saved. Retry" : "Награды не сохранены. Повторить запись", () =>
+                {
+                    if (Profiles.RetryMatch()) retry.RemoveFromHierarchy();
+                }, ButtonKind.Primary, 16f);
+                card.Add(retry);
+            }
             var ranking = _game.Players.OrderByDescending(p => p.Score).ToList();
             card.Add(Ui.Text(En ? $"Winner: {ranking[0].Name}!" : $"Победил {ranking[0].Name}!", 28f, Palette.PlayerColor(ranking[0].Index), true));
             string rounds = En ? (_game.Config.OpeningBuildRound ? $"opening construction round + {_game.Config.Rounds} transport rounds" : $"{_game.Config.Rounds} rounds") : (_game.Config.OpeningBuildRound ? $"раунд стройки и {_game.Config.Rounds} раундов перевозок" : $"{_game.Config.Rounds} раундов");

@@ -53,7 +53,8 @@ test("cloud profile upload and receipt acknowledgement require successful local 
   assert.match(apply, /bool receiptsChanged = CloudActionReceipts\.Confirm\(profile\.appliedActions, sent,\s*response\.acknowledged, response\.actions\.Select\(a => a\.id\)\)/);
   assert.match(schedule, /new HashSet<long>\(sent\);[\s\S]*?confirmed\.IntersectWith\(acknowledged\);[\s\S]*?confirmed\.ExceptWith\(outstanding\);[\s\S]*?pending\.RemoveAll\(confirmed\.Contains\)/);
   assert.match(apply, /if \(changed \|\| appliedNew \|\| receiptsChanged \|\| !string\.IsNullOrEmpty\(profile\.cloudRevision\)\)[\s\S]*?if \(!Profiles\.TrySaveLocal\(\)\) return false;/);
-  assert.match(profiles, /public static bool TrySaveLocal\(\)[\s\S]*?ReplayStorageIO\.WriteAtomic\(FilePath, JsonUtility\.ToJson\(Book, true\)\);\s*return true;[\s\S]*?catch \(Exception e\)[\s\S]*?return false;/);
+  assert.match(profiles, /public static bool TrySaveLocal\(\) => WriteBook\(false\);/);
+  assert.match(profiles, /static bool WriteBook\(bool match\)[\s\S]*?if \(_readFailed\) return false;[\s\S]*?string json = JsonUtility\.ToJson\(book, true\);[\s\S]*?ReplayStorageIO\.WriteAtomic\(FilePath, json\);\s*MatchJournal\.Clear\(FilePath\);\s*return true;[\s\S]*?catch \(Exception e\)[\s\S]*?return false;/);
 });
 
 test("social availability cannot reuse another Steam account's previous profile sync", () => {

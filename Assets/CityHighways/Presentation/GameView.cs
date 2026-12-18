@@ -96,6 +96,8 @@ namespace CityHighways.Presentation
         PlayerLook[] _looks = new PlayerLook[0];
         /// <summary>Сколько влияния ушло в профили после партии — показывается в итогах.</summary>
         List<Profiles.Credit> _profileCredits;
+        string _matchId = Guid.NewGuid().ToString("N");
+        bool _rewardsSaved = true;
         bool _campaignPassed, _campaignSaved;
         int? _dailyBest, _dailyPrevious;
         int _dailyScore;
@@ -1164,7 +1166,7 @@ namespace CityHighways.Presentation
         void SaveLocalSession()
         {
             if (!Online && _game != null)
-                SaveSystem.Save(_setup, _game, _playSeconds, _setup.IsCoopTraining ? null : _coopPanel.Capture(_game));
+                SaveSystem.Save(_setup, _game, _playSeconds, _setup.IsCoopTraining ? null : _coopPanel.Capture(_game), _matchId);
         }
 
         public void ContinueGame(SaveFile file)
@@ -1183,6 +1185,7 @@ namespace CityHighways.Presentation
                 ShowError((EnglishUi ? "Could not load the save. The original file was preserved.\n" : "Не удалось загрузить сохранение. Исходный файл сохранён.\n") + e.Message);
                 return;
             }
+            _matchId = file.MatchKey;
             Begin(game, file.playSeconds, EnglishUi ? $"Game resumed (saved {file.savedAt})." : $"Партия продолжена (сохранена {file.savedAt}).", assignments: file.coopAssignments);
         }
 
@@ -1808,9 +1811,9 @@ namespace CityHighways.Presentation
                     }
                     return;
                 }
-                if (!Online && !_setup.tutorial) SaveSystem.Delete(_setup);
                 // Сначала профили (они знают, какие достижения открыла партия), потом запись в статистику.
-                _profileCredits = Profiles.CreditAfterGame(_game, _setup, Online ? _net.LocalSeat : (int?)null);
+                _profileCredits = Profiles.CreditAfterGame(_game, _setup, Online ? _net.LocalSeat : (int?)null, _matchId, out _rewardsSaved);
+                if (_rewardsSaved && !Online && !_setup.tutorial) SaveSystem.Delete(_setup);
                 if (!_setup.tutorial)
                 {
                     var achievements = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -3617,6 +3620,18 @@ namespace CityHighways.Presentation
                 box.Add(audit);
             }
 
+            if (!_rewardsSaved)
+            {
+                Button retry = null;
+                retry = Ui.Button(EnglishUi ? "Rewards not saved. Retry" : "Награды не сохранены. Повторить запись", () =>
+                {
+                    if (!Profiles.RetryMatch()) return;
+                    _rewardsSaved = true;
+                    if (!Online) SaveSystem.Delete(_setup);
+                    retry.RemoveFromHierarchy();
+                }, ButtonKind.Primary, 16f);
+                box.Add(retry);
+            }
             if (_profileCredits != null && _profileCredits.Count > 0)
             {
                 var credit = Ui.Text(LocalizationService.Get("game.ui.145") + string.Join(" · ", _profileCredits.Select(c => $"{c.Profile} +{c.Amount + c.Bonus}"))
@@ -3640,7 +3655,7 @@ namespace CityHighways.Presentation
 
             if (_game.Config.InfluenceEnabled)
             {
-                var influence = Ui.Text((EnglishUi ? "Influence at game end (not part of the score; remaining human-player influence goes to profiles): " : "Влияние на конец партии (в очки не входит, остаток людей уходит в профиль): ")
+                var influence = Ui.Text((EnglishUi ? "Influence at game end (not part of the score; only the local owner receives rewards): " : "Влияние на конец партии (в очки не входит, награду получает только основной игрок): ")
                                         + string.Join(" · ", result.Ranking.Select(r => EnglishUi ? $"{r.PlayerName} — {r.Influence} (earned {r.InfluenceEarned})" : $"{r.PlayerName} — {r.Influence} (заработано {r.InfluenceEarned})")),
                     13f, Theme.TextDim);
                 influence.style.whiteSpace = WhiteSpace.Normal;
