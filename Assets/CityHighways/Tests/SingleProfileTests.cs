@@ -6,6 +6,42 @@ namespace CityHighways.Tests
 {
     public class SingleProfileTests
     {
+        [Test]
+        public void ClassicLessonShowsOwnerWithoutGrantingMatchRewards()
+        {
+            var lesson = GameSetup.CreateTutorial("Owner", false);
+            Assert.AreEqual(0, Profiles.ProgressSeat(lesson));
+            Assert.AreEqual(-1, Profiles.RewardSeat(lesson));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void OnlyRegularMatchesRewardTheOwner(bool magnate, bool cooperative)
+        {
+            var setup = new GameSetup { magnate = magnate, cooperative = cooperative };
+            setup.players.Clear();
+            setup.players.Add(new PlayerSlot { isBot = true });
+            setup.players.Add(new PlayerSlot { name = "Owner" });
+            setup.players.Add(new PlayerSlot { name = "Guest" });
+            Assert.AreEqual(1, Profiles.RewardSeat(setup));
+            setup.practice = true;
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup));
+            setup.practice = false;
+            setup.campaignMission = "mission";
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup));
+        }
+
+        [Test]
+        public void OnlineRewardsUseLocalSeatOnly()
+        {
+            var setup = new GameSetup();
+            Assert.AreEqual(2, Profiles.RewardSeat(setup, 2));
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup, -1));
+            setup.practice = true;
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup, 2));
+        }
+
         [TestCase(0, false, false)]
         [TestCase(1, true, false)]
         [TestCase(-1, true, true)]

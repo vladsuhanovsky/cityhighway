@@ -250,6 +250,13 @@ namespace CityHighways.Presentation
             return setup?.players?.FindIndex(p => p != null && !p.isBot) ?? -1;
         }
 
+        // Training still uses the owner's appearance, but only regular matches pay rewards.
+        internal static int RewardSeat(GameSetup setup, int? onlineSeat = null)
+        {
+            if (setup == null || setup.tutorial || setup.practice || setup.IsCampaign) return -1;
+            return ProgressSeat(setup, onlineSeat);
+        }
+
         public static ProfileBook Book
         {
             get
@@ -564,11 +571,12 @@ namespace CityHighways.Presentation
         public static List<Credit> CreditAfterGame(Game game, GameSetup setup, int? onlineSeat)
         {
             var credits = new List<Credit>();
-            if (game.Result == null) return credits;
+            int recipient = RewardSeat(setup, onlineSeat);
+            if (recipient < 0 || game.Result == null) return credits;
             var winners = new HashSet<int>(game.Result.Winners.Select(w => w.PlayerIndex));
             for (int i = 0; i < game.Players.Count; i++)
             {
-                if (i != ProgressSeat(setup, onlineSeat)) continue;
+                if (i != recipient) continue;
                 var profile = Active;
                 var player = game.Players[i];
                 profile.wallet += Math.Max(0, player.Influence);
@@ -600,13 +608,14 @@ namespace CityHighways.Presentation
         public static List<Credit> CreditAfterMagnate(LogisticsGame game, GameSetup setup)
         {
             var credits = new List<Credit>();
-            if (game == null || game.Phase != MagnatePhase.GameOver) return credits;
+            int recipient = RewardSeat(setup);
+            if (recipient < 0 || game == null || game.Phase != MagnatePhase.GameOver) return credits;
             int best = game.Players.Max(p => p.Score);
             for (int i = 0; i < game.Players.Count; i++)
             {
                 var player = game.Players[i];
                 if (player.IsBot || i >= setup.players.Count || setup.players[i].isBot) continue;
-                if (i != ProgressSeat(setup)) continue;
+                if (i != recipient) continue;
                 var profile = Active;
                 int left = Math.Max(0, player.Influence);
                 bool won = player.Score == best;
