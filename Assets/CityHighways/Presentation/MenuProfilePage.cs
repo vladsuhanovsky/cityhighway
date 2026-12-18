@@ -1838,6 +1838,11 @@ namespace CityHighways.Presentation
             var card = Card(14f);
             card.style.marginBottom = 12f;
             card.Add(Ui.Text(LocalizationService.Get("menu.profile.087"), 16f, Theme.Text, true));
+            if (Profiles.ReadFailed)
+                card.Add(Ui.Text(IsEnglish ? "Could not load your profile. Saving is disabled for this session."
+                    : "Не удалось загрузить профиль. Сохранение профиля отключено до перезапуска.", 14f, Theme.Gold, true));
+            card.Add(Ui.Text(IsEnglish ? "Only the first human player earns progress in local games. Other players are guests."
+                : "В локальной партии прогресс получает первый игрок-человек. Остальные играют как гости.", 14f, Theme.TextDim));
 
             var avatarRow = Ui.Row();
             avatarRow.style.alignItems = Align.Center;
@@ -1920,39 +1925,8 @@ namespace CityHighways.Presentation
             if (profile.IsSteam && Profiles.AvatarOf(profile) == null)
                 avatar.schedule.Execute(() => avatar.Set(profile)).Every(500).Until(() => Profiles.AvatarOf(profile) != null);
 
-            var chips = Ui.Row();
-            chips.style.flexWrap = Wrap.Wrap;
-            chips.style.marginTop = 12f;
-            chips.Add(Caption(LocalizationService.Get("menu.profile.097"), 14f, Theme.TextDim, 10f));
-            foreach (var other in Profiles.Book.profiles)
-            {
-                var chosen = other;
-                bool active = other == profile;
-                var chip = Btn(other.name, () => { Profiles.SetActive(chosen); _status = ""; _tryOn = null; _preview = null; Rebuild(); },
-                    active ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
-                chip.style.marginRight = 8f;
-                chip.style.marginBottom = 6f;
-                chips.Add(chip);
-            }
-            card.Add(chips);
-
             var createRow = Ui.Row();
             createRow.style.marginTop = 6f;
-            var nameField = Field("", 16);
-            nameField.style.width = 260f;
-            nameField.textEdition.placeholder = LocalizationService.Get("menu.profile.098");
-            createRow.Add(nameField);
-            var create = Btn(LocalizationService.Get("menu.profile.099"), () =>
-            {
-                string name = (nameField.value ?? "").Trim();
-                if (name.Length == 0) { _status = LocalizationService.Get("menu.profile.100"); Rebuild(); return; }
-                if (Profiles.Find(name) != null) { _status = LocalizationService.Get("menu.profile.101"); Rebuild(); return; }
-                Profiles.SetActive(Profiles.GetOrCreate(name));
-                _status = $"Профиль «{name}» создан.";
-                Rebuild();
-            }, ButtonKind.Secondary, 14f);
-            create.style.marginLeft = 10f;
-            createRow.Add(create);
             var play = Btn(LocalizationService.Get("menu.profile.102"), () =>
             {
                 var first = _setup.players.FirstOrDefault(p => !p.isBot);
@@ -1964,13 +1938,6 @@ namespace CityHighways.Presentation
             }, ButtonKind.Secondary, 14f);
             play.style.marginLeft = 10f;
             createRow.Add(play);
-            if (Profiles.Book.profiles.Count > 1)
-            {
-                var remove = Btn(LocalizationService.Get("menu.profile.103"), () => { Profiles.Remove(profile); _status = $"Профиль «{profile.name}» удалён."; Rebuild(); },
-                    ButtonKind.Ghost, 14f);
-                remove.style.marginLeft = 10f;
-                createRow.Add(remove);
-            }
             card.Add(createRow);
             card.Add(Caption(LocalizationService.Get("menu.profile.104"),
                 12f, Theme.TextDim, 0f, 8f));

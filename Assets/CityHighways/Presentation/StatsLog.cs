@@ -117,7 +117,7 @@ namespace CityHighways.Presentation
                         luckPoints = s.LuckPoints,
                         characterPoints = s.CharacterPoints,
                         roads = game.Map.Roads.Where(r => game.GetRoadOwner(r.Id) == s.PlayerIndex).Select(r => r.Id).ToArray(),
-                        achievements = achievementsByName != null && achievementsByName.TryGetValue(s.PlayerName, out var list)
+                        achievements = (online || s.PlayerIndex == Profiles.ProgressSeat(setup)) && achievementsByName != null && achievementsByName.TryGetValue(s.PlayerName, out var list)
                             ? list.ToArray() : new string[0]
                     }).ToArray()
                 };
@@ -163,7 +163,7 @@ namespace CityHighways.Presentation
                         losses = p.Confiscated + p.Thefts,
                         perishableOnTime = p.PerishableOnTime,
                         reputation = LogisticsGame.LevelTitle(p.Level),
-                        achievements = achievementsByName != null && achievementsByName.TryGetValue(p.Name, out var list) ? list.ToArray() : new string[0]
+                        achievements = p.Index == Profiles.ProgressSeat(setup) && achievementsByName != null && achievementsByName.TryGetValue(p.Name, out var list) ? list.ToArray() : new string[0]
                     }).ToArray()
                 };
                 File.AppendAllText(FilePath, JsonUtility.ToJson(stat) + "\n");

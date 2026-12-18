@@ -111,6 +111,7 @@ namespace CityHighways.Presentation
     {
         public List<PlayerProfile> profiles = new List<PlayerProfile>();
         public string active = "";
+        public List<PlayerProfile> archivedProfiles = new List<PlayerProfile>();
         public List<CompanyIdentityRecord> companies = new List<CompanyIdentityRecord>();
     }
 
@@ -223,6 +224,30 @@ namespace CityHighways.Presentation
         }
 
         static ProfileBook _book;
+        static bool _readFailed;
+        public static bool ReadFailed => _readFailed;
+
+        public static void SelectPrimary(ProfileBook book)
+        {
+            if (book?.profiles == null || book.profiles.Any(p => p == null || string.IsNullOrWhiteSpace(p.name)))
+                throw new InvalidDataException("Invalid profile list");
+            if (book.profiles.Count == 0) return;
+            var primary = book.profiles.FirstOrDefault(p => p.name == book.active)
+                ?? book.profiles.FirstOrDefault(p => Key(p.name) == Key(book.active)) ?? book.profiles[0];
+            if (book.archivedProfiles == null) book.archivedProfiles = new List<PlayerProfile>();
+            foreach (var other in book.profiles)
+                if (other != primary) book.archivedProfiles.Add(other);
+            book.profiles.Clear();
+            book.profiles.Add(primary);
+            book.active = primary.name;
+            if (primary.owned == null) primary.owned = new List<string>();
+        }
+
+        public static int ProgressSeat(GameSetup setup, int? onlineSeat = null)
+        {
+            if (onlineSeat.HasValue) return onlineSeat.Value;
+            return setup?.players?.FindIndex(p => p != null && !p.isBot) ?? -1;
+        }
 
         public static ProfileBook Book
         {
@@ -237,29 +262,26 @@ namespace CityHighways.Presentation
         {
             try
             {
-                if (File.Exists(FilePath))
-                {
-                    var book = JsonUtility.FromJson<ProfileBook>(File.ReadAllText(FilePath));
-                    if (book != null)
-                    {
-                        book.profiles = book.profiles ?? new List<PlayerProfile>();
-                        foreach (var p in book.profiles) p.owned = p.owned ?? new List<string>();
-                        return book;
-                    }
-                }
+                string json = File.ReadAllText(FilePath);
+                if (!json.Contains("\"profiles\"")) throw new InvalidDataException("Missing profiles");
+                var book = JsonUtility.FromJson<ProfileBook>(json);
+                SelectPrimary(book);
+                return book;
             }
+            catch (FileNotFoundException) { return new ProfileBook(); }
+            catch (DirectoryNotFoundException) { return new ProfileBook(); }
             catch (Exception e)
             {
-                Debug.LogWarning("City Highways: профили не прочитались, начинаем с чистого листа. " + e.Message);
+                _readFailed = true;
+                Debug.LogWarning("City Highways: ошибка загрузки, запись профиля отключена. " + e.Message);
+                return new ProfileBook();
             }
-            return new ProfileBook();
         }
 
         /// <summary>Сохранить на диск и (для профиля Steam) отправить на сервер чуть позже.</summary>
         public static void Save()
         {
-            SaveLocal();
-            CloudProfiles.MarkDirty();
+            if (TrySaveLocal()) CloudProfiles.MarkDirty();
         }
 
         /// <summary>Только на диск (после изменений, пришедших с сервера).</summary>
@@ -271,7 +293,9 @@ namespace CityHighways.Presentation
         {
             try
             {
-                ReplayStorageIO.WriteAtomic(FilePath, JsonUtility.ToJson(Book, true));
+                var book = Book;
+                if (_readFailed) return false;
+                ReplayStorageIO.WriteAtomic(FilePath, JsonUtility.ToJson(book, true));
                 return true;
             }
             catch (Exception e)
@@ -286,13 +310,11 @@ namespace CityHighways.Presentation
         public static PlayerProfile Find(string name) =>
             string.IsNullOrWhiteSpace(name) ? null : Book.profiles.FirstOrDefault(p => Key(p.name) == Key(name));
 
-        public static PlayerProfile GetOrCreate(string name)
+        static PlayerProfile CreatePrimary(string name)
         {
-            var profile = Find(name);
-            if (profile != null) return profile;
-            profile = new PlayerProfile { name = string.IsNullOrWhiteSpace(name) ? "Игрок" : name.Trim() };
+            var profile = new PlayerProfile { name = name };
             Book.profiles.Add(profile);
-            if (string.IsNullOrEmpty(Book.active)) Book.active = profile.name;
+            Book.active = name;
             return profile;
         }
 
@@ -304,7 +326,7 @@ namespace CityHighways.Presentation
                 var profile = Find(Book.active) ?? Book.profiles.FirstOrDefault();
                 if (profile == null)
                 {
-                    profile = GetOrCreate("Игрок");
+                    profile = CreatePrimary("Игрок");
                     Save();
                 }
                 Book.active = profile.name;
@@ -312,13 +334,6 @@ namespace CityHighways.Presentation
             }
         }
 
-        public static void SetActive(PlayerProfile profile)
-        {
-            Book.active = profile.name;
-            Save();
-        }
-
-        /// <summary>Переименовать профиль (не Steam). Возвращает текст ошибки или null.</summary>
         public static string Rename(PlayerProfile profile, string newName)
         {
             if (profile.IsSteam) return "Имя профиля Steam берётся из Steam.";
@@ -335,16 +350,6 @@ namespace CityHighways.Presentation
             Save();
             return null;
         }
-
-        public static void Remove(PlayerProfile profile)
-        {
-            CompanyIdentity.Remove(Book, CompanyIdentity.OwnerKey(profile));
-            Book.profiles.Remove(profile);
-            if (Key(Book.active) == Key(profile.name)) Book.active = Book.profiles.FirstOrDefault()?.name ?? "";
-            Save();
-        }
-
-        // ================================================================== Аватар
 
         public static string AvatarFolder => Path.Combine(Application.persistentDataPath, "avatars");
         const int AvatarSize = 256;
@@ -370,7 +375,7 @@ namespace CityHighways.Presentation
                 }
             }
             var steam = NetPlatforms.Steam;
-            if (profile.IsSteam && steam != null && steam.Available) return steam.Avatar;
+            if (profile.IsSteam && steam != null && steam.Available && profile.steamId == steam.SteamId) return steam.Avatar;
             return null;
         }
 
@@ -443,32 +448,20 @@ namespace CityHighways.Presentation
 
         // ================================================================== Steam
 
-        /// <summary>
-        /// Если Steam запущен — активным становится профиль этого аккаунта Steam (создаётся при первом запуске),
-        /// и его имя всегда совпадает с ником в Steam.
-        /// </summary>
+        // Never reassign existing progress by matching a Steam display name.
         public static void SyncSteam()
         {
             var steam = NetPlatforms.Steam;
             if (steam == null || !steam.Available || string.IsNullOrEmpty(steam.SteamId)) return;
-            var profile = Book.profiles.FirstOrDefault(p => p.steamId == steam.SteamId);
+            var profile = Book.profiles.FirstOrDefault();
+            if (_readFailed || (profile != null && profile.steamId != steam.SteamId)) return;
             string persona = string.IsNullOrWhiteSpace(steam.PersonaName) ? "Игрок Steam" : steam.PersonaName.Trim();
-            if (profile == null)
-            {
-                // Профиль с таким именем уже был (до Steam) — привязываем его, иначе создаём новый.
-                profile = Find(persona) ?? new PlayerProfile { name = persona };
-                if (!Book.profiles.Contains(profile)) Book.profiles.Add(profile);
-                string oldCompanyKey = CompanyIdentity.OwnerKey(profile);
-                bool wasLocal = !profile.IsSteam;
-                profile.steamId = steam.SteamId;
-                if (wasLocal) CompanyIdentity.Move(Book, oldCompanyKey, CompanyIdentity.OwnerKey(profile));
-            }
-            profile.name = persona;
-            Book.active = profile.name;
+            if (profile == null) profile = CreatePrimary(persona);
+            profile.steamId = steam.SteamId;
+            profile.name = Book.active = persona;
             Save();
         }
 
-        /// <summary>Как выглядит игрок с таким именем (за одним компьютером); без профиля — без украшений.</summary>
         public static PlayerLook LookFor(string name) => Find(name)?.Look ?? PlayerLook.None;
 
         /// <summary>Записать доход или трату в историю кошелька (сохраняет вызывающий).</summary>
@@ -536,6 +529,7 @@ namespace CityHighways.Presentation
         public struct Credit
         {
             public string Profile;
+            public int Seat;
             /// <summary>Остаток влияния с партии.</summary>
             public int Amount;
             /// <summary>Открытые за партию достижения и задание дня (их награда уже в кошельке).</summary>
@@ -547,8 +541,7 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>
-        /// Конец партии: остаток влияния людей уходит в их профили (за одним компьютером — по имени игрока,
-        /// в сетевой игре — только своё место, в активный профиль), плюс счётчики партий и побед.
+        /// Один профиль получает прогресс только за своё место.
         /// </summary>
         public static List<Credit> CreditAfterGame(Game game, GameSetup setup, int? onlineSeat)
         {
@@ -557,17 +550,8 @@ namespace CityHighways.Presentation
             var winners = new HashSet<int>(game.Result.Winners.Select(w => w.PlayerIndex));
             for (int i = 0; i < game.Players.Count; i++)
             {
-                PlayerProfile profile;
-                if (onlineSeat.HasValue)
-                {
-                    if (i != onlineSeat.Value) continue;
-                    profile = Active;
-                }
-                else
-                {
-                    if (i >= setup.players.Count || setup.players[i].isBot) continue;
-                    profile = GetOrCreate(game.Players[i].Name);
-                }
+                if (i != ProgressSeat(setup, onlineSeat)) continue;
+                var profile = Active;
                 var player = game.Players[i];
                 profile.wallet += Math.Max(0, player.Influence);
                 profile.earnedTotal += player.InfluenceEarned;
@@ -583,7 +567,7 @@ namespace CityHighways.Presentation
                 var mastery = CharacterMastery.AfterGame(profile, GameFacts.Of(game, i));
                 credits.Add(new Credit
                 {
-                    Profile = profile.name, Amount = Math.Max(0, player.Influence),
+                    Profile = profile.name, Seat = i, Amount = Math.Max(0, player.Influence),
                     Unlocked = outcome.Unlocked, DailyDone = outcome.DailyDone, Bonus = outcome.Reward, Mastery = mastery
                 });
             }
@@ -592,7 +576,7 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>
-        /// Конец партии «Логистического магната»: остаток влияния людей — в их профили (по имени игрока),
+        /// Конец партии «Логистического магната»: прогресс только основного игрока,
         /// счётчики партий и побед, достижения режима «Логистика». Задание дня здесь не засчитывается.
         /// </summary>
         public static List<Credit> CreditAfterMagnate(LogisticsGame game, GameSetup setup)
@@ -604,7 +588,8 @@ namespace CityHighways.Presentation
             {
                 var player = game.Players[i];
                 if (player.IsBot || i >= setup.players.Count || setup.players[i].isBot) continue;
-                var profile = GetOrCreate(player.Name);
+                if (i != ProgressSeat(setup)) continue;
+                var profile = Active;
                 int left = Math.Max(0, player.Influence);
                 bool won = player.Score == best;
                 profile.wallet += left;
@@ -615,7 +600,7 @@ namespace CityHighways.Presentation
                 Record(profile, left, "game", won ? "Остаток влияния с партии магната · победа" : "Остаток влияния с партии магната");
                 var outcome = Achievements.Apply(profile, GameFacts.Of(game, i), DateTime.Now);
                 foreach (var achievement in outcome.Unlocked) Record(profile, achievement.Reward, "achievement", achievement.Title);
-                credits.Add(new Credit { Profile = profile.name, Amount = left, Unlocked = outcome.Unlocked, DailyDone = false, Bonus = outcome.Reward });
+                credits.Add(new Credit { Profile = profile.name, Seat = i, Amount = left, Unlocked = outcome.Unlocked, DailyDone = false, Bonus = outcome.Reward });
             }
             if (credits.Count > 0) Save();
             return credits;

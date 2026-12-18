@@ -124,8 +124,7 @@ namespace CityHighways.Presentation
                 }
                 else
                 {
-                    bool bot = i < _setup.players.Count && _setup.players[i].isBot;
-                    _looks[i] = bot ? PlayerLook.None : Profiles.LookFor(_game.Players[i].Name);
+                    _looks[i] = i == Profiles.ProgressSeat(_setup) ? Profiles.Active.Look : PlayerLook.None;
                 }
             }
         }
@@ -1804,7 +1803,7 @@ namespace CityHighways.Presentation
                     }
                     if (_setup.IsCoopTraining && _game.CoopWon && _setup.players.Count > 0)
                     {
-                        var learner = Profiles.Find(_setup.players[0].name);
+                        var learner = Profiles.Active;
                         if (CoopTrainingCoach.RecordCompletion(learner, true)) Profiles.TrySaveLocal();
                     }
                     return;
@@ -1817,7 +1816,7 @@ namespace CityHighways.Presentation
                     var achievements = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
                     foreach (var credit in _profileCredits)
                         if (credit.Unlocked != null && credit.Unlocked.Count > 0)
-                            achievements[Online && _net.LocalSeat >= 0 && _net.LocalSeat < _game.Players.Count ? _game.Players[_net.LocalSeat].Name : credit.Profile] =
+                            achievements[_game.Players[credit.Seat].Name] =
                                 credit.Unlocked.Select(a => a.Title).ToList();
                     // Повтор партии — для «Счётчика партий», рекордов друзей и клуба.
                     int localSeat = Online ? _net.LocalSeat : -1;

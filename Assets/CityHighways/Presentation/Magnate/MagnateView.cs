@@ -1292,7 +1292,7 @@ namespace CityHighways.Presentation
             var credits = _recordResults ? Profiles.CreditAfterMagnate(_game,_setup) : new List<Profiles.Credit>();
             // Журнал партий (Счётчик партий → вкладка «Логистический магнат»).
             var unlocked = credits.Where(c => c.Unlocked != null && c.Unlocked.Count > 0)
-                .GroupBy(c => c.Profile).ToDictionary(g => g.Key, g => g.SelectMany(c => c.Unlocked).Select(a => a.Title).ToList());
+                .GroupBy(c => _game.Players[c.Seat].Name).ToDictionary(g => g.Key, g => g.SelectMany(c => c.Unlocked).Select(a => a.Title).ToList());
             if (_recordResults) StatsLog.AppendMagnate(_game, _setup, _time, unlocked);
             // Доставки и победа идут в цель недели клуба (если облако доступно). Игрок — первый человек за столом.
             if (_recordResults && !_setup.practice)
