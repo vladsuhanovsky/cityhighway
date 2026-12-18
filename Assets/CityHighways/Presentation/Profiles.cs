@@ -225,6 +225,7 @@ namespace CityHighways.Presentation
 
         static ProfileBook _book;
         static bool _readFailed;
+        static bool _backupBeforeSave;
         public static bool ReadFailed => _readFailed;
 
         public static void SelectPrimary(ProfileBook book)
@@ -258,6 +259,16 @@ namespace CityHighways.Presentation
             }
         }
 
+        // Keep the original bytes, including fields unknown to this version.
+        internal static string BackUpLegacyBook(string path)
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(path), "profile-backups");
+            Directory.CreateDirectory(folder);
+            string backup = Path.Combine(folder, "before-single-" + Guid.NewGuid().ToString("N") + ".json");
+            File.Copy(path, backup, false);
+            return backup;
+        }
+
         static ProfileBook Load()
         {
             try
@@ -265,6 +276,7 @@ namespace CityHighways.Presentation
                 string json = File.ReadAllText(FilePath);
                 if (!json.Contains("\"profiles\"")) throw new InvalidDataException("Missing profiles");
                 var book = JsonUtility.FromJson<ProfileBook>(json);
+                _backupBeforeSave = book?.profiles != null && book.profiles.Count > 1;
                 SelectPrimary(book);
                 return book;
             }
@@ -295,7 +307,13 @@ namespace CityHighways.Presentation
             {
                 var book = Book;
                 if (_readFailed) return false;
-                ReplayStorageIO.WriteAtomic(FilePath, JsonUtility.ToJson(book, true));
+                string json = JsonUtility.ToJson(book, true);
+                if (_backupBeforeSave)
+                {
+                    BackUpLegacyBook(FilePath);
+                    _backupBeforeSave = false;
+                }
+                ReplayStorageIO.WriteAtomic(FilePath, json);
                 return true;
             }
             catch (Exception e)

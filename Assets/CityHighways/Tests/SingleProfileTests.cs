@@ -45,6 +45,69 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void LegacyBackupPreservesBytesAndNeverReplacesPreviousCopy()
+        {
+            string root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString("N"))).FullName;
+            try
+            {
+                string path = Path.Combine(root, "profiles.json");
+                File.WriteAllText(path, "{\"profiles\":[],\"unknown\":42}");
+                var original = File.ReadAllBytes(path);
+                string first = Profiles.BackUpLegacyBook(path);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+                File.WriteAllText(path, "{}");
+                string next = Profiles.BackUpLegacyBook(path);
+                Assert.AreNotEqual(first, next);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(first));
+                Assert.AreEqual("{}", File.ReadAllText(next));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void MissingMigrationSourceDoesNotCreateAnEmptyBackup()
+        {
+            string root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString("N"))).FullName;
+            try
+            {
+                Assert.Throws<FileNotFoundException>(() => Profiles.BackUpLegacyBook(Path.Combine(root, "missing.json")));
+                Assert.IsEmpty(Directory.GetFiles(root, "*", SearchOption.AllDirectories));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void UnityRoundTripKeepsOwnerAndArchiveSeparate()
+        {
+            var book = new ProfileBook { active = "B" };
+            book.profiles.Add(new PlayerProfile { name = "A", wallet = 99, steamId = "old" });
+            var owner = new PlayerProfile { name = "B", wallet = 6, games = 9, wins = 3,
+                campaignId = "campaign", outfit = "top=top_vest", pendingCloudRevision = "pending" };
+            owner.owned.Add("top_vest");
+            owner.achievements.Add("first_win");
+            owner.history.Add(new WalletEntry { amount = 6, source = "game" });
+            book.profiles.Add(owner);
+            Profiles.SelectPrimary(book);
+            var copy = UnityEngine.JsonUtility.FromJson<ProfileBook>(UnityEngine.JsonUtility.ToJson(book));
+            Profiles.SelectPrimary(copy);
+            Assert.AreEqual(1, copy.profiles.Count);
+            var restored = copy.profiles[0];
+            Assert.AreEqual("B", copy.active);
+            Assert.AreEqual(6, restored.wallet);
+            Assert.AreEqual(9, restored.games);
+            Assert.AreEqual(3, restored.wins);
+            Assert.AreEqual("campaign", restored.campaignId);
+            Assert.AreEqual("pending", restored.pendingCloudRevision);
+            Assert.AreEqual(owner.outfit, restored.outfit);
+            CollectionAssert.AreEqual(owner.owned, restored.owned);
+            CollectionAssert.AreEqual(owner.achievements, restored.achievements);
+            Assert.AreEqual(6, restored.history[0].amount);
+            Assert.AreEqual(1, copy.archivedProfiles.Count);
+            Assert.AreEqual(99, copy.archivedProfiles[0].wallet);
+            Assert.AreEqual("old", copy.archivedProfiles[0].steamId);
+        }
+
+        [Test]
         public void MalformedEntryStopsMigrationBeforeMutation()
         {
             var book = new ProfileBook();
