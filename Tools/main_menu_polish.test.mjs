@@ -360,7 +360,17 @@ test("settings uses a bounded vertical viewport and Screen owns camera behavior"
     const menu = get("Assets/CityHighways/Presentation/MainMenuView.cs");
     assert.match(source, /new ScrollView\(ScrollViewMode.Vertical\)/);
     assert.match(source, /Ui\.StyleScroller\(_content\)/);
-    assert.match(menu, /_pageHost\.style\.height = page == Page\.Settings/);
+    const bounded = menu.match(/bool\s+bounded\s*=\s*([^;]+);/);
+    assert.ok(bounded, "Expected bounded page selection");
+    const pages = bounded[1].split(/\s*\|\|\s*/).map(condition => {
+        const match = condition.trim().match(/^page\s*==\s*Page\.(\w+)$/);
+        assert.ok(match, "Unexpected viewport condition: " + condition);
+        return match[1];
+    });
+    for (const page of ["Settings", "Tutorial", "NewGame"])
+        assert.ok(pages.includes(page), page + " needs a bounded viewport");
+    assert.ok(!pages.includes("Home"), "Home should keep its content-based height");
+    assert.match(menu, /_pageHost\.style\.height\s*=\s*bounded\s*\?\s*new StyleLength\(Length\.Percent\(94f\)\)\s*:\s*new StyleLength\(StyleKeyword\.Auto\)/);
     const screen = source.slice(source.indexOf("void ScreenSection("), source.indexOf("void SoundSection("));
     assert.match(screen, /AddCameraSettings\(s\)/);
     const controls = source.slice(source.indexOf("void ControlsSection("), source.indexOf("void AddCameraBindings("));
