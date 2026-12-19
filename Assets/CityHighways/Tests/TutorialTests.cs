@@ -29,6 +29,32 @@ namespace CityHighways.Tests
             StringAssert.Contains(en ? "Click" : "Нажмите", build);
         }
 
+        [TestCase(true, 1, 2, 2)]
+        [TestCase(false, 2, 3, 5)]
+        public void MagnateApproachOnlyCountsWhenTravelling(bool here, int approach, int loaded, int total)
+        {
+            Assert.AreEqual(total, MagnateLesson.DeliveryRounds(here, approach, loaded));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void MagnateLessonSeparatesEstimateAndCompanyResult(bool en)
+        {
+            string profit = MagnateLesson.Estimate(en, 12, 2, 3, 1);
+            StringAssert.Contains("≈ 6 ", profit);
+            StringAssert.Contains(en ? "Jams" : "Пробки", profit);
+            string loss = MagnateLesson.Estimate(en, 4, 2, 3, 1);
+            StringAssert.Contains("≈ -2 ", loss);
+            StringAssert.Contains(en ? "Compare" : "Сравните", loss);
+            StringAssert.Contains(en ? "Compare" : "Сравните", MagnateLesson.Estimate(en, 6, 2, 3, 1));
+            string travel = MagnateLesson.RoundSummary(en, -3, 0, 2, 1);
+            StringAssert.Contains("-3 ", travel);
+            StringAssert.Contains(en ? "destination" : "при доставке", travel);
+            string done = MagnateLesson.RoundSummary(en, 7, 1, 2, 0);
+            StringAssert.Contains("+7 ", done);
+            StringAssert.DoesNotContain(en ? "destination" : "при доставке", done);
+        }
+
         [Test]
         public void CoachPrioritizesDeadlineAndKeepsPanelOrderForTies()
         {
