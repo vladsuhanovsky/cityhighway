@@ -100,6 +100,22 @@ namespace CityHighways.Presentation
             }
         }
 
+        public static float PreviewHeight(float width, int pixelsWide, int pixelsHigh)
+        {
+            if (pixelsWide <= 0 || pixelsHigh <= 0) return width * 9f / 16f;
+            return width * pixelsHigh / pixelsWide;
+        }
+
+        public static float PreviewFit(float width, float height) =>
+            Math.Min(1f, Math.Min(width / 312f, height / 132f));
+
+        // Preserve the gap between the tooltip and the minimap even at 130% scale.
+        public static float PreviewHintLeft(float width, float anchor, float hintWidth, float mapWidth)
+        {
+            float right = width - 12f - mapWidth - (mapWidth > 0f ? 6f : 0f);
+            return Math.Max(0f, Math.Min(anchor, right - hintWidth));
+        }
+
         public static float GuideMaxWidth(float panelWidth)
         {
             if (float.IsNaN(panelWidth) || float.IsInfinity(panelWidth) ||

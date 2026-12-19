@@ -5,6 +5,39 @@ namespace CityHighways.Tests
 {
     public sealed class GameHudLayoutTests
     {
+        [TestCase(1280, 720)]
+        [TestCase(1280, 800)]
+        [TestCase(1920, 1080)]
+        [TestCase(2560, 1440)]
+        [TestCase(2560, 1080)]
+        [TestCase(3440, 1440)]
+        public void PreviewSeparatesTooltipAndMap(int pixelsWide, int pixelsHigh)
+        {
+            foreach (float width in new[] { 240f, 312f })
+            {
+                float height = GameHudLayout.PreviewHeight(width, pixelsWide, pixelsHigh);
+                Assert.AreEqual((float)pixelsWide / pixelsHigh, width / height, 0.001f);
+                float fit = GameHudLayout.PreviewFit(width, height);
+                foreach (float ui in DisplaySettings.UiScales)
+                foreach (float tooltip in DisplaySettings.UiScales)
+                foreach (float map in DisplaySettings.UiScales)
+                {
+                    float hintWidth = 52f * ui * tooltip * fit;
+                    float mapWidth = 54f * map * fit;
+                    float x = GameHudLayout.PreviewHintLeft(width, width * 0.48f, hintWidth, mapWidth);
+                    Assert.GreaterOrEqual(x, 0f);
+                    Assert.LessOrEqual(x + hintWidth + 6f, width - 12f - mapWidth + 0.001f);
+                }
+            }
+        }
+
+        [Test]
+        public void PreviewDefaultsToWidescreenAndReleasesUnusedMapSpace()
+        {
+            Assert.AreEqual(175.5f, GameHudLayout.PreviewHeight(312f, 0, 0));
+            Assert.AreEqual(150f, GameHudLayout.PreviewHintLeft(312f, 150f, 88f, 0f));
+        }
+
         [Test]
         public void ScreenWidthSelectsStableResponsiveTier()
         {
