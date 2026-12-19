@@ -248,9 +248,16 @@ namespace CityHighways.Presentation
         public int Quality = -1;
         float _time;
 
+        Vector2Int _viewport;
         public SettingsPreview(float width, float height)
         {
             style.width = width;
+            style.maxWidth = Length.Percent(100f);
+            RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                if (evt.newRect.width > 0f && evt.newRect.width != evt.oldRect.width)
+                    FitHeight(evt.newRect.width);
+            });
             style.height = height;
             style.flexShrink = 0f;
             style.overflow = Overflow.Hidden;
@@ -268,8 +275,14 @@ namespace CityHighways.Presentation
 
         internal void SetViewport(Vector2Int viewport)
         {
-            style.height = style.width.value.value * viewport.y / viewport.x;
+            _viewport = viewport;
+            FitHeight(contentRect.width > 0f ? contentRect.width : style.width.value.value);
             Refresh();
+        }
+
+        void FitHeight(float width)
+        {
+            style.height = GameHudLayout.PreviewHeight(width, _viewport.x, _viewport.y);
         }
 
         bool Night => Light == 2 || (Light == 0 && MenuBackground.IsNightNow());
@@ -364,9 +377,11 @@ namespace CityHighways.Presentation
             p.Fill();
 
             // Мини-карта в углу.
+            float fit = GameHudLayout.PreviewFit(r.width, r.height);
+            float mapScale = MinimapScale * fit;
             if (Minimap)
             {
-                float mw = 54f * MinimapScale, mh = 36f * MinimapScale;
+                float mw = 54f * mapScale, mh = 36f * mapScale;
                 var corner = new Vector2(r.width - mw - 12f, r.height - mh - 12f);
                 p.fillColor = new Color(0.05f, 0.07f, 0.10f, 0.85f);
                 Rect(p, corner.x, corner.y, mw, mh);
@@ -381,23 +396,25 @@ namespace CityHighways.Presentation
                 p.Stroke();
                 p.strokeColor = new Color(0.95f, 0.75f, 0.25f);
                 p.lineWidth = 1.5f;
-                Line(p, corner + new Vector2(8f, 26f) * MinimapScale, corner + new Vector2(22f, 12f) * MinimapScale);
-                Line(p, corner + new Vector2(22f, 12f) * MinimapScale, corner + new Vector2(36f, 22f) * MinimapScale);
-                Line(p, corner + new Vector2(36f, 22f) * MinimapScale, corner + new Vector2(48f, 8f) * MinimapScale);
+                Line(p, corner + new Vector2(8f, 26f) * mapScale, corner + new Vector2(22f, 12f) * mapScale);
+                Line(p, corner + new Vector2(22f, 12f) * mapScale, corner + new Vector2(36f, 22f) * mapScale);
+                Line(p, corner + new Vector2(36f, 22f) * mapScale, corner + new Vector2(48f, 8f) * mapScale);
             }
 
             // Плашка интерфейса в выбранном масштабе.
-            float s = Mathf.Clamp(UiScale, 0.8f, 1.4f);
+            float s = Mathf.Clamp(UiScale, 0.8f, 1.4f) * fit;
             p.fillColor = new Color(0.17f, 0.24f, 0.31f, 0.92f);
             Rect(p, 10f, boardTop + 6f, 92f * s, 18f * s);
             p.fillColor = GameColors.Accent;
-            Rect(p, 14f * s, boardTop + 10f * s, 10f * s, 10f * s);
+            Rect(p, 10f + 4f * s, boardTop + 6f + 4f * s, 10f * s, 10f * s);
             p.fillColor = new Color(1f, 1f, 1f, 0.75f);
-            Rect(p, 30f * s, boardTop + 12f * s, 56f * s, 3f * s);
-            Rect(p, 30f * s, boardTop + 17f * s, 38f * s, 3f * s);
+            Rect(p, 10f + 20f * s, boardTop + 6f + 6f * s, 56f * s, 3f * s);
+            Rect(p, 10f + 20f * s, boardTop + 6f + 11f * s, 38f * s, 3f * s);
 
             var hint = Board(.48f, .52f);
             float hintScale = s * MapTooltipScale;
+            hint.x = GameHudLayout.PreviewHintLeft(r.width, hint.x, 52f * hintScale, Minimap ? 54f * mapScale : 0f);
+            hint.y = Mathf.Min(r.height - 14f * hintScale - 4f, Mathf.Max(hint.y, boardTop + 10f + 18f * s));
             p.fillColor = new Color(0.08f, 0.10f, 0.13f, 0.95f);
             Rect(p, hint.x, hint.y, 52f * hintScale, 14f * hintScale);
             p.fillColor = new Color(1f, 1f, 1f, 0.75f);

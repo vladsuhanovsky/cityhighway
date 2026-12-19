@@ -30,6 +30,7 @@ namespace CityHighways.Presentation
         bool _inlinePreview;
         readonly Action _openBook;
         readonly SettingsPreview _preview;
+        bool _autoPreview = true;
         readonly Label _previewNote;
         Category _category = Category.Screen;
         UnityEngine.UIElements.Button _reset;
@@ -135,8 +136,11 @@ namespace CityHighways.Presentation
             previewCard.Add(Ui.SectionTitle(LocalizationService.Get("menu.settings.preview")));
             _preview = new SettingsPreview(312f, 175.5f);
             var viewports = new[] { new Vector2Int(1920, 1080), new Vector2Int(1280, 800), new Vector2Int(2560, 1080) };
-            var formats = new Segmented(new[] { "16:9", "16:10", "64:27" }, 0, index =>
-                _preview.SetViewport(viewports[index]));
+            var formats = new Segmented(new[] { LocalizationService.Language == "en" ? "Auto" : "Авто", "16:9", "16:10", "64:27" }, 0, index =>
+            {
+                _autoPreview = index == 0;
+                _preview.SetViewport(_autoPreview ? SelectedViewport() : viewports[index - 1]);
+            }, 12f);
             formats.name = "settings-preview-formats";
             formats.tooltip = LocalizationService.Get("menu.settings.preview_format");
             formats.style.marginBottom = 8f;
@@ -323,6 +327,7 @@ namespace CityHighways.Presentation
             {
                 _display.width = _resolutions[i].x;
                 _display.height = _resolutions[i].y;
+                if (_autoPreview) _preview.SetViewport(SelectedViewport());
                 Save();
             })));
 
@@ -836,8 +841,13 @@ namespace CityHighways.Presentation
             _display.Apply();
         }
 
+        Vector2Int SelectedViewport() => _display.width > 0 && _display.height > 0
+            ? new Vector2Int(_display.width, _display.height)
+            : new Vector2Int(Screen.width, Screen.height);
+
         void UpdatePreview(string note)
         {
+            if (_autoPreview) _preview.SetViewport(SelectedViewport());
             _preview.Tilted = _display.tiltedBoard;
             _preview.Minimap = _display.showMinimap;
             _preview.ReducedMotion = _display.reducedMotion;
