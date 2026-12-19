@@ -30,6 +30,40 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void CoachPrioritizesDeadlineAndKeepsPanelOrderForTies()
+        {
+            var later = new CityOrder(new Contract("a", "x", "y", 1), 3);
+            var urgent = new CityOrder(new Contract("b", "y", "z", 1), 1);
+            var tied = new CityOrder(new Contract("c", "x", "z", 1), 1);
+            Assert.IsNull(CoopTrainingCoach.NextOrder(new CityOrder[0]));
+            Assert.AreSame(urgent, CoopTrainingCoach.NextOrder(new[] { later, urgent, tied }));
+            Assert.AreSame(later, CoopTrainingCoach.NextOrder(new[] { later }));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TeamAdviceTracksActivePlayerDeadlineAndPayment(bool en)
+        {
+            string Hint(bool mine, GamePhase phase, bool ready, int rounds) =>
+                CoopTrainingCoach.TeamHint(en, mine, phase, "X — Y", rounds, ready, rounds == 1);
+            var action = GamePhase.AwaitingAction;
+            string now = Hint(true, action, true, 1);
+            StringAssert.Contains("X — Y", now);
+            StringAssert.Contains(en ? "Last round" : "Последний круг", now);
+            StringAssert.Contains(en ? "Crisis" : "кризис", now);
+            StringAssert.Contains(en ? "Build" : "Постройте", now);
+            string later = Hint(true, action, false, 3);
+            StringAssert.Contains(en ? "collect cards" : "Соберите карты", later);
+            StringAssert.Contains("3", later);
+            StringAssert.DoesNotContain(en ? "Crisis" : "кризис", later);
+            StringAssert.Contains(en ? "allies" : "союзниками", Hint(false, action, true, 1));
+            StringAssert.Contains(en ? "second card" : "вторую карту",
+                Hint(true, GamePhase.DrawingSecondCard, true, 1));
+            Assert.IsNull(Hint(true, GamePhase.ChoosingContracts, true, 1));
+            Assert.IsNull(CoopTrainingCoach.TeamHint(en, true, action, null, 0, false, false));
+        }
+
+        [Test]
         public void BookLesson_ClassicFindsValidAndThenFreeRoute()
         {
             var lesson = new BookLesson(GameMode.Classic);
