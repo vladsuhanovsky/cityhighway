@@ -33,7 +33,7 @@ namespace CityHighways.Presentation
         static bool En => LocalizationService.Language == "en";
         static readonly string[] EnglishStepTitles =
         {
-            "Welcome!", "Starting Contracts", "Draw Cards", "Build a Road",
+            "Welcome!", "Starting Contracts", "Your first road", "Road construction",
             "Road Points", "Rival Roads", "Complete a Contract", "Contract Completed!",
             "New Contracts", "Final Round Approaching", "Final Round"
         };
@@ -41,36 +41,15 @@ namespace CityHighways.Presentation
         string EnglishResource(Road road) =>
             road.Resource.HasValue ? Palette.CardTitle(road.Resource.Value) : "one resource type";
 
-        string EnglishHintCost()
-        {
-            var road = HintedRoad();
-            if (road == null) return "";
-            int cost = _game.BuildCost(road, MePlayer);
-            int have = road.Resource.HasValue ? MePlayer.CardCount(road.Resource.Value) : MaxBuilding();
-            have += MePlayer.CardCount(Resource.Machinery);
-            return $"You need {cost} cards of {EnglishResource(road)}; you have {Mathf.Min(have, cost)} suitable cards.";
-        }
-
-        string EnglishNeedText()
-        {
-            var road = HintedRoad();
-            return road == null
-                ? "Draw cards matching the resources used by roads leading to your contracts."
-                : $"The highlighted blue road needs {_game.BuildCost(road, MePlayer)} cards of {EnglishResource(road)}.";
-        }
-
         string EnglishStepText(int index)
         {
             switch (index)
             {
                 case 0: return "This tutorial takes place on a small map in central Moscow. You run a road company against the Mentor. Build roads and complete City Hall contracts to score the most points. Follow the steps to learn.";
                 case 1: return "The Contracts panel at the bottom lists districts to connect with your roads. Completed contracts earn points, and unfinished ones lose points at game end. Hover to highlight districts. Keep at least two contracts and choose Take Selected.";
-                case 2: return "On your turn, draw two cards from the Actions panel, either face-up or from the deck. " + EnglishNeedText() + " Machinery is a wild card, but taking face-up machinery uses both draws.";
-                case 3: return "The blue highlight shows a road leading toward your contract. Click it when you have enough cards: " + EnglishHintCost() + " If you need more cards, draw again. Available roads pulse.";
                 case 4: return $"Every completed road scores immediately: length 1 earns {_game.Config.PointsForLength(1)}, length 2 earns {_game.Config.PointsForLength(2)}, and length 3 earns {_game.Config.PointsForLength(3)}. Longer roads pay more. Road pieces remaining: {MePlayer.RoadPieces}.";
                 case 5: return $"The Mentor is building too. A rival road is not a dead end: a contract route must contain at least one of your roads and no more than {_game.Config.MaxForeignRoadsPerContract} rival roads. Pay each rival road owner {_game.Config.TollPerRoad} points when completing the contract. Rivals also pay to use your roads.";
-                case 6: return "Finish the connection between your contract's districts. The highlighted road is the next segment to build. " + EnglishHintCost();
-                case 7: return "Your contract is complete! Its points are awarded at game end, and you've already earned influence. In Actions, spend influence to refresh the card market or draw extra contracts. Remaining influence goes to your profile for cosmetics.";
+                case 7: return "Your contract is complete! Its points are awarded at game end, and you've already earned influence. In Actions, spend influence to refresh the card market or draw extra contracts. In this tutorial, influence stays in the match.";
                 case 8: return "All your contracts are complete. While you still have road pieces, draw more contracts using the Actions panel (this consumes a turn). Keep at least one, or build long roads for points.";
                 case 9: return $"When anyone has {_game.Config.FinalRoundPieces} road pieces or fewer, the final round begins and every player gets one more turn. Check unfinished contracts: they cost points at game end.";
                 case 10: return (_game.FinalOrderRoad != null ? $"City Hall has issued a final order: the gold-outlined road earns +{_game.Config.FinalOrderBonus} points if built this round. " : "") + "This is your last turn. Finish a contract if possible, or build the longest available road.";
@@ -150,17 +129,13 @@ namespace CityHighways.Presentation
             },
             new Step
             {
-                Title = "Возьмите карты",
-                Text = () => "За ход можно взять 2 карты — в панели «Действия» внизу: из открытого ряда или из колоды. " +
-                             NeedText() + " Техника — джокер: заменяет любую карту, но открытую технику можно взять только одну за ход.",
+                Title = "Ваша первая дорога",
                 Done = () => _game.TurnNumber > 1 || MePlayer.Roads.Count > 0,
                 HintRoad = true
             },
             new Step
             {
-                Title = "Постройте дорогу",
-                Text = () => "Голубым подсвечена дорога, которая ведёт к вашему контракту. Кликните по ней, когда хватит карт: " +
-                             HintCostText() + " Если карт не хватает — снова возьмите карты. Доступные сейчас дороги мерцают.",
+                Title = "Строительство дороги",
                 Done = () => MePlayer.Roads.Count > 0,
                 HintRoad = true
             },
@@ -181,7 +156,6 @@ namespace CityHighways.Presentation
             new Step
             {
                 Title = "Выполните контракт",
-                Text = () => "Достройте путь между районами контракта. Подсвеченная дорога — следующая на этом пути. " + HintCostText(),
                 Done = () => MePlayer.PaidRouteList.Count > 0,
                 HintRoad = true
             },
@@ -189,7 +163,7 @@ namespace CityHighways.Presentation
             {
                 Title = "Контракт выполнен!",
                 Text = () => "Очки за него посчитаются в конце, а влияние — валюта мэрии — уже у вас. Кнопка «Влияние» — в панели «Действия»: " +
-                             "можно обновить рынок или взять контракты с выбором. Остаток влияния после партии уйдёт в профиль — на одежду персонажа и оформление."
+                             "можно обновить рынок или взять контракты с выбором. В обучении влияние действует только в этой партии."
             },
             new Step
             {
@@ -235,23 +209,39 @@ namespace CityHighways.Presentation
 
         int MaxBuilding() => ResourceInfo.Building.Max(r => MePlayer.CardCount(r));
 
-        string HintCostText()
+        public static string RoadAdvice(bool english, bool myTurn, GamePhase phase,
+            string resource, int cost, int have, bool canBuild)
         {
-            var road = HintedRoad();
-            if (road == null) return "";
-            int cost = _game.BuildCost(road, MePlayer);
-            string resource = road.Resource.HasValue ? $"«{ResourceInfo.RussianName(road.Resource.Value)}»" : "любого одного ресурса";
-            int have = road.Resource.HasValue ? MePlayer.CardCount(road.Resource.Value) : MaxBuilding();
-            have += MePlayer.CardCount(Resource.Machinery);
-            return $"нужно {cost} карт(ы) {resource}, у вас подходящих {Mathf.Min(have, cost)}.";
+            if (!myTurn)
+                return english ? "The Mentor is playing. Watch which roads they claim."
+                    : "Сейчас ход наставника. Посмотрите, какие дороги он займёт.";
+            if (phase == GamePhase.DrawingSecondCard)
+                return english ? "Draw one more card from the deck or the face-up row. You cannot take face-up machinery as your second card. Build on your next turn."
+                    : "Возьмите вторую карту из колоды или открытого ряда. Открытую технику второй брать нельзя. Строить можно со следующего хода.";
+            if (phase == GamePhase.ChoosingContracts)
+                return english ? "Finish choosing contracts to continue."
+                    : "Завершите выбор контрактов, чтобы продолжить.";
+            if (string.IsNullOrEmpty(resource))
+                return english ? "Check the districts on your contracts. Look for a pulsing road between them or draw cards in Actions."
+                    : "Сверьте районы в контрактах. Ищите мерцающую дорогу между ними или возьмите карты в панели «Действия».";
+            string count = english ? $"Blue road · {resource} · {System.Math.Min(cost, have)}/{cost} cards. "
+                : $"Голубая дорога · {resource} · карт {System.Math.Min(cost, have)} из {cost}. ";
+            if (canBuild)
+                return count + (english ? "Click the blue road to build it instead of drawing cards."
+                    : "Нажмите на голубую дорогу, чтобы построить её вместо набора карт.");
+            return count + (english ? "Draw two cards in Actions. Machinery is wild. Taking face-up machinery uses both draws."
+                : "Возьмите две карты в панели «Действия». Техника заменяет любой ресурс. Если взять открытую технику, ход закончится.");
         }
 
-        string NeedText()
+        string AdviceFor(Road road)
         {
-            var road = HintedRoad();
-            if (road == null) return "Берите карты тех ресурсов, из которых построены дороги к вашим контрактам.";
-            string resource = road.Resource.HasValue ? $"«{ResourceInfo.RussianName(road.Resource.Value)}»" : "любого одного ресурса";
-            return $"Для подсвеченной голубым дороги нужно {_game.BuildCost(road, MePlayer)} карт(ы) {resource}.";
+            int have = road == null ? 0 : (road.Resource.HasValue ? MePlayer.CardCount(road.Resource.Value) : MaxBuilding())
+                + MePlayer.CardCount(Resource.Machinery);
+            string resource = road == null ? null : En ? EnglishResource(road)
+                : road.Resource.HasValue ? ResourceInfo.RussianName(road.Resource.Value) : "один вид ресурса";
+            return RoadAdvice(En, _game.CurrentPlayerIndex == Me, _game.Phase, resource,
+                road == null ? 0 : _game.BuildCost(road, MePlayer), have,
+                road != null && _game.GetPaymentOptions(road.Id).Count > 0);
         }
 
         // ================================================================== Показ
@@ -282,12 +272,14 @@ namespace CityHighways.Presentation
             var step = _index >= 0 ? _steps[_index] : null;
             bool visible = !_hidden && !over && step != null;
             Ui.Show(Panel, visible);
-            _map.HintRoad = visible && step.HintRoad && _game.CurrentPlayerIndex == Me ? HintedRoad()?.Id : null;
+            var road = visible && step.HintRoad && _game.CurrentPlayerIndex == Me &&
+                _game.Phase == GamePhase.AwaitingAction ? HintedRoad() : null;
+            _map.HintRoad = road?.Id;
             if (!visible) return;
 
             _counter.text = En ? $"Tutorial · step {_finished.Count + 1} of {_steps.Count}" : $"Обучение · шаг {_finished.Count + 1} из {_steps.Count}";
             _title.text = En ? EnglishStepTitles[_index] : step.Title;
-            _text.text = En ? EnglishStepText(_index) : step.Text();
+            _text.text = step.HintRoad ? AdviceFor(road) : En ? EnglishStepText(_index) : step.Text();
             Ui.Show(_ok, step.Done == null);
             _ok.text = _index == 0 ? (En ? "Let’s Start" : "Начнём") : (En ? "Got it" : "Понятно");
 
