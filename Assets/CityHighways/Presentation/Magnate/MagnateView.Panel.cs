@@ -810,11 +810,19 @@ namespace CityHighways.Presentation
             }
             else if (truck != null && delivery != null)
             {
-                int rounds = _game.RouteRounds(toHub) + _game.RouteRounds(delivery, cargo.Kind);
+                int rounds = MagnateLesson.DeliveryRounds(truck.Location == cargo.From,
+                    _game.RouteRounds(toHub), _game.RouteRounds(delivery, cargo.Kind));
                 int value = _game.ValueIfDelivered(cargo, rounds, truck.Owner);
                 string who = truck.Location == cargo.From
                     ? (En ? $"Truck {TruckNumber(truck)} is at the hub: ~{rounds} rounds to deliver for ~{value} pts." : $"Фура {TruckNumber(truck)} уже на хабе: привезёт за ~{rounds} р. и получит ~{value} очк.")
                     : (En ? $"Closest available truck: {TruckNumber(truck)}, ~{_game.RouteRounds(toHub)} rounds to the hub, ~{rounds} rounds including delivery, ~{value} pts." : $"Ближайшая свободная — фура {TruckNumber(truck)}: до хаба ~{_game.RouteRounds(toHub)} р., с доставкой ~{rounds} р., ~{value} очк.");
+                if (_coachStep >= 0 || _setup.magnateTutorialMap)
+                {
+                    var hub = _game.HubAt(cargo.From);
+                    int fee = hub != null && hub.Owner >= 0 && hub.Owner != truck.Owner ? _game.Config.HubFee : 0;
+                    who += "\n" + MagnateLesson.Estimate(En, value, _game.RouteTolls(truck.Owner, toHub),
+                        _game.RouteTolls(truck.Owner, delivery), fee);
+                }
                 var info = Hint(who);
                 info.style.color = Theme.Gold;
                 info.style.marginTop = 8f;

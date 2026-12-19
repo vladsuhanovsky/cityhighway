@@ -20,6 +20,17 @@ namespace CityHighways.Presentation
         int _coachStep = -1;
         string _coachTarget;
         int _coachRoads;
+        MagnatePlayer _coachPlayer;
+        int _coachScore, _coachDelivered, _coachTolls, _coachJams;
+
+        void RememberCoachTurn()
+        {
+            _coachPlayer = _game.Players[_game.CurrentPlayerIndex];
+            _coachScore = _coachPlayer.Score;
+            _coachDelivered = _coachPlayer.Delivered;
+            _coachTolls = _coachPlayer.TollOut;
+            _coachJams = _coachPlayer.Jams;
+        }
         VisualElement _coach;
         Label _coachTitle, _coachText, _coachCounter;
         VisualElement _coachButtons;
@@ -102,8 +113,15 @@ namespace CityHighways.Presentation
             var info = CoachSteps[step];
             _coachTarget = info.target;
             if (step == CoachBuild) _coachRoads = OwnRoads();
+            if (step == CoachTruck) RememberCoachTurn();
             _coachTitle.text = info.title;
             _coachText.text = info.text;
+            if (step == CoachEnd && _coachPlayer != null)
+            {
+                _coachText.text = MagnateLesson.RoundSummary(En, _coachPlayer.Score - _coachScore,
+                    _coachPlayer.Delivered - _coachDelivered, _coachPlayer.TollOut - _coachTolls,
+                    (_coachPlayer.Jams - _coachJams) * _game.Config.JamPenalty) + "\n" + info.text;
+            }
             _coachCounter.text = $"{step + 1}/{CoachSteps.Length}";
             _coachButtons.Clear();
             if (!info.action || step == CoachBuild)
@@ -181,6 +199,36 @@ namespace CityHighways.Presentation
                     if (_animating == null && _shownReport != null) SetCoachStep(CoachEnd);
                     break;
             }
+        }
+    }
+
+    public static class MagnateLesson
+    {
+        // RouteRounds returns at least one, even for an empty approach.
+        public static int DeliveryRounds(bool atHub, int approach, int loaded) =>
+            (atHub ? 0 : approach) + loaded;
+
+        public static string Estimate(bool en, int reward, int approach, int loaded, int hub)
+        {
+            int net = reward - approach - loaded - hub;
+            string detail = en
+                ? $"Pickup travel −{approach} · delivery tolls −{loaded} · loading −{hub}"
+                : $"Проезд до хаба −{approach} · с грузом −{loaded} · погрузка −{hub}";
+            string result = en ? $"After fees ≈ {net} pts" : $"После сборов ≈ {net} очк.";
+            string tip = net <= 0
+                ? (en ? "Compare a closer cargo or a cheaper route." : "Сравните с грузом поближе или более дешёвым маршрутом.")
+                : (en ? "Jams may reduce this estimate." : "Пробки могут уменьшить итог.");
+            return $"{detail}\n{result}. {tip}";
+        }
+
+        public static string RoundSummary(bool en, int change, int delivered, int tolls, int jamCost)
+        {
+            string result = en
+                ? $"Company this round: {change:+0;-0;0} pts · deliveries {delivered} · tolls −{tolls} · jams −{jamCost}."
+                : $"Компания за раунд: {change:+0;-0;0} очк. · доставок {delivered} · проезд −{tolls} · пробки −{jamCost}.";
+            if (delivered == 0)
+                return result + (en ? " Delivery points arrive at the destination." : " Очки за груз начислят при доставке.");
+            return result;
         }
     }
 }
