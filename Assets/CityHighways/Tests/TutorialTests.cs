@@ -55,6 +55,45 @@ namespace CityHighways.Tests
             StringAssert.DoesNotContain(en ? "destination" : "при доставке", done);
         }
 
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        [TestCase(GameMode.Magnate)]
+        public void TrainingExitSelectsOnlyModeOnOrdinarySetup(GameMode mode)
+        {
+            var ordinary = GameSetup.CreateDefault();
+            ordinary.sound = false;
+            ordinary.turnSeconds = 45;
+            ordinary.mapResourcePath = "ordinary-map";
+            ordinary.SelectMode(mode == GameMode.Magnate ? GameMode.Coop : GameMode.Magnate);
+            var players = ordinary.players;
+            var lesson = GameSetup.CreateTraining(mode, ordinary, "Learner");
+            lesson.forceMagnateTutorial = false;
+            Assert.AreEqual(mode, lesson.TrainingMode);
+            ordinary.SelectMode(lesson.TrainingMode.Value);
+            Assert.AreEqual(mode == GameMode.Coop, ordinary.cooperative);
+            Assert.AreEqual(mode == GameMode.Magnate, ordinary.magnate);
+            Assert.AreSame(players, ordinary.players);
+            Assert.AreEqual("ordinary-map", ordinary.mapResourcePath);
+            Assert.AreEqual(45, ordinary.turnSeconds);
+            Assert.IsFalse(ordinary.sound);
+            Assert.IsNull(ordinary.TrainingMode);
+            Assert.IsFalse(ordinary.practice || ordinary.tutorial || ordinary.magnateTutorialMap);
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(lesson));
+        }
+
+        [Test]
+        public void OrdinaryPracticeAndPreviewDoNotShowTrainingExit()
+        {
+            var setup = GameSetup.CreateDefault();
+            Assert.IsNull(GameSetup.CreateCoopPractice(setup, "Player").TrainingMode);
+            var preview = GameSetup.CreateMagnatePractice(setup, "Player");
+            preview.magnateTutorialMap = false;
+            preview.forceMagnateTutorial = false;
+            preview.magnateEconomyPreview = true;
+            Assert.IsTrue(preview.IsMagnateEconomyPreview);
+            Assert.IsNull(preview.TrainingMode);
+        }
+
         [Test]
         public void CoachPrioritizesDeadlineAndKeepsPanelOrderForTies()
         {

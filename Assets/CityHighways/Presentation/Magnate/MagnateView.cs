@@ -1340,18 +1340,23 @@ namespace CityHighways.Presentation
                 MatchReceipt.AddTo(card, credit, En);
             var buttons = Ui.Row();
             buttons.style.marginTop = 18f;
-            var again = Ui.Button(LocalizationService.Get("magnate.ui.045"), () =>
+            if (_setup.TrainingMode is GameMode mode)
+                _app.AddTrainingActions(buttons, mode);
+            else
             {
-                if (_setup.IsMagnateEconomyPreview)
+                var again = Ui.Button(LocalizationService.Get("magnate.ui.045"), () =>
                 {
-                    // Return to the preview slot controls rather than overwriting
-                    // a failed cleanup or a snapshot belonging to another run.
-                    _app.ShowMenu();
-                }
-                else _app.StartGame(_setup);
-            }, ButtonKind.Primary, 16f);
-            again.style.marginRight = 10f;
-            buttons.Add(again);
+                    if (_setup.IsMagnateEconomyPreview)
+                    {
+                        // Return to the preview slot controls rather than overwriting
+                        // a failed cleanup or a snapshot belonging to another run.
+                        _app.ShowMenu();
+                    }
+                    else _app.StartGame(_setup);
+                }, ButtonKind.Primary, 16f);
+                again.style.marginRight = 10f;
+                buttons.Add(again);
+            }
             var menu = Ui.Button(LocalizationService.Get("magnate.ui.046"), _app.ShowMenu, ButtonKind.Secondary, 16f);
             menu.name = "magnate-results-menu";
             buttons.Add(menu);
