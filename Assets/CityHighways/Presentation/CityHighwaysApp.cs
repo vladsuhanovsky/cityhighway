@@ -37,7 +37,11 @@ namespace CityHighways.Presentation
 
         /// <summary>Текущая сетевая сессия (лобби или партия); null — сети нет.</summary>
         public NetSession Net { get; private set; }
+#if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
+        public ReconnectCredentialCache ReconnectCredentials { get; } = new ReconnectCredentialCache(new WindowsReconnectStore());
+#else
         public ReconnectCredentialCache ReconnectCredentials { get; } = new ReconnectCredentialCache();
+#endif
 
         IEnumerator Start()
         {
@@ -372,6 +376,7 @@ namespace CityHighways.Presentation
         public void StartGame(GameSetup setup)
         {
             if (setup == null) return;
+            if (setup.daily != null && !setup.daily.CanStart(setup, CampaignStorage.Owner(Profiles.Active))) return;
             if (setup.IsCampaign && !CampaignStorage.CanEnter(setup)) return;
             if (setup.tutorial)
             {
@@ -530,7 +535,7 @@ namespace CityHighways.Presentation
 
         public void ContinueGame(SaveFile file)
         {
-            if (file?.setup == null || (file.setup.IsCampaign && !CampaignStorage.CanEnter(file.setup))) return;
+            if (file?.setup == null || (file.setup.IsCampaign && (!CampaignMenuPolicy.MatchesMission(file) || !CampaignStorage.CanEnter(file.setup)))) return;
             Sound.Enabled = file.setup.sound;
             CloseNet();
             Tweener.Clear();

@@ -87,6 +87,20 @@ namespace CityHighways.Presentation
             return new CampaignOutcome(true, victory, Goal != CampaignGoal.Win, objective, actual, Target);
         }
 
+        public static int MedalTier(bool passed, int completed, int failed, int companies)
+        {
+            if (!passed || companies < 1) return 0;
+            if (completed >= 2 * companies && failed == 0) return 3;
+            return completed >= companies ? 2 : 1;
+        }
+
+        public int Medal(Game game)
+        {
+            if (!Passed(game)) return 0;
+            var scores = game.Result.Ranking.Where(s => Coop || s.PlayerIndex == 0).ToArray();
+            return MedalTier(true, scores.Sum(s => s.CompletedContracts), scores.Sum(s => s.FailedContracts), Coop ? Seats : 1);
+        }
+
         public bool Passed(Game game) => Evaluate(game).Passed;
     }
 

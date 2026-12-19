@@ -11,6 +11,9 @@ namespace CityHighways.Presentation
     public class PlayerStat
     {
         public string name;
+        public string playerId;
+        public bool guest;
+        public int seat;
         /// <summary>human, smart или random.</summary>
         public string kind;
         public int total;
@@ -77,11 +80,12 @@ namespace CityHighways.Presentation
 
         /// <param name="achievementsByName">Открытые этой партией достижения по имени профиля (из Profiles.CreditAfterGame).</param>
         public static void Append(Game game, GameSetup setup, float seconds, bool online = false,
-            Dictionary<string, List<string>> achievementsByName = null, string replayId = null, string ghost = null, int ghostScore = 0)
+            Dictionary<string, List<string>> achievementsByName = null, string replayId = null, string ghost = null, int ghostScore = 0, int localSeat = -1)
         {
             if (game?.Result == null) return;
             try
             {
+                int ownerSeat = online ? localSeat : Profiles.ProgressSeat(setup);
                 var winners = new HashSet<int>(game.Result.Winners.Select(w => w.PlayerIndex));
                 var stat = new GameStat
                 {
@@ -101,6 +105,9 @@ namespace CityHighways.Presentation
                     {
                         name = s.PlayerName,
                         kind = Kind(setup, s.PlayerIndex),
+                        seat = s.PlayerIndex,
+                        playerId = OwnerId(Profiles.Book, ownerSeat, s.PlayerIndex),
+                        guest = s.PlayerIndex != ownerSeat && Kind(setup, s.PlayerIndex) == "human",
                         total = s.Total,
                         roadPoints = s.RoadPoints,
                         contractPoints = s.ContractPoints,
@@ -117,7 +124,7 @@ namespace CityHighways.Presentation
                         luckPoints = s.LuckPoints,
                         characterPoints = s.CharacterPoints,
                         roads = game.Map.Roads.Where(r => game.GetRoadOwner(r.Id) == s.PlayerIndex).Select(r => r.Id).ToArray(),
-                        achievements = achievementsByName != null && achievementsByName.TryGetValue(s.PlayerName, out var list)
+                        achievements = s.PlayerIndex == ownerSeat && achievementsByName != null && achievementsByName.TryGetValue(s.PlayerName, out var list)
                             ? list.ToArray() : new string[0]
                     }).ToArray()
                 };
@@ -150,6 +157,9 @@ namespace CityHighways.Presentation
                     {
                         name = p.Name,
                         kind = Kind(setup, p.Index),
+                        seat = p.Index,
+                        playerId = OwnerId(Profiles.Book, Profiles.ProgressSeat(setup), p.Index),
+                        guest = p.Index != Profiles.ProgressSeat(setup) && !p.IsBot,
                         total = p.Score,
                         tollsPaid = p.TollOut,
                         tollsEarned = p.TollIn,
@@ -163,7 +173,7 @@ namespace CityHighways.Presentation
                         losses = p.Confiscated + p.Thefts,
                         perishableOnTime = p.PerishableOnTime,
                         reputation = LogisticsGame.LevelTitle(p.Level),
-                        achievements = achievementsByName != null && achievementsByName.TryGetValue(p.Name, out var list) ? list.ToArray() : new string[0]
+                        achievements = p.Index == Profiles.ProgressSeat(setup) && achievementsByName != null && achievementsByName.TryGetValue(p.Name, out var list) ? list.ToArray() : new string[0]
                     }).ToArray()
                 };
                 File.AppendAllText(FilePath, JsonUtility.ToJson(stat) + "\n");
@@ -172,6 +182,16 @@ namespace CityHighways.Presentation
             {
                 Debug.LogWarning("Не удалось записать статистику магната: " + e.Message);
             }
+        }
+
+        internal static string OwnerId(ProfileBook book, int ownerSeat, int seat) =>
+            ownerSeat >= 0 && seat == ownerSeat ? Profiles.EnsurePlayerId(book) : "";
+
+        internal static string Identity(PlayerStat row)
+        {
+            if (row.kind != "human") return "bot:" + row.kind;
+            if (!string.IsNullOrEmpty(row.playerId)) return "id:" + row.playerId;
+            return row.guest ? "guest:" + (row.seat + 1) + ":" + row.name : "legacy:" + row.name;
         }
 
         static string Kind(GameSetup setup, int index)

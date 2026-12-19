@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from steam_release_preflight import validate
+from steam_release_preflight import validate, validate_windows_build
 
 
 class SteamPreflightTests(unittest.TestCase):
@@ -168,8 +168,115 @@ class SteamPreflightTests(unittest.TestCase):
         (self.root / "Assets/CityHighways/Steam/CityHighways.Steam.asmdef").unlink()
         self.assertEqual(validate(self.root), [])
 
+    def test_sdk_check_without_app_id(self):
+        self.assertEqual(validate(self.root, check_sdk=True), [])
+        (self.root / "Packages/manifest.json").unlink()
+        self.assertTrue(validate(self.root, check_sdk=True))
+
+    def test_sdk_lock_mismatch(self):
+        path = self.root / "Packages/packages-lock.json"
+        path.write_text(path.read_text().replace("1.0.0", "2.0.0"))
+        self.assertIn("version differs", str(validate(self.root, check_sdk=True)))
+        self.assertIn("version differs", str(validate(self.root, True, "123456")))
+
+    def test_git_pin(self):
+        key = "com.rlabrecque.steamworks.net"
+        sha = "a" * 40
+        for ref, actual, source, valid in [(sha, sha, "git", True), ("main", sha, "git", False),
+                                           (sha, "b" * 40, "git", False), (sha, sha, "registry", False)]:
+            with self.subTest(ref=ref, actual=actual, source=source):
+                url = "https://example.org/sdk.git?path=/sdk#" + ref
+                lock = dict(version=url, hash=actual, source=source, depth=0)
+                for name, value in [("manifest", url), ("packages-lock", lock)]:
+                    (self.root / "Packages" / (name + ".json")).write_text(
+                        json.dumps({"dependencies": {key: value}}))
+                self.assertEqual(validate(self.root, check_sdk=True) == [], valid)
+
     def test_configured_release_passes(self):
         self.assertEqual(validate(self.root, release=True, app_id="123456"), [])
+
+
+class WindowsDepotTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.data = self.root / "CityHighways_Data"
+        self.pe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86"
+        for path in (self.root / "CityHighways.exe", self.root / "UnityPlayer.dll",
+                     self.data / "boot.config", self.data / "globalgamemanagers",
+                     self.data / "Plugins/x86_64/steam_api64.dll"):
+            self.write(path)
+
+        (self.data / "boot.config").write_text("player-connection-debug=0\n", encoding="utf-8")
+
+    def test_mixed_backends(self):
+        self.mono()
+        self.write(self.root / "GameAssembly.dll")
+        self.write(self.data / "il2cpp_data/Metadata/global-metadata.dat")
+        self.assertIn("Mixed Mono", str(validate_windows_build(self.root)))
+
+    def test_stale_metadata(self):
+        self.mono()
+        self.write(self.data / "il2cpp_data/Metadata/global-metadata.dat")
+        self.assertIn("without GameAssembly", str(validate_windows_build(self.root)))
+
+    def test_duplicate_steam_runtime(self):
+        self.mono()
+        self.write(self.root / "steam_api64.dll")
+        self.assertIn("Duplicate", str(validate_windows_build(self.root)))
+        (self.data / "Plugins/x86_64/steam_api64.dll").unlink()
+        self.assertEqual(validate_windows_build(self.root), [])
+
+    def test_debug_flags(self):
+        self.mono()
+        boot = self.data / "boot.config"
+        boot.write_text("player-connection-debug = 1\nwait-for-managed-debugger=True\n"
+                        "profiler-enable=1\nconnect-profiler=1\n", encoding="utf-8-sig")
+        self.assertEqual(len(validate_windows_build(self.root)), 4)
+
+    def test_invalid_boot_encoding(self):
+        self.mono()
+        (self.data / "boot.config").write_bytes(bytes([255]))
+        self.assertIn("Cannot read boot.config", str(validate_windows_build(self.root)))
+
+    def write(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.pe)
+
+    def mono(self):
+        self.write(self.root / "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll")
+        for part in ("Core", "Presentation", "Steam"):
+            self.write(self.data / "Managed" / ("CityHighways." + part + ".dll"))
+
+    def test_mono(self):
+        self.mono()
+        self.assertEqual(validate_windows_build(self.root), [])
+
+    def test_il2cpp_requires_metadata(self):
+        self.write(self.root / "GameAssembly.dll")
+        self.assertIn("global-metadata.dat", str(validate_windows_build(self.root)))
+        self.write(self.data / "il2cpp_data/Metadata/global-metadata.dat")
+        self.assertEqual(validate_windows_build(self.root), [])
+
+    def test_rejects_missing_steam_and_empty_data(self):
+        self.mono()
+        (self.data / "Plugins/x86_64/steam_api64.dll").unlink()
+        (self.data / "boot.config").write_bytes(b"")
+        self.assertEqual(len(validate_windows_build(self.root)), 2)
+
+    def test_rejects_truncated_and_x86(self):
+        self.mono()
+        (self.root / "CityHighways.exe").write_bytes(b"MZ")
+        (self.root / "UnityPlayer.dll").write_bytes(self.pe[:-2] + b"\x4c\x01")
+        self.assertEqual(len(validate_windows_build(self.root)), 2)
+
+    def test_nested_private_data_and_dev_files_are_reported_without_deletion(self):
+        self.mono()
+        for name in ("Steam_AppID.txt", "profile-backups/a.json", "CityHighways_profiles.json", "Player.log"):
+            self.write(self.data / name)
+        self.assertEqual(len(validate_windows_build(self.root)), 4)
+        self.assertTrue((self.data / "profile-backups/a.json").exists())
 
 
 if __name__ == "__main__":

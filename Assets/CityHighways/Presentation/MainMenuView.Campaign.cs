@@ -40,7 +40,7 @@ namespace CityHighways.Presentation
             _campaignBody.Clear();
             _campaignScrollOwner = owner;
             _campaignScroll = null;
-            if (!CampaignStorage.TryRead(owner, out int completed))
+            if (!CampaignStorage.TryRead(owner, out int completed, out var medals))
             {
                 _campaignBody.Add(CampaignLabel(CampaignText.T("Campaign progress could not be read. Check profile storage.", "Не удалось прочитать прогресс кампании. Проверьте сохранения профиля."), 16, Theme.Danger));
                 return;
@@ -70,6 +70,74 @@ namespace CityHighways.Presentation
             Ui.StyleScroller(scroll);
             _campaignBody.Add(scroll);
             _campaignScroll = scroll;
+            var daily = new DailyMatch(DateTimeOffset.UtcNow, owner);
+            var dailyCard = Ui.Card(12f);
+            dailyCard.name = "daily-match";
+            string city = Array.Find(GameSetup.Maps, m => m.Path == daily.MapPath).DisplayTitle;
+            dailyCard.Add(CampaignLabel(CampaignText.T($"Daily match · {city} · {daily.Day} UTC",
+                $"Партия дня · {city} · {daily.Day} UTC"), 17, Theme.Gold, true));
+            bool readable = daily.Read(out var best);
+            string score = !readable ? CampaignText.T("Score unavailable", "Рекорд недоступен") :
+                best.HasValue ? CampaignText.T($"Personal best: {best}", $"Личный рекорд: {best}") :
+                CampaignText.T("No attempts yet", "Попыток пока нет");
+            dailyCard.Add(CampaignLabel(CampaignText.T(
+                $"Beat two bots on the same deal. Unlimited retries. Local score only. {score}",
+                $"Обыграйте двух ботов на одной раздаче. Попытки без ограничений. Только местный зачёт. {score}"), 14, Theme.TextDim));
+            dailyCard.Add(Ui.Button(CampaignText.T("Play daily match", "Сыграть партию дня"), () =>
+            {
+                if (CampaignStorage.Owner(Profiles.Active) != owner ||
+                    new DailyMatch(DateTimeOffset.UtcNow, owner).Day != daily.Day)
+                {
+                    RefreshCampaign();
+                    return;
+                }
+                _app.StartGame(daily.Create(profile.name, _setup.sound));
+            }, ButtonKind.Secondary, 15f));
+            var history = Ui.Column();
+            var toggle = Ui.Button(CampaignText.T("Last 7 days", "Последние 7 дней"), () =>
+            {
+                if (history.childCount > 0) { history.Clear(); return; }
+                if (CampaignStorage.Owner(Profiles.Active) != owner) { RefreshCampaign(); return; }
+                history.Add(CampaignLabel(CampaignText.T("Practice past deals without changing your records.",
+                    "Прошлые раздачи можно переиграть без изменения рекордов."), 13, Theme.TextDim));
+                var scores = daily.Week();
+                for (int i = 0; i < scores.Length; i++)
+                {
+                    var (match, ok, points) = scores[i];
+                    var map = Array.Find(GameSetup.Maps, m => m.Path == match.MapPath);
+                    string value = !ok ? CampaignText.T("Read error", "Ошибка чтения") :
+                        points?.ToString() ?? CampaignText.T("No score", "Нет результата");
+                    var row = Ui.Row();
+                    row.style.alignItems = Align.Center;
+                    var label = CampaignLabel($"{match.Day}  ·  {map.DisplayTitle}  ·  {value}", 14,
+                        i == 0 ? Theme.Gold : Theme.Text);
+                    label.style.flexGrow = 1f;
+                    label.style.flexShrink = 1f;
+                    row.Add(label);
+                    if (i > 0)
+                    {
+                        var practice = Ui.Button(CampaignText.T("Practice", "Тренировка"), () =>
+                        {
+                            var current = Profiles.Active;
+                            var now = DateTimeOffset.UtcNow;
+                            var archive = match.Archive(now, CampaignStorage.Owner(current));
+                            if (archive == null || new DailyMatch(now, owner).Day != daily.Day)
+                            {
+                                RefreshCampaign();
+                                return;
+                            }
+                            _app.StartGame(archive.Create(current.name, _setup.sound));
+                        }, ButtonKind.Secondary, 13f);
+                        practice.name = "daily-practice-" + match.Day;
+                        row.Add(practice);
+                    }
+                    history.Add(row);
+                }
+            }, ButtonKind.Ghost, 14f);
+            toggle.name = "daily-history";
+            dailyCard.Add(toggle);
+            dailyCard.Add(history);
+            scroll.Add(dailyCard);
 
             for (int i = 0; i < CampaignCatalog.All.Count; i++)
             {
@@ -94,7 +162,7 @@ namespace CityHighways.Presentation
                 var statusColor = state == CampaignMenuPolicy.MissionState.Completed ? Theme.Gold
                     : state == CampaignMenuPolicy.MissionState.Available ? Theme.Text : Theme.TextDim;
                 content.Add(CampaignLabel($"{i + 1:00} · {CampaignText.MissionTitle(mission)}", 17, statusColor, true));
-                content.Add(CampaignLabel(CampaignText.StateTitle(state) + " · " + CampaignText.MissionDetails(mission), 13, statusColor));
+                content.Add(CampaignLabel(CampaignText.StateTitle(state) + (i < completed ? " · " + CampaignText.MedalName(medals[i]) : "") + " · " + CampaignText.MissionDetails(mission), 13, statusColor));
                 content.Add(CampaignLabel(CampaignText.Goal(mission), 13, Theme.TextDim));
                 row.Add(content);
                 // Inspect even locked missions, but never start them.
@@ -191,10 +259,16 @@ namespace CityHighways.Presentation
             var goal = CampaignLabel(CampaignText.Goal(mission), 16, Theme.Gold, true);
             goal.name = "campaign-briefing-goal";
             scroll.Add(goal);
+            bool readable = CampaignStorage.TryRead(owner, out int completed, out var medals);
+            scroll.Add(Ui.SectionTitle(CampaignText.T("Optional medals", "Дополнительные медали")));
+            int index = CampaignCatalog.Index(mission.Id);
+            if (readable && index >= 0 && index < completed)
+                scroll.Add(CampaignLabel(CampaignText.T("Personal best · ", "Лучший результат · ") +
+                    CampaignText.MedalName(medals[index]), 14, Theme.Gold, true));
+            scroll.Add(CampaignLabel(CampaignText.MedalRules(mission), 14, Theme.TextDim));
             scroll.Add(Ui.SectionTitle(CampaignText.T("Starting conditions", "Стартовые условия")));
             scroll.Add(CampaignLabel(CampaignText.StartingRules(mission), 14, Theme.Text));
             card.Add(scroll);
-            bool readable = CampaignStorage.TryRead(owner, out int completed);
             bool slot = readable && CampaignMenuPolicy.SlotExists(CampaignStorage.CheckpointPath(owner));
             bool launch = readable && CampaignMenuPolicy.CanLaunch(mission.Id, completed, slot, owner, CampaignStorage.Owner(Profiles.Active));
             var state = CampaignMenuPolicy.State(mission.Id, completed);

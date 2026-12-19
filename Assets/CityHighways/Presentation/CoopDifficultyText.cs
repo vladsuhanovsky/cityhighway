@@ -19,8 +19,8 @@ namespace CityHighways.Presentation
         {
             switch (CooperativeDifficulty.Normalize(value))
             {
-                case CoopDifficultyKind.Easy: return En ? "Longer deadlines, slower crisis. Local records only." : "Больше времени, медленнее кризис. Только местные рекорды.";
-                case CoopDifficultyKind.Hard: return En ? "Shorter deadlines, faster crisis. Local records only." : "Меньше времени, быстрее кризис. Только местные рекорды.";
+                case CoopDifficultyKind.Easy: return En ? "Longer deadlines, slower crisis. Separate records; no weekly club credit." : "Больше времени, медленнее кризис. Отдельный зачёт без вклада в цель клуба.";
+                case CoopDifficultyKind.Hard: return En ? "Shorter deadlines, faster crisis. Separate records; no weekly club credit." : "Меньше времени, быстрее кризис. Отдельный зачёт без вклада в цель клуба.";
                 default: return En ? "Original co-op rules; cloud records available through Steam." : "Исходные правила; облачные рекорды через Steam.";
             }
         }

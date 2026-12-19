@@ -5,6 +5,68 @@ namespace CityHighways.Tests
 {
     public class ReconnectCredentialCacheTests
     {
+        internal sealed class Store : IReconnectStore
+        {
+            public bool Unavailable;
+            public string Target, Key;
+            public string Read(string target)
+            {
+                if (Unavailable) throw new System.InvalidOperationException();
+                return target == Target ? Key : null;
+            }
+            public void Write(string target, string key)
+            {
+                if (Unavailable) throw new System.InvalidOperationException();
+                Target = target;
+                Key = key;
+            }
+        }
+
+        [Test]
+        public void RestartRequiresSameOwnerAccountAndDestination()
+        {
+            var store = new Store();
+            var cache = new ReconnectCredentialCache(store);
+            string key = cache.For(new object(), "account", "lan:host", "owner");
+            Assert.IsNull(store.Key);
+            cache.Remember("owner", "account", "lan:host", key);
+            StringAssert.DoesNotContain("lan:host", store.Target);
+            var fresh = new ReconnectCredentialCache(store);
+            var profile = new object();
+            Assert.AreEqual(key, fresh.For(profile, "account", "lan:host", "owner"));
+            Assert.AreNotEqual(key, fresh.For(profile, "account", "lan:host", "other"));
+            Assert.AreNotEqual(key, fresh.For(profile, "other", "lan:host", "owner"));
+            Assert.AreNotEqual(key, fresh.For(profile, "account", "steam:host", "owner"));
+        }
+
+        [Test]
+        public void UnknownOwnerDoesNotUseSystemStorage()
+        {
+            var store = new Store();
+            var cache = new ReconnectCredentialCache(store);
+            var profile = new object();
+            string key = cache.For(profile, "", "lan:host");
+            cache.Remember(null, "", "lan:host", key);
+            Assert.IsNull(store.Target);
+            Assert.AreEqual(key, cache.For(profile, "", "lan:host"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void UnavailableOrInvalidRecordFallsBackToMemory(bool unavailable)
+        {
+            var store = new Store();
+            var cache = new ReconnectCredentialCache(store);
+            cache.Remember("owner", "", "lan:host", ReconnectCredentialCache.NewKey());
+            store.Unavailable = unavailable;
+            store.Key = "broken";
+            var profile = new object();
+            string key = cache.For(profile, "", "lan:host", "owner");
+            Assert.IsTrue(ReconnectCredentialCache.IsValid(key));
+            cache.Remember("owner", "", "lan:host", key);
+            Assert.AreEqual(key, cache.For(profile, "", "lan:host", "owner"));
+        }
+
         [Test]
         public void KeyIsRandomAndWellFormed()
         {

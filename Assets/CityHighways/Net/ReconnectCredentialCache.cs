@@ -1,15 +1,45 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Security.Cryptography;
 
 namespace CityHighways.Net
 {
+    public interface IReconnectStore
+    {
+        string Read(string target);
+        void Write(string target, string key);
+    }
+
     /// <summary>In-memory reconnect keys scoped to local profile object, platform account and exact destination.</summary>
     public sealed class ReconnectCredentialCache
     {
         readonly ConditionalWeakTable<object, Dictionary<string, string>> _profiles =
             new ConditionalWeakTable<object, Dictionary<string, string>>();
+
+        readonly IReconnectStore _store;
+
+        public ReconnectCredentialCache(IReconnectStore store = null) => _store = store;
+
+        static string Target(string owner, string account, string destination)
+        {
+            if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(destination)) return null;
+            account = account ?? "";
+            string scope = owner.Length + ":" + owner + account.Length + ":" + account + destination;
+            using (var hash = SHA256.Create())
+                return "CityHighways/rejoin/v1/" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(scope))).Replace("-", "");
+        }
+
+        // Only remember a key once the host has actually started this client.
+        public void Remember(string owner, string account, string destination, string key)
+        {
+            if (_store == null || !IsValid(key)) return;
+            string target = Target(owner, account, destination);
+            if (target == null) return;
+            try { _store.Write(target, key); }
+            catch (Exception) { /* Optional OS storage must not interrupt a match. */ }
+        }
 
         public static string NewKey()
         {
@@ -26,15 +56,22 @@ namespace CityHighways.Net
             return true;
         }
 
-        public string For(object profile, string account, string destination)
+        public string For(object profile, string account, string destination, string owner = null)
         {
             if (profile == null || string.IsNullOrWhiteSpace(destination)) return NewKey();
             var keys = _profiles.GetValue(profile, _ => new Dictionary<string, string>(StringComparer.Ordinal));
             account = account ?? "";
-            string scope = account.Length + ":" + account + destination;
+            owner = owner ?? "";
+            string scope = owner.Length + ":" + owner + account.Length + ":" + account + destination;
             if (!keys.TryGetValue(scope, out string key))
             {
-                key = NewKey();
+                string target = _store == null ? null : Target(owner, account, destination);
+                if (target != null)
+                {
+                    try { key = _store.Read(target); }
+                    catch (Exception) { /* Continue with a process-local key. */ }
+                }
+                if (!IsValid(key)) key = NewKey();
                 keys.Add(scope, key);
             }
             return key;

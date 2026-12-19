@@ -89,6 +89,30 @@ namespace CityHighways.Net
         protected abstract void OnPeerConnected(ulong peer);
         protected abstract void OnPeerDisconnected(ulong peer);
 
+        // Validate the unseen suffix before any live game events can fire.
+        protected bool ValidBatch(GameCommand[] commands, int first, int seat = -1)
+        {
+            if (first >= commands.Length) return false;
+            if (commands.Length - first == 1) return true; // Normal single move is checked inline.
+            try
+            {
+                var preview = Game.Replay(Map, Game.StartInfo, Game.History);
+                for (int i = first; i < commands.Length; i++)
+                {
+                    var command = commands[i];
+                    if (command == null || (seat >= 0 && command.player != seat)) return false;
+                    int before = preview.History.Count;
+                    if (!preview.Execute(command).Success || preview.History.Count != before + 1)
+                        return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         protected Game BuildGame(GameStartInfo start, IEnumerable<GameCommand> history)
         {
             var map = LoadMap(MapPath);
@@ -364,8 +388,8 @@ namespace CityHighways.Net
         void OnSubmit(ulong peer, NetMessage message)
         {
             int seat = SeatOf(peer);
-            if (!InGame || seat < 0 || message.commands == null) return;
-            if (message.from != Game.History.Count)
+            if (!InGame || seat < 0) return;
+            if (message.from != Game.History.Count || message.commands == null || !ValidBatch(message.commands, 0, seat))
             {
                 // Клиент отстал или опередил — пусть возьмёт партию целиком.
                 Send(peer, new NetMessage { type = NetMessage.Sync, start = Game.StartInfo, commands = Game.History.ToArray(), seats = Seats.ToArray() });
@@ -410,6 +434,8 @@ namespace CityHighways.Net
         bool _helloSent;
         readonly Func<double> _now;
         readonly ClientRecovery _recovery = new ClientRecovery();
+        public const double HelloTimeoutSeconds = 15;
+        double _helloDeadline;
 
         public ClientSession(INetTransport transport, Func<string, CityMap> loadMap, string name,
             Func<double> now = null, string reconnectKey = null) : base(transport, loadMap)
@@ -434,6 +460,7 @@ namespace CityHighways.Net
         {
             if (IsClosed || _helloSent) return;
             _helloSent = true;
+            _helloDeadline = _now() + HelloTimeoutSeconds;
             Send(Transport.HostId, new NetMessage
             {
                 type = NetMessage.Hello, version = NetCodec.ProtocolVersion, name = _name,
@@ -456,7 +483,15 @@ namespace CityHighways.Net
         {
             base.Poll();
             if (IsClosed) return;
-            switch (_recovery.Tick(_now()))
+            // Drain messages before checking the deadline. A reply already queued wins.
+            if (!_helloSent && Transport.IsReady) SendHello();
+            double now = _now();
+            if (_helloSent && !Joined && !InGame && now >= _helloDeadline)
+            {
+                RaiseClosed("Хост не подтвердил подключение. Подключитесь повторно.");
+                return;
+            }
+            switch (_recovery.Tick(now))
             {
                 case ClientRecovery.NextAction.RequestSync:
                     SendSyncRequest();
@@ -511,7 +546,12 @@ namespace CityHighways.Net
             {
                 case NetMessage.Lobby:
                     if (InGame) break;
-                    Seats = (message.seats ?? new NetSeat[0]).ToList();
+                    if (!ValidClientSeats(message.seats, message.seat))
+                    {
+                        RaiseClosed("Не удалось подтвердить место в лобби.");
+                        return;
+                    }
+                    Seats = message.seats.ToList();
                     LocalSeat = message.seat;
                     MapPath = message.map ?? MapPath;
                     RaiseSeatsChanged();
@@ -527,10 +567,8 @@ namespace CityHighways.Net
                     if (InGame) break;
                     try
                     {
-                        if (message.start?.players == null || message.seats == null ||
-                            message.seats.Length != message.start.players.Length ||
-                            message.seat < 0 || message.seat >= message.seats.Length ||
-                            message.seats.Any(seat => seat == null) || string.IsNullOrEmpty(message.map))
+                        if (message.start?.players == null || !ValidClientSeats(message.seats, message.seat) ||
+                            message.seats.Length != message.start.players.Length || string.IsNullOrEmpty(message.map))
                             throw new InvalidOperationException("Некорректные начальные условия.");
                         MapPath = message.map;
                         Game = BuildGame(message.start, message.commands);
@@ -560,13 +598,21 @@ namespace CityHighways.Net
                     if (!InGame || Game == null) break;
                     // A delayed snapshot must never roll back commands already accepted locally.
                     if ((message.commands?.Length ?? 0) < Game.History.Count) break;
+                    if (message.start == null || message.start.seed != Game.Seed ||
+                        message.start.players == null || !message.start.players.SequenceEqual(Game.StartInfo.players) ||
+                        !MatchesOverlap(0, message.commands, Game.History.Count))
+                    {
+                        RequestSync();
+                        break;
+                    }
                     try
                     {
                         if (message.start?.players == null || message.start.players.Length != Seats.Count ||
                             (message.seats != null && (message.seats.Length != Seats.Count ||
                              message.seats.Any(seat => seat == null))))
                             throw new InvalidOperationException("Некорректный состав партии.");
-                        Game = BuildGame(message.start, message.commands);
+                        // A sync repairs history, never renegotiates the opening rules or characters.
+                        Game = BuildGame(Game.StartInfo, message.commands);
                         if (message.seats != null) Seats = message.seats.ToList();
                     }
                     catch (Exception e)
@@ -580,6 +626,17 @@ namespace CityHighways.Net
             }
         }
 
+        static bool ValidClientSeats(NetSeat[] seats, int index) =>
+            seats != null && seats.Length <= MaxSeats && index > 0 && index < seats.Length &&
+            seats.All(s => s != null) && !seats[index].isBot && seats[index].connected;
+
+        bool MatchesOverlap(int from, GameCommand[] commands, int count)
+        {
+            for (int i = 0; i < count; i++)
+                if (!GameRedo.SameCommand(Game.History[from + i], commands[i])) return false;
+            return true;
+        }
+
         void Apply(NetMessage message)
         {
             if (Game == null || _recovery.Synchronizing) return;
@@ -591,7 +648,17 @@ namespace CityHighways.Net
             }
             // Duplicate/empty batches cannot acknowledge a pending move.
             int skip = have - message.from;
+            if (!MatchesOverlap(message.from, message.commands, Math.Min(skip, message.commands.Length)))
+            {
+                RequestSync();
+                return;
+            }
             if (skip >= message.commands.Length) return;
+            if (!ValidBatch(message.commands, skip))
+            {
+                RequestSync();
+                return;
+            }
             try
             {
                 for (int i = skip; i < message.commands.Length; i++)

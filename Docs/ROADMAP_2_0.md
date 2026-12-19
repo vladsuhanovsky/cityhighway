@@ -68,6 +68,8 @@ Daily fixed-seed challenge first (evaluate existing related systems, separate lo
 
 Real registered AppID rather than 480, package dependency and native callbacks, published achievements, cloud quotas and privacy/recovery; standalone Windows release builds; Deck/controller; actual multiplayer and cloud service QA; closed playtest, demo/store assets and release notes. Workshop and custom maps are outside product scope, including the initial launch. No final signoff until all required gates pass.
 
+Track release evidence and the full-project audit requested after Stage 15.1, independently of deferred Steam acceptance (15.2), in [Release and audit checklist](RELEASE_AND_AUDIT.md).
+
 ## Proposed measurements (not current performance claims)
 
 60 FPS desktop and stable 30 FPS Deck at agreed hardware/settings; target P95 frame <=16.7ms for a 60 FPS configuration; ordinary map <=3s, complex generation <=5s, action response <=100ms; no sustained memory growth over repeated matches. Validate feasibility on actual hardware and define the workload before using these as gates.
@@ -760,3 +762,80 @@ PR #320 at c103fe0 failed both Unity compiles before any tests ran due to a Prog
 - #245: merge painted crosswalk diagnostics into the current navigation lifecycle. Traffic cancels the preview. No automatic replanning for a crossing.
 - #308: retain #309's single truck type and no individual upgrades. Do not activate retired fleet experiments.
 - #313: retain the subsequent #314 district growth implementation and tests. Do not stack two mesh modifications.
+
+### Stage 11 — mixed teams and checkpoint acceptance
+
+PR #322 at e9f9401 passed Edit Mode (2608 passed, 10 skipped), Play Mode (21 passed) and Interface Editor. Mixed-team comparison and recovery tests added in the next revision. Keep production presets unchanged. See [Stage 11](STAGE11_COOP_CAMPAIGN.md) for seed ranges, results and remaining manual acceptance. Network and cloud acceptance remains in Stage 12.
+
+### Stage 12 — client recovery in a running session
+
+Stage 11 baseline #322 at bc66d76 passed Edit Mode (2615 passed, 12 skipped), Play Mode (21 passed) and Interface Editor.
+
+- Bound the wait for a lobby assignment to 15 seconds after hello. Check the assigned seat before joining. A joined client may wait in the lobby indefinitely.
+- Verify overlapping commands and the accepted history prefix before continuing play. Keep the current game while requesting a consistent snapshot. Never resubmit the pending move automatically.
+- NetSessionTests exercise loopback recovery. For transport acceptance, delay the host response, reconnect during a turn and compare both peers' histories after the next move. Repeat on LAN and Steam.
+- Still pending — recovery after process restart and cloud acceptance.
+
+### Stage 12 — rejoin after restarting the Windows client
+
+PR #323 passed Edit Mode (2624 passed, 12 skipped) and Play Mode (21 passed).
+On Windows the client remembers the key only after accepting the game start. Windows Credential Manager session persistence limits recovery to the same Windows logon. The target hashes the stable profile ID, active platform account and exact destination. Keys stay out of profile JSON, cloud data and saves. Missing owner IDs, unsupported platforms and denied writes retain in-process recovery only.
+
+Manual acceptance on Windows with a second machine hosting:
+
+1. Join a game, complete one turn and close the client. Keep the host running and let the bot take a turn.
+2. Restart the client without Windows sign-out. Join with the same profile, account and address or lobby identifier. Check the original seat, bot removal and matching histories after one more move.
+3. Repeat with a different profile and identical nickname. Verify that it cannot reclaim the seat. Repeat after Windows sign-out to check session expiry.
+4. Repeat on Steam and UGS. A lobby code and a lobby ID are distinct destinations. Host restart, automatic discovery and cloud recovery are separate work.
+
+### Stage 12 — cloud action acknowledgements
+
+PR #324 passed Edit Mode (2629 passed, 12 skipped), Play Mode (21 passed) and Interface Editor. Cross-process Windows rejoin still needs manual acceptance.
+
+- Send up to 500 distinct positive action IDs per request. Clear only explicitly acknowledged IDs from this batch that are absent from outstanding actions. A missing acknowledgement on a legacy server retains local receipts until the function is updated.
+- Deploy player-sync before rolling out the updated client. No schema migration. Database errors while checking player status, recording receipts or retrieving actions must fail the request. Retry after a lost response must preserve the wallet and inventory.
+- Run the player-sync Node tests with mocked storage. Staging acceptance still needs a real Steam ticket, an interrupted sync and a check of the next successful upload. This protocol does not resolve concurrent profile edits on different devices.
+
+### Stage 12 — local replay records by rules
+
+PR #325 passed Edit Mode (2633 passed, 12 skipped), Play Mode (21 passed) and social validation. No live function deployment.
+
+- The local records list, ghost selection and replay retention now group by author, mode, exact map resource path, scenario and cooperative difficulty. Classic ignores the cooperative tier. The shared storage cap remains 60. Ties use date then replay ID.
+- Upgrade older index entries from the replay start config, ignoring translated titles. Unreadable or mismatched legacy files cannot claim a standard score. The replay file format stays unchanged.
+- Verify on the same map with standard and winter games, then switch cooperative tiers and restart the game. Check the local club rows, new game banner and replay opening.
+- Cloud records still lack scenario metadata. Offer cloud ghosts only for the standard scenario and normal cooperative difficulty. Existing cloud scores may mix scenarios. Server-side record keys, official map eligibility, and concurrent cloud profile conflicts remain pending.
+
+### Stage 12 — cloud replay records by rules
+
+PR #326 passed Edit Mode (2638 passed, 12 skipped), Play Mode (21 passed) and social validation.
+
+- Deploy the social function before releasing the updated client. New Classic and Co-op uploads use report_rules on the wire, so an older function cannot silently write them to the shared leaderboard. The persisted queue still uses report. Magnate is unchanged.
+- Storage only — use rules1:<code>:<resource path> in the existing atomic record RPC. Code is 1 + 3 × scenario + cooperative tier (zero tier for Classic). The API returns the original resource path and ruleCode. Existing rows remain accessible by ID with code 0, labelled as legacy and excluded from automatic ghost matching. No data rewrite or schema migration.
+- Five official resource paths, six scenarios, three cooperative tiers. Non-normal cooperative games have separate scores without weekly credit. This validates replay metadata, not the complete simulation. Update the server allowlist and tests when adding official maps.
+- Staging acceptance — submit the same map on two tiers, retry, inspect friend and club titles, download both replays, check the selected banner and confirm legacy playback. No live deployment in this PR. Concurrent profile edits still need conflict handling.
+
+### Stage 12 — prevent stale cloud profile uploads
+
+PR #327 at 80bc744 passed Edit Mode (2641 passed, 12 skipped), Play Mode (21 passed) and social validation.
+
+- The client persists a pending write ID before sending a Steam profile. The server conditionally updates the JSONB profile by its previous revision, or inserts a new row under the unique player ID. Concurrent writers get HTTP 409. A lost response can be retried with the same ID. Idle uploads retain the previous revision.
+- A divergent unversioned save also enters conflict. Keep both copies, notify the player and pause automatic uploads for this account. No automatic wallet or inventory merge. Manual choice and recovery UI are pending, so do not roll this out to production yet.
+- Coordinate function and client rollout. Older clients without write IDs receive 426. An old function cannot enforce conditional writes. No schema migration or live deployment in this PR.
+- Before release, test the JSONB predicate against staging PostgreSQL with two devices, a dropped response, an existing legacy profile, and account switching. The mock handler tests do not establish database isolation.
+
+### Stage 12 — profile conflict choice
+
+PR #328 passed Edit Mode (2641 passed, 12 skipped), Play Mode (21 passed) and social validation.
+The profile overview compares games, wins, influence and achievements. Both choices require confirmation. Before applying either choice the client writes a JSON backup of both profiles under persistentDataPath/profile-backups. Backups contain personal data and stay local. Keep the local Steam display identity, avatar path, campaign ID, onboarding and moderation state. No wallet addition or inventory merge.
+
+Only verified Steam sessions may receive the matching verified remote profile. Legacy records without revisions receive a conditional revision stamp. Local replacement is fenced by the reviewed snapshot. Upload uses the reviewed cloud revision and returns to conflict if another writer wins. Cancel leaves sync paused.
+
+Staging acceptance before rollout — exercise both choices and cancel, switch accounts during review, simulate disk failure and concurrent update, inspect backups and verify the next sync. No live deployment or schema changes.
+
+### Stage 14 experiment — daily match v1
+
+PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.
+
+The campaign page offers a daily competitive practice match. UTC date selects one of five official maps, a fixed deal and two seeded Smart bots. Retries from the result screen retain the launch date. No checkpoint, ordinary profile rewards, campaign medals, club credit or cloud leaderboard. The local best is kept per owner and UTC date, including negative scores. This is separate from the existing reward task.
+
+Check the campaign card, result and retry on desktop and Deck. Keep an existing ordinary save and campaign checkpoint, finish a daily match, restart and verify both saves plus the daily best. The local clock and score are unverified. Any future online leaderboard needs independent server verification.

@@ -4,6 +4,29 @@ using System.Linq;
 
 namespace CityHighways.Core
 {
+    // Conditional forecast only. Future events and order completions are not simulated.
+    public readonly struct CoopCrisisForecast
+    {
+        public readonly int Growth, Due, ExpiryCost, Projected;
+        public readonly bool AtLimit, EventRisk;
+
+        public static bool GrowthDue(int round, int interval) =>
+            round > 1 && interval > 0 && round % interval == 0;
+
+        public static CoopCrisisForecast Calculate(GameConfig config, int round, int current, int due) =>
+            new CoopCrisisForecast(config, round, current, due);
+
+        CoopCrisisForecast(GameConfig config, int round, int current, int due)
+        {
+            Growth = GrowthDue(round + 1, config.CoopCrisisEveryRounds) ? 1 : 0;
+            Due = round < 1 ? 0 : due;
+            ExpiryCost = Due * config.CoopCrisisPerFailedOrder;
+            Projected = current + Growth + ExpiryCost;
+            AtLimit = Projected >= config.CoopCrisisMax;
+            EventRisk = config.CoopCrisisPerBadEvent > 0 && current + config.CoopCrisisPerBadEvent >= config.CoopCrisisMax;
+        }
+    }
+
     /// <summary>Заказ города в кооперативе: контракт, общий для всей команды, и сколько кругов на него осталось.</summary>
     public sealed class CityOrder
     {
@@ -33,6 +56,8 @@ namespace CityHighways.Core
     /// </summary>
     public sealed partial class Game
     {
+        public CoopCrisisForecast NextCrisis => CoopCrisisForecast.Calculate(Config, _coopRounds,
+            Crisis, _cityOrders.Count(order => order.RoundsLeft <= 1));
         readonly List<CityOrder> _cityOrders = new List<CityOrder>();
         int _coopRounds;
 
@@ -155,7 +180,7 @@ namespace CityHighways.Core
                 Crisis += Config.CoopCrisisPerFailedOrder;
                 News($"Заказ города просрочен: {DescribeOrder(order.Contract)}. Кризис +{Config.CoopCrisisPerFailedOrder} → {Crisis} из {CrisisMax}.", false);
             }
-            if (Config.CoopCrisisEveryRounds > 0 && _coopRounds % Config.CoopCrisisEveryRounds == 0)
+            if (CoopCrisisForecast.GrowthDue(_coopRounds, Config.CoopCrisisEveryRounds))
             {
                 Crisis++;
                 Emit($"Город растёт: кризис +1 → {Crisis} из {CrisisMax}.");

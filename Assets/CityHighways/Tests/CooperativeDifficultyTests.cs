@@ -102,9 +102,18 @@ namespace CityHighways.Tests
             {
                 LocalizationService.SetLanguage("ru");
                 Assert.AreEqual("Лёгкая", CoopDifficultyText.Title(1));
+                Assert.AreEqual("Обычная", CoopDifficultyText.Title(0));
+                Assert.AreEqual("Сложная", CoopDifficultyText.Title(2));
+                StringAssert.Contains("через Steam", CoopDifficultyText.Hint(0));
+                foreach (int tier in new[] { 1, 2 })
+                    StringAssert.Contains("Отдельный зачёт без вклада в цель клуба", CoopDifficultyText.Hint(tier));
                 LocalizationService.SetLanguage("en");
+                Assert.AreEqual("Normal", CoopDifficultyText.Title(0));
+                Assert.AreEqual("Easy", CoopDifficultyText.Title(1));
                 Assert.AreEqual("Hard", CoopDifficultyText.Title(2));
-                StringAssert.Contains("Local records only", CoopDifficultyText.Hint(2));
+                StringAssert.Contains("cloud records available through Steam", CoopDifficultyText.Hint(0));
+                foreach (int tier in new[] { 1, 2 })
+                    StringAssert.Contains("Separate records; no weekly club credit", CoopDifficultyText.Hint(tier));
             }
             finally { LocalizationService.SetLanguage(old); }
         }

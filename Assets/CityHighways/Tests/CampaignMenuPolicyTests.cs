@@ -8,6 +8,208 @@ namespace CityHighways.Tests
 {
     public sealed class CampaignMenuPolicyTests
     {
+        const string OwnerA = "local:0123456789abcdef0123456789abcdef";
+        [Test]
+        public void DailyPracticeFeedbackComparesWithoutAwardingRecords()
+        {
+            StringAssert.Contains("+9", DailyMatch.PracticeText(19, 10, true));
+            StringAssert.Contains("-5", DailyMatch.PracticeText(-5, 0, false));
+            StringAssert.Contains("Разница: 0", DailyMatch.PracticeText(7, 7, false));
+            StringAssert.Contains("No saved score", DailyMatch.PracticeText(1, null, true));
+        }
+
+        [Test]
+        public void DailyRetriesReproduceAllFiveMatchHistories()
+        {
+            for (int day = 0; day < 5; day++)
+            {
+                var daily = new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(day), OwnerA);
+                var path = Path.Combine(UnityEngine.Application.dataPath, "CityHighways/Resources", daily.MapPath + ".json");
+                string json = File.ReadAllText(path);
+                CityHighways.Core.Game Play(DailyMatch deal)
+                {
+                    var setup = deal.Create("Player", false);
+                    var map = UnityEngine.JsonUtility.FromJson<CityHighways.Core.CityMapDto>(json).ToMap();
+                    var game = new CityHighways.Core.Game(map, setup.PlayerNames(), setup.CreateConfig(), deal.Seed,
+                        setup.ResolveCharacters(new Random(deal.Seed ^ 0x5bd1e995)));
+                    var bots = Enumerable.Range(0, 3).Select(i => setup.CreateBotForSeat(i, deal.BotSeed(i))).ToArray();
+                    for (int i = 0; i < 2500 && game.Result == null; i++)
+                    {
+                        var action = bots[game.ActingPlayerIndex].Act(game);
+                        Assert.IsTrue(action.Success, action.Error);
+                    }
+                    Assert.IsNotNull(game.Result, daily.MapPath);
+                    return game;
+                }
+                var first = Play(daily);
+                var retry = Play(daily);
+                var archive = Play(daily.Archive(DateTimeOffset.UnixEpoch.AddDays(day + 1), OwnerA));
+                Assert.AreEqual(first.History.Count, archive.History.Count);
+                for (int i = 0; i < first.History.Count; i++)
+                    Assert.IsTrue(CityHighways.Core.GameRedo.SameCommand(first.History[i], archive.History[i]), daily.MapPath);
+                Assert.AreEqual(first.History.Count, retry.History.Count);
+                for (int i = 0; i < first.History.Count; i++)
+                    Assert.IsTrue(CityHighways.Core.GameRedo.SameCommand(first.History[i], retry.History[i]), daily.MapPath);
+            }
+        }
+
+        const string OwnerB = "local:1123456789abcdef0123456789abcdef";
+
+        [Test]
+        public void DailyUtcBoundaryIsSharedAcrossProfilesAndTimeZones()
+        {
+            var time = new DateTimeOffset(2026, 12, 31, 23, 58, 0, TimeSpan.Zero);
+            var first = new DailyMatch(time, OwnerA);
+            var second = new DailyMatch(time.ToOffset(TimeSpan.FromHours(3)), OwnerB);
+            Assert.AreEqual(first.Seed, second.Seed);
+            Assert.AreEqual(first.MapPath, second.MapPath);
+            Assert.AreEqual(first.BotSeed(1), second.BotSeed(1));
+            Assert.AreNotEqual(first.BotSeed(1), first.BotSeed(2));
+            Assert.AreNotEqual(first.Seed, new DailyMatch(time.AddMinutes(2), OwnerA).Seed);
+            Assert.AreEqual("2026-12-31", first.Day);
+        }
+
+        [Test]
+        public void DailyRotationCoversOfficialMapsOnly()
+        {
+            var maps = Enumerable.Range(0, 5).Select(i => new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(i), OwnerA).MapPath);
+            CollectionAssert.AreEquivalent(GameSetup.Maps.Select(m => m.Path), maps);
+        }
+
+        [Test]
+        public void DailySetupIsIsolatedAndCannotSwitchProfileOrRules()
+        {
+            var daily = new DailyMatch(DateTimeOffset.UnixEpoch, OwnerA);
+            var setup = daily.Create("Alex", false);
+            Assert.IsTrue(daily.CanStart(setup, OwnerA));
+            Assert.IsFalse(daily.CanStart(setup, OwnerB));
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(setup));
+            Assert.AreEqual(3, setup.PlayerNames().Distinct().Count());
+            Assert.IsFalse(daily.Record(OwnerB, 100, out _));
+            setup.scenario = 1;
+            Assert.IsFalse(daily.CanStart(setup, OwnerA));
+        }
+
+        [Test]
+        public void DailyBestSurvivesRetryAndIsolatedFromNextDay()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var match = new DailyMatch(DateTimeOffset.UnixEpoch, OwnerA);
+                Assert.IsTrue(match.TryScore(root, -5, out var best));
+                Assert.AreEqual(-5, best);
+                Assert.IsTrue(match.TryScore(root, 70, out best));
+                Assert.IsTrue(match.TryScore(root, 15, out best));
+                Assert.AreEqual(70, best);
+                Assert.IsTrue(new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(1), OwnerA).TryScore(root, null, out best));
+                Assert.IsNull(best);
+                var file = Directory.GetFiles(root, "*.txt", SearchOption.AllDirectories).Single();
+                File.WriteAllText(file, "broken");
+                Assert.IsFalse(match.TryScore(root, 100, out _));
+                Assert.AreEqual("broken", File.ReadAllText(file));
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void DailyHistoryUsesUtcAndKeepsMissingDaysAcrossNewYear()
+        {
+            var match = new DailyMatch(new DateTimeOffset(2027, 1, 2, 1, 0, 0, TimeSpan.FromHours(3)), OwnerA);
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                Assert.IsTrue(match.TryScore(root, 0, out _));
+                Assert.IsTrue(match.DaysAgo(2).TryScore(root, -4, out _));
+                Assert.IsTrue(match.DaysAgo(7).TryScore(root, 99, out _));
+                var rows = match.Week(root);
+                Assert.AreEqual(7, rows.Length);
+                Assert.AreEqual("2027-01-01", rows[0].match.Day);
+                Assert.AreEqual("2026-12-26", rows[6].match.Day);
+                Assert.IsTrue(rows.All(r => r.readable && r.match.Owner == OwnerA));
+                CollectionAssert.AreEqual(new int?[] { 0, null, -4, null, null, null, null }, rows.Select(r => r.score));
+                File.WriteAllText(Path.Combine(root, "daily-v1", match.Day + ".txt"), "bad");
+                rows = match.Week(root);
+                Assert.IsFalse(rows[0].readable);
+                Assert.AreEqual(-4, rows[2].score);
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void DailyFeedbackDistinguishesFirstImprovedEqualAndLowerScores()
+        {
+            StringAssert.Contains("Первый результат", DailyMatch.ResultText(-2, null, false));
+            StringAssert.Contains("+10", DailyMatch.ResultText(8, -2, false));
+            StringAssert.Contains("Matched best", DailyMatch.ResultText(8, 8, true));
+            StringAssert.Contains("Gap: 5", DailyMatch.ResultText(3, 8, true));
+            StringAssert.Contains("4294967295", DailyMatch.ResultText(int.MaxValue, int.MinValue, true));
+        }
+
+        [Test]
+        public void ArchiveUsesSixPreviousUtcDaysAndRequiresTheSameProfile()
+        {
+            var now = new DateTimeOffset(2027, 1, 1, 2, 0, 0, TimeSpan.FromHours(3));
+            var today = new DailyMatch(now, OwnerA);
+            Assert.IsNull(today.Archive(now, OwnerA));
+            Assert.IsNull(today.DaysAgo(-1).Archive(now, OwnerA));
+            Assert.IsNull(today.DaysAgo(7).Archive(now, OwnerA));
+            Assert.IsNull(today.DaysAgo(1).Archive(now, OwnerB));
+            for (int i = 1; i <= 6; i++)
+            {
+                var original = today.DaysAgo(i);
+                var archived = original.Archive(now, OwnerA);
+                Assert.IsTrue(archived.IsArchive);
+                Assert.IsFalse(original.IsArchive);
+                Assert.AreEqual(original.Seed, archived.Seed);
+                Assert.AreEqual(original.MapPath, archived.MapPath);
+                Assert.AreEqual(original.BotSeed(2), archived.BotSeed(2));
+                var setup = archived.Create("Player", true);
+                Assert.IsTrue(archived.CanStart(setup, OwnerA));
+                Assert.IsFalse(SaveSystem.AllowsCheckpoint(setup));
+                Assert.IsFalse(archived.Record(OwnerA, 100, out _));
+            }
+        }
+
+        [Test]
+        public void ArchiveCannotCreateOrImprovePastRecords()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var day = new DailyMatch(DateTimeOffset.UnixEpoch, OwnerA);
+                var archived = day.Archive(DateTimeOffset.UnixEpoch.AddDays(1), OwnerA);
+                Assert.IsFalse(archived.TryScore(root, 99, out _));
+                Assert.IsFalse(Directory.Exists(root));
+                Assert.IsTrue(day.TryScore(root, 42, out _));
+                Assert.IsFalse(archived.TryScore(root, 99, out _));
+                Assert.IsTrue(archived.TryScore(root, null, out var best));
+                Assert.AreEqual(42, best);
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        [TestCase(false, 10, 0, 1, 0)]
+        [TestCase(true, 0, 0, 1, 1)]
+        [TestCase(true, 1, 0, 1, 2)]
+        [TestCase(true, 2, 0, 1, 3)]
+        [TestCase(true, 2, 1, 1, 2)]
+        [TestCase(true, 2, 0, 3, 1)]
+        [TestCase(true, 3, 0, 3, 2)]
+        [TestCase(true, 6, 0, 3, 3)]
+        [TestCase(true, 8, 1, 4, 2)]
+        public void MedalThresholds(bool won, int done, int failed, int seats, int expected)
+        {
+            Assert.AreEqual(expected, CampaignMission.MedalTier(won, done, failed, seats));
+        }
+
+        [Test]
+        public void MedalMigrationIgnoresLockedAndInvalidAwards()
+        {
+            CollectionAssert.AreEqual(new[] {1,1,0}, CampaignStorage.BestMedals(2, null).Take(3));
+            CollectionAssert.AreEqual(new[] {3,1,0}, CampaignStorage.BestMedals(2, new[] {3,9,3}).Take(3));
+        }
+
         const string Owner = "local:abcdefabcdefabcdefabcdefabcdefab";
         const string Other = "local:12345678901234567890123456789012";
 
@@ -65,6 +267,9 @@ namespace CityHighways.Tests
 
         [TestCase("valid", true)]
         [TestCase("changed-profile", false)]
+        [TestCase("no-game", false)]
+        [TestCase("wrong-seed", false)]
+        [TestCase("matching-seed", true)]
         [TestCase("foreign-save", false)]
         [TestCase("locked", false)]
         [TestCase("changed-rules", false)]
@@ -72,11 +277,16 @@ namespace CityHighways.Tests
         public void ResumeRequiresCurrentOwnerAndUnlockedExactSetup(string kind, bool expected)
         {
             var setup = CampaignCatalog.All[1].CreateSetup("Tester", Owner, false);
-            var file = new SaveFile { setup = setup };
+            var file = new SaveFile { setup = setup, game = new CityHighways.Core.GameSaveData() };
             string active = Owner;
             int completed = 1;
             switch (kind)
             {
+                case "no-game": file.game = null; break;
+                case "wrong-seed":
+                case "matching-seed":
+                    file.game.start = new CityHighways.Core.GameStartInfo { seed = CampaignCatalog.All[1].Seed + (kind == "wrong-seed" ? 1 : 0) };
+                    break;
                 case "changed-profile": active = Other; break;
                 case "foreign-save": setup.campaignOwner = Other; break;
                 case "locked": completed = 0; break;

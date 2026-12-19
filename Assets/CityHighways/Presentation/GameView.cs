@@ -96,7 +96,11 @@ namespace CityHighways.Presentation
         PlayerLook[] _looks = new PlayerLook[0];
         /// <summary>Сколько влияния ушло в профили после партии — показывается в итогах.</summary>
         List<Profiles.Credit> _profileCredits;
+        string _matchId = Guid.NewGuid().ToString("N");
+        bool _rewardsSaved = true;
         bool _campaignPassed, _campaignSaved;
+        int? _dailyBest, _dailyPrevious;
+        int _dailyScore;
 
         PlayerLook LookOf(int index) => index >= 0 && index < _looks.Length ? _looks[index] : PlayerLook.None;
 
@@ -122,8 +126,7 @@ namespace CityHighways.Presentation
                 }
                 else
                 {
-                    bool bot = i < _setup.players.Count && _setup.players[i].isBot;
-                    _looks[i] = bot ? PlayerLook.None : Profiles.LookFor(_game.Players[i].Name);
+                    _looks[i] = i == Profiles.ProgressSeat(_setup) ? Profiles.Active.Look : PlayerLook.None;
                 }
             }
         }
@@ -463,7 +466,7 @@ namespace CityHighways.Presentation
             _coopPanel = new CoopPanel(contract =>
             {
                 if (contract == null) _map.ClearContractHighlight();
-                else _map.SetContractHighlight(contract.DistrictA, contract.DistrictB, contract.IsComplex ? contract.DistrictC : null);
+                else _map.ShowCoopRoute(contract);
             });
             Ui.Show(_coopPanel, false);
             _coopPanel.style.top = 58f; // под кнопкой «Слои карты»
@@ -1095,7 +1098,7 @@ namespace CityHighways.Presentation
             try
             {
                 var map = CityHighwaysApp.LoadMap(_setup.mapResourcePath);
-                int seed = _setup.IsCoopTraining ? GameSetup.CoopTrainingSeed : UnityEngine.Random.Range(0, int.MaxValue);
+                int seed = _setup.daily?.Seed ?? (_setup.IsCoopTraining ? GameSetup.CoopTrainingSeed : UnityEngine.Random.Range(0, int.MaxValue));
                 if (_setup.IsCampaign)
                 {
                     var mission = CampaignCatalog.Find(_setup.campaignMission);
@@ -1160,6 +1163,12 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Продолжить сохранённую партию.</summary>
+        void SaveLocalSession()
+        {
+            if (!Online && _game != null)
+                SaveSystem.Save(_setup, _game, _playSeconds, _setup.IsCoopTraining ? null : _coopPanel.Capture(_game), _matchId);
+        }
+
         public void ContinueGame(SaveFile file)
         {
             Game game;
@@ -1176,11 +1185,12 @@ namespace CityHighways.Presentation
                 ShowError((EnglishUi ? "Could not load the save. The original file was preserved.\n" : "Не удалось загрузить сохранение. Исходный файл сохранён.\n") + e.Message);
                 return;
             }
-            Begin(game, file.playSeconds, EnglishUi ? $"Game resumed (saved {file.savedAt})." : $"Партия продолжена (сохранена {file.savedAt}).");
+            _matchId = file.MatchKey;
+            Begin(game, file.playSeconds, EnglishUi ? $"Game resumed (saved {file.savedAt})." : $"Партия продолжена (сохранена {file.savedAt}).", assignments: file.coopAssignments);
         }
 
         void Begin(Game game, float playSeconds, string firstLogLine,
-            bool skipTutorialPrompt = false, bool preserveRedoHistory = false)
+            bool skipTutorialPrompt = false, bool preserveRedoHistory = false, CoopAssignment[] assignments = null)
         {
             ResetGameEffects();
             ClearUndoConfirmation();
@@ -1190,6 +1200,8 @@ namespace CityHighways.Presentation
                 _gamepadFocusReturn.Reset();
             }
             _game = game;
+            bool planEnabled = !Online && game.IsCooperative && !_setup.IsCoopTraining && SaveSystem.AllowsCheckpoint(_setup);
+            _coopPanel.Bind(game, planEnabled ? assignments : null, planEnabled ? (Action)SaveLocalSession : null);
             _playSeconds = playSeconds;
             _game.Log += AddLog;
             _lastTradeShown = _game.TradeNumber;
@@ -1203,7 +1215,7 @@ namespace CityHighways.Presentation
 
             _bots = new IBot[_game.Players.Count];
             for (int i = 0; i < _bots.Length; i++)
-                if (IsRealBot(i)) _bots[i] = _setup.CreateBotForSeat(i, _setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue), Online);
+                if (IsRealBot(i)) _bots[i] = _setup.CreateBotForSeat(i, _setup.daily?.BotSeed(i) ?? (_setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue)), Online);
 
             _map.TiltEnabled = _app.Display == null || _app.Display.tiltedBoard;
             _map.SetGame(_game);
@@ -1242,7 +1254,7 @@ namespace CityHighways.Presentation
             HideOverlay();
             _snapshot = TakeSnapshot();
             _dirty = true;
-            if (!Online && !_setup.tutorial) SaveSystem.Save(_setup, _game, _playSeconds);
+            if (!Online && !_setup.tutorial) SaveLocalSession();
 
             if (_coach != null) _coach.Panel.RemoveFromHierarchy();
             _coach = _setup.tutorial ? new TutorialCoach(_game, _map) : null;
@@ -1523,6 +1535,9 @@ namespace CityHighways.Presentation
             if (_botTimer < BotDelay) return;
             _botTimer = 0f;
 
+            if (_bots[acting] is SmartBot planner && !Online && _game.IsCooperative &&
+                !_setup.IsCoopTraining && SaveSystem.AllowsCheckpoint(_setup))
+                planner.OrderPriority = _coopPanel.Priority;
             var result = _bots[acting].Act(_game);
             if (!result.Success) Flash(result.Error, "game.ui.034");
         }
@@ -1766,35 +1781,51 @@ namespace CityHighways.Presentation
                 {
                     var mission = CampaignCatalog.Find(_setup.campaignMission);
                     _campaignPassed = mission != null && mission.Passed(_game);
-                    _campaignSaved = !_campaignPassed || CampaignStorage.TryComplete(_setup.campaignOwner, mission.Id);
+                    _campaignSaved = !_campaignPassed || CampaignStorage.TryComplete(_setup.campaignOwner, mission.Id, mission.Medal(_game));
                     if (_campaignSaved) SaveSystem.Delete(_setup);
                     return; // no ordinary wallet, achievements, stats, replay or cloud records
                 }
                 // Practice must not delete an existing ordinary checkpoint or award match progression.
                 if (_setup.practice)
                 {
+                    if (_setup.daily != null && !Online && _game.Result != null)
+                    {
+                        var own = _game.Result.Ranking.FirstOrDefault(r => r.PlayerIndex == 0);
+                        _dailyBest = null;
+                        if (own != null)
+                        {
+                            _dailyScore = own.Total;
+                            if (_setup.daily.IsArchive)
+                            {
+                                if (_setup.daily.Owner == CampaignStorage.Owner(Profiles.Active))
+                                    _setup.daily.Read(out _dailyBest);
+                            }
+                            else if (!_setup.daily.Record(CampaignStorage.Owner(Profiles.Active), _dailyScore, out _dailyBest, out _dailyPrevious))
+                                _dailyBest = null;
+                        }
+                    }
                     if (_setup.IsCoopTraining && _game.CoopWon && _setup.players.Count > 0)
                     {
-                        var learner = Profiles.Find(_setup.players[0].name);
+                        var learner = Profiles.Active;
                         if (CoopTrainingCoach.RecordCompletion(learner, true)) Profiles.TrySaveLocal();
                     }
                     return;
                 }
-                if (!Online && !_setup.tutorial) SaveSystem.Delete(_setup);
                 // Сначала профили (они знают, какие достижения открыла партия), потом запись в статистику.
-                _profileCredits = Profiles.CreditAfterGame(_game, _setup, Online ? _net.LocalSeat : (int?)null);
+                _profileCredits = Profiles.CreditAfterGame(_game, _setup, Online ? _net.LocalSeat : (int?)null, _matchId, out _rewardsSaved);
+                if (_rewardsSaved && !Online && !_setup.tutorial) SaveSystem.Delete(_setup);
                 if (!_setup.tutorial)
                 {
                     var achievements = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
                     foreach (var credit in _profileCredits)
                         if (credit.Unlocked != null && credit.Unlocked.Count > 0)
-                            achievements[Online && _net.LocalSeat >= 0 && _net.LocalSeat < _game.Players.Count ? _game.Players[_net.LocalSeat].Name : credit.Profile] =
+                            achievements[_game.Players[credit.Seat].Name] =
                                 credit.Unlocked.Select(a => a.Title).ToList();
                     // Повтор партии — для «Счётчика партий», рекордов друзей и клуба.
                     int localSeat = Online ? _net.LocalSeat : -1;
                     var replay = Replays.Capture(_game, _setup, _playSeconds, Online, localSeat);
                     string replayId = replay != null && Replays.Store(replay) ? replay.id : null;
-                    StatsLog.Append(_game, _setup, _playSeconds, Online, achievements, replayId, _ghost?.Name, _ghost?.Score ?? 0);
+                    StatsLog.Append(_game, _setup, _playSeconds, Online, achievements, replayId, _ghost?.Name, _ghost?.Score ?? 0, localSeat);
                     SocialCloud.ReportGame(_game, _setup, replay, _ghost);
                     RaidFinished(replay);
                 }
@@ -1802,7 +1833,7 @@ namespace CityHighways.Presentation
             }
             else if (now.Phase != GamePhase.GameOver && !Online && !_setup.tutorial)
             {
-                SaveSystem.Save(_setup, _game, _playSeconds);
+                SaveLocalSession();
             }
         }
 
@@ -2388,7 +2419,7 @@ namespace CityHighways.Presentation
             RefreshEvent();
             RefreshGoals();
             RefreshGhost();
-            _coopPanel?.Set(_game);
+            _coopPanel?.Set(_game, HumanToAct && _game.Phase == GamePhase.AwaitingAction ? _game.ActingPlayerIndex : -1);
             RefreshTabs();
             _map.RefreshVisibility();
             RefreshFaceUp();
@@ -2893,6 +2924,7 @@ namespace CityHighways.Presentation
                     if (_game.GetPaymentOptions(route.Id).Count > 0 || _game.CanBuildRoadFree(route.Id)) _map.Affordable.Add(route.Id);
             }
             _map.Interactive = _overlayKind == OverlayKind.None;
+            _map.RefreshCoopRoute();
         }
 
         // ================================================================== Оверлеи
@@ -3494,7 +3526,7 @@ namespace CityHighways.Presentation
             box.Add(hero);
             if (result.Cooperative)
             {
-                var outcome = Ui.Text((EnglishUi ? (result.TeamWon ? "The team saved the city." : "The city defeated the team.") : result.CoopOutcome) + (EnglishUi ? $" Team score: {result.TeamTotal}." : $" Очки команды: {result.TeamTotal}."), 16f, Theme.Text, true);
+                var outcome = Ui.Text((EnglishUi ? (result.TeamWon ? "The team saved the city." : _game.Crisis >= _game.CrisisMax ? "The crisis reached its limit." : "The match ended before the team completed enough city orders.") : result.CoopOutcome) + (EnglishUi ? $" Team score: {result.TeamTotal}." : $" Очки команды: {result.TeamTotal}."), 16f, Theme.Text, true);
                 outcome.style.whiteSpace = WhiteSpace.Normal;
                 outcome.style.unityTextAlign = TextAnchor.MiddleCenter;
                 outcome.style.marginBottom = 6f;
@@ -3507,8 +3539,48 @@ namespace CityHighways.Presentation
             subtitle.style.marginBottom = 20f;
             box.Add(subtitle);
 
+            var scores = result.Cooperative ? Ui.Column() : box;
+            if (result.Cooperative)
+            {
+                var contributions = Ui.Column();
+                var summary = Ui.Text(EnglishUi
+                    ? $"City orders {_game.OrdersDone}/{_game.OrdersTarget} · Expired {_game.OrdersFailed} · Crisis {_game.Crisis}/{_game.CrisisMax}"
+                    : $"Заказы города {_game.OrdersDone}/{_game.OrdersTarget} · Просрочено {_game.OrdersFailed} · Кризис {_game.Crisis}/{_game.CrisisMax}", 14f, Theme.Gold, true);
+                contributions.Add(summary);
+                float[] sizes = { 210f, 115f, 110f, 110f, 160f, 105f };
+                contributions.Add(ResultRow(EnglishUi
+                    ? new[] { "Company", "Roads", "Pieces", "Bridges", "Contracts done", "Score" }
+                    : new[] { "Компания", "Дороги", "Участки", "Мосты", "Контракты ✓", "Очки" },
+                    sizes, Theme.TextDim, -1, false));
+                foreach (var member in result.Ranking.OrderBy(r => r.PlayerIndex))
+                {
+                    var roads = _game.Players[member.PlayerIndex].Roads;
+                    contributions.Add(ResultRow(new[] { member.PlayerName, roads.Count.ToString(),
+                        roads.Sum(r => r.Length).ToString(), roads.Count(r => r.IsBridge).ToString(),
+                        member.CompletedContracts.ToString(), member.Total.ToString() },
+                        sizes, Theme.Text, member.PlayerIndex, false));
+                }
+                bool detailed = false;
+                Button switchView = null;
+                string teamLabel = EnglishUi ? "Team contributions" : "Вклад компаний";
+                string scoreLabel = EnglishUi ? "Score breakdown" : "Подсчёт очков";
+                switchView = Ui.Button(scoreLabel, () =>
+                {
+                    detailed = !detailed;
+                    Ui.Show(scores, detailed);
+                    Ui.Show(subtitle, detailed);
+                    Ui.Show(contributions, !detailed);
+                    switchView.text = detailed ? teamLabel : scoreLabel;
+                }, ButtonKind.Secondary, 14f);
+                switchView.name = "gamepad-coop-results";
+                box.Add(switchView);
+                box.Add(contributions);
+                box.Add(scores);
+                Ui.Show(scores, false);
+                Ui.Show(subtitle, false);
+            }
             float[] widths = { 190f, 64f, 140f, 70f, 100f, 58f, 62f, 82f, 70f, 64f };
-            box.Add(ResultRow(new[] { LocalizationService.Get("game.ui.136"), LocalizationService.Get("game.ui.137"), LocalizationService.Get("game.ui.018"), LocalizationService.Get("game.ui.138"), LocalizationService.Get("game.ui.139"), LocalizationService.Get("game.ui.140"), LocalizationService.Get("game.ui.017"), LocalizationService.Get("game.ui.141"), LocalizationService.Get("game.ui.142"), LocalizationService.Get("game.ui.143") }, widths, Theme.TextDim, -1, false));
+            scores.Add(ResultRow(new[] { LocalizationService.Get("game.ui.136"), LocalizationService.Get("game.ui.137"), LocalizationService.Get("game.ui.018"), LocalizationService.Get("game.ui.138"), LocalizationService.Get("game.ui.139"), LocalizationService.Get("game.ui.140"), LocalizationService.Get("game.ui.017"), LocalizationService.Get("game.ui.141"), LocalizationService.Get("game.ui.142"), LocalizationService.Get("game.ui.143") }, widths, Theme.TextDim, -1, false));
 
             int place = 1;
             foreach (var s in result.Ranking)
@@ -3521,7 +3593,7 @@ namespace CityHighways.Presentation
                 string character = s.Character == CharacterKind.None ? "—" : s.CharacterPoints > 0 ? "+" + s.CharacterPoints : "0";
                 var cells = new[] { $"{place}. {s.PlayerName}", s.RoadPoints.ToString(), contracts, tolls, network,
                     s.GoalPoints.ToString(), $"{s.LuckPoints:+#;-#;0}", character, s.Penalties == 0 ? "—" : s.Penalties.ToString(), s.Total.ToString() };
-                box.Add(ResultRow(cells, widths, Theme.Text, s.PlayerIndex, place == 1));
+                scores.Add(ResultRow(cells, widths, Theme.Text, s.PlayerIndex, place == 1));
                 place++;
             }
 
@@ -3548,30 +3620,25 @@ namespace CityHighways.Presentation
                 box.Add(audit);
             }
 
-            if (_profileCredits != null && _profileCredits.Count > 0)
+            if (!_rewardsSaved)
             {
-                var credit = Ui.Text(LocalizationService.Get("game.ui.145") + string.Join(" · ", _profileCredits.Select(c => $"{c.Profile} +{c.Amount + c.Bonus}"))
-                                     + (EnglishUi ? " — spend it on profile cosmetics." : " — тратится на оформление в «Профиле»."), 14f, Theme.Gold, true);
-                credit.style.whiteSpace = WhiteSpace.Normal;
-                credit.style.unityTextAlign = TextAnchor.MiddleCenter;
-                credit.style.marginTop = 10f;
-                box.Add(credit);
-                // Новые достижения и задание дня — их награда уже в сумме выше.
-                foreach (var c in _profileCredits.Where(x => (x.Unlocked != null && x.Unlocked.Count > 0) || x.DailyDone))
+                Button retry = null;
+                retry = Ui.Button(EnglishUi ? "Rewards not saved. Retry" : "Награды не сохранены. Повторить запись", () =>
                 {
-                    var parts = (c.Unlocked ?? new List<Achievement>()).Select(a => $"«{a.Title}» +{a.Reward}").ToList();
-                    if (c.DailyDone) parts.Add(EnglishUi ? $"daily challenge +{Achievements.DailyReward}" : $"задание дня +{Achievements.DailyReward}");
-                    var line = Ui.Text($"★ {c.Profile}: " + string.Join(", ", parts), 13f, Theme.Gold);
-                    line.style.whiteSpace = WhiteSpace.Normal;
-                    line.style.unityTextAlign = TextAnchor.MiddleCenter;
-                    line.style.marginTop = 4f;
-                    box.Add(line);
-                }
+                    if (!Profiles.RetryMatch()) return;
+                    _rewardsSaved = true;
+                    if (!Online) SaveSystem.Delete(_setup);
+                    retry.RemoveFromHierarchy();
+                }, ButtonKind.Primary, 16f);
+                box.Add(retry);
             }
+            if (_profileCredits != null)
+                foreach (var payment in _profileCredits)
+                    MatchReceipt.AddTo(box, payment, EnglishUi);
 
             if (_game.Config.InfluenceEnabled)
             {
-                var influence = Ui.Text((EnglishUi ? "Influence at game end (not part of the score; remaining human-player influence goes to profiles): " : "Влияние на конец партии (в очки не входит, остаток людей уходит в профиль): ")
+                var influence = Ui.Text((EnglishUi ? "Influence at game end (not part of the score; only the local owner receives rewards): " : "Влияние на конец партии (в очки не входит, награду получает только основной игрок): ")
                                         + string.Join(" · ", result.Ranking.Select(r => EnglishUi ? $"{r.PlayerName} — {r.Influence} (earned {r.InfluenceEarned})" : $"{r.PlayerName} — {r.Influence} (заработано {r.InfluenceEarned})")),
                     13f, Theme.TextDim);
                 influence.style.whiteSpace = WhiteSpace.Normal;
@@ -3585,11 +3652,22 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission != null)
                 {
-                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
+                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + (_campaignPassed ? " · " + CampaignText.MedalName(mission.Medal(_game)) : "") + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)) + (_campaignPassed ? "\n" + CampaignText.MedalFeedback(mission, _game) : ""), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
                     outcome.style.whiteSpace = WhiteSpace.Normal;
                     outcome.style.marginTop = 10f;
                     box.Add(outcome);
                 }
+            }
+            if (_setup.daily != null)
+            {
+                bool archived = _setup.daily.IsArchive;
+                string status = archived
+                    ? DailyMatch.PracticeText(_dailyScore, _dailyBest, EnglishUi)
+                    : _dailyBest.HasValue
+                    ? DailyMatch.ResultText(_dailyScore, _dailyPrevious, EnglishUi)
+                    : CampaignText.T("Score could not be saved", "Не удалось сохранить результат");
+                box.Add(Ui.Text(CampaignText.T("Daily match", "Партия дня") + " · " + _setup.daily.Day + " UTC · " + status,
+                    16f, archived || _dailyBest.HasValue ? Theme.Gold : Theme.Danger, true));
             }
             box.Add(GameSummary(result));
 
@@ -3624,10 +3702,18 @@ namespace CityHighways.Presentation
                 if (_campaignPassed && !_campaignSaved)
                     buttons.Add(Ui.Button(EnglishUi ? "Retry saving" : "Повторить сохранение", () =>
                     {
-                        _campaignSaved = CampaignStorage.TryComplete(_setup.campaignOwner, _setup.campaignMission);
+                        _campaignSaved = CampaignStorage.TryComplete(_setup.campaignOwner, _setup.campaignMission, CampaignCatalog.Find(_setup.campaignMission).Medal(_game));
                         if (_campaignSaved) SaveSystem.Delete(_setup);
                         ShowGameOver();
                     }, ButtonKind.Secondary, 17f));
+                buttons.Add(Ui.Button(CampaignText.Title, _app.ShowCampaign, ButtonKind.Secondary, 17f));
+            }
+            else if (_setup.daily != null)
+            {
+                var retryDaily = Ui.Button(CampaignText.T("Retry deal", "Повторить раздачу"),
+                    () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
+                retryDaily.style.marginRight = 12f;
+                buttons.Add(retryDaily);
                 buttons.Add(Ui.Button(CampaignText.Title, _app.ShowCampaign, ButtonKind.Secondary, 17f));
             }
             else

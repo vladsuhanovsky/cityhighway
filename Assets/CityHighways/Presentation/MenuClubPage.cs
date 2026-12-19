@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CityHighways.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -521,10 +522,10 @@ namespace CityHighways.Presentation
                 empty.style.whiteSpace = WhiteSpace.Normal;
                 card.Add(empty);
             }
-            foreach (var group in records.GroupBy(r => (r.mode, r.mapPath)).OrderBy(g => g.First().mapName))
+            foreach (var group in records.GroupBy(r => (r.mode, r.mapPath, r.ruleCode)).OrderBy(g => g.First().mapName))
             {
                 var first = group.First();
-                var groupTitle = Ui.Text($"{first.mapName} · {(first.mode == "coop" ? LocalizationService.Get("menu.clubs.054") : LocalizationService.Get("menu.clubs.055"))}", 15f, Theme.Gold, true);
+                var groupTitle = Ui.Text(RecordTitle(first), 15f, Theme.Gold, true);
                 groupTitle.style.marginTop = 10f;
                 groupTitle.style.marginBottom = 4f;
                 card.Add(groupTitle);
@@ -538,26 +539,42 @@ namespace CityHighways.Presentation
         void BuildLocalRecords()
         {
             string me = Profiles.Active?.name ?? "";
-            var entries = Replays.Entries.Where(e => !string.IsNullOrEmpty(e.author))
-                .GroupBy(e => (e.mode, e.mapPath, (e.author ?? "").ToLowerInvariant()))
-                .Select(g => g.OrderByDescending(e => e.authorScore).First())
+            var entries = ReplayRetention.Leaders(Replays.Entries.Where(e => !string.IsNullOrEmpty(e.author) &&
+                e.ScenarioId >= 0 && e.ScenarioId < Scenarios.All.Count))
                 .OrderBy(e => e.map).ThenByDescending(e => e.authorScore).ToList();
             if (entries.Count == 0) return;
             var card = Card();
             card.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.056")));
-            foreach (var entry in entries.Take(20))
+            foreach (var entry in entries.Take(Replays.Keep))
             {
                 bool self = string.Equals(entry.author, me, StringComparison.OrdinalIgnoreCase);
                 var ghost = Ghost.FromEntry(entry, self);
-                card.Add(GhostRow(ghost, $"{entry.map} · {(entry.mode == "coop" ? LocalizationService.Get("menu.clubs.054") : LocalizationService.Get("menu.clubs.055"))}"));
+                string mode = entry.mode == "coop"
+                    ? LocalizationService.Get("menu.clubs.054") + " · " + CoopDifficultyText.Title(entry.coopDifficulty)
+                    : LocalizationService.Get("menu.clubs.055");
+                string scenario = ScenarioMenuLocalization.Title((ScenarioKind)entry.ScenarioId);
+                card.Add(GhostRow(ghost, $"{entry.map} · {mode} · {scenario}"));
             }
             _body.Add(card);
+        }
+
+        static string RecordTitle(SocialCloud.RecordInfo record)
+        {
+            string mode = LocalizationService.Get(record.mode == "coop" ? "menu.clubs.054" : "menu.clubs.055");
+            string rules = LocalizationService.Language == "en" ? "Legacy record" : "Архивный рекорд";
+            if (record.ruleCode > 0)
+            {
+                int value = record.ruleCode - 1;
+                rules = ScenarioMenuLocalization.Title((ScenarioKind)(value / 3));
+                if (record.mode == "coop") rules += " · " + CoopDifficultyText.Title(value % 3);
+            }
+            return $"{record.mapName} · {mode} · {rules}";
         }
 
         VisualElement RecordRow(SocialCloud.RecordInfo record, string source)
         {
             var ghost = Ghost.FromRecord(record, source);
-            return GhostRow(ghost, $"{record.mapName} · {(record.mode == "coop" ? LocalizationService.Get("menu.clubs.054") : LocalizationService.Get("menu.clubs.055"))}");
+            return GhostRow(ghost, RecordTitle(record));
         }
 
         VisualElement GhostRow(Ghost ghost, string where)

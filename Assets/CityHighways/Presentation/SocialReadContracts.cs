@@ -52,6 +52,9 @@ namespace CityHighways.Presentation
                 Text(r, "playerId", 20, required: true) &&
                 Text(r, "name", 128) &&
                 Text(r, "mode", 16, required: true) &&
+                (!r.TryGetValue("ruleCode", out var rules) ||
+                 (SocialReportAck.ReadInt(rules, 0, 18, out int code) &&
+                  (code == 0 || (string)r["mode"] == "coop" || (code - 1) % 3 == 0))) &&
                 Text(r, "mapPath", 200, required: true) &&
                 Text(r, "mapName", 128) &&
                 Integer(r, "score", -100000, 100000) &&

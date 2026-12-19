@@ -1289,10 +1289,11 @@ namespace CityHighways.Presentation
             if (_resultsShown) return;
             _resultsShown = true;
             FinishPreviewCheckpoint();
-            var credits = _recordResults ? Profiles.CreditAfterMagnate(_game,_setup) : new List<Profiles.Credit>();
+            bool rewardsSaved = true;
+            var credits = _recordResults ? Profiles.CreditAfterMagnate(_game, _setup, Guid.NewGuid().ToString("N"), out rewardsSaved) : new List<Profiles.Credit>();
             // Журнал партий (Счётчик партий → вкладка «Логистический магнат»).
             var unlocked = credits.Where(c => c.Unlocked != null && c.Unlocked.Count > 0)
-                .GroupBy(c => c.Profile).ToDictionary(g => g.Key, g => g.SelectMany(c => c.Unlocked).Select(a => a.Title).ToList());
+                .GroupBy(c => _game.Players[c.Seat].Name).ToDictionary(g => g.Key, g => g.SelectMany(c => c.Unlocked).Select(a => a.Title).ToList());
             if (_recordResults) StatsLog.AppendMagnate(_game, _setup, _time, unlocked);
             // Доставки и победа идут в цель недели клуба (если облако доступно). Игрок — первый человек за столом.
             if (_recordResults && !_setup.practice)
@@ -1304,6 +1305,15 @@ namespace CityHighways.Presentation
             var card = Ui.Card(26f);
             card.style.backgroundColor = Theme.Panel;
             card.style.minWidth = 620f;
+            if (!rewardsSaved)
+            {
+                Button retry = null;
+                retry = Ui.Button(En ? "Rewards not saved. Retry" : "Награды не сохранены. Повторить запись", () =>
+                {
+                    if (Profiles.RetryMatch()) retry.RemoveFromHierarchy();
+                }, ButtonKind.Primary, 16f);
+                card.Add(retry);
+            }
             var ranking = _game.Players.OrderByDescending(p => p.Score).ToList();
             card.Add(Ui.Text(En ? $"Winner: {ranking[0].Name}!" : $"Победил {ranking[0].Name}!", 28f, Palette.PlayerColor(ranking[0].Index), true));
             string rounds = En ? (_game.Config.OpeningBuildRound ? $"opening construction round + {_game.Config.Rounds} transport rounds" : $"{_game.Config.Rounds} rounds") : (_game.Config.OpeningBuildRound ? $"раунд стройки и {_game.Config.Rounds} раундов перевозок" : $"{_game.Config.Rounds} раундов");
@@ -1327,15 +1337,7 @@ namespace CityHighways.Presentation
                 card.Add(row);
             }
             foreach (var credit in credits)
-            {
-                if (credit.Unlocked == null) continue;
-                foreach (var achievement in credit.Unlocked)
-                {
-                    var line = Ui.Text(En ? $"Achievement “{achievement.Title}” — {credit.Profile} (+{achievement.Reward} influence to wallet)" : $"Достижение «{achievement.Title}» — {credit.Profile} (+{achievement.Reward} влияния в кошелёк)", 14f, Theme.Gold, true);
-                    line.style.marginTop = 4f;
-                    card.Add(line);
-                }
-            }
+                MatchReceipt.AddTo(card, credit, En);
             var buttons = Ui.Row();
             buttons.style.marginTop = 18f;
             var again = Ui.Button(LocalizationService.Get("magnate.ui.045"), () =>

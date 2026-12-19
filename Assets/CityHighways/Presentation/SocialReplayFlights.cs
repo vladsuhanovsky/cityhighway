@@ -38,6 +38,7 @@ namespace CityHighways.Presentation
                 name = record.name,
                 playerId = record.playerId,
                 mode = record.mode,
+                ruleCode = record.ruleCode,
                 mapPath = record.mapPath,
                 mapName = record.mapName,
                 score = record.score,

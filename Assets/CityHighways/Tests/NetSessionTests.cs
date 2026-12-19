@@ -165,6 +165,32 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void FreshClientReclaimsRunningGameWithStoredKey()
+        {
+            var store = new ReconnectCredentialCacheTests.Store();
+            var hub = new LoopbackHub();
+            var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var cache = new ReconnectCredentialCache(store);
+            string key = cache.For(new object(), "", "lan:host", "owner");
+            var first = new ClientSession(hub.Connect(), LoadSmall, "Client", reconnectKey: key);
+            first.Started += () => cache.Remember("owner", "", "lan:host", key);
+            Pump(new NetSession[] { host, first });
+            Assert.IsNull(store.Key);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(new NetSession[] { host, first });
+            Assert.AreEqual(key, store.Key);
+            first.Transport.Dispose();
+            Pump(new NetSession[] { host });
+            var fresh = new ReconnectCredentialCache(store);
+            var back = new ClientSession(hub.Connect(), LoadSmall, "Client",
+                reconnectKey: fresh.For(new object(), "", "lan:host", "owner"));
+            Pump(new NetSession[] { host, back });
+            Assert.IsTrue(back.InGame);
+            Assert.AreEqual(1, back.LocalSeat);
+            Assert.AreEqual(Json(host.Game), Json(back.Game));
+        }
+
+        [Test]
         public void SameNicknameCannotTakeDisconnectedSeat()
         {
             var hub = new LoopbackHub();
@@ -382,6 +408,135 @@ namespace CityHighways.Tests
             client.Poll();
             Assert.AreEqual(before, Json(client.Game));
             Assert.AreEqual(0, resynced);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HelloDeadlineIsBoundedButQueuedLobbyWins(bool reply)
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var transport = hub.Connect();
+            transport.Poll(); // ready before ClientSession subscribes
+            var client = new ClientSession(transport, LoadSmall, "Client", () => now);
+            int closed = 0;
+            client.Closed += _ => closed++;
+            client.Poll();
+            now = ClientSession.HelloTimeoutSeconds - 0.01;
+            client.Poll();
+            Assert.IsFalse(client.IsClosed);
+            if (reply) host.Poll();
+            now = ClientSession.HelloTimeoutSeconds;
+            client.Poll();
+            Assert.AreEqual(reply, client.Joined);
+            Assert.AreEqual(!reply, client.IsClosed);
+            now += 60;
+            Pump(new NetSession[] { host, client });
+            Assert.AreEqual(reply ? 0 : 1, closed);
+            Assert.AreEqual(reply, client.Joined);
+        }
+
+        [TestCase(0, false)]
+        [TestCase(2, false)]
+        [TestCase(1, true)]
+        public void LobbyRequiresAnAssignedHumanSeat(int seat, bool bot)
+        {
+            var hub = new LoopbackHub();
+            var raw = hub.CreateHost();
+            var client = new ClientSession(hub.Connect(), LoadSmall, "Client");
+            client.Poll();
+            raw.Send(client.Transport.LocalId, NetCodec.Encode(new NetMessage
+            {
+                type = NetMessage.Lobby, seat = seat,
+                seats = new[] { new NetSeat(), new NetSeat { isBot = bot } }
+            }));
+            client.Poll();
+            Assert.IsTrue(client.IsClosed);
+            Assert.IsFalse(client.Joined);
+        }
+
+        [TestCase("seed")]
+        [TestCase("player")]
+        [TestCase("history")]
+        [TestCase("overlap")]
+        public void ConflictingPacketsWaitForMatchingHistory(string conflict)
+        {
+            var hub = new LoopbackHub();
+            var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var client = new ClientSession(hub.Connect(), LoadSmall, "Client");
+            var sessions = new NetSession[] { host, client };
+            Pump(sessions);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(sessions);
+            Assert.IsTrue(host.Perform(g => g.KeepInitialContracts(0,
+                g.Players[0].PendingContracts.Take(2).Select(c => c.Id).ToList())).Success);
+            Pump(sessions);
+            var original = client.Game;
+            var start = Start(host, conflict == "seed" ? 11 : 9);
+            if (conflict == "player") start.players[1] = "Other";
+            var commands = host.Game.History.ToArray();
+            if (conflict == "history" || conflict == "overlap") commands[0] = GameCommand.Pass(0);
+            if (conflict == "overlap")
+            {
+                Assert.IsTrue(host.Perform(g => g.KeepInitialContracts(1,
+                    g.Players[1].PendingContracts.Take(2).Select(c => c.Id).ToList())).Success);
+                commands = commands.Concat(host.Game.History.Skip(1)).ToArray();
+            }
+            host.Transport.Send(client.Transport.LocalId, NetCodec.Encode(new NetMessage
+            {
+                type = conflict == "overlap" ? NetMessage.Commands : NetMessage.Sync,
+                start = start, commands = commands, from = 0
+            }));
+            client.Poll();
+            Assert.AreEqual(1, client.Game.History.Count);
+            Assert.AreSame(original, client.Game);
+            Assert.IsTrue(client.Synchronizing);
+            Assert.IsFalse(client.IsClosed);
+            Pump(sessions);
+            Assert.IsFalse(client.AwaitingHost);
+            Assert.IsFalse(client.IsClosed);
+            Assert.AreEqual(Json(host.Game), Json(client.Game));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void InvalidBatchDoesNotCommitItsValidPrefix(bool submit)
+        {
+            var hub = new LoopbackHub();
+            var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var client = new ClientSession(hub.Connect(), LoadSmall, "Client");
+            var sessions = new NetSession[] { host, client };
+            Pump(sessions);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(sessions);
+            if (submit)
+            {
+                Assert.IsTrue(host.Perform(g => g.KeepInitialContracts(0,
+                    g.Players[0].PendingContracts.Take(2).Select(c => c.Id).ToList())).Success);
+                Pump(sessions);
+            }
+            int player = submit ? 1 : 0;
+            var preview = Game.Replay(LoadSmall("small"), host.Game.StartInfo, host.Game.History);
+            Assert.IsTrue(preview.KeepInitialContracts(player,
+                preview.Players[player].PendingContracts.Take(2).Select(c => c.Id).ToList()).Success);
+            var keep = preview.History.Last();
+            var sender = sessions[player];
+            var receiver = sessions[1 - player];
+            string before = Json(receiver.Game);
+            sender.Transport.Send(receiver.Transport.LocalId, NetCodec.Encode(new NetMessage
+            {
+                type = submit ? NetMessage.Submit : NetMessage.Commands,
+                from = receiver.Game.History.Count,
+                commands = new[] { keep, keep }
+            }));
+            receiver.Poll();
+            Assert.AreEqual(before, Json(receiver.Game));
+            if (!submit) Assert.IsTrue(client.Synchronizing);
+            Pump(sessions);
+            Assert.IsFalse(client.IsClosed);
+            Assert.IsFalse(client.AwaitingHost);
+            Assert.AreEqual(before, Json(client.Game));
         }
 
         [Test]

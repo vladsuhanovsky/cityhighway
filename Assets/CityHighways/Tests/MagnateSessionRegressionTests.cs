@@ -20,31 +20,52 @@ namespace CityHighways.Tests
             AssertCompletesDeterministically(a,b);
         }
 
+        static LogisticsGame RiverMatch(int seed, MagnateDifficulty difficulty)
+        {
+            var settings = new CityDiagnosticSettings
+            {
+                version = CityDiagnosticSettings.RiverVersion,
+                tributaries = 2,
+                meanderPercent = CityDiagnosticSettings.MaxMeanderPercent
+            };
+            var city = CityGenerator.GenerateCustomDiagnostic(seed,settings);
+            Assert.AreEqual(seed,city.Seed);
+            Assert.AreEqual(3,city.Map.Rivers.Count);
+            var config = MagnateConfig.For(difficulty);
+            config.RandomFirstPlayer = true;
+            return new LogisticsGame(city,new[] { "Bot 1", "Bot 2", "Bot 3" },
+                new[] { true,true,true },seed,config);
+        }
+
+        [TestCase(62)]
+        [TestCase(109)]
+        [TestCase(114)]
+        public void ExpertMatchRewardsOnlyTopScores(int seed)
+        {
+            var game = RiverMatch(seed, MagnateDifficulty.Expert);
+            AssertCompletesDeterministically(game, RiverMatch(seed, MagnateDifficulty.Expert));
+            int best = game.Players.Max(p => p.Score);
+            for (int seat = 0; seat < game.Players.Count; seat++)
+            {
+                var facts = CityHighways.Presentation.GameFacts.Of(game, seat);
+                Assert.AreEqual(MagnateDifficulty.Expert, facts.Difficulty);
+                Assert.AreEqual(game.Players[seat].Score == best, facts.Won);
+                CampaignTerminalAuditTests.AuditRewards(facts, "expert-" + seed, seat);
+            }
+        }
+
         [TestCase(62, TestName = "Полная_партия_Магната_на_seed_62")]
         [TestCase(109, TestName = "Полная_партия_Магната_на_seed_109")]
         [TestCase(114, TestName = "Полная_партия_Магната_на_seed_114")]
         public void CustomRiverCitiesSupportFullMagnateMatches(int seed)
         {
-            LogisticsGame CreateMatch()
-            {
-                var settings = new CityDiagnosticSettings
-                {
-                    version = CityDiagnosticSettings.RiverVersion,
-                    tributaries = 2,
-                    meanderPercent = CityDiagnosticSettings.MaxMeanderPercent
-                };
-                var city = CityGenerator.GenerateCustomDiagnostic(seed,settings);
-                Assert.AreEqual(seed,city.Seed);
-                Assert.AreEqual(3,city.Map.Rivers.Count);
-                var config = MagnateConfig.For(MagnateDifficulty.Normal);
-                config.RandomFirstPlayer = true;
-                return new LogisticsGame(city,new[] { "Bot 1", "Bot 2", "Bot 3" },
-                    new[] { true,true,true },seed,config);
-            }
-
+            LogisticsGame CreateMatch() => RiverMatch(seed, MagnateDifficulty.Normal);
             var a = CreateMatch();
             var reports = AssertCompletesDeterministically(a,CreateMatch());
             Assert.AreEqual(a.Config.Rounds,reports.Count);
+            for (int seat = 0; seat < a.Players.Count; seat++)
+                CampaignTerminalAuditTests.AuditRewards(CityHighways.Presentation.GameFacts.Of(a, seat),
+                    "magnate-" + seed, seat);
             int deliveries = reports.Sum(report => report.Moves.Count(move => move.Delivered != null));
             int bridgeCrossings = 0;
             foreach (var move in reports.SelectMany(report => report.Moves))

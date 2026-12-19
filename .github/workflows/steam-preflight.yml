@@ -35,8 +35,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Verify achievement ID mapping
-        run: python3 scripts/steam_release_preflight.py
+      - name: Verify achievement IDs and Steamworks.NET integration
+        run: python3 scripts/steam_release_preflight.py --check-sdk
       - name: Run preflight regression tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Assert test AppID cannot pass the release gate

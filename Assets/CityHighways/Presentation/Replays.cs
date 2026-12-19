@@ -65,6 +65,9 @@ namespace CityHighways.Presentation
             public string date;
             public string mode;
             public int coopDifficulty;
+            // Zero identifies an old index without rules, including old standard games.
+            public int scenarioCode;
+            public int ScenarioId => scenarioCode - 1;
             public string map;
             public string mapPath;
             public string author;
@@ -128,6 +131,10 @@ namespace CityHighways.Presentation
             // index, reconstruct the missing entry on the next startup.
             try
             {
+                // Rebuild legacy metadata from the actual rules, never the translated label.
+                // Bound startup reads even for a malformed oversized index.
+                foreach (var entry in _index.entries.Where(e => e.scenarioCode == 0).Take(Keep))
+                    repaired |= UpgradeRules(entry, Read(entry.id));
                 int recovered = RecoverOrphans(_index);
                 var transaction = new ReplayIndexTransaction(_index.entries, Keep);
                 if (recovered > 0 || repaired || transaction.RemovedIds.Count > 0)
@@ -230,12 +237,28 @@ namespace CityHighways.Presentation
             return replay != null && Store(replay) ? replay.id : null;
         }
 
+        internal static bool UpgradeRules(Entry entry, ReplayFile replay)
+        {
+            if (entry.scenarioCode != 0 || replay?.start?.config == null ||
+                replay.id != entry.id || replay.mode != entry.mode || replay.mapPath != entry.mapPath) return false;
+            entry.scenarioCode = ScenarioCode(replay);
+            entry.coopDifficulty = (int)replay.Difficulty;
+            return true;
+        }
+
+        static int ScenarioCode(ReplayFile replay)
+        {
+            int value = replay.start.config.Scenario;
+            return value >= 0 && value < Scenarios.All.Count ? value + 1 : -1;
+        }
+
         static Entry EntryOf(ReplayFile replay) => new Entry
         {
             id = replay.id,
             date = replay.date,
             mode = replay.mode,
             coopDifficulty = (int)replay.Difficulty,
+            scenarioCode = ScenarioCode(replay),
             map = replay.map,
             mapPath = replay.mapPath,
             author = replay.author,
@@ -310,12 +333,12 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Лучший сохранённый повтор автора в режиме (и на карте, если задана).</summary>
-        public static Entry Best(string author, string mode, string mapPath = null, int coopDifficulty = 0) =>
+        public static Entry Best(string author, string mode, string mapPath = null, int coopDifficulty = 0, int scenario = 0) =>
             Load().entries
-                .Where(e => e.mode == mode && (mode != "coop" || CooperativeDifficulty.Normalize(e.coopDifficulty) == CooperativeDifficulty.Normalize(coopDifficulty)) && (mapPath == null || e.mapPath == mapPath)
+                .Where(e => ReplayRetention.Matches(e, mode, mapPath, coopDifficulty, scenario)
                             && string.Equals(e.author, author, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(e => e.authorScore).ThenByDescending(e => e.date, StringComparer.Ordinal)
-                .FirstOrDefault();
+                .ThenBy(e => e.id, StringComparer.Ordinal).FirstOrDefault();
 
         public static void Open(string id)
         {

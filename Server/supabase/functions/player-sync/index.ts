@@ -68,11 +68,55 @@ Deno.serve(async (req: Request) => {
 
   // Без проверки (режим разработки) нельзя перезаписать профиль, который уже входил с настоящим билетом.
   if (!who.verified) {
-    const { data: existing } = await db.from("players").select("verified").eq("id", id).maybeSingle();
+    const { data: existing, error: existingError } = await db.from("players").select("verified").eq("id", id).maybeSingle();
+    if (existingError) return json({ error: "profile lookup failed" }, 503);
     if (existing?.verified) return json({ error: "profile is verified; ticket required" }, 401);
   }
 
-  const p = body.profile ?? {};
+  const p = body.profile;
+  const revision = p?.pendingCloudRevision;
+  const base = p?.cloudRevision ?? "";
+  const valid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+  if (!valid(revision) || (base !== "" && !valid(base)) || base === revision)
+    return json({ error: "profile client update required" }, 426);
+  const conflict = async () => {
+    const unavailable = () => json({ error: "profile_conflict" }, 409);
+    // Never return private profile data on the development identity fallback.
+    if (!who.verified || body.claimedId !== who.userId) return unavailable();
+    const { data, error } = await db.from("players").select("profile, verified").eq("id", id).maybeSingle();
+    if (error || !data?.verified || data.profile?.steamId !== who.userId) return unavailable();
+    let remote = data.profile;
+    if (remote.cloudRevision == null) {
+      // Give a legacy snapshot a revision before offering the user a conditional replacement.
+      remote = { ...remote, cloudRevision: crypto.randomUUID().replaceAll("-", ""), pendingCloudRevision: "" };
+      const stamped = await db.from("players").update({ profile: remote })
+        .eq("id", id).eq("verified", true).is("profile->>cloudRevision", null).select("id").maybeSingle();
+      if (stamped.error || !stamped.data) return unavailable();
+    }
+    if (!valid(remote.cloudRevision)) return unavailable();
+    return json({ error: "profile_conflict", id, platformUserId: who.userId, verified: true, remote }, 409);
+  };
+  const { data: current, error: readError } = await db.from("players")
+    .select("profile, verified").eq("id", id).maybeSingle();
+  if (readError) return json({ error: "profile lookup failed" }, 503);
+  if (!who.verified && current?.verified) return json({ error: "profile is verified; ticket required" }, 401);
+  const previous = current?.profile?.cloudRevision ?? "";
+  const repeated = previous === revision;
+  if (!repeated && (previous !== base || (!current && base !== ""))) return conflict();
+
+  // An unversioned save can be adopted only by a matching local snapshot.
+  // JSONB object ordering is independent of Unity serialization order.
+  let unchanged = false;
+  if (current && !repeated) {
+    const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) :
+      value && typeof value === "object" ? Object.fromEntries(
+        Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
+    const snapshot = ({ cloudRevision, pendingCloudRevision, ...progress }: any) =>
+      JSON.stringify(canonical(progress));
+    const same = snapshot(current.profile) === snapshot(p);
+    if (!previous && !same) return conflict();
+    unchanged = same && !!previous && current.verified === who.verified;
+  }
   const row = {
     id,
     platform,
@@ -90,29 +134,48 @@ Deno.serve(async (req: Request) => {
     title: str(p.title, 64),
     frame: str(p.frame, 64),
     achievements: list(p.achievements),
-    profile: p,
+    profile: { ...p, cloudRevision: revision, pendingCloudRevision: "" },
     game_version: str(body.version, 32),
     last_seen: new Date().toISOString(),
   };
-  const { error: upsertError } = await db.from("players").upsert(row, { onConflict: "id" });
-  if (upsertError) return json({ error: upsertError.message }, 500);
+  if (!repeated && !unchanged) {
+    if (!current) {
+      const { error } = await db.from("players").insert(row);
+      if (error?.code === "23505") return conflict();
+      if (error) return json({ error: "profile insert failed" }, 503);
+    } else {
+      // The version predicate is evaluated by PostgreSQL in the write itself.
+      let update = db.from("players").update(row).eq("id", id);
+      update = base ? update.eq("profile->>cloudRevision", base)
+                    : update.is("profile->>cloudRevision", null);
+      if (!who.verified) update = update.eq("verified", false);
+      const { data, error } = await update.select("id").maybeSingle();
+      if (error) return json({ error: "profile update failed" }, 503);
+      if (!data) return conflict();
+    }
+  }
 
   // Действия, которые игра уже применила, — отмечаем; остальные отдаём.
-  const applied = Array.isArray(body.applied) ? body.applied.map(int).filter((n: number) => n > 0).slice(0, 500) : [];
+  const applied = Array.isArray(body.applied) ? body.applied.filter((n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0).slice(0, 500) : [];
   if (applied.length > 0) {
-    await db.from("admin_actions").update({ applied_at: new Date().toISOString() })
+    const { error: ackError } = await db.from("admin_actions").update({ applied_at: new Date().toISOString() })
       .eq("player_id", id).is("applied_at", null).in("id", applied);
+    if (ackError) return json({ error: "action acknowledgement failed" }, 503);
   }
-  const { data: player } = await db.from("players").select("banned, ban_reason").eq("id", id).single();
-  const { data: actions } = await db.from("admin_actions").select("id, kind, amount, item_id, note")
+  const { data: player, error: playerError } = await db.from("players").select("banned, ban_reason").eq("id", id).single();
+  if (playerError || !player || typeof player.banned !== "boolean") return json({ error: "player status unavailable" }, 503);
+  const { data: actions, error: actionsError } = await db.from("admin_actions").select("id, kind, amount, item_id, note")
     .eq("player_id", id).is("applied_at", null).order("id");
+  if (actionsError || !Array.isArray(actions)) return json({ error: "actions unavailable" }, 503);
 
   return json({
     id,
     platformUserId: who.userId,
     verified: who.verified,
-    banned: player?.banned ?? false,
+    banned: player.banned,
+    revision, repeated, unchanged,
+    acknowledged: applied,
     banReason: player?.ban_reason ?? "",
-    actions: (actions ?? []).map((a) => ({ id: a.id, kind: a.kind, amount: a.amount, item: a.item_id, note: a.note })),
+    actions: actions.map((a) => ({ id: a.id, kind: a.kind, amount: a.amount, item: a.item_id, note: a.note })),
   });
 });

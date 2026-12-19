@@ -55,15 +55,88 @@ namespace CityHighways.Presentation
             public string id;
             public string platformUserId;
             public bool verified;
+            public PlayerProfile remote;
+            public string revision;
+            public bool repeated;
+            public bool unchanged;
             public bool banned;
             public string banReason;
             public AdminAction[] actions;
+            public long[] acknowledged;
             public string error;
         }
 
         static bool _started;
         static readonly CloudProfileSyncSchedule Schedule = new CloudProfileSyncSchedule();
         static string _observedSteamId;
+        static bool _conflict;
+        static PlayerProfile _remote;
+        static PlayerProfile _conflictedLocal;
+
+        internal static bool ValidSnapshot(PlayerProfile remote, string owner) =>
+            remote != null && !string.IsNullOrEmpty(owner) && remote.steamId == owner &&
+            Guid.TryParseExact(remote.cloudRevision, "N", out _) &&
+            string.IsNullOrEmpty(remote.pendingCloudRevision) &&
+            remote.games >= 0 && remote.wins >= 0 && remote.wins <= remote.games && remote.wallet >= 0 &&
+            remote.owned != null && remote.achievements != null && remote.history != null &&
+            remote.appliedActions != null && remote.marks != null && remote.masteryDone != null &&
+            remote.characterProgress != null;
+
+        internal static PlayerProfile ConflictFor(PlayerProfile local) =>
+            _conflict && ReferenceEquals(local, _conflictedLocal) && local != null &&
+            local.steamId == CurrentSteamId() ? _remote : null;
+
+        internal static bool CommitChoice(ProfileBook book, PlayerProfile local, PlayerProfile chosen, Func<bool> save)
+        {
+            int index = book.profiles.IndexOf(local);
+            if (index < 0 || chosen == null || chosen.steamId != local.steamId) return false;
+            book.profiles[index] = chosen;
+            bool saved = false;
+            try { saved = save(); return saved; }
+            finally { if (!saved) book.profiles[index] = local; }
+        }
+
+        [Serializable]
+        class Backup { public PlayerProfile local, cloud; }
+
+        internal static bool Resolve(PlayerProfile local, PlayerProfile cloud, bool useCloud, string reviewed)
+        {
+            EnsureSteamAccount();
+            if (Schedule.Busy || cloud == null || !ReferenceEquals(ConflictFor(local), cloud) ||
+                !ReferenceEquals(Target, local) || !ReferenceEquals(Profiles.Active, local) ||
+                !ValidSnapshot(cloud, local.steamId) || JsonUtility.ToJson(local) != reviewed) return false;
+            int index = Profiles.Book.profiles.IndexOf(local);
+            if (index < 0) return false;
+            try
+            {
+                string path = System.IO.Path.Combine(Application.persistentDataPath, "profile-backups",
+                    Guid.NewGuid().ToString("N") + ".json");
+                ReplayStorageIO.WriteAtomic(path, JsonUtility.ToJson(new Backup { local = local, cloud = cloud }));
+                var chosen = JsonUtility.FromJson<PlayerProfile>(useCloud ? JsonUtility.ToJson(cloud) : reviewed);
+                chosen.name = local.name;
+                chosen.avatar = local.avatar;
+                chosen.campaignId = local.campaignId;
+                chosen.playerBookVersion = local.playerBookVersion;
+                chosen.cloudBanned = local.cloudBanned;
+                chosen.cloudBanReason = local.cloudBanReason;
+                chosen.cloudRevision = cloud.cloudRevision;
+                chosen.pendingCloudRevision = "";
+                if (!CommitChoice(Profiles.Book, local, chosen, Profiles.TrySaveLocal)) return false;
+            }
+            catch (Exception)
+            {
+                Profiles.Book.profiles[index] = local;
+                return false;
+            }
+            _conflict = false;
+            _remote = null;
+            _conflictedLocal = null;
+            Messages.Remove(Problem);
+            Problem = "";
+            Schedule.Reset(Now);
+            Changed?.Invoke();
+            return true;
+        }
         static int _accountEpoch;
         static float Now => Time.realtimeSinceStartup;
 
@@ -80,6 +153,8 @@ namespace CityHighways.Presentation
             if (string.Equals(_observedSteamId, owner, StringComparison.Ordinal)) return;
 
             _observedSteamId = owner;
+            _conflict = false;
+            _remote = null;
             unchecked { _accountEpoch++; }
             // A stale in-flight Steam request must not keep a new account
             // busy or apply another person's admin actions and sync receipt.
@@ -126,7 +201,7 @@ namespace CityHighways.Presentation
             {
                 Fail(Schedule.Token, "Steam auth ticket timed out.");
             }
-            if (Schedule.Due(now)) SyncNow();
+            if (!_conflict && Schedule.Due(now)) SyncNow();
         }
 
         static bool Current(int epoch, string owner, int token) =>
@@ -144,7 +219,7 @@ namespace CityHighways.Presentation
             EnsureSteamAccount();
             var profile = Target;
             var steam = NetPlatforms.Steam;
-            if (profile == null || steam == null)
+            if (profile == null || steam == null || _observedSteamId == null)
             {
                 Schedule.Defer(Now);
                 return;
@@ -158,6 +233,11 @@ namespace CityHighways.Presentation
                 {
                     EnsureSteamAccount();
                     if (!Current(epoch, owner, token) || !Schedule.WaitingForTicket) return;
+                    if (Schedule.TicketExpired(Now))
+                    {
+                        Fail(token, "Steam auth ticket timed out.");
+                        return;
+                    }
                     if (string.IsNullOrWhiteSpace(ticket))
                     {
                         Fail(token, "Steam auth ticket unavailable.");
@@ -168,6 +248,8 @@ namespace CityHighways.Presentation
                         Fail(token, "Steam profile changed during sync.");
                         return;
                     }
+                    if (string.IsNullOrEmpty(profile.pendingCloudRevision))
+                        profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
                     // Persist all pending receipts and progress before sending them.
                     if (!Profiles.TrySaveLocal())
                     {
@@ -187,13 +269,14 @@ namespace CityHighways.Presentation
 
         static void Send(PlayerProfile profile, string steamId, string ticket, int epoch, int token)
         {
+            string revision = profile.pendingCloudRevision;
             var request = new SyncRequest
             {
                 platform = "steam",
                 ticket = ticket,
                 claimedId = steamId,
                 version = Application.version,
-                applied = (profile.appliedActions ?? new List<long>()).ToArray(),
+                applied = CloudActionReceipts.Batch(profile.appliedActions),
                 profile = profile
             };
             var body = System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
@@ -224,6 +307,20 @@ namespace CityHighways.Presentation
                 {
                     var text = web.downloadHandler?.text ?? "";
                     var response = string.IsNullOrEmpty(text) ? null : JsonUtility.FromJson<SyncResponse>(text);
+                    if (web.responseCode == 409 && response?.error == "profile_conflict" && ReferenceEquals(Target, profile))
+                    {
+                        string message = LocalizationService.Language == "en"
+                            ? "Cloud profile differs. Progress is saved on this device. Cloud upload paused."
+                            : "Облачный профиль отличается. Прогресс сохранён на этом устройстве. Загрузка в облако приостановлена.";
+                        _conflictedLocal = profile;
+                        _remote = response.verified && response.id == "steam:" + steamId &&
+                            response.platformUserId == steamId && ValidSnapshot(response.remote, steamId)
+                            ? response.remote : null;
+                        _conflict = _remote != null;
+                        if (Problem != message) Messages.Add(message);
+                        Fail(token, message);
+                        return;
+                    }
                     if (web.result != UnityWebRequest.Result.Success || response == null || !string.IsNullOrEmpty(response.error))
                     {
                         Fail(token, response?.error ?? web.error ?? "No profile sync response.");
@@ -240,7 +337,19 @@ namespace CityHighways.Presentation
                         Fail(token, "Steam profile changed during sync.");
                         return;
                     }
-                    if (!Apply(profile, response))
+                    if (response.revision != revision || profile.pendingCloudRevision != revision)
+                    {
+                        Fail(token, "Cloud profile revision mismatch.");
+                        return;
+                    }
+                    _conflict = false;
+                    _remote = null;
+                    _conflictedLocal = null;
+                    if (!response.unchanged) profile.cloudRevision = revision;
+                    profile.pendingCloudRevision = "";
+                    // An earlier attempt committed but its response was lost. Send any newer local changes.
+                    if (response.repeated) Schedule.MarkDirty(Now, 1f);
+                    if (!Apply(profile, response, request.applied))
                     {
                         Fail(token, "Local profile could not be saved.");
                         return;
@@ -262,7 +371,7 @@ namespace CityHighways.Presentation
             };
         }
 
-        static bool Apply(PlayerProfile profile, SyncResponse response)
+        static bool Apply(PlayerProfile profile, SyncResponse response, long[] sent)
         {
             // Invalid response entries must never clear the pending receipt set.
             if (response.actions == null || response.actions.Any(a => a == null || a.id <= 0))
@@ -271,9 +380,8 @@ namespace CityHighways.Presentation
             profile.cloudBanned = response.banned;
             profile.cloudBanReason = response.banReason ?? "";
             if (profile.appliedActions == null) profile.appliedActions = new List<long>();
-            // Сервер вернул только неприменённые: подтверждённые им номера можно забыть.
-            var pending = new HashSet<long>((response.actions ?? Array.Empty<AdminAction>()).Select(a => a.id));
-            bool receiptsChanged = profile.appliedActions.RemoveAll(id => !pending.Contains(id)) > 0;
+            bool receiptsChanged = CloudActionReceipts.Confirm(profile.appliedActions, sent,
+                response.acknowledged, response.actions.Select(a => a.id));
             bool appliedNew = false;
             foreach (var action in response.actions ?? Array.Empty<AdminAction>())
             {
@@ -282,16 +390,17 @@ namespace CityHighways.Presentation
                 profile.appliedActions.Add(action.id);
                 appliedNew = true;
             }
-            if (changed || appliedNew || receiptsChanged)
+            if (changed || appliedNew || receiptsChanged || !string.IsNullOrEmpty(profile.cloudRevision))
             {
                 // Keep in-memory receipts after an I/O error; the next attempt
                 // must persist them before it can acknowledge them to the server.
                 if (!Profiles.TrySaveLocal()) return false;
                 Changed?.Invoke();
             }
-            // A failed local save leaves receipts in memory; any outstanding
-            // IDs still need acknowledgement after the next successful attempt.
-            if (profile.appliedActions.Count > 0) Schedule.MarkDirty(Now, 1f);
+            // Legacy servers omit acknowledgements. Retain the receipts, but do not
+            // retry every second when the last request made no progress.
+            if (appliedNew || (receiptsChanged && profile.appliedActions.Count > 0))
+                Schedule.MarkDirty(Now, 1f);
             return true;
         }
 

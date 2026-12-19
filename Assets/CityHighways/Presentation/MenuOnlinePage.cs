@@ -244,8 +244,12 @@ namespace CityHighways.Presentation
             var profile = Profiles.Active;
             var steam = NetPlatforms.Steam;
             string account = steam != null && steam.Available ? steam.SteamId : "";
-            string key = _app.ReconnectCredentials.For(profile, account, destination);
-            return new ClientSession(transport, CityHighwaysApp.LoadMap, PlayerName, reconnectKey: key);
+            string owner = CampaignStorage.Owner(profile, true);
+            var cache = _app.ReconnectCredentials;
+            string key = cache.For(profile, account, destination, owner);
+            var client = new ClientSession(transport, CityHighwaysApp.LoadMap, PlayerName, reconnectKey: key);
+            client.Started += () => cache.Remember(owner, account, destination, key);
+            return client;
         }
 
         void JoinLan()

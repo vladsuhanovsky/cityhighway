@@ -1,0 +1,269 @@
+using System.IO;
+using System.Linq;
+using CityHighways.Core;
+using CityHighways.Presentation;
+using NUnit.Framework;
+
+namespace CityHighways.Tests
+{
+    public class SingleProfileTests
+    {
+        [Test]
+        public void DailyAndAchievementRewardsAreCountedOnceAtMatchTime()
+        {
+            var profile = new PlayerProfile { wallet = 9, earnedTotal = 40, achievements = null };
+            var day = new System.DateTime(2026, 1, 1);
+            var facts = new GameFacts { Completed = 1, Upgrades = 1 };
+            var first = Achievements.Apply(profile, facts, day);
+            Assert.IsTrue(first.DailyDone);
+            Assert.IsTrue(first.Unlocked.Any(a => a.Id == "first_contract"));
+            Assert.AreEqual(9 + first.Reward, profile.wallet);
+            Assert.AreEqual(40 + first.Reward, profile.earnedTotal);
+            Assert.AreEqual(first.Reward, profile.history.Sum(e => e.amount));
+            Assert.AreEqual(Achievements.TaskFor(day).Title, profile.history.Single(e => e.source == "daily").note);
+            int count = profile.history.Count;
+            Assert.AreEqual(0, Achievements.Apply(profile, facts, day).Reward);
+            Assert.AreEqual(count, profile.history.Count);
+            Assert.AreEqual(1, profile.dailyTotal);
+            Assert.AreEqual(40 + first.Reward, profile.earnedTotal);
+        }
+
+        [Test]
+        public void DeliveryPaysOnceWithoutDailyReward()
+        {
+            var profile = new PlayerProfile();
+            var facts = new GameFacts { Magnate = true, Delivered = 1, Upgrades = 1 };
+            var day = new System.DateTime(2026, 1, 1);
+            var outcome = Achievements.Apply(profile, facts, day);
+            Assert.IsTrue(outcome.Unlocked.Any(a => a.Id == "mg_first"));
+            Assert.IsFalse(outcome.DailyDone);
+            Assert.AreEqual(outcome.Reward, profile.wallet);
+            Assert.AreEqual(outcome.Reward, profile.earnedTotal);
+            Assert.AreEqual(outcome.Reward, profile.history.Sum(e => e.amount));
+            Assert.AreEqual(0, Achievements.Apply(profile, facts, day.AddDays(1)).Reward);
+        }
+
+        [Test]
+        public void AlreadyOwnedMasterFramePaysCompensationOnlyOnce()
+        {
+            var profile = new PlayerProfile();
+            var kind = Characters.All.First();
+            profile.owned.Add(CharacterMastery.MasterFrame);
+            var progress = CharacterMastery.Progress(profile, kind);
+            progress.games = progress.wins = progress.metric = 10000;
+            var nodes = CharacterMastery.Unlock(profile, kind);
+            Assert.IsTrue(nodes.Any(n => n.Item == CharacterMastery.MasterFrame));
+            int expected = nodes.Sum(n => n.Influence) + Profiles.Item(CharacterMastery.MasterFrame).Price;
+            Assert.IsEmpty(CharacterMastery.Unlock(profile, kind));
+            Assert.AreEqual(expected, profile.wallet);
+            Assert.AreEqual(expected, profile.earnedTotal);
+            Assert.AreEqual(expected, profile.history.Sum(e => e.amount));
+            Assert.AreEqual(1, profile.owned.Count(id => id == CharacterMastery.MasterFrame));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FailedContainerSaveRestoresWalletInventoryAndFullHistory(bool duplicate)
+        {
+            var profile = new PlayerProfile { wallet = 40, containersOpened = 2 };
+            var item = new LootItem { Id = "test", Value = 10 };
+            if (duplicate) profile.owned.Add(item.Id);
+            for (int i = 0; i < 400; i++) profile.history.Add(new WalletEntry { amount = i });
+            var history = profile.history;
+            var error = Containers.CommitDrop(profile, new ContainerKind { Price = 15 }, item,
+                () => false, out var drop);
+            Assert.IsNotNull(error);
+            Assert.IsNull(drop);
+            Assert.AreEqual(40, profile.wallet);
+            Assert.AreEqual(2, profile.containersOpened);
+            Assert.AreEqual(duplicate, profile.Owns(item.Id));
+            Assert.AreSame(history, profile.history);
+            Assert.AreEqual(400, history.Count);
+            Assert.AreEqual(0, history[0].amount);
+        }
+
+        [TestCase(false, 25, 1)]
+        [TestCase(true, 30, 2)]
+        public void ContainerCommitsOnceAndLogsRefundOnlyForDuplicates(bool duplicate, int balance, int entries)
+        {
+            var profile = new PlayerProfile { wallet = 40 };
+            var item = new LootItem { Id = "test", Value = 10 };
+            if (duplicate) profile.owned.Add(item.Id);
+            int writes = 0;
+            Assert.IsNull(Containers.CommitDrop(profile, new ContainerKind { Price = 15 }, item,
+                () => { writes++; return true; }, out var drop));
+            Assert.AreEqual(1, writes);
+            Assert.AreEqual(duplicate, drop.Duplicate);
+            Assert.AreEqual(balance, profile.wallet);
+            Assert.AreEqual(1, profile.owned.Count);
+            Assert.AreEqual(1, profile.containersOpened);
+            Assert.AreEqual(entries, profile.history.Count);
+            Assert.AreEqual(-15, profile.history[0].amount);
+            if (duplicate) Assert.AreEqual(5, profile.history[1].amount);
+        }
+
+        [Test]
+        public void InterruptedPurchaseRestoresEquippedItems()
+        {
+            var profile = new PlayerProfile { wallet = 30, title = "old", outfit = "top=old" };
+            Assert.Throws<IOException>(() => Profiles.Purchase(profile, () =>
+            {
+                profile.wallet -= 10;
+                profile.owned.Add("new");
+                profile.title = "new";
+                profile.outfit = "top=new";
+            }, () => throw new IOException()));
+            Assert.AreEqual(30, profile.wallet);
+            Assert.IsEmpty(profile.owned);
+            Assert.AreEqual("old", profile.title);
+            Assert.AreEqual("top=old", profile.outfit);
+        }
+
+        [Test]
+        public void ClassicLessonShowsOwnerWithoutGrantingMatchRewards()
+        {
+            var lesson = GameSetup.CreateTutorial("Owner", false);
+            Assert.AreEqual(0, Profiles.ProgressSeat(lesson));
+            Assert.AreEqual(-1, Profiles.RewardSeat(lesson));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void OnlyRegularMatchesRewardTheOwner(bool magnate, bool cooperative)
+        {
+            var setup = new GameSetup { magnate = magnate, cooperative = cooperative };
+            setup.players.Clear();
+            setup.players.Add(new PlayerSlot { isBot = true });
+            setup.players.Add(new PlayerSlot { name = "Owner" });
+            setup.players.Add(new PlayerSlot { name = "Guest" });
+            Assert.AreEqual(1, Profiles.RewardSeat(setup));
+            setup.practice = true;
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup));
+            setup.practice = false;
+            setup.campaignMission = "mission";
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup));
+        }
+
+        [Test]
+        public void OnlineRewardsUseLocalSeatOnly()
+        {
+            var setup = new GameSetup();
+            Assert.AreEqual(2, Profiles.RewardSeat(setup, 2));
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup, -1));
+            setup.practice = true;
+            Assert.AreEqual(-1, Profiles.RewardSeat(setup, 2));
+        }
+
+        [TestCase(0, false, false)]
+        [TestCase(1, true, false)]
+        [TestCase(-1, true, true)]
+        public void LocalSeat(int expected, bool firstBot, bool secondBot)
+        {
+            var setup = new GameSetup();
+            setup.players.Clear();
+            setup.players.Add(new PlayerSlot { name = "Same", isBot = firstBot });
+            setup.players.Add(new PlayerSlot { name = "Same", isBot = secondBot });
+            Assert.AreEqual(expected, Profiles.ProgressSeat(setup));
+        }
+
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void NetworkSeatNeverFallsBackToFirstLocal(int seat)
+        {
+            Assert.AreEqual(seat, Profiles.ProgressSeat(new GameSetup(), seat));
+        }
+
+        [Test]
+        public void LegacySelectionIsStableAndDoesNotPoolRewards()
+        {
+            var book = new ProfileBook { active = " OWNER " };
+            var guest = new PlayerProfile { name = "Guest", wallet = 99 };
+            var owner = new PlayerProfile { name = "Owner", wallet = 7, games = 12 };
+            book.profiles.Add(guest);
+            book.profiles.Add(owner);
+            Profiles.SelectPrimary(book);
+            Profiles.SelectPrimary(book);
+            Assert.AreEqual(1, book.profiles.Count);
+            Assert.AreSame(owner, book.profiles[0]);
+            Assert.AreEqual("Owner", book.active);
+            Assert.AreEqual(7, owner.wallet);
+            Assert.AreEqual(12, owner.games);
+            Assert.AreEqual(1, book.archivedProfiles.Count);
+            Assert.AreSame(guest, book.archivedProfiles[0]);
+        }
+
+        [Test]
+        public void LegacyBackupPreservesBytesAndNeverReplacesPreviousCopy()
+        {
+            string root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString("N"))).FullName;
+            try
+            {
+                string path = Path.Combine(root, "profiles.json");
+                File.WriteAllText(path, "{\"profiles\":[],\"unknown\":42}");
+                var original = File.ReadAllBytes(path);
+                string first = Profiles.BackUpLegacyBook(path);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+                File.WriteAllText(path, "{}");
+                string next = Profiles.BackUpLegacyBook(path);
+                Assert.AreNotEqual(first, next);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(first));
+                Assert.AreEqual("{}", File.ReadAllText(next));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void MissingMigrationSourceDoesNotCreateAnEmptyBackup()
+        {
+            string root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString("N"))).FullName;
+            try
+            {
+                Assert.Throws<FileNotFoundException>(() => Profiles.BackUpLegacyBook(Path.Combine(root, "missing.json")));
+                Assert.IsEmpty(Directory.GetFiles(root, "*", SearchOption.AllDirectories));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void UnityRoundTripKeepsOwnerAndArchiveSeparate()
+        {
+            var book = new ProfileBook { active = "B" };
+            book.profiles.Add(new PlayerProfile { name = "A", wallet = 99, steamId = "old" });
+            var owner = new PlayerProfile { name = "B", wallet = 6, games = 9, wins = 3,
+                campaignId = "campaign", outfit = "top=top_vest", pendingCloudRevision = "pending" };
+            owner.owned.Add("top_vest");
+            owner.achievements.Add("first_win");
+            owner.history.Add(new WalletEntry { amount = 6, source = "game" });
+            book.profiles.Add(owner);
+            Profiles.SelectPrimary(book);
+            var copy = UnityEngine.JsonUtility.FromJson<ProfileBook>(UnityEngine.JsonUtility.ToJson(book));
+            Profiles.SelectPrimary(copy);
+            Assert.AreEqual(1, copy.profiles.Count);
+            var restored = copy.profiles[0];
+            Assert.AreEqual("B", copy.active);
+            Assert.AreEqual(6, restored.wallet);
+            Assert.AreEqual(9, restored.games);
+            Assert.AreEqual(3, restored.wins);
+            Assert.AreEqual("campaign", restored.campaignId);
+            Assert.AreEqual("pending", restored.pendingCloudRevision);
+            Assert.AreEqual(owner.outfit, restored.outfit);
+            CollectionAssert.AreEqual(owner.owned, restored.owned);
+            CollectionAssert.AreEqual(owner.achievements, restored.achievements);
+            Assert.AreEqual(6, restored.history[0].amount);
+            Assert.AreEqual(1, copy.archivedProfiles.Count);
+            Assert.AreEqual(99, copy.archivedProfiles[0].wallet);
+            Assert.AreEqual("old", copy.archivedProfiles[0].steamId);
+        }
+
+        [Test]
+        public void MalformedEntryStopsMigrationBeforeMutation()
+        {
+            var book = new ProfileBook();
+            book.profiles.Add(new PlayerProfile());
+            book.profiles.Add(null);
+            Assert.Throws<InvalidDataException>(() => Profiles.SelectPrimary(book));
+            Assert.AreEqual(2, book.profiles.Count);
+        }
+    }
+}

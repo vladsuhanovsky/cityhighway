@@ -75,6 +75,16 @@ namespace CityHighways.Presentation
         /// <summary>Выбранная вкладка режима — запоминается, пока игра открыта.</summary>
         static GameMode s_mode = GameMode.Magnate;
         string _player;
+        readonly Dictionary<string, string> _labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string PlayerLabel(string key) => key != null && _labels.TryGetValue(key, out var label) ? label : "—";
+
+        static string DisplayPlayer(PlayerStat row, string ownerKey)
+        {
+            if (row.kind != "human") return LocalizationService.Get(row.kind == "random" ? "menu.stats.095" : "menu.stats.096");
+            if (Key(row) == ownerKey) return Profiles.Active.name;
+            if (row.guest) return row.name + (En ? " · Guest " : " · Гость ") + (row.seat + 1);
+            return row.name + (En ? " · Archive" : " · Архив");
+        }
         HistoryFilter _filter = HistoryFilter.All;
         bool _pieByCharacter;
         VisualElement _overlay;
@@ -118,12 +128,15 @@ namespace CityHighways.Presentation
         void ApplyMode()
         {
             _games = _all.Where(g => ModeTabs.Of(g) == s_mode).ToList();
-            _humans = _games.SelectMany(g => g.results).Where(r => r.kind == "human").Select(r => r.name)
-                .GroupBy(n => n, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => g.First()).ToList();
-            string keep = _player ?? Profiles.Active?.name;
-            _player = _humans.FirstOrDefault(n => string.Equals(n, keep, StringComparison.OrdinalIgnoreCase))
-                      ?? _humans.FirstOrDefault(n => string.Equals(n, Profiles.Active?.name, StringComparison.OrdinalIgnoreCase))
-                      ?? _humans.FirstOrDefault();
+            string ownerKey = "id:" + Profiles.EnsurePlayerId(Profiles.Book);
+            _labels.Clear();
+            var groups = _games.SelectMany(g => g.results).GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var group in groups) _labels[group.Key] = DisplayPlayer(group.Last(), ownerKey);
+            _humans = groups.Where(g => g.First().kind == "human")
+                .OrderByDescending(g => g.Key == ownerKey).ThenByDescending(g => g.Count())
+                .Select(g => g.Key).ToList();
+            _player = _humans.FirstOrDefault(n => string.Equals(n, _player, StringComparison.OrdinalIgnoreCase))
+                ?? _humans.FirstOrDefault();
         }
 
         string ModeNote(GameMode mode)
@@ -181,7 +194,7 @@ namespace CityHighways.Presentation
                 foreach (var name in _humans.Take(8))
                 {
                     string chosen = name;
-                    var chip = Ui.Button(name, () => { _player = chosen; Rebuild(); },
+                    var chip = Ui.Button(PlayerLabel(name), () => { _player = chosen; Rebuild(); },
                         string.Equals(name, _player, StringComparison.OrdinalIgnoreCase) ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
                     chip.style.marginLeft = 8f;
                     chip.style.minHeight = 32f;
@@ -229,7 +242,7 @@ namespace CityHighways.Presentation
 
         /// <summary>Партии выбранного игрока: (партия, его строка), от старых к новым.</summary>
         List<(GameStat game, PlayerStat me)> MyGames() =>
-            _games.Select(g => (game: g, me: g.results.FirstOrDefault(r => r.kind == "human" && string.Equals(r.name, _player, StringComparison.OrdinalIgnoreCase))))
+            _games.Select(g => (game: g, me: g.results.FirstOrDefault(r => r.kind == "human" && string.Equals(Key(r), _player, StringComparison.OrdinalIgnoreCase))))
                 .Where(x => x.me != null).ToList();
 
         // ================================================================== Дашборд
@@ -253,7 +266,7 @@ namespace CityHighways.Presentation
         {
             var card = Widget(LocalizationService.Get("menu.stats.011"), 300f);
             card.style.marginRight = 12f;
-            card.Add(Ui.Text(_player ?? "—", 24f, Theme.Text, true));
+            card.Add(Ui.Text(PlayerLabel(_player), 24f, Theme.Text, true));
             int wins = mine.Count(x => x.me.winner);
             int percent = mine.Count > 0 ? Mathf.RoundToInt(100f * wins / mine.Count) : 0;
             card.Add(Caption((En ? $"Games: {mine.Count} · wins: {wins} ({percent}%)" : $"Партий: {mine.Count} · побед: {wins} ({percent}%)"), 14f, Theme.TextDim, 2f));
@@ -574,8 +587,8 @@ namespace CityHighways.Presentation
             }
             float myAverage = (float)mine.Average(x => x.me.total);
             var others = _games.SelectMany(g => g.results)
-                .Where(r => !(r.kind == "human" && string.Equals(r.name, _player, StringComparison.OrdinalIgnoreCase)))
-                .GroupBy(Key).Select(g => (name: g.Key, average: (float)g.Average(r => r.total), games: g.Count()))
+                .Where(r => !(r.kind == "human" && string.Equals(Key(r), _player, StringComparison.OrdinalIgnoreCase)))
+                .GroupBy(Key, StringComparer.OrdinalIgnoreCase).Select(g => (name: PlayerLabel(g.Key), average: (float)g.Average(r => r.total), games: g.Count()))
                 .Where(x => x.games > 0).OrderByDescending(x => x.games).ToList();
             if (others.Count > 0)
             {
@@ -727,7 +740,7 @@ namespace CityHighways.Presentation
         }
 
         PlayerStat Mine(GameStat game) =>
-            game.results.FirstOrDefault(r => r.kind == "human" && string.Equals(r.name, _player, StringComparison.OrdinalIgnoreCase));
+            game.results.FirstOrDefault(r => r.kind == "human" && string.Equals(Key(r), _player, StringComparison.OrdinalIgnoreCase));
 
         VisualElement HistoryRow(GameStat game)
         {
@@ -1013,15 +1026,16 @@ namespace CityHighways.Presentation
 
         // ================================================================== Таблицы
 
-        static string Key(PlayerStat r) => r.kind == "human" ? r.name : r.kind == "random" ? LocalizationService.Get("menu.stats.095") : LocalizationService.Get("menu.stats.096");
+        static string Key(PlayerStat r) => StatsLog.Identity(r);
 
         VisualElement Players()
         {
             var card = Block(LocalizationService.Get("menu.stats.097"));
-            var rows = _games.SelectMany(g => g.results).GroupBy(Key)
+            var rows = _games.SelectMany(g => g.results).GroupBy(Key, StringComparer.OrdinalIgnoreCase)
                 .Select(group => new
                 {
-                    Name = group.Key,
+                    Identity = group.Key,
+                    Name = PlayerLabel(group.Key),
                     Human = group.Any(r => r.kind == "human"),
                     Games = group.Count(),
                     Wins = group.Count(r => r.winner),
@@ -1046,7 +1060,7 @@ namespace CityHighways.Presentation
                 var winCell = row[2];
                 winCell.Clear();
                 winCell.Add(WinBar(percent, $"{r.Wins} ({percent}%)"));
-                if (string.Equals(r.Name, _player, StringComparison.OrdinalIgnoreCase)) row.style.backgroundColor = new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.10f);
+                if (string.Equals(r.Identity, _player, StringComparison.OrdinalIgnoreCase)) row.style.backgroundColor = new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.10f);
                 card.Add(row);
             }
             return card;
