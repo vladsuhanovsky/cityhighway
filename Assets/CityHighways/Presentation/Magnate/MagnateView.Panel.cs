@@ -34,6 +34,7 @@ namespace CityHighways.Presentation
         Label _popupTitle;
         ScrollView _popupScroll;
         string _displayedPopup;
+        bool _returnToCargoRow;
         Vector2 _cargoListOffset;
         readonly List<VisualElement> _sections = new List<VisualElement>();
         /// <summary>Открытое окно: cargo, cargoDetail, contracts, rules, log, truck; null — закрыто.</summary>
@@ -84,7 +85,15 @@ namespace CityHighways.Presentation
             _popupHead.Add(_popupTitle);
             var close = Ui.Button(LocalizationService.Get("magnate.panel.001"), ClosePopup, ButtonKind.Ghost, 12f);
             close.style.flexShrink = 0f;
+            Ui.MarkBack(close, ClosePopup);
             _popupHead.Add(close);
+            _popup.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Escape || _modal != null || _awaitingHandoff ||
+                    _resultsShown || _map.IsGamepadTargeting || _map.GamepadExitedTargetingThisFrame) return;
+                if (GamepadTextEntry.TryExit(_popup) || Ui.GoBack(_popup))
+                    evt.StopPropagation();
+            });
             _popup.Add(_popupHead);
             var scroll = new ScrollView(ScrollViewMode.Vertical);
             _popupScroll = scroll;
@@ -463,6 +472,7 @@ namespace CityHighways.Presentation
             if (_popupKind == "truck") _selectedTruck = -1;
             _popupKind = null;
             _displayedPopup = null;
+            _returnToCargoRow = false;
             _cargoListOffset = Vector2.zero;
             _confirmPreviewExit = false;
             _popupCargo = null;
@@ -494,6 +504,10 @@ namespace CityHighways.Presentation
                 var shown = _game.GetCargo(_popupCargo);
                 if (shown == null || shown.Truck >= 0) _popupKind = "cargo";   // груз забрали или он истёк
             }
+            string returningCargo = _displayedPopup == "cargoDetail" && _popupKind == "cargo"
+                ? _popupCargo : null;
+            bool restoreRow = _returnToCargoRow || _gamepadFocusActive;
+            _returnToCargoRow = false;
             bool changed = _displayedPopup != _popupKind;
             if (changed && _displayedPopup == "cargo")
                 _cargoListOffset = _popupScroll.scrollOffset;
@@ -516,7 +530,11 @@ namespace CityHighways.Presentation
                 Vector2 offset = opened == "cargo" ? _cargoListOffset : Vector2.zero;
                 _popupScroll.schedule.Execute(() =>
                 {
-                    if (_popupKind == opened) _popupScroll.scrollOffset = offset;
+                    if (_popupKind != opened) return;
+                    _popupScroll.scrollOffset = offset;
+                    if (returningCargo != null && restoreRow && _modal == null &&
+                        !_awaitingHandoff && !_resultsShown && !_map.IsGamepadTargeting)
+                        UiGamepadFocus.RestoreNamedFocus(_popup, "gamepad-magnate-cargo-" + returningCargo);
                 });
             }
             PositionOpenPopup();
@@ -752,7 +770,14 @@ namespace CityHighways.Presentation
         {
             if (cargo == null) { FillCargoList(); return; }
             _popupTitle.text = $"{Place(_game.Map.LocationName(cargo.From))} → {Place(_game.Map.LocationName(cargo.To))}";
-            var back = Ui.Button(LocalizationService.Get("magnate.panel.035"), () => { _popupKind = "cargo"; _dirty = true; }, ButtonKind.Ghost, 12f);
+            void BackToList()
+            {
+                _returnToCargoRow = true;
+                _popupKind = "cargo";
+                _dirty = true;
+            }
+            var back = Ui.Button(LocalizationService.Get("magnate.panel.035"), BackToList, ButtonKind.Ghost, 12f);
+            Ui.MarkBack(back, BackToList);
             back.style.alignSelf = Align.FlexStart;
             _popupBody.Add(Pad(back));
 

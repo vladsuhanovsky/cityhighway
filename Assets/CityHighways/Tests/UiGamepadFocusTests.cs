@@ -8,6 +8,24 @@ namespace CityHighways.Tests
 {
     public sealed class UiGamepadFocusTests
     {
+        [Test]
+        public void BackNeverFallsThroughAnUnavailableScope()
+        {
+            var root = new VisualElement();
+            var modal = new VisualElement();
+            root.Add(modal);
+            Assert.AreSame(root, UiGamepadFocus.BackScope(root, null));
+            Assert.AreSame(modal, UiGamepadFocus.BackScope(root, modal));
+            modal.SetEnabled(false);
+            Assert.IsNull(UiGamepadFocus.BackScope(root, modal));
+            modal.SetEnabled(true);
+            modal.style.display = DisplayStyle.None;
+            Assert.IsNull(UiGamepadFocus.BackScope(root, modal));
+            modal.style.display = DisplayStyle.Flex;
+            modal.RemoveFromHierarchy();
+            Assert.IsNull(UiGamepadFocus.BackScope(root, modal));
+        }
+
         [TestCase("ru")]
         [TestCase("en")]
         public void ClassicStyleControlUsesNativeFocusableButtonAndLocalizedText(string language)
