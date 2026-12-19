@@ -196,3 +196,16 @@ test("history details support submit, back, focus return and independent table s
     assert.ok(s.stats.includes(control + ".SetEnabled(true)"));
   }
 });
+
+test("turn controls wrap and Magnate popups stay scrollable after resize", () => {
+  const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+  const actions = s.hud.slice(s.hud.indexOf("var actionsRow ="), s.hud.indexOf("_contractsSheet = Sheet("));
+  assert.match(actions, /firstRow\.style\.flexWrap = Wrap\.Wrap/);
+  assert.match(actions, /secondRow\.style\.flexWrap = Wrap\.Wrap/);
+  assert.match(actions, /button\.style\.whiteSpace = WhiteSpace\.Normal/);
+  assert.match(panel, /GeometryChangedEvent[\s\S]*Execute\(PositionOpenPopup\)/);
+  assert.match(panel, /_popupHead\.style\.flexShrink = 0f/);
+  assert.match(panel, /scroll\.style\.minHeight = 0f/);
+  assert.equal((panel.match(/_popup\.style\.maxHeight = PopupHeightLimit\(/g) || []).length, 3);
+  assert.match(panel, /_cargoListOffset = _popupScroll\.scrollOffset/);
+});

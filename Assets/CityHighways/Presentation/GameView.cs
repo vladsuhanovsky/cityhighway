@@ -618,18 +618,25 @@ namespace CityHighways.Presentation
             actionsRow.Add(_faceUpRow);
             var actionButtons = Ui.Column();
             _actionButtons = actionButtons;
+            actionButtons.style.minWidth = 0f;
+            actionButtons.style.flexShrink = 1f;
             actionButtons.style.flexGrow = 1f;
             actionsRow.Add(actionButtons);
             var firstRow = Ui.Row();
             var secondRow = Ui.Row();
-            secondRow.style.marginTop = 8f;
+            firstRow.style.flexWrap = Wrap.Wrap;
+            secondRow.style.flexWrap = Wrap.Wrap;
+            secondRow.style.marginTop = 4f;
             actionButtons.Add(firstRow);
             actionButtons.Add(secondRow);
             UnityEngine.UIElements.Button ActionButton(VisualElement row, string text, Action onClick, ButtonKind kind, bool last = false)
             {
                 var button = Ui.Button(text, onClick, kind, 14f);
                 button.style.flexGrow = 1f;
-                button.style.flexBasis = 0f;
+                button.style.flexBasis = 112f;
+                button.style.maxWidth = Length.Percent(100f);
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.style.marginBottom = 4f;
                 button.style.paddingLeft = 6f;
                 button.style.paddingRight = 6f;
                 if (!last) button.style.marginRight = 8f;
@@ -642,7 +649,8 @@ namespace CityHighways.Presentation
             _influenceButton = ActionButton(secondRow, LocalizationService.Get("game.ui.019"), ShowInfluenceMenu, ButtonKind.Secondary);
             _tradeButton = ActionButton(secondRow, LocalizationService.Get("game.ui.020"), ShowTradeComposer, ButtonKind.Secondary, true);
             _luckOdds = Ui.Text("", 13f, Theme.TextDim);
-            _luckOdds.style.marginTop = 10f;
+            _luckOdds.style.whiteSpace = WhiteSpace.Normal;
+            _luckOdds.style.marginTop = 6f;
             actionButtons.Add(_luckOdds);
 
             // Контракты: карточки с swipe-навигацией (и выбор новых контрактов).
