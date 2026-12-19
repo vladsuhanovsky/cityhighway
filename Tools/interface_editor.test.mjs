@@ -175,3 +175,24 @@ test("profile has five primary routes and retains wallet, style, account managem
   assert.doesNotMatch(s.profile, /void StatsTab\(|StatsLog\.LoadAll\(/);
   assert.match(s.profile, /_lastResult = null;/);
 });
+
+test("profile and statistics shrink scroll areas before clipping navigation", () => {
+  assert.match(s.profile, /tabs\.style\.flexWrap = Wrap\.Wrap/);
+  assert.match(s.profile, /_scroll\.style\.minHeight = 0f/);
+  assert.match(s.profile, /_scroll\.style\.flexShrink = 1f/);
+  assert.match(s.profile, /search\.style\.maxWidth = Length\.Percent\(100f\)/);
+  assert.match(s.stats, /scroll\.style\.minHeight = 0f/);
+  assert.match(s.stats, /scroll\.style\.flexShrink = 1f/);
+});
+
+test("history details support submit, back, focus return and independent table scrolling", () => {
+  assert.match(s.stats, /GamepadSelectable\.Attach\(row, Inspect/);
+  assert.match(s.stats, /Ui\.MarkBack\(close, CloseSummary\)/);
+  assert.match(s.stats, /_historyFocus\?\.Focus\(\)/);
+  assert.match(s.stats, /window\.Add\(head\)[\s\S]*window\.Add\(details\)/);
+  assert.match(s.stats, /columns\.Add\(table\);\s*details\.Add\(columns\)/);
+  for (const control of ["_header", "_tabs", "_history"]) {
+    assert.ok(s.stats.includes(control + ".SetEnabled(false)"));
+    assert.ok(s.stats.includes(control + ".SetEnabled(true)"));
+  }
+});

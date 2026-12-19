@@ -87,7 +87,9 @@ namespace CityHighways.Presentation
         }
         HistoryFilter _filter = HistoryFilter.All;
         bool _pieByCharacter;
-        VisualElement _overlay;
+        VisualElement _overlay, _historyFocus;
+        readonly ScrollView _history;
+        readonly VisualElement _header;
         static readonly Dictionary<string, CityMap> Maps = new Dictionary<string, CityMap>();
 
         public VisualElement Root { get; }
@@ -97,8 +99,13 @@ namespace CityHighways.Presentation
             _rebuild = rebuild;
             _all = StatsLog.LoadAll();
             Root = Ui.Column();
+            Root.style.minHeight = 0f;
+            Root.style.flexShrink = 1f;
 
             var header = Ui.Row();
+            _header = header;
+            header.style.flexWrap = Wrap.Wrap;
+            header.style.flexShrink = 0f;
             header.style.alignItems = Align.Center;
             header.style.marginBottom = 14f;
             var backButton = Ui.Button(LocalizationService.Get("menu.stats.001"), back, ButtonKind.Ghost, 15f);
@@ -115,7 +122,10 @@ namespace CityHighways.Presentation
             Root.Add(_tabs);
 
             var scroll = new ScrollView(ScrollViewMode.Vertical);
+            _history = scroll;
             scroll.style.height = InterfaceLayout.StatsHistoryHeight;
+            scroll.style.minHeight = 0f;
+            scroll.style.flexShrink = 1f;
             Ui.StyleScroller(scroll);
             Root.Add(scroll);
             _body = Ui.Column();
@@ -170,6 +180,7 @@ namespace CityHighways.Presentation
             _tabs.Clear();
             _tabs.Add(ModeTabs.Build(s_mode, mode =>
             {
+                _history.scrollOffset = Vector2.zero;
                 s_mode = mode;
                 _filter = HistoryFilter.All;
                 _pieByCharacter = false;
@@ -824,20 +835,29 @@ namespace CityHighways.Presentation
                 row.style.backgroundColor = Theme.PanelLight;
                 row.style.translate = new Translate(new Length(0f), new Length(0f));
             });
-            row.RegisterCallback<ClickEvent>(_ =>
+            void Inspect()
             {
                 Ui.ButtonClicked?.Invoke();
-                OpenSummary(game);
-            });
+                OpenSummary(game, row);
+            }
+            row.RegisterCallback<ClickEvent>(_ => Inspect());
+            GamepadSelectable.Attach(row, Inspect,
+                () => row.style.backgroundColor = Theme.PanelHover,
+                () => row.style.backgroundColor = Theme.PanelLight);
             return row;
         }
 
         // ================================================================== Обзор партии
 
-        void OpenSummary(GameStat game)
+        void OpenSummary(GameStat game, VisualElement origin)
         {
             CloseSummary();
+            _historyFocus = origin;
+            _header.SetEnabled(false);
+            _tabs.SetEnabled(false);
+            _history.SetEnabled(false);
             _overlay = Ui.Box();
+            _overlay.pickingMode = PickingMode.Position;
             _overlay.style.position = Position.Absolute;
             _overlay.style.left = -20f;
             _overlay.style.top = -20f;
@@ -849,7 +869,10 @@ namespace CityHighways.Presentation
             _overlay.RegisterCallback<ClickEvent>(e => { if (e.target == _overlay) CloseSummary(); });
 
             var window = Ui.Card(20f);
+            window.pickingMode = PickingMode.Position;
             window.style.width = 820f;
+            window.style.maxWidth = Length.Percent(96f);
+            window.style.maxHeight = Length.Percent(94f);
             window.style.backgroundColor = Theme.Panel;
             Ui.Shadow(window, 16f);
             var head = Ui.Row();
@@ -870,8 +893,17 @@ namespace CityHighways.Presentation
                 watch.style.marginRight = 8f;
                 head.Add(watch);
             }
-            head.Add(Ui.Button(LocalizationService.Get("menu.stats.074"), CloseSummary, ButtonKind.Ghost, 14f));
+            var close = Ui.Button(LocalizationService.Get("menu.stats.074"), CloseSummary, ButtonKind.Ghost, 14f);
+            Ui.MarkBack(close, CloseSummary);
+            head.Add(close);
+            head.style.flexShrink = 0f;
+            head.style.flexWrap = Wrap.Wrap;
             window.Add(head);
+            var details = new ScrollView(ScrollViewMode.Vertical);
+            details.style.flexShrink = 1f;
+            details.style.minHeight = 0f;
+            Ui.StyleScroller(details);
+            window.Add(details);
             var facts = new List<string>();
             if (!string.IsNullOrEmpty(game.map)) facts.Add(PlaceLabel(game.map));
             if (!string.IsNullOrEmpty(game.scenario)) facts.Add(DisplayScenario(game.scenario));
@@ -881,7 +913,7 @@ namespace CityHighways.Presentation
             if (game.seconds > 0) facts.Add(Duration(game.seconds));
             if (game.online) facts.Add(LocalizationService.Get("menu.stats.075"));
             if (game.coop) facts.Add(LocalizationService.Get("menu.stats.076"));
-            window.Add(Caption(string.Join(" · ", facts), 13f, Theme.TextDim, 2f));
+            details.Add(Caption(string.Join(" · ", facts), 13f, Theme.TextDim, 2f));
 
             var ordered = game.results.OrderByDescending(r => r.total).ToList();
             var winner = ordered.First();
@@ -902,7 +934,7 @@ namespace CityHighways.Presentation
             if (ordered.Count > 1 && !game.coop) heroTexts.Add(Ui.Text((En ? $"Lead over second place: {winner.total - ordered[1].total} pts." : $"Отрыв от второго места: {winner.total - ordered[1].total} очк.") +
                                                         (string.IsNullOrEmpty(winner.character) ? "" : (En ? $" Character: {winner.character}." : $" Персонаж: {winner.character}.")), 13f, Theme.TextDim));
             hero.Add(heroTexts);
-            window.Add(hero);
+            details.Add(hero);
 
             // Итог по категориям: у каждого игрока строка цветных столбиков.
             var categories = magnateGame ? new (string title, Func<PlayerStat, int> value, Color color)[]
@@ -969,7 +1001,12 @@ namespace CityHighways.Presentation
                 line.Add(Ui.Number(r.total.ToString(), 15f, Theme.Gold, true));
                 table.Add(line);
             }
-            window.Add(table);
+            var columns = new ScrollView(ScrollViewMode.Horizontal);
+            columns.style.flexShrink = 0f;
+            columns.style.minWidth = 0f;
+            table.style.minWidth = 170f + categories.Length * 92f + 60f;
+            columns.Add(table);
+            details.Add(columns);
 
             // Ключевые моменты — из записанных чисел партии.
             var moments = new List<string>();
@@ -1000,7 +1037,7 @@ namespace CityHighways.Presentation
             {
                 var momentsTitle = Ui.SectionTitle(LocalizationService.Get("menu.stats.094"));
                 momentsTitle.style.marginTop = 14f;
-                window.Add(momentsTitle);
+                details.Add(momentsTitle);
                 foreach (var moment in moments)
                 {
                     var line = Ui.Row();
@@ -1010,18 +1047,25 @@ namespace CityHighways.Presentation
                     dot.style.marginTop = 2f;
                     line.Add(dot);
                     line.Add(Caption(moment, 13f, Theme.Text, 0f));
-                    window.Add(line);
+                    details.Add(line);
                 }
             }
             _overlay.Add(window);
             Root.Add(_overlay);
+            close.Focus();
             Ui.Appear(window);
         }
 
         void CloseSummary()
         {
-            _overlay?.RemoveFromHierarchy();
+            if (_overlay == null) return;
+            _overlay.RemoveFromHierarchy();
             _overlay = null;
+            _header.SetEnabled(true);
+            _tabs.SetEnabled(true);
+            _history.SetEnabled(true);
+            _historyFocus?.Focus();
+            _historyFocus = null;
         }
 
         // ================================================================== Таблицы

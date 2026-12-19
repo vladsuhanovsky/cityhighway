@@ -367,7 +367,7 @@ test("settings uses a bounded vertical viewport and Screen owns camera behavior"
         assert.ok(match, "Unexpected viewport condition: " + condition);
         return match[1];
     });
-    for (const page of ["Settings", "Tutorial", "NewGame"])
+    for (const page of ["Settings", "Tutorial", "NewGame", "Profile", "Stats"])
         assert.ok(pages.includes(page), page + " needs a bounded viewport");
     assert.ok(!pages.includes("Home"), "Home should keep its content-based height");
     assert.match(menu, /_pageHost\.style\.height\s*=\s*bounded\s*\?\s*new StyleLength\(Length\.Percent\(94f\)\)\s*:\s*new StyleLength\(StyleKeyword\.Auto\)/);
