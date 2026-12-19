@@ -26,6 +26,8 @@ namespace CityHighways.Presentation
         readonly VisualElement _nav;
         readonly VisualElement _indicator;
         readonly ScrollView _content;
+        readonly VisualElement _previewCard;
+        bool _inlinePreview;
         readonly Action _openBook;
         readonly SettingsPreview _preview;
         readonly Label _previewNote;
@@ -79,13 +81,19 @@ namespace CityHighways.Presentation
             Root.Add(body);
 
             _nav = Ui.Column();
-            _nav.style.width = InterfaceLayout.SettingsNavigationWidth;
+            var navigation = new ScrollView(ScrollViewMode.Vertical) { name = "settings-navigation-scroll" };
+            navigation.style.width = InterfaceLayout.SettingsNavigationWidth;
+            navigation.style.flexShrink = 0f;
+            navigation.style.alignSelf = Align.Stretch;
+            navigation.style.minHeight = 0f;
+            navigation.style.marginRight = 14f;
+            Ui.StyleScroller(navigation);
             _nav.style.flexShrink = 0f;
-            _nav.style.marginRight = 14f;
             _nav.style.backgroundColor = Theme.Panel;
             Ui.Radius(_nav, 12f);
             Ui.Padding(_nav, 8f, 8f);
-            body.Add(_nav);
+            navigation.Add(_nav);
+            body.Add(navigation);
             AddCategory(Category.Screen, MenuIcon.Glyph.Monitor, LocalizationService.Get("menu.settings.screen"));
             AddCategory(Category.Sound, MenuIcon.Glyph.Speaker, LocalizationService.Get("menu.settings.sound"));
             AddCategory(Category.Gameplay, MenuIcon.Glyph.Gamepad, LocalizationService.Get("menu.settings.gameplay"));
@@ -118,6 +126,7 @@ namespace CityHighways.Presentation
             body.Add(_content);
 
             var previewCard = Ui.Column();
+            _previewCard = previewCard;
             previewCard.style.width = InterfaceLayout.SettingsPreviewWidth;
             previewCard.style.flexShrink = 0f;
             previewCard.style.backgroundColor = Theme.Panel;
@@ -138,6 +147,23 @@ namespace CityHighways.Presentation
             _previewNote.style.marginTop = 8f;
             previewCard.Add(_previewNote);
             body.Add(previewCard);
+            void PlacePreview()
+            {
+                var size = body.contentRect;
+                if (size.width <= 0f || size.height <= 0f) return;
+                // Keep the controls usable when the side panels would squeeze them.
+                float middle = size.width - InterfaceLayout.SettingsNavigationWidth
+                    - InterfaceLayout.SettingsPreviewWidth - 28f;
+                bool inline = middle < 420f || size.height < 380f;
+                if (inline == _inlinePreview) return;
+                _inlinePreview = inline;
+                _previewCard.RemoveFromHierarchy();
+                _content.style.marginRight = inline ? 0f : 14f;
+                _previewCard.style.marginTop = inline ? 12f : 0f;
+                if (inline) _content.Add(_previewCard);
+                else body.Add(_previewCard);
+            }
+            body.RegisterCallback<GeometryChangedEvent>(_ => body.schedule.Execute(PlacePreview));
 
             Rebuild();
         }
@@ -165,6 +191,7 @@ namespace CityHighways.Presentation
                 default: AccessSection(section); break;
             }
             _content.Add(section);
+            if (_inlinePreview) _content.Add(_previewCard);
             Ui.Appear(section);
             UpdatePreview(LocalizationService.Get("menu.settings.detail.001"));
             _nav.schedule.Execute(MoveIndicator).ExecuteLater(20);
@@ -176,7 +203,8 @@ namespace CityHighways.Presentation
             item.name = "gamepad-settings-category-" + category.ToString().ToLowerInvariant();
             item.pickingMode = PickingMode.Position;
             item.style.alignItems = Align.Center;
-            item.style.height = 54f;
+            item.style.minHeight = 54f;
+            item.style.flexShrink = 0f;
             item.style.marginBottom = 4f;
             Ui.Padding(item, 0f, 14f);
             Ui.Radius(item, 10f);
@@ -185,6 +213,8 @@ namespace CityHighways.Presentation
             icon.style.marginRight = 12f;
             item.Add(icon);
             var label = Ui.Text(caption, 17f, Theme.Text, true);
+            label.style.flexShrink = 1f;
+            label.style.whiteSpace = WhiteSpace.Normal;
             item.Add(label);
             item.RegisterCallback<PointerEnterEvent>(_ =>
             {

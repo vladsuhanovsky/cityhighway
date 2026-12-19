@@ -549,7 +549,7 @@ namespace CityHighways.Presentation
         // ------------------------------------------------------------------ Верхняя панель
 
         VisualElement _topBar;
-        VisualElement _settingsPopup;
+        VisualElement _settingsPopup, _settingsGear;
         bool _settingsPopupOpen;
         VisualElement _bellPanel;
         VisualElement _bellList;
@@ -562,7 +562,17 @@ namespace CityHighways.Presentation
         {
             if (!_settingsPopupOpen && _bellOpen) ToggleBell();
             _settingsPopupOpen = !_settingsPopupOpen;
-            if (_settingsPopup != null) Ui.Show(_settingsPopup, _settingsPopupOpen);
+            if (_settingsPopup == null) return;
+            Ui.Show(_settingsPopup, _settingsPopupOpen);
+            if (_settingsPopupOpen)
+            {
+                _settingsPopup.schedule.Execute(() =>
+                {
+                    if (_settingsPopupOpen && _page == Page.Home)
+                        UiGamepadFocus.FocusFirst(_settingsPopup);
+                });
+            }
+            else _settingsGear?.Focus();
         }
 
         void SwitchMenuLanguage()
@@ -659,6 +669,7 @@ namespace CityHighways.Presentation
             bell.Add(_bellCount);
             right.Add(bell);
             var gear = TopIcon(MenuIcon.Glyph.Gear, ToggleSettingsPopup);
+            _settingsGear = gear;
             gear.tooltip = LocalizationService.Get("menu.home.settings");
             right.Add(gear);
             if (Application.platform != RuntimePlatform.WebGLPlayer)
@@ -686,6 +697,10 @@ namespace CityHighways.Presentation
             {
                 ToggleSettingsPopup();
                 ShowPage(Page.Settings);
+                _settings.Root.schedule.Execute(() =>
+                {
+                    if (_page == Page.Settings) UiGamepadFocus.EnsureFocus(_settings.Root);
+                });
             }, ButtonKind.Secondary, 14f);
             settingsAction.style.minHeight = 38f;
             _settingsPopup.Add(settingsAction);
@@ -1039,7 +1054,7 @@ namespace CityHighways.Presentation
             {
                 ClosePlayerBook(false);
             }
-            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? Root);
+            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_settingsPopupOpen ? _settingsPopup : Root));
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",

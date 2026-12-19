@@ -123,7 +123,11 @@ test("Rules screen responds to sidebar, search and reader viewport sizes", () =>
 });
 
 test("Settings screen responds to sidebar and preview width", () => {
-  assert.match(s.settings, /_nav\.style\.width = InterfaceLayout\.SettingsNavigationWidth/);
+  const sidebar = s.settings.match(/(\w+)\.style\.width\s*=\s*InterfaceLayout\.SettingsNavigationWidth\s*;/);
+  assert.ok(sidebar, "The settings sidebar must use the theme width");
+  const container = sidebar[1];
+  assert.ok(s.settings.includes(container + ".Add(_nav)"), "The themed container must own the category list");
+  assert.ok(s.settings.includes("body.Add(" + container + ")"), "The sidebar must be attached to the settings body");
   assert.match(s.settings, /previewCard\.style\.width = InterfaceLayout\.SettingsPreviewWidth/);
 });
 
