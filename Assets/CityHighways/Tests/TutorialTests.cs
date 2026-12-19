@@ -98,6 +98,25 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void MenuViewportKeepsNavigationOutsideScrollableOptions()
+        {
+            var page = new UnityEngine.UIElements.VisualElement();
+            var back = new UnityEngine.UIElements.Button();
+            var start = new UnityEngine.UIElements.Button();
+            page.Add(back);
+            var scroll = MainMenuView.AddMenuViewport(page, "new-game-scroll");
+            var option = new UnityEngine.UIElements.Button();
+            scroll.Add(option);
+            page.Add(start);
+            Assert.AreEqual(0f, scroll.style.minHeight.value.value);
+            Assert.AreEqual(1f, scroll.style.flexGrow.value);
+            Assert.AreEqual(UnityEngine.UIElements.ScrollerVisibility.Auto, scroll.verticalScrollerVisibility);
+            Assert.IsTrue(GamepadScrollFocus.ContainsContentTarget(scroll, option));
+            Assert.IsFalse(GamepadScrollFocus.ContainsContentTarget(scroll, back));
+            Assert.IsFalse(GamepadScrollFocus.ContainsContentTarget(scroll, start));
+        }
+
+        [Test]
         public void FirstRunFailedSaveRetriesNextLaunchAndProtectsOtherOwner()
         {
             var owner = new PlayerProfile();

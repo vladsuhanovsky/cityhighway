@@ -27,17 +27,21 @@ namespace CityHighways.Presentation
         {
             var page = Ui.Column();
             page.Add(PageTitle(LocalizationService.Get("menu.tutorial.001"), () => ShowPage(Page.Home)));
+            var content = AddMenuViewport(page, "tutorial-scroll");
             var intro = Ui.Text(LocalizationService.Get("menu.tutorial.002"), 15f, Theme.TextDim);
             intro.style.whiteSpace = WhiteSpace.Normal;
             intro.style.marginBottom = 16f;
-            page.Add(intro);
+            content.Add(intro);
             var book = Ui.Button(LocalizationService.Get("menu.player_book.open"), () => ShowPlayerBook(0), ButtonKind.Secondary, 15f);
             book.name = "gamepad-player-book-open";
+            book.style.whiteSpace = WhiteSpace.Normal;
             book.style.marginBottom = 12f;
-            page.Add(book);
+            content.Add(book);
             _tutorialCards = Ui.Row();
             _tutorialCards.style.alignItems = Align.Stretch;
-            page.Add(_tutorialCards);
+            _tutorialCards.style.flexWrap = Wrap.Wrap;
+            _tutorialCards.style.flexShrink = 0f;
+            content.Add(_tutorialCards);
             RefreshTutorial();
             return page;
         }
@@ -69,7 +73,9 @@ namespace CityHighways.Presentation
         {
             var card = Ui.Card(18f);
             card.style.flexGrow = 1f;
-            card.style.flexBasis = 0f;
+            card.style.flexBasis = 304f;
+            card.style.maxWidth = Length.Percent(100f);
+            card.style.marginBottom = 12f;
             card.style.marginRight = mode == GameMode.Coop ? 0f : 14f;
             card.style.backgroundColor = Theme.Panel;
             Ui.Radius(card, 14f);
@@ -83,7 +89,9 @@ namespace CityHighways.Presentation
             head.Add(icon);
             var titles = Ui.Column();
             titles.style.flexShrink = 1f;
-            titles.Add(Ui.Text(ModeTabs.Title(mode), 20f, Theme.Gold, true));
+            var title = Ui.Text(ModeTabs.Title(mode), 20f, Theme.Gold, true);
+            title.style.whiteSpace = WhiteSpace.Normal;
+            titles.Add(title);
             titles.Add(Ui.Text(done ? LocalizationService.Get("menu.tutorial.020") : LocalizationService.Get("menu.tutorial.021"), 12f, done ? GameColors.Success : Theme.TextDim, true));
             head.Add(titles);
             card.Add(head);
@@ -120,15 +128,18 @@ namespace CityHighways.Presentation
             spacer.style.minHeight = 14f;
             card.Add(spacer);
             var start = Ui.Button(done ? primary.Replace(LocalizationService.Get("menu.tutorial.023"), LocalizationService.Get("menu.tutorial.024")) : primary, onPrimary, ButtonKind.Primary, 15f);
+            start.style.whiteSpace = WhiteSpace.Normal;
             start.style.marginTop = 6f;
             card.Add(start);
             if (secondary != null)
             {
                 var more = Ui.Button(secondary, onSecondary, ButtonKind.Secondary, 14f);
+                more.style.whiteSpace = WhiteSpace.Normal;
                 more.style.marginTop = 6f;
                 card.Add(more);
             }
             var rules = Ui.Button(LocalizationService.Get("menu.tutorial.025"), () => OpenRules(mode, Page.Tutorial), ButtonKind.Ghost, 13f);
+            rules.style.whiteSpace = WhiteSpace.Normal;
             rules.style.marginTop = 6f;
             card.Add(rules);
             return card;
