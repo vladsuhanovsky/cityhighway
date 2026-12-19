@@ -164,7 +164,25 @@ namespace CityHighways.Presentation
             if (_root != null) _root.style.backgroundColor = on ? Color.clear : Theme.Background;
         }
 
-        public void ShowMenu()
+        public void ShowMenu() => OpenMenu(null);
+
+        internal void AddTrainingActions(VisualElement buttons, GameMode mode)
+        {
+            bool english = LocalizationService.Language == "en";
+            buttons.style.flexWrap = Wrap.Wrap;
+            var configure = Ui.Button(english ? "Set up a game" : "Настроить партию",
+                () => OpenMenu(mode), ButtonKind.Primary, 16f);
+            configure.name = "gamepad-training-new-game";
+            configure.style.marginRight = 10f;
+            buttons.Add(configure);
+            var replay = Ui.Button(english ? "Repeat training" : "Повторить обучение",
+                () => StartTraining(mode), ButtonKind.Secondary, 16f);
+            replay.name = "gamepad-training-replay";
+            replay.style.marginRight = 10f;
+            buttons.Add(replay);
+        }
+
+        void OpenMenu(GameMode? afterTraining)
         {
             if (_root == null) return;
             CloseNet();
@@ -178,8 +196,10 @@ namespace CityHighways.Presentation
             _root.Clear();
             var setup = GameSetup.Load();
             Sound.Enabled = setup.sound;
+            if (afterTraining.HasValue) setup.SelectMode(afterTraining.Value);
             _menu = new MainMenuView(this, setup);
             _root.Add(_menu.Root);
+            if (afterTraining.HasValue) _menu.OpenPage("NewGame");
         }
 
         ReplayView _replay;

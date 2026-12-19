@@ -3718,11 +3718,14 @@ namespace CityHighways.Presentation
             }
             else
             {
-                var again = _setup.tutorial
-                    ? Ui.Button(LocalizationService.Get("game.ui.146"), _app.StartTutorial, ButtonKind.Primary, 17f)
-                    : Ui.Button(LocalizationService.Get("game.ui.147"), () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
-                again.style.marginRight = 12f;
-                buttons.Add(again);
+                if (!Online && _setup.TrainingMode is GameMode mode)
+                    _app.AddTrainingActions(buttons, mode);
+                else
+                {
+                    var again = Ui.Button(LocalizationService.Get("game.ui.147"), () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
+                    again.style.marginRight = 12f;
+                    buttons.Add(again);
+                }
                 buttons.Add(Ui.Button(LocalizationService.Get("game.ui.031"), _app.ShowMenu, ButtonKind.Secondary, 17f));
             }
             box.Add(buttons);
