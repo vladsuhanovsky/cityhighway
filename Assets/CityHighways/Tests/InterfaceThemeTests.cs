@@ -7,6 +7,16 @@ namespace CityHighways.Tests
 {
     public sealed class InterfaceThemeTests
     {
+        [TestCase(720f, 16f, 560f, 516f)]
+        [TestCase(800f, 16f, 560f, 560f)]
+        [TestCase(480f, 68f, 1000f, 224f)]
+        [TestCase(420f, 24f, 1000f, 208f)]
+        [TestCase(180f, 16f, 560f, 0f)]
+        public void MagnatePopupFitsBetweenHudBars(float height, float clearance, float cap, float expected)
+        {
+            Assert.AreEqual(expected, MagnateView.PopupHeightLimit(height, clearance, cap));
+        }
+
         [Test]
         public void ShippedThemeAssetLoadsFromResources()
         {
