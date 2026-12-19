@@ -33,6 +33,7 @@ namespace CityHighways.Presentation
         GameView _game;
         /// <summary>Партия «Логистического магната» (вместо _game).</summary>
         MagnateView _magnate;
+        internal readonly PlayerBookSession BookSession = new PlayerBookSession();
         MainMenuView _menu;
 
         /// <summary>Текущая сетевая сессия (лобби или партия); null — сети нет.</summary>
