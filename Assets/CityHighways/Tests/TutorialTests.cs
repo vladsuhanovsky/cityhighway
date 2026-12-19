@@ -81,6 +81,90 @@ namespace CityHighways.Tests
             Assert.IsFalse(SaveSystem.AllowsCheckpoint(lesson));
         }
 
+        [TestCase(0)]
+        [TestCase(3)]
+        public void FirstRunLaterDefersOnlyUntilRestart(int page)
+        {
+            var session = new PlayerBookSession();
+            var owner = new PlayerProfile();
+            Assert.IsTrue(session.ShouldOffer(owner, false));
+            session.Dismiss(owner, owner, page, () => throw new System.Exception("Unexpected profile write"));
+            Assert.AreEqual(0, owner.playerBookVersion);
+            Assert.IsFalse(session.ShouldOffer(owner, false));
+            Assert.IsTrue(new PlayerBookSession().ShouldOffer(owner, false));
+            Assert.IsTrue(session.ShouldOffer(new PlayerProfile(), false));
+            session.Dismiss(owner, owner, PlayerBookView.PageCount - 1, () => true);
+            Assert.IsFalse(new PlayerBookSession().ShouldOffer(owner, false));
+        }
+
+        [Test]
+        public void FirstRunFailedSaveRetriesNextLaunchAndProtectsOtherOwner()
+        {
+            var owner = new PlayerProfile();
+            var session = new PlayerBookSession();
+            int writes = 0;
+            int last = PlayerBookView.PageCount - 1;
+            session.Dismiss(owner, new PlayerProfile(), last, () => ++writes > 0);
+            Assert.IsTrue(session.ShouldOffer(owner, false));
+            Assert.AreEqual(0, writes);
+            session.Dismiss(owner, owner, last, () => ++writes > 1);
+            Assert.IsFalse(session.ShouldOffer(owner, false));
+            Assert.AreEqual(0, owner.playerBookVersion);
+            var next = new PlayerBookSession();
+            Assert.IsTrue(next.ShouldOffer(owner, false));
+            next.Dismiss(owner, owner, last, () => ++writes > 1);
+            Assert.AreEqual(PlayerBookView.Version, owner.playerBookVersion);
+            Assert.AreEqual(2, writes);
+        }
+
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        [TestCase(GameMode.Magnate)]
+        public void FirstRunLessonToOrdinaryGame(GameMode mode)
+        {
+            var owner = new PlayerProfile();
+            var session = new PlayerBookSession();
+            var ordinary = GameSetup.CreateDefault();
+            Assert.IsTrue(session.ShouldOffer(owner, false));
+            session.Dismiss(owner, owner, PlayerBookView.PageCount - 1, () => true);
+            Assert.IsFalse(owner.coopTrainingCompleted);
+            var lesson = GameSetup.CreateTraining(mode, ordinary, "Learner");
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(lesson));
+            ordinary.SelectMode(lesson.TrainingMode.Value);
+            Assert.AreEqual(mode == GameMode.Coop, ordinary.cooperative);
+            Assert.AreEqual(mode == GameMode.Magnate, ordinary.magnate);
+            Assert.IsNull(ordinary.TrainingMode);
+            Assert.IsFalse(new PlayerBookSession().ShouldOffer(owner, false));
+        }
+
+        [Test]
+        public void FirstRunBookRestoresMenuAndDoesNotDuplicateOverlay()
+        {
+            var root = new UnityEngine.UIElements.VisualElement();
+            var menu = new UnityEngine.UIElements.VisualElement();
+            var hidden = new UnityEngine.UIElements.VisualElement();
+            menu.style.display = UnityEngine.UIElements.DisplayStyle.Flex;
+            hidden.style.display = UnityEngine.UIElements.DisplayStyle.None;
+            hidden.SetEnabled(false);
+            root.Add(menu);
+            root.Add(hidden);
+            var owner = new PlayerProfile();
+            var book = new PlayerBookPage(root, () => { }, _ => { });
+            Assert.IsTrue(book.TryOpenFirstRun(owner));
+            Assert.AreEqual(0, book.CurrentPage);
+            Assert.IsFalse(book.TryOpenFirstRun(owner));
+            Assert.AreEqual(3, root.childCount);
+            Assert.IsFalse(menu.enabledSelf);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, menu.style.display.value);
+            book.Close();
+            Assert.AreEqual(2, root.childCount);
+            Assert.IsTrue(menu.enabledSelf);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, menu.style.display.value);
+            Assert.IsFalse(hidden.enabledSelf);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, hidden.style.display.value);
+            Assert.IsTrue(PlayerBookView.NeedsIntroduction(owner));
+        }
+
         [Test]
         public void OrdinaryPracticeAndPreviewDoNotShowTrainingExit()
         {

@@ -157,6 +157,23 @@ namespace CityHighways.Presentation
         }
     }
 
+    /// <summary>Defer only within this app instance. Persist only an explicit finish.</summary>
+    public sealed class PlayerBookSession
+    {
+        PlayerProfile _deferred;
+
+        public bool ShouldOffer(PlayerProfile profile, bool legacyDone) =>
+            !ReferenceEquals(profile, _deferred) && PlayerBookView.NeedsFirstRun(profile, legacyDone);
+
+        public void Dismiss(PlayerProfile opened, PlayerProfile active, int page, Func<bool> persist)
+        {
+            if (opened == null || !ReferenceEquals(opened, active)) return;
+            _deferred = opened;
+            if (page == PlayerBookView.PageCount - 1)
+                PlayerBookView.TryAcknowledge(opened, persist);
+        }
+    }
+
     /// <summary>Lazy full-screen onboarding page. No main-menu artwork or controls remain visible.</summary>
     public sealed class PlayerBookPage
     {
@@ -167,6 +184,7 @@ namespace CityHighways.Presentation
         readonly Action<GameMode> _start;
         public VisualElement Screen { get; private set; }
         public PlayerProfile Profile { get; private set; }
+        public int CurrentPage { get; private set; }
         public bool IsOpen => Screen != null;
 
         public PlayerBookPage(VisualElement root, Action dismiss, Action<GameMode> start)
@@ -206,12 +224,14 @@ namespace CityHighways.Presentation
         void ShowPage(int page)
         {
             if (!IsOpen) return;
+            CurrentPage = PlayerBookView.ClampPage(page);
             var overlay = Screen;
             overlay.Clear();
-            overlay.Add(PlayerBookView.Build(page, ShowPage, _dismiss, _start));
+            var card = PlayerBookView.Build(CurrentPage, ShowPage, _dismiss, _start);
+            overlay.Add(card);
             overlay.schedule.Execute(() =>
             {
-                if (Screen != overlay) return;
+                if (Screen != overlay || card.parent != overlay) return;
                 // Prefer progressing through the book, then selecting a lesson, instead of focusing Skip.
                 string target = page < PlayerBookView.PageCount - 1
                     ? "gamepad-player-book-next" : "gamepad-player-book-start-classic";
@@ -239,7 +259,6 @@ namespace CityHighways.Presentation
     {
         PlayerBookPage _playerBook;
         Page _bookReturn;
-        bool _bookAutomatic;
         VisualElement _playerBookScreen => _playerBook?.Screen;
 
         PlayerBookPage BookPage => _playerBook ?? (_playerBook =
@@ -250,11 +269,10 @@ namespace CityHighways.Presentation
             if (_page != Page.Home || _overlay == null || _playerBookScreen != null ||
                 _overlay.style.display.value != DisplayStyle.None) return;
             // Legacy Classic/Magnate completion was stored at device level; honor it for returning players.
-            if (!PlayerBookView.NeedsFirstRun(Profiles.Active, TutorialCoach.IsDone || MagnateTutorialDone)) return;
+            if (!_app.BookSession.ShouldOffer(Profiles.Active, TutorialCoach.IsDone || MagnateTutorialDone)) return;
             _bookReturn = _page;
             if (BookPage.TryOpenFirstRun(Profiles.Active))
             {
-                _bookAutomatic = true;
                 _page = Page.Book;
             }
         }
@@ -264,7 +282,6 @@ namespace CityHighways.Presentation
             // Manual opening always starts at the welcome page.
             if (_playerBookScreen != null) return;
             _bookReturn = _page;
-            _bookAutomatic = false;
             BookPage.Open(Profiles.Active);
             if (BookPage.IsOpen) _page = Page.Book;
         }
@@ -272,10 +289,9 @@ namespace CityHighways.Presentation
         void ClosePlayerBook(bool acknowledge)
         {
             if (_playerBookScreen == null) return;
-            if (acknowledge && _bookAutomatic && ReferenceEquals(_playerBook.Profile, Profiles.Active))
-                PlayerBookView.TryAcknowledge(_playerBook.Profile, Profiles.TrySaveLocal);
+            if (acknowledge)
+                _app.BookSession.Dismiss(_playerBook.Profile, Profiles.Active, _playerBook.CurrentPage, Profiles.TrySaveLocal);
             _playerBook.Close();
-            _bookAutomatic = false;
             _page = _bookReturn;
             if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
         }
