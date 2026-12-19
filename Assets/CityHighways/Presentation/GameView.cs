@@ -142,6 +142,13 @@ namespace CityHighways.Presentation
         readonly GameSetup _setup;
         public VisualElement Root { get; }
         bool _gamepadFocusActive;
+
+        void EscapeInPanel(KeyDownEvent evt, VisualElement panel)
+        {
+            if (evt.keyCode != KeyCode.Escape || _map.IsGamepadTargeting ||
+                _map.GamepadExitedTargetingThisFrame) return;
+            if (GamepadTextEntry.TryExit(panel) || Ui.GoBack(panel)) evt.StopPropagation();
+        }
         readonly GamepadFocusReturn _gamepadFocusReturn = new GamepadFocusReturn();
         readonly Label _gamepadGuide;
 
@@ -588,6 +595,13 @@ namespace CityHighways.Presentation
                 spacer.style.flexGrow = 1f;
                 header.Add(spacer);
                 header.Add(new IconButton(IconButton.Glyph.Close, "", onClose, 12f));
+                Ui.MarkBack(sheet, onClose);
+                sheet.RegisterCallback<KeyDownEvent>(evt =>
+                {
+                    if (_overlayKind == OverlayKind.None && _modal == Modal.None &&
+                        !_drawerOpen && !_playersOpen)
+                        EscapeInPanel(evt, sheet);
+                });
                 sheet.Add(header);
                 body = Ui.Column();
                 body.style.flexGrow = 1f;
@@ -1015,6 +1029,12 @@ namespace CityHighways.Presentation
             _modalLayer.style.justifyContent = Justify.Center;
             _modalLayer.style.display = DisplayStyle.None;
             _modalLayer.style.opacity = 0f;
+            Ui.MarkBack(_modalLayer, CloseModal);
+            _modalLayer.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (_overlayKind == OverlayKind.None && _modal != Modal.None)
+                    EscapeInPanel(evt, _modalLayer);
+            });
             _modalLayer.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.target == _modalLayer) CloseModal();
