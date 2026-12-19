@@ -8,6 +8,27 @@ namespace CityHighways.Tests
     /// <summary>Обучающая партия: карта центра, упрощённые правила, партия доигрывается.</summary>
     public class TutorialTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FirstRoadAdviceFollowsTurnAndPayment(bool en)
+        {
+            string Hint(bool mine, GamePhase phase, string resource, int have, bool ready) =>
+                TutorialCoach.RoadAdvice(en, mine, phase, resource, 3, have, ready);
+            var action = GamePhase.AwaitingAction;
+            StringAssert.Contains(en ? "Mentor" : "наставника", Hint(false, action, null, 0, false));
+            StringAssert.Contains(en ? "second card" : "вторую карту",
+                Hint(true, GamePhase.DrawingSecondCard, null, 0, false));
+            StringAssert.Contains(en ? "choosing contracts" : "выбор контрактов",
+                Hint(true, GamePhase.ChoosingContracts, null, 0, false));
+            StringAssert.DoesNotContain(en ? "blue" : "голуб", Hint(true, action, null, 0, false).ToLowerInvariant());
+            string draw = Hint(true, action, "X", 1, false);
+            StringAssert.Contains(en ? "1/3" : "1 из 3", draw);
+            StringAssert.Contains(en ? "Draw two" : "Возьмите две", draw);
+            string build = Hint(true, action, "X", 5, true);
+            StringAssert.Contains(en ? "3/3" : "3 из 3", build);
+            StringAssert.Contains(en ? "Click" : "Нажмите", build);
+        }
+
         [Test]
         public void BookLesson_ClassicFindsValidAndThenFreeRoute()
         {
