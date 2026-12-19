@@ -186,7 +186,8 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             _page = page;
-            bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial;
+            bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
+                page == Page.Profile || page == Page.Stats;
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);

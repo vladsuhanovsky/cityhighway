@@ -79,6 +79,8 @@ namespace CityHighways.Presentation
             _showStats = showStats;
             // Своя подложка страницы в палитре профиля (GameColors) поверх приглушённого города.
             Root = Ui.Column();
+            Root.style.minHeight = 0f;
+            Root.style.flexShrink = 1f;
             Root.style.backgroundColor = new Color(GameColors.Background.r, GameColors.Background.g, GameColors.Background.b, 0.94f);
             Ui.Radius(Root, 16f);
             Ui.Padding(Root, 16f, 18f);
@@ -119,7 +121,9 @@ namespace CityHighways.Presentation
 
             // Вкладки вместо длинной прокрутки.
             var tabs = Ui.Row();
-            tabs.style.marginBottom = 12f;
+            tabs.style.flexWrap = Wrap.Wrap;
+            tabs.style.flexShrink = 0f;
+            tabs.style.marginBottom = 8f;
             AddTab(tabs, Tab.Overview, MenuIcon.Glyph.Person, LocalizationService.Get("profile.v2.overview"));
             AddTab(tabs, Tab.Wardrobe, MenuIcon.Glyph.Palette, LocalizationService.Get("profile.v2.wardrobe"));
             AddTab(tabs, Tab.Collection, MenuIcon.Glyph.Box, LocalizationService.Get("profile.v2.collection"));
@@ -132,7 +136,8 @@ namespace CityHighways.Presentation
             // короткие вкладки просто оставляют место снизу, длинные прокручиваются.
             _scroll.style.height = ContentHeight;
             _scroll.style.maxHeight = ContentHeight;
-            _scroll.style.flexShrink = 0f;
+            _scroll.style.minHeight = 0f;
+            _scroll.style.flexShrink = 1f;
             Ui.StyleScroller(_scroll);
             Root.Add(_scroll);
             _content = Ui.Column();
@@ -160,7 +165,8 @@ namespace CityHighways.Presentation
             button.style.alignItems = Align.Center;
             button.style.justifyContent = Justify.Center;
             button.style.flexGrow = 1f;
-            button.style.flexBasis = 0f;
+            button.style.flexBasis = 154f;
+            button.style.marginBottom = 4f;
             button.style.minWidth = 0f;
             button.style.marginRight = tab == Tab.Mastery ? 0f : 6f;
             button.style.minHeight = 44f;
@@ -173,6 +179,7 @@ namespace CityHighways.Presentation
             var label = Ui.Text(caption, 14f, Theme.Text, true);
             label.pickingMode = PickingMode.Ignore;
             label.style.whiteSpace = WhiteSpace.Normal;
+            label.style.flexShrink = 1f;
             label.style.unityTextAlign = TextAnchor.MiddleCenter;
             button.Add(label);
             button.RegisterCallback<PointerEnterEvent>(_ => { if (ProfileNavigation.Primary(_tab) == tab) StyleTabs(); });
@@ -506,6 +513,9 @@ namespace CityHighways.Presentation
             var search = Field(_wardrobeSearch, ProfileWardrobePolicy.SearchLimit);
             search.label = LocalizationService.Get("profile.wardrobe.search");
             search.style.flexGrow = 1f;
+            search.style.flexBasis = 240f;
+            search.style.minWidth = 0f;
+            search.style.maxWidth = Length.Percent(100f);
             searchRow.Add(search);
             var clearSearch = Btn(LocalizationService.Get("profile.wardrobe.search.clear"), () => search.value = "",
                 ButtonKind.Secondary, 12f);
