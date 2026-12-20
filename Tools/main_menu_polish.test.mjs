@@ -160,7 +160,7 @@ test("New Game controls are gated against repeated activation", () => {
 
 test("reduced motion skips delays and avoids animating unrelated pages", () => {
   assert.match(view, /if \(_display\.reducedMotion\)\s*\{\s*ShowPage\(Page\.NewGame\);\s*return;/);
-  assert.match(view, /_highway\.Tick\(dt, _display\.reducedMotion\)/);
+  assert.match(view, /_highway\.Tick\(dt, _display\.PauseMenuTraffic\)/);
   assert.match(view, /if \(page != Page\.Home\) _newGameTransition = -1f/);
   assert.match(road, /if \(!reducedMotion\) _trafficTime \+= dt \* _trafficSpeed;/);
 });
