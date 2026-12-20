@@ -26,6 +26,37 @@ namespace CityHighways.Tests
             Assert.IsNull(UiGamepadFocus.BackScope(root, modal));
         }
 
+        [Test]
+        public void BackIgnoresHiddenRootEvenWithoutModal()
+        {
+            var root = new VisualElement();
+            root.style.display = DisplayStyle.None;
+            Assert.IsNull(UiGamepadFocus.BackScope(root, null));
+            Assert.IsNull(UiGamepadFocus.BackScope(root, root));
+        }
+
+        [Test]
+        public void ReadOnlyListYieldsToFooterAndLaterListActions()
+        {
+            var root = new VisualElement();
+            var info = new ScrollView { focusable = true };
+            info.Add(new Label("Details") { focusable = false });
+            root.Add(info);
+            var choices = new ScrollView { focusable = true };
+            var choice = new Button();
+            choices.Add(choice);
+            root.Add(choices);
+            var close = new Button();
+            root.Add(close);
+            Assert.AreSame(choice, UiGamepadFocus.FirstEligible(root));
+            choice.SetEnabled(false);
+            Assert.AreSame(close, UiGamepadFocus.FirstEligible(root));
+            close.style.display = DisplayStyle.None;
+            Assert.AreSame(info, UiGamepadFocus.FirstEligible(root));
+            info.style.visibility = Visibility.Hidden;
+            Assert.AreSame(choices, UiGamepadFocus.FirstEligible(root));
+        }
+
         [TestCase("ru")]
         [TestCase("en")]
         public void ClassicStyleControlUsesNativeFocusableButtonAndLocalizedText(string language)
