@@ -82,6 +82,41 @@ namespace CityHighways.Tests
             Assert.AreEqual(0, history[0].amount);
         }
 
+        [TestCase(14, 15, 10, 0)]
+        [TestCase(40, -1, 10, 0)]
+        [TestCase(40, 0, 10, 0)]
+        [TestCase(int.MaxValue, 15, 40, 0)]
+        [TestCase(40, 15, 10, int.MaxValue)]
+        public void InvalidContainerDoesNotStartPurchase(int wallet, int price, int value, int opened)
+        {
+            var profile = new PlayerProfile { wallet = wallet, containersOpened = opened };
+            profile.owned.Add("test");
+            var history = profile.history;
+            var owned = profile.owned;
+            int saves = 0;
+            var error = Containers.CommitDrop(profile, new ContainerKind { Price = price },
+                new LootItem { Id = "test", Value = value }, () => { saves++; return true; }, out var result);
+            Assert.IsNotNull(error);
+            Assert.IsNull(result);
+            Assert.AreEqual(0, saves);
+            Assert.AreEqual(wallet, profile.wallet);
+            Assert.AreEqual(opened, profile.containersOpened);
+            Assert.AreSame(history, profile.history);
+            Assert.AreSame(owned, profile.owned);
+            CollectionAssert.AreEqual(new[] { "test" }, profile.owned);
+        }
+
+        [TestCase("emblem_star", -1)]
+        [TestCase("emblem_star", 1)]
+        [TestCase("missing-style", 15)]
+        public void UnknownOrRepricedStyleIsRejected(string id, int price)
+        {
+            var profile = new PlayerProfile { wallet = 40 };
+            var before = UnityEngine.JsonUtility.ToJson(profile);
+            Assert.IsNotNull(Profiles.Buy(profile, new ShopItem(id, ShopKind.Emblem, "Test", price)));
+            Assert.AreEqual(before, UnityEngine.JsonUtility.ToJson(profile));
+        }
+
         [TestCase(false, 25, 1)]
         [TestCase(true, 30, 2)]
         public void ContainerCommitsOnceAndLogsRefundOnlyForDuplicates(bool duplicate, int balance, int entries)

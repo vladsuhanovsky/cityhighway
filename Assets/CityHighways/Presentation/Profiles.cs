@@ -588,6 +588,11 @@ namespace CityHighways.Presentation
 
         public static string Buy(PlayerProfile profile, ShopItem item)
         {
+            var listed = item == null ? null : Item(item.Id);
+            if (profile == null || listed == null || listed.Price < 0 ||
+                listed.Price != item.Price || listed.Kind != item.Kind)
+                return LocalizationService.Language == "en" ? "Item unavailable." : "Вещь недоступна.";
+            item = listed;
             if (profile.Owns(item.Id)) return "Уже куплено.";
             if (item.Mastery) return "Эта вещь — награда за мастерство персонажа.";
             if (item.Exclusive) return "Эта вещь выпадает только из контейнеров.";

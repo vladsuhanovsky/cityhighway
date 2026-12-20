@@ -123,6 +123,7 @@ namespace CityHighways.Presentation
         public static string Open(PlayerProfile profile, ContainerKind kind, out ContainerResult result)
         {
             result = null;
+            if (profile == null || kind == null || kind.Price <= 0) return InvalidDrop();
             if (profile.wallet < kind.Price) return $"Нужно {kind.Price} влияния, в кошельке {profile.wallet}.";
             var pool = Pool(profile);
             if (pool.Count == 0) return "В контейнерах пока пусто.";
@@ -133,10 +134,20 @@ namespace CityHighways.Presentation
             return CommitDrop(profile, kind, candidates[Random.Next(candidates.Count)], null, out result);
         }
 
+        static string InvalidDrop() => LocalizationService.Language == "en"
+            ? "Cannot open this container. No influence was spent."
+            : "Не удалось открыть контейнер. Влияние не списано.";
+
         internal static string CommitDrop(PlayerProfile profile, ContainerKind kind, LootItem item,
             Func<bool> persist, out ContainerResult result)
         {
+            result = null;
+            if (profile == null || kind == null || kind.Price <= 0 || profile.wallet < kind.Price ||
+                item == null || string.IsNullOrWhiteSpace(item.Id) || item.Value < 0 ||
+                profile.containersOpened == int.MaxValue) return InvalidDrop();
             var drop = new ContainerResult { Container = kind, Item = item, Duplicate = Owns(profile, item) };
+            if (drop.Duplicate) drop.Refund = Mathf.Max(2, item.Value / 2);
+            if ((long)profile.wallet - kind.Price + drop.Refund > int.MaxValue) return InvalidDrop();
             string error = Profiles.Purchase(profile, () =>
             {
                 profile.wallet -= kind.Price;
@@ -145,7 +156,6 @@ namespace CityHighways.Presentation
                 if (!drop.Duplicate) profile.owned.Add(item.Id);
                 else
                 {
-                    drop.Refund = Mathf.Max(2, item.Value / 2);
                     profile.wallet += drop.Refund;
                     Profiles.Record(profile, drop.Refund, "container", $"Дубликат: {item.Name}");
                 }
