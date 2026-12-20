@@ -8,6 +8,67 @@ namespace CityHighways.Tests
 {
     public class SingleProfileTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StyleChangesCommitOrRestoreOriginalLook(bool saved)
+        {
+            var profile = new PlayerProfile { wallet = 40, emblem = "emblem_gear" };
+            profile.owned.Add("emblem_star");
+            profile.owned.Add("emblem_gear");
+            var owned = profile.owned;
+            var history = profile.history;
+            int writes = 0;
+            string error = Profiles.EquipStyle(profile, ShopKind.Emblem, "emblem_star",
+                () => { writes++; return saved; });
+            Assert.AreEqual(saved, error == null);
+            Assert.AreEqual(1, writes);
+            Assert.AreEqual(saved ? "emblem_star" : "emblem_gear", profile.emblem);
+            Assert.AreSame(owned, profile.owned);
+            Assert.AreSame(history, profile.history);
+            Assert.AreEqual(40, profile.wallet);
+        }
+
+        [Test]
+        public void StyleRequiresOwnershipAndMatchingSlot()
+        {
+            var profile = new PlayerProfile();
+            bool Save() => throw new IOException("Unexpected write");
+            Assert.IsNotNull(Profiles.EquipStyle(profile, ShopKind.Emblem, "emblem_star", Save));
+            profile.owned.Add("emblem_star");
+            Assert.IsNotNull(Profiles.EquipStyle(profile, ShopKind.Frame, "emblem_star", Save));
+            Assert.IsNotNull(Profiles.EquipStyle(profile, ShopKind.Emblem, "missing", Save));
+            Assert.IsEmpty(profile.emblem);
+            Assert.IsEmpty(profile.frame);
+        }
+
+        [Test]
+        public void FailedGenderSwitchRestoresBothWardrobes()
+        {
+            var profile = new PlayerProfile
+            {
+                outfit = Outfit.DefaultFor(CharacterCatalog.Male).Serialize(),
+                outfitAlt = Outfit.DefaultFor(CharacterCatalog.Female).Serialize()
+            };
+            var before = UnityEngine.JsonUtility.ToJson(profile);
+            int writes = 0;
+            Assert.IsNotNull(Profiles.ChangeGender(profile, CharacterCatalog.Female,
+                () => { writes++; return false; }));
+            Assert.AreEqual(1, writes);
+            Assert.AreEqual(before, UnityEngine.JsonUtility.ToJson(profile));
+        }
+
+        [Test]
+        public void ContainerCannotEquipUnownedOrMismatchedStyle()
+        {
+            var profile = new PlayerProfile();
+            var drop = new LootItem { Id = "emblem_star", Style = Profiles.Item("emblem_star") };
+            Assert.IsNotNull(Containers.Equip(profile, drop));
+            profile.owned.Add("emblem_gear");
+            drop.Id = "emblem_gear";
+            Assert.IsNotNull(Containers.Equip(profile, drop));
+            Assert.IsEmpty(profile.emblem);
+        }
+
         [Test]
         public void DailyAndAchievementRewardsAreCountedOnceAtMatchTime()
         {
