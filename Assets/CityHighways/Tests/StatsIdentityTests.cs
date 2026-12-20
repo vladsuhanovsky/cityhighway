@@ -1,5 +1,6 @@
 using System;
 using CityHighways.Presentation;
+using CityHighways.Net;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -80,6 +81,31 @@ namespace CityHighways.Tests
             Assert.IsTrue(StatsLog.PrepareLoadedGame(new GameStat { results = new[] { legacy } }));
             Assert.AreEqual("legacy:Alex", StatsLog.Identity(legacy));
             CollectionAssert.AreEqual(new[] { "First" }, legacy.achievements);
+        }
+
+        [Test]
+        public void ReconnectedOwnerKeepsHistoryEvenWithStaleBotSlot()
+        {
+            var setup = new GameSetup();
+            setup.players.Clear();
+            setup.players.Add(new PlayerSlot("Alex", true));
+            var seats = new[] { new NetSeat { isBot = true } };
+            var row = new PlayerStat { kind = StatsLog.ResultKind(setup, 0, seats, 0),
+                playerId = "owner", achievements = new[] { "First" } };
+            Assert.IsTrue(StatsLog.PrepareLoadedGame(new GameStat { results = new[] { row } }));
+            Assert.AreEqual("id:owner", StatsLog.Identity(row));
+            Assert.AreEqual(1, row.achievements.Length);
+            Assert.AreEqual("smart", StatsLog.ResultKind(setup, 0, null, -1));
+        }
+
+        [TestCase(true, "peer", 0, "human")]
+        [TestCase(false, "peer", 0, "human")]
+        [TestCase(true, "", 1, "random")]
+        [TestCase(true, "", 0, "smart")]
+        public void TemporaryBotAndPermanentBotsHaveDistinctHistory(bool bot, string peer, int level, string expected)
+        {
+            var seats = new[] { new NetSeat { isBot = bot, peer = peer, botLevel = level } };
+            Assert.AreEqual(expected, StatsLog.ResultKind(null, 0, seats, 1));
         }
 
         [Test]

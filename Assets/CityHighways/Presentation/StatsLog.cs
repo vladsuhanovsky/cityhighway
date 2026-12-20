@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CityHighways.Core;
+using CityHighways.Net;
 using UnityEngine;
 
 namespace CityHighways.Presentation
@@ -80,7 +81,8 @@ namespace CityHighways.Presentation
 
         /// <param name="achievementsByName">Открытые этой партией достижения по имени профиля (из Profiles.CreditAfterGame).</param>
         public static void Append(Game game, GameSetup setup, float seconds, bool online = false,
-            Dictionary<string, List<string>> achievementsByName = null, string replayId = null, string ghost = null, int ghostScore = 0, int localSeat = -1)
+            Dictionary<string, List<string>> achievementsByName = null, string replayId = null, string ghost = null, int ghostScore = 0, int localSeat = -1,
+            IReadOnlyList<NetSeat> seats = null)
         {
             if (game?.Result == null) return;
             try
@@ -104,10 +106,10 @@ namespace CityHighways.Presentation
                     results = game.Result.Ranking.Select(s => new PlayerStat
                     {
                         name = s.PlayerName,
-                        kind = Kind(setup, s.PlayerIndex),
+                        kind = ResultKind(setup, s.PlayerIndex, online ? seats : null, ownerSeat),
                         seat = s.PlayerIndex,
                         playerId = OwnerId(Profiles.Book, ownerSeat, s.PlayerIndex),
-                        guest = s.PlayerIndex != ownerSeat && Kind(setup, s.PlayerIndex) == "human",
+                        guest = s.PlayerIndex != ownerSeat && ResultKind(setup, s.PlayerIndex, online ? seats : null, ownerSeat) == "human",
                         total = s.Total,
                         roadPoints = s.RoadPoints,
                         contractPoints = s.ContractPoints,
@@ -208,9 +210,23 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // A dropped human can be controlled by AI until reconnect. Keep the
+        // participant identity separate from the controller at the final turn.
+        internal static string ResultKind(GameSetup setup, int index, IReadOnlyList<NetSeat> seats, int ownerSeat)
+        {
+            if (index >= 0 && index == ownerSeat) return "human";
+            if (seats != null && index >= 0 && index < seats.Count && seats[index] != null)
+            {
+                var seat = seats[index];
+                if (!seat.isBot || !string.IsNullOrEmpty(seat.peer)) return "human";
+                return seat.botLevel == 1 ? "random" : "smart";
+            }
+            return Kind(setup, index);
+        }
+
         static string Kind(GameSetup setup, int index)
         {
-            if (setup == null || index >= setup.players.Count || !setup.players[index].isBot) return "human";
+            if (setup?.players == null || index < 0 || index >= setup.players.Count || setup.players[index] == null || !setup.players[index].isBot) return "human";
             return setup.players[index].botLevel == BotLevel.Random ? "random" : "smart";
         }
 
