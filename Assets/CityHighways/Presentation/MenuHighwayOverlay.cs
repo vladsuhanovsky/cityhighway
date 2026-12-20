@@ -74,6 +74,13 @@ namespace CityHighways.Presentation
             return Mathf.Repeat((i * 0.618034f + lane * 0.317f), 1f);
         }
 
+        internal float CarX(int index, int lane, float width)
+        {
+            float span = width + 120f;
+            float speed = (lane == 1 ? 65f : -56f) * (0.8f + Seed(index, 3) * 0.4f);
+            return Mathf.Repeat(Seed(index, lane) * span + _trafficTime * speed, span) - 60f;
+        }
+
         void Draw(MeshGenerationContext context)
         {
             var r = contentRect;
@@ -115,12 +122,9 @@ namespace CityHighways.Presentation
                 bool right = lane == 1;
                 int count = lane == 0 ? 10 : 12;
                 float cy = y + h * (right ? 0.72f : 0.29f);
-                float span = r.width + 120f;
                 for (int i = 0; i < count; i++)
                 {
-                    float progress = Mathf.Repeat(Seed(i, lane) * span +
-                        _trafficTime * (right ? 65f : -56f) * (0.8f + Seed(i, 3) * 0.4f), span);
-                    float x = progress - 60f;
+                    float x = CarX(i, lane, r.width);
                     if (x < -18f || x > r.width + 18f) continue;
                     var paint = i % 4 == 0 ? new Color(0.94f, 0.38f, 0.31f) :
                         i % 4 == 1 ? new Color(0.22f, 0.69f, 0.76f) :
