@@ -312,6 +312,59 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator MenuCarsMoveInOppositeDirectionsAndResumeWithoutJumping()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Menu traffic smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var host = new VisualElement();
+                host.style.width = 1200f;
+                host.style.height = 700f;
+                document.rootVisualElement.Add(host);
+                var highway = new MenuHighwayOverlay();
+                host.Add(highway);
+                yield return null;
+                yield return null;
+                Assert.IsNotNull(highway.panel);
+                var display = new DisplaySettings { reducedMotion = true, menuTrafficMode = 1 };
+                // Sample away from both wrap points on a fixed logical viewport.
+                float Upper() => highway.CarX(1, 0, 1200f);
+                float Lower() => highway.CarX(0, 1, 1200f);
+                float firstUpper = Upper(), firstLower = Lower();
+                highway.Tick(0.5f, display.PauseMenuTraffic);
+                yield return null;
+                float upper = Upper(), lower = Lower();
+                Assert.Less(upper, firstUpper);
+                Assert.Greater(lower, firstLower);
+
+                display.menuTrafficMode = 0;
+                highway.Tick(7f, display.PauseMenuTraffic);
+                yield return null;
+                Assert.AreEqual(upper, Upper());
+                Assert.AreEqual(lower, Lower());
+
+                display.reducedMotion = false;
+                highway.Tick(0.5f, display.PauseMenuTraffic);
+                yield return null;
+                Assert.AreEqual(upper - firstUpper, Upper() - upper, 0.01f);
+                Assert.AreEqual(lower - firstLower, Lower() - lower, 0.01f);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator SettingsScrollAndCameraControlsAreInCorrectCategories()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
