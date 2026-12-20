@@ -354,8 +354,17 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        internal static bool Paid(ProfileBook book, string id) =>
-            !string.IsNullOrEmpty(id) && book.paidMatches != null && book.paidMatches.Contains(id);
+        internal static bool Paid(ProfileBook book, string id)
+        {
+            var receipts = book?.paidMatches;
+            if (string.IsNullOrWhiteSpace(id) || receipts == null) return false;
+            if (receipts.Contains(id)) return true;
+            // Keep opaque legacy keys exact. GUID formatting can change on import.
+            if (!Guid.TryParse(id, out var match)) return false;
+            foreach (string receipt in receipts)
+                if (Guid.TryParse(receipt, out var paid) && paid == match) return true;
+            return false;
+        }
 
         static bool FinishMatch(List<Credit> credits, string id)
         {

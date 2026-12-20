@@ -68,6 +68,31 @@ namespace CityHighways.Tests
             Assert.AreEqual(save.matchId, restored.MatchKey);
         }
 
+        [TestCase("N", "D")]
+        [TestCase("D", "N")]
+        [TestCase("N", "N")]
+        public void ReloadedReceiptRecognizesEquivalentMatchIds(string paidFormat, string saveFormat)
+        {
+            var id = Guid.Parse("12345678-abcd-4123-8123-0123456789ab");
+            var book = new ProfileBook();
+            book.paidMatches.Add(id.ToString(paidFormat).ToUpperInvariant());
+            var save = new SaveFile { matchId = id.ToString(saveFormat) };
+            var restored = JsonUtility.FromJson<ProfileBook>(JsonUtility.ToJson(book));
+            var checkpoint = JsonUtility.FromJson<SaveFile>(JsonUtility.ToJson(save));
+            Assert.IsTrue(Profiles.Paid(restored, checkpoint.MatchKey));
+            Assert.IsFalse(Profiles.Paid(restored, "12345678-abcd-4123-8123-0123456789ac"));
+            Assert.AreEqual(1, restored.paidMatches.Count);
+        }
+
+        [Test]
+        public void LegacyReceiptKeysRemainCaseSensitive()
+        {
+            var book = new ProfileBook();
+            book.paidMatches.Add("legacy-AbC");
+            Assert.IsTrue(Profiles.Paid(book, "legacy-AbC"));
+            Assert.IsFalse(Profiles.Paid(book, "legacy-abc"));
+        }
+
         [Test]
         public void LegacyBookWithoutReceiptsRemainsReadable()
         {
