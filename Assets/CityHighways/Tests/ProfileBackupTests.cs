@@ -77,6 +77,37 @@ namespace CityHighways.Tests
             Assert.IsFalse(restored);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InvalidPendingBookCannotRollBackPaidMatch(bool hasBackup)
+        {
+            if (hasBackup) ProfileBackups.Capture(path, Book(4));
+            File.WriteAllText(path, Book(9));
+            var original = File.ReadAllBytes(path);
+            MatchJournal.Stage(path, "{\"profiles\":[]}");
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var book = ProfileBackups.Load(path, out bool restored);
+                Assert.IsFalse(restored);
+                Assert.AreEqual(9, book.profiles.Single().wallet);
+                Assert.IsTrue(Profiles.Paid(book, "match-9"));
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+            }
+            Assert.IsEmpty(Directory.GetFiles(folder, "damaged-*.json", SearchOption.AllDirectories));
+        }
+
+        [Test]
+        public void ValidPendingBookStillTakesPriorityOverValidPrimary()
+        {
+            File.WriteAllText(path, Book(4));
+            MatchJournal.Stage(path, Book(9));
+            var book = ProfileBackups.Load(path, out bool restored);
+            Assert.IsFalse(restored);
+            Assert.AreEqual(9, book.profiles.Single().wallet);
+            Assert.IsTrue(Profiles.Paid(book, "match-9"));
+        }
+
         [Test]
         public void MatchingPendingMatchSurvivesPrimaryLoss()
         {

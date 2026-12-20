@@ -29,12 +29,16 @@ namespace CityHighways.Presentation
                 Base(Existing(path)) + "\n" + Fingerprint(json) + "\n" + json);
         }
 
-        internal static string Read(string path)
+        internal static string Read(string path) => Read(path, out _);
+
+        internal static string Read(string path, out string primary)
         {
+            primary = null;
             string pending = Existing(path + ".match");
             if (pending == null) return File.ReadAllText(path);
             var parts = pending.Split(new[] { '\n' }, 3);
             string current = Existing(path);
+            primary = current;
             if (parts.Length != 3 || parts[1] != Fingerprint(parts[2]))
             {
                 if (current != null) return current;
