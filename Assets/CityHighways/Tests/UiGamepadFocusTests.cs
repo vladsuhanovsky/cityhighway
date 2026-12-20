@@ -26,6 +26,32 @@ namespace CityHighways.Tests
             Assert.IsNull(UiGamepadFocus.BackScope(root, modal));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HiddenPageBlocksNestedFocusAndBackUntilReopened(bool collapse)
+        {
+            var page = new VisualElement();
+            var dialog = new VisualElement();
+            var action = new Button { name = "gamepad-close" };
+            page.Add(dialog);
+            dialog.Add(action);
+            if (collapse) page.style.display = DisplayStyle.None;
+            else page.style.visibility = Visibility.Hidden;
+
+            Assert.IsNull(UiGamepadFocus.FirstEligible(dialog));
+            Assert.IsFalse(UiGamepadFocus.IsEligible(action, dialog));
+            Assert.IsNull(UiGamepadFocus.FindEligibleNamed(dialog, action.name));
+            Assert.IsNull(UiGamepadFocus.BackScope(dialog, null));
+            Assert.IsNull(UiGamepadFocus.BackScope(dialog, action));
+
+            page.style.display = DisplayStyle.Flex;
+            page.style.visibility = Visibility.Visible;
+            Assert.AreSame(action, UiGamepadFocus.FirstEligible(dialog));
+            Assert.AreSame(action, UiGamepadFocus.FindEligibleNamed(dialog, action.name));
+            Assert.AreSame(dialog, UiGamepadFocus.BackScope(dialog, null));
+            Assert.IsFalse(UiGamepadFocus.IsEligible(new Button(), dialog));
+        }
+
         [Test]
         public void BackIgnoresHiddenRootEvenWithoutModal()
         {
