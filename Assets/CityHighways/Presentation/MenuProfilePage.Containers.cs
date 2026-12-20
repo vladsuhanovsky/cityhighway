@@ -273,7 +273,7 @@ namespace CityHighways.Presentation
                 bool worn = Containers.IsEquipped(profile, item);
                 var wear = Btn(LocalizationService.Get(worn ? "profile.containers.equipped" : "profile.containers.equip"), () =>
                 {
-                    Containers.Equip(profile, item);
+                    if (!AppearanceSaved(Containers.Equip(profile, item))) return;
                     _status = $"Надето: {item.DisplayName}.";
                     _setupChanged?.Invoke();
                     Rebuild();
