@@ -79,7 +79,7 @@ namespace CityHighways.Presentation
         // must never fall through a hidden, disabled or detached modal.
         public static VisualElement BackScope(VisualElement root, VisualElement preferred)
         {
-            if (root == null || !root.enabledInHierarchy) return null;
+            if (root == null || !root.enabledInHierarchy || !IsVisible(root, root)) return null;
             if (preferred == null || preferred == root) return root;
             return ResolveScope(root, preferred) == preferred ? preferred : null;
         }
@@ -90,15 +90,16 @@ namespace CityHighways.Presentation
             if (root == null || !IsVisible(root, root)) return null;
             // Modal layers may be focusable only to receive Escape. Their
             // action buttons must take priority over the backdrop itself.
+            VisualElement scrollFallback = null;
             foreach (var child in root.Children())
             {
-                var found = FindIn(child, root);
+                var found = FindIn(child, root, ref scrollFallback);
                 if (found != null) return found;
             }
-            return IsEligible(root, root) ? root : null;
+            return scrollFallback ?? (IsEligible(root, root) ? root : null);
         }
 
-        static VisualElement FindIn(VisualElement element, VisualElement root)
+        static VisualElement FindIn(VisualElement element, VisualElement root, ref VisualElement scrollFallback)
         {
             if (!IsVisible(element, root)) return null;
 
@@ -110,10 +111,14 @@ namespace CityHighways.Presentation
                 return element;
             foreach (var child in element.Children())
             {
-                var found = FindIn(child, root);
+                var found = FindIn(child, root, ref scrollFallback);
                 if (found != null) return found;
             }
-            return element.focusable && element.enabledInHierarchy ? element : null;
+            // Other branches may still contain an action, e.g. Close below a read-only list.
+            if (scrollFallback == null && element is ScrollView && element.focusable &&
+                element.enabledInHierarchy)
+                scrollFallback = element;
+            return null;
         }
 
         /// <summary>
@@ -127,6 +132,9 @@ namespace CityHighways.Presentation
         static bool IsVisible(VisualElement element, VisualElement root)
         {
             if (element == null || root == null) return false;
+            // The navigation scope can itself be inside a hidden page.
+            // Keep checking ancestors after confirming scope membership.
+            bool inScope = false;
             for (var node = element; node != null; node = node.parent)
             {
                 if (node.style.display.value == DisplayStyle.None ||
@@ -137,9 +145,9 @@ namespace CityHighways.Presentation
                      node.resolvedStyle.visibility == Visibility.Hidden ||
                      node.resolvedStyle.opacity < 0.05f))
                     return false;
-                if (node == root) return true;
+                if (node == root) inScope = true;
             }
-            return false;
+            return inScope;
         }
 
         /// <summary>

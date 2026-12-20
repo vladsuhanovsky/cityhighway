@@ -26,6 +26,63 @@ namespace CityHighways.Tests
             Assert.IsNull(UiGamepadFocus.BackScope(root, modal));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HiddenPageBlocksNestedFocusAndBackUntilReopened(bool collapse)
+        {
+            var page = new VisualElement();
+            var dialog = new VisualElement();
+            var action = new Button { name = "gamepad-close" };
+            page.Add(dialog);
+            dialog.Add(action);
+            if (collapse) page.style.display = DisplayStyle.None;
+            else page.style.visibility = Visibility.Hidden;
+
+            Assert.IsNull(UiGamepadFocus.FirstEligible(dialog));
+            Assert.IsFalse(UiGamepadFocus.IsEligible(action, dialog));
+            Assert.IsNull(UiGamepadFocus.FindEligibleNamed(dialog, action.name));
+            Assert.IsNull(UiGamepadFocus.BackScope(dialog, null));
+            Assert.IsNull(UiGamepadFocus.BackScope(dialog, action));
+
+            page.style.display = DisplayStyle.Flex;
+            page.style.visibility = Visibility.Visible;
+            Assert.AreSame(action, UiGamepadFocus.FirstEligible(dialog));
+            Assert.AreSame(action, UiGamepadFocus.FindEligibleNamed(dialog, action.name));
+            Assert.AreSame(dialog, UiGamepadFocus.BackScope(dialog, null));
+            Assert.IsFalse(UiGamepadFocus.IsEligible(new Button(), dialog));
+        }
+
+        [Test]
+        public void BackIgnoresHiddenRootEvenWithoutModal()
+        {
+            var root = new VisualElement();
+            root.style.display = DisplayStyle.None;
+            Assert.IsNull(UiGamepadFocus.BackScope(root, null));
+            Assert.IsNull(UiGamepadFocus.BackScope(root, root));
+        }
+
+        [Test]
+        public void ReadOnlyListYieldsToFooterAndLaterListActions()
+        {
+            var root = new VisualElement();
+            var info = new ScrollView { focusable = true };
+            info.Add(new Label("Details") { focusable = false });
+            root.Add(info);
+            var choices = new ScrollView { focusable = true };
+            var choice = new Button();
+            choices.Add(choice);
+            root.Add(choices);
+            var close = new Button();
+            root.Add(close);
+            Assert.AreSame(choice, UiGamepadFocus.FirstEligible(root));
+            choice.SetEnabled(false);
+            Assert.AreSame(close, UiGamepadFocus.FirstEligible(root));
+            close.style.display = DisplayStyle.None;
+            Assert.AreSame(info, UiGamepadFocus.FirstEligible(root));
+            info.style.visibility = Visibility.Hidden;
+            Assert.AreSame(choices, UiGamepadFocus.FirstEligible(root));
+        }
+
         [TestCase("ru")]
         [TestCase("en")]
         public void ClassicStyleControlUsesNativeFocusableButtonAndLocalizedText(string language)
@@ -233,6 +290,38 @@ namespace CityHighways.Tests
             action.SetEnabled(false);
             Assert.IsNull(GamepadFocusReturn.RestorableControl(root, action));
             Assert.IsNull(GamepadFocusReturn.RestorableControl(root, new Button()));
+        }
+
+        [Test]
+        public void OpeningDialogCannotSupplyItsOwnHudReturnTarget()
+        {
+            var root = new VisualElement();
+            var hud = new Button { name = "gamepad-action" };
+            var modal = new VisualElement { focusable = true };
+            var body = new VisualElement();
+            var confirm = new Button { name = hud.name };
+            root.Add(hud);
+            root.Add(modal);
+            modal.Add(body);
+            body.Add(confirm);
+
+            Assert.IsNull(GamepadFocusReturn.RestorableControl(root, modal, modal));
+            Assert.IsNull(GamepadFocusReturn.RestorableControl(root, confirm, modal));
+            Assert.AreSame(hud, GamepadFocusReturn.RestorableControl(root, hud, modal));
+            Assert.AreSame(confirm, GamepadFocusReturn.RestorableControl(root, confirm));
+        }
+
+        [Test]
+        public void RebuiltHudNameCannotRedirectReturnToMap()
+        {
+            var root = new VisualElement();
+            var old = new Button { name = "gamepad-action" };
+            var map = new MapView { focusable = true, name = old.name };
+            root.Add(map);
+            Assert.IsNull(GamepadFocusReturn.RestoreCandidate(root, old));
+            var replacement = new Button { name = old.name };
+            root.Add(replacement);
+            Assert.AreSame(replacement, GamepadFocusReturn.RestoreCandidate(root, old));
         }
 
         [Test]
