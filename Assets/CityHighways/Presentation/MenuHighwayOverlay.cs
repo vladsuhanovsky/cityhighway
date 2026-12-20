@@ -16,6 +16,7 @@ namespace CityHighways.Presentation
         float _departureElapsed = MenuRoadDeparture.DurationSeconds;
         bool _departing;
 
+        internal float TrafficTime => _trafficTime;
         public bool Departing => _departing;
         public float DepartureProgress => MenuRoadDeparture.Progress(_departureElapsed);
 
@@ -39,6 +40,7 @@ namespace CityHighways.Presentation
         {
             if (dt <= 0f) return;
             if (!reducedMotion) _trafficTime += dt * _trafficSpeed;
+            bool repaintDeparture = _departing;
             if (_departing)
             {
                 _departureElapsed += dt;
@@ -48,7 +50,7 @@ namespace CityHighways.Presentation
                     _departing = false;
                 }
             }
-            if (!reducedMotion || _departing) MarkDirtyRepaint();
+            if (!reducedMotion || repaintDeparture) MarkDirtyRepaint();
         }
 
         static void PixelCar(ColorMesh mesh, float x, float y, Color paint,

@@ -6,6 +6,34 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(0, false, true)]
+        [TestCase(0, true, false)]
+        [TestCase(1, true, true)]
+        [TestCase(1, false, true)]
+        [TestCase(2, false, false)]
+        [TestCase(2, true, false)]
+        public void MenuTrafficCanMoveIndependentlyOfTransitions(int mode, bool reduced, bool moving)
+        {
+            var settings = new DisplaySettings { menuTrafficMode = mode, reducedMotion = reduced };
+            var restored = DisplaySettings.FromJson(JsonUtility.ToJson(settings));
+            var highway = new MenuHighwayOverlay();
+            highway.Tick(0.5f, restored.PauseMenuTraffic);
+            Assert.AreEqual(moving, highway.TrafficTime > 0f);
+            Assert.AreEqual(reduced, restored.reducedMotion);
+            float before = highway.TrafficTime;
+            highway.Tick(0.5f, true);
+            Assert.AreEqual(before, highway.TrafficTime);
+            highway.Tick(0.5f, false);
+            Assert.Greater(highway.TrafficTime, before);
+        }
+
+        [Test]
+        public void ExistingReducedMotionSettingsKeepTrafficStill()
+        {
+            var settings = DisplaySettings.FromJson("{\"reducedMotion\":true}");
+            Assert.IsTrue(settings.PauseMenuTraffic);
+        }
+
         [Test]
         public void ShippedStyleCanBeOpenedAsAResourcesAsset()
         {

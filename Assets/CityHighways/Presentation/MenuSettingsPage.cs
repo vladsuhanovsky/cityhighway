@@ -672,6 +672,14 @@ namespace CityHighways.Presentation
                 Save();
                 UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.103") : LocalizationService.Get("menu.settings.detail.104"));
             })));
+            s.Add(Row(LocalizationService.Get("menu.traffic.title"), LocalizationService.Get("menu.traffic.hint"),
+                new Segmented(new[] { LocalizationService.Get("menu.traffic.auto"),
+                    LocalizationService.Get("menu.traffic.on"), LocalizationService.Get("menu.traffic.off") },
+                    Mathf.Clamp(_display.menuTrafficMode, 0, 2), i =>
+                    {
+                        _display.menuTrafficMode = i;
+                        Save();
+                    })));
             var scales = DisplaySettings.UiScales;
             int index = DisplaySettings.UiScaleIndex(_display.uiScale);
             s.Add(Row(LocalizationService.Get("menu.settings.detail.105"), LocalizationService.Get("menu.settings.detail.106"),

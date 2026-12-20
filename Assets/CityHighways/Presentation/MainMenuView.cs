@@ -1063,7 +1063,7 @@ namespace CityHighways.Presentation
             _background.Tick(dt);
             if (_page == Page.Home)
             {
-                _highway.Tick(dt, _display.reducedMotion);
+                _highway.Tick(dt, _display.PauseMenuTraffic);
                 if (_newGameTransition >= 0f)
                 {
                     _newGameTransition -= Mathf.Max(0f, dt);
