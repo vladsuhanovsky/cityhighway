@@ -981,6 +981,26 @@
       "value": "в профиле, вкладка «Персонаж», — разметка слоёв: точки привязки и рамки вещей"
     },
     {
+      "key": "menu.traffic.title",
+      "value": "Машины в меню"
+    },
+    {
+      "key": "menu.traffic.hint",
+      "value": "В режиме «Авто» машины стоят, если включено «Меньше анимаций»."
+    },
+    {
+      "key": "menu.traffic.auto",
+      "value": "Авто"
+    },
+    {
+      "key": "menu.traffic.on",
+      "value": "Вкл."
+    },
+    {
+      "key": "menu.traffic.off",
+      "value": "Выкл."
+    },
+    {
       "key": "menu.settings.detail.101",
       "value": "Меньше анимаций"
     },
