@@ -63,9 +63,19 @@ namespace CityHighways.Presentation
             var black = new Color(0.055f, 0.065f, 0.09f);
             mesh.Rect(new Rect(x - w * 0.33f, y + h * 0.39f, 3f * scale, 2.7f * scale), black);
             mesh.Rect(new Rect(x + w * 0.23f, y + h * 0.39f, 3f * scale, 2.7f * scale), black);
-            mesh.Rect(new Rect(x + (faceRight ? w * 0.40f : -w * 0.5f),
-                y - h * 0.11f, 2f * scale, 2f * scale),
-                faceRight ? new Color(1f, 0.91f, 0.62f) : new Color(1f, 0.25f, 0.23f));
+            float direction = faceRight ? 1f : -1f;
+            float offset = w * 0.5f - scale;
+            float lampY = y + h * 0.06f;
+            Lamp(mesh, x + direction * offset, lampY, scale, new Color(1f, 0.94f, 0.68f));
+            Lamp(mesh, x - direction * offset, lampY, scale, new Color(1f, 0.18f, 0.12f));
+        }
+
+        static void Lamp(ColorMesh mesh, float x, float y, float scale, Color color)
+        {
+            var glow = color;
+            glow.a = 0.18f;
+            mesh.Rect(new Rect(x - 3f * scale, y - 2f * scale, 6f * scale, 4f * scale), glow);
+            mesh.Rect(new Rect(x - scale, y - scale, 2f * scale, 2f * scale), color);
         }
 
         static float Seed(int i, int lane)
@@ -87,8 +97,9 @@ namespace CityHighways.Presentation
             if (r.width < 100f || r.height < 100f) return;
             float y = r.height * 0.82f;
             float h = r.height - y;
-            var asphaltTop = new Color(0.065f, 0.088f, 0.117f, 0.96f);
-            var asphaltBottom = new Color(0.035f, 0.048f, 0.070f, 0.98f);
+            // Mask the independently animated road on the city background.
+            var asphaltTop = new Color(0.065f, 0.088f, 0.117f, 1f);
+            var asphaltBottom = new Color(0.035f, 0.048f, 0.070f, 1f);
             _mesh.Clear();
             _mesh.VerticalGradient(new Rect(0f, y, r.width, h), asphaltTop, asphaltBottom);
             _mesh.Rect(new Rect(0f, y, r.width, 3f),
