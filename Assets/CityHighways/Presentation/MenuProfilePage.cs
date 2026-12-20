@@ -731,7 +731,7 @@ namespace CityHighways.Presentation
                 var button = Btn((g == CharacterCatalog.Male ? "♂ " : "♀ ") + CharacterCatalog.GenderTitle(g), () =>
                 {
                     if (active) return;
-                    Profiles.SetGender(profile, chosen);
+                    if (!AppearanceSaved(Profiles.SetGender(profile, chosen))) return;
                     _tryOn = null;
                     _animateSlot = "body";
                     _status = chosen == CharacterCatalog.Female ? LocalizationService.Get("menu.profile.019") : LocalizationService.Get("menu.profile.020");
@@ -742,6 +742,16 @@ namespace CityHighways.Presentation
                 row.Add(button);
             }
             return row;
+        }
+
+        bool AppearanceSaved(string error)
+        {
+            if (error == null) return true;
+            _tryOn = null;
+            _preview = null;
+            _status = error;
+            Rebuild();
+            return false;
         }
 
         /// <summary>
@@ -1025,7 +1035,7 @@ namespace CityHighways.Presentation
             var worn = profile.Outfit;
             if (wear && has)
             {
-                Profiles.Wear(profile, slot, id);
+                if (!AppearanceSaved(Profiles.Wear(profile, slot, id))) return;
                 if (_tryOn != null) _tryOn = _tryOn.With(slot, id);
                 if (_tryOn != null && _tryOn.Serialize() == profile.Outfit.Serialize()) _tryOn = null;
                 _status = item == null ? LocalizationService.Get("menu.profile.031") : $"Надето: {item.DisplayName}.";
@@ -1582,9 +1592,9 @@ namespace CityHighways.Presentation
 
             UnityEngine.UIElements.Button button;
             if (equipped)
-                button = Btn(LocalizationService.Get("menu.profile.071"), () => { profile.Equip(item.Kind, ""); Profiles.Save(); _preview = null; Rebuild(); }, ButtonKind.Ghost, 13f);
+                button = Btn(LocalizationService.Get("menu.profile.071"), () => { if (!AppearanceSaved(Profiles.EquipStyle(profile, item.Kind, ""))) return; _status = ""; _preview = null; Rebuild(); }, ButtonKind.Ghost, 13f);
             else if (owned)
-                button = Btn(LocalizationService.Get("menu.profile.025"), () => { profile.Equip(item.Kind, item.Id); Profiles.Save(); _preview = null; _status = $"Надето: {item.DisplayName}."; Rebuild(); }, ButtonKind.Secondary, 13f);
+                button = Btn(LocalizationService.Get("menu.profile.025"), () => { if (!AppearanceSaved(Profiles.EquipStyle(profile, item.Kind, item.Id))) return; _preview = null; _status = $"Надето: {item.DisplayName}."; Rebuild(); }, ButtonKind.Secondary, 13f);
             else if (item.Mastery)
             {
                 // Награда древа мастерства: ни купить, ни выиграть в контейнере.
