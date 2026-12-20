@@ -293,6 +293,38 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void OpeningDialogCannotSupplyItsOwnHudReturnTarget()
+        {
+            var root = new VisualElement();
+            var hud = new Button { name = "gamepad-action" };
+            var modal = new VisualElement { focusable = true };
+            var body = new VisualElement();
+            var confirm = new Button { name = hud.name };
+            root.Add(hud);
+            root.Add(modal);
+            modal.Add(body);
+            body.Add(confirm);
+
+            Assert.IsNull(GamepadFocusReturn.RestorableControl(root, modal, modal));
+            Assert.IsNull(GamepadFocusReturn.RestorableControl(root, confirm, modal));
+            Assert.AreSame(hud, GamepadFocusReturn.RestorableControl(root, hud, modal));
+            Assert.AreSame(confirm, GamepadFocusReturn.RestorableControl(root, confirm));
+        }
+
+        [Test]
+        public void RebuiltHudNameCannotRedirectReturnToMap()
+        {
+            var root = new VisualElement();
+            var old = new Button { name = "gamepad-action" };
+            var map = new MapView { focusable = true, name = old.name };
+            root.Add(map);
+            Assert.IsNull(GamepadFocusReturn.RestoreCandidate(root, old));
+            var replacement = new Button { name = old.name };
+            root.Add(replacement);
+            Assert.AreSame(replacement, GamepadFocusReturn.RestoreCandidate(root, old));
+        }
+
+        [Test]
         public void MapViewIsNeverUsedAsHudReturnTarget()
         {
             var root = new VisualElement();
