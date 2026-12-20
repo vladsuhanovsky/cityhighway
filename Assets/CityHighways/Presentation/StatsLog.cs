@@ -190,8 +190,22 @@ namespace CityHighways.Presentation
         internal static string Identity(PlayerStat row)
         {
             if (row.kind != "human") return "bot:" + row.kind;
-            if (!string.IsNullOrEmpty(row.playerId)) return "id:" + row.playerId;
-            return row.guest ? "guest:" + (row.seat + 1) + ":" + row.name : "legacy:" + row.name;
+            if (row.guest) return "guest:" + (row.seat + 1) + ":" + row.name;
+            return string.IsNullOrWhiteSpace(row.playerId) ? "legacy:" + row.name : "id:" + row.playerId;
+        }
+
+        // Normalize only the in-memory copy. Older owner records may lack an ID.
+        internal static bool PrepareLoadedGame(GameStat stat)
+        {
+            if (stat?.results == null || stat.results.Length == 0 ||
+                stat.results.Any(row => row == null)) return false;
+            foreach (var row in stat.results)
+            {
+                if (!row.guest && row.kind != "smart" && row.kind != "random") continue;
+                row.playerId = "";
+                row.achievements = Array.Empty<string>();
+            }
+            return true;
         }
 
         static string Kind(GameSetup setup, int index)
@@ -213,7 +227,7 @@ namespace CityHighways.Presentation
                     try
                     {
                         var stat = JsonUtility.FromJson<GameStat>(line);
-                        if (stat?.results != null && stat.results.Length > 0) list.Add(stat);
+                        if (PrepareLoadedGame(stat)) list.Add(stat);
                     }
                     catch
                     {
