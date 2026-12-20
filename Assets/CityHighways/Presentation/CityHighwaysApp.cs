@@ -135,7 +135,7 @@ namespace CityHighways.Presentation
             // A replay Back action can synchronously construct the menu. Do not
             // deliver the same B/Escape press to that newly opened page.
             if (_replay != null) _replay.Tick(Time.deltaTime);
-            else _menu?.Tick(Time.deltaTime);
+            else _menu?.Tick(Time.unscaledDeltaTime);
             SocialCloud.Tick();
         }
 
