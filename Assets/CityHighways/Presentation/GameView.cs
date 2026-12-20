@@ -142,6 +142,13 @@ namespace CityHighways.Presentation
         readonly GameSetup _setup;
         public VisualElement Root { get; }
         bool _gamepadFocusActive;
+
+        void EscapeInPanel(KeyDownEvent evt, VisualElement panel)
+        {
+            if (evt.keyCode != KeyCode.Escape || _map.IsGamepadTargeting ||
+                _map.GamepadExitedTargetingThisFrame) return;
+            if (GamepadTextEntry.TryExit(panel) || Ui.GoBack(panel)) evt.StopPropagation();
+        }
         readonly GamepadFocusReturn _gamepadFocusReturn = new GamepadFocusReturn();
         readonly Label _gamepadGuide;
 
@@ -588,6 +595,13 @@ namespace CityHighways.Presentation
                 spacer.style.flexGrow = 1f;
                 header.Add(spacer);
                 header.Add(new IconButton(IconButton.Glyph.Close, "", onClose, 12f));
+                Ui.MarkBack(sheet, onClose);
+                sheet.RegisterCallback<KeyDownEvent>(evt =>
+                {
+                    if (_overlayKind == OverlayKind.None && _modal == Modal.None &&
+                        !_drawerOpen && !_playersOpen)
+                        EscapeInPanel(evt, sheet);
+                });
                 sheet.Add(header);
                 body = Ui.Column();
                 body.style.flexGrow = 1f;
@@ -618,18 +632,25 @@ namespace CityHighways.Presentation
             actionsRow.Add(_faceUpRow);
             var actionButtons = Ui.Column();
             _actionButtons = actionButtons;
+            actionButtons.style.minWidth = 0f;
+            actionButtons.style.flexShrink = 1f;
             actionButtons.style.flexGrow = 1f;
             actionsRow.Add(actionButtons);
             var firstRow = Ui.Row();
             var secondRow = Ui.Row();
-            secondRow.style.marginTop = 8f;
+            firstRow.style.flexWrap = Wrap.Wrap;
+            secondRow.style.flexWrap = Wrap.Wrap;
+            secondRow.style.marginTop = 4f;
             actionButtons.Add(firstRow);
             actionButtons.Add(secondRow);
             UnityEngine.UIElements.Button ActionButton(VisualElement row, string text, Action onClick, ButtonKind kind, bool last = false)
             {
                 var button = Ui.Button(text, onClick, kind, 14f);
                 button.style.flexGrow = 1f;
-                button.style.flexBasis = 0f;
+                button.style.flexBasis = 112f;
+                button.style.maxWidth = Length.Percent(100f);
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.style.marginBottom = 4f;
                 button.style.paddingLeft = 6f;
                 button.style.paddingRight = 6f;
                 if (!last) button.style.marginRight = 8f;
@@ -642,7 +663,8 @@ namespace CityHighways.Presentation
             _influenceButton = ActionButton(secondRow, LocalizationService.Get("game.ui.019"), ShowInfluenceMenu, ButtonKind.Secondary);
             _tradeButton = ActionButton(secondRow, LocalizationService.Get("game.ui.020"), ShowTradeComposer, ButtonKind.Secondary, true);
             _luckOdds = Ui.Text("", 13f, Theme.TextDim);
-            _luckOdds.style.marginTop = 10f;
+            _luckOdds.style.whiteSpace = WhiteSpace.Normal;
+            _luckOdds.style.marginTop = 6f;
             actionButtons.Add(_luckOdds);
 
             // Контракты: карточки с swipe-навигацией (и выбор новых контрактов).
@@ -1007,6 +1029,12 @@ namespace CityHighways.Presentation
             _modalLayer.style.justifyContent = Justify.Center;
             _modalLayer.style.display = DisplayStyle.None;
             _modalLayer.style.opacity = 0f;
+            Ui.MarkBack(_modalLayer, CloseModal);
+            _modalLayer.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (_overlayKind == OverlayKind.None && _modal != Modal.None)
+                    EscapeInPanel(evt, _modalLayer);
+            });
             _modalLayer.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.target == _modalLayer) CloseModal();
@@ -3718,11 +3746,14 @@ namespace CityHighways.Presentation
             }
             else
             {
-                var again = _setup.tutorial
-                    ? Ui.Button(LocalizationService.Get("game.ui.146"), _app.StartTutorial, ButtonKind.Primary, 17f)
-                    : Ui.Button(LocalizationService.Get("game.ui.147"), () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
-                again.style.marginRight = 12f;
-                buttons.Add(again);
+                if (!Online && _setup.TrainingMode is GameMode mode)
+                    _app.AddTrainingActions(buttons, mode);
+                else
+                {
+                    var again = Ui.Button(LocalizationService.Get("game.ui.147"), () => _app.StartGame(_setup), ButtonKind.Primary, 17f);
+                    again.style.marginRight = 12f;
+                    buttons.Add(again);
+                }
                 buttons.Add(Ui.Button(LocalizationService.Get("game.ui.031"), _app.ShowMenu, ButtonKind.Secondary, 17f));
             }
             box.Add(buttons);

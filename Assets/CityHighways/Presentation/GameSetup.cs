@@ -180,6 +180,25 @@ namespace CityHighways.Presentation
         [NonSerialized] public bool practice;
         [NonSerialized] public DailyMatch daily;
         [NonSerialized] public bool coopTraining;
+        public GameMode? TrainingMode
+        {
+            get
+            {
+                if (IsCampaign || daily != null || magnateEconomyPreview) return null;
+                if (tutorial && !magnate && !cooperative) return GameMode.Classic;
+                if (IsCoopTraining) return GameMode.Coop;
+                if (practice && magnate && magnateTutorialMap && !cooperative) return GameMode.Magnate;
+                return null;
+            }
+        }
+
+        // Apply only the lesson's mode to a freshly loaded ordinary setup.
+        public void SelectMode(GameMode mode)
+        {
+            magnate = mode == GameMode.Magnate;
+            cooperative = mode == GameMode.Coop;
+        }
+
         public bool IsCoopTraining => practice && cooperative && !magnate && coopTraining;
         /// <summary>Показать обучение магната в этой партии, даже если оно уже пройдено.</summary>
         [NonSerialized] public bool forceMagnateTutorial;

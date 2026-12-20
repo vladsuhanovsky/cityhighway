@@ -186,8 +186,9 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             _page = page;
-            // Give settings a real viewport; other pages retain their original content-based height.
-            _pageHost.style.height = page == Page.Settings ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
+            bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
+                page == Page.Profile || page == Page.Stats;
+            _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
             // Единый переход: страница проявляется и чуть поднимается.
@@ -280,6 +281,21 @@ namespace CityHighways.Presentation
             _pages[Page.Stats] = fresh;
             _pageHost.Insert(index, fresh);
             ShowPage(Page.Stats);
+        }
+
+        // Keep navigation and the launch action outside the scrolling content.
+        public static ScrollView AddMenuViewport(VisualElement page, string name)
+        {
+            page.style.flexGrow = 1f;
+            page.style.flexShrink = 1f;
+            page.style.minHeight = 0f;
+            var scroll = new ScrollView(ScrollViewMode.Vertical) { name = name };
+            scroll.style.flexGrow = 1f;
+            scroll.style.flexShrink = 1f;
+            scroll.style.minHeight = 0f;
+            Ui.StyleScroller(scroll);
+            page.Add(scroll);
+            return scroll;
         }
 
         static VisualElement PageTitle(string text, Action back)
@@ -534,7 +550,7 @@ namespace CityHighways.Presentation
         // ------------------------------------------------------------------ Верхняя панель
 
         VisualElement _topBar;
-        VisualElement _settingsPopup;
+        VisualElement _settingsPopup, _settingsGear;
         bool _settingsPopupOpen;
         VisualElement _bellPanel;
         VisualElement _bellList;
@@ -547,7 +563,17 @@ namespace CityHighways.Presentation
         {
             if (!_settingsPopupOpen && _bellOpen) ToggleBell();
             _settingsPopupOpen = !_settingsPopupOpen;
-            if (_settingsPopup != null) Ui.Show(_settingsPopup, _settingsPopupOpen);
+            if (_settingsPopup == null) return;
+            Ui.Show(_settingsPopup, _settingsPopupOpen);
+            if (_settingsPopupOpen)
+            {
+                _settingsPopup.schedule.Execute(() =>
+                {
+                    if (_settingsPopupOpen && _page == Page.Home)
+                        UiGamepadFocus.FocusFirst(_settingsPopup);
+                });
+            }
+            else _settingsGear?.Focus();
         }
 
         void SwitchMenuLanguage()
@@ -644,6 +670,7 @@ namespace CityHighways.Presentation
             bell.Add(_bellCount);
             right.Add(bell);
             var gear = TopIcon(MenuIcon.Glyph.Gear, ToggleSettingsPopup);
+            _settingsGear = gear;
             gear.tooltip = LocalizationService.Get("menu.home.settings");
             right.Add(gear);
             if (Application.platform != RuntimePlatform.WebGLPlayer)
@@ -671,6 +698,10 @@ namespace CityHighways.Presentation
             {
                 ToggleSettingsPopup();
                 ShowPage(Page.Settings);
+                _settings.Root.schedule.Execute(() =>
+                {
+                    if (_page == Page.Settings) UiGamepadFocus.EnsureFocus(_settings.Root);
+                });
             }, ButtonKind.Secondary, 14f);
             settingsAction.style.minHeight = 38f;
             _settingsPopup.Add(settingsAction);
@@ -1024,7 +1055,7 @@ namespace CityHighways.Presentation
             {
                 ClosePlayerBook(false);
             }
-            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? Root);
+            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_settingsPopupOpen ? _settingsPopup : Root));
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",
@@ -1081,22 +1112,26 @@ namespace CityHighways.Presentation
         {
             var page = Ui.Column();
             page.Add(PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home)));
+            var content = AddMenuViewport(page, "new-game-scroll");
             var campaign = Ui.Button(CampaignText.Title, () => ShowPage(Page.Campaign), ButtonKind.Secondary, 15f);
             campaign.style.alignSelf = Align.FlexEnd;
             campaign.style.marginBottom = 8f;
-            page.Add(campaign);
+            content.Add(campaign);
 
-            // Высота карточек постоянная (по самому длинному режиму — соревнованию): при смене режима и числа
-            // игроков страница не прыгает вверх-вниз (она отцентрована по высоте экрана).
             var cards = Ui.Row();
             cards.style.alignItems = Align.Stretch;
-            cards.style.height = NewGameCardsHeight;
-            page.Add(cards);
+            cards.style.flexWrap = Wrap.Wrap;
+            cards.style.flexShrink = 0f;
+            content.Add(cards);
 
             var playersCard = Ui.Card(20f);
             playersCard.style.backgroundColor = Theme.Panel;
             playersCard.style.flexGrow = 1f;
+            playersCard.style.flexBasis = 540f;
+            playersCard.style.maxWidth = Length.Percent(100f);
+            playersCard.style.height = NewGameCardsHeight;
             playersCard.style.marginRight = 14f;
+            playersCard.style.marginBottom = 10f;
             playersCard.Add(Ui.SectionTitle(LocalizationService.Get("menu.new_game.players")));
             _classicStyleNote = Ui.Text(LocalizationService.Get("menu.new_game.bot_style.help"), 12f, Theme.TextDim);
             _classicStyleNote.style.whiteSpace = WhiteSpace.Normal;
@@ -1126,6 +1161,8 @@ namespace CityHighways.Presentation
             var gameCard = Ui.Card(20f);
             gameCard.style.backgroundColor = Theme.Panel;
             gameCard.style.width = InterfaceLayout.NewGameOptionsCardWidth;
+            gameCard.style.maxWidth = Length.Percent(100f);
+            gameCard.style.minHeight = NewGameCardsHeight;
             gameCard.Add(Ui.SectionTitle(LocalizationService.Get("menu.new_game.options")));
 
             var modeRow = SettingRow(LocalizationService.Get("menu.new_game.mode"));
@@ -1222,10 +1259,12 @@ namespace CityHighways.Presentation
             gameCard.Add(_magnateEconomyPreviewButton);
             cards.Add(gameCard);
 
-            page.Add(BuildGhostBanner());
+            content.Add(BuildGhostBanner());
             var start = Ui.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);
             start.style.marginTop = 20f;
-            start.style.height = 58f;
+            start.style.minHeight = 58f;
+            start.style.flexShrink = 0f;
+            start.style.whiteSpace = WhiteSpace.Normal;
             page.Add(start);
             return page;
         }

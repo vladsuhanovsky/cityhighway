@@ -56,7 +56,10 @@ namespace CityHighways.Presentation
                 // must not also dismiss a game modal or navigate backward.
                 if (ShouldGoBack(true, suppressBack) &&
                     !GamepadTextEntry.TryExit(root))
-                    Ui.GoBack(root);
+                {
+                    var scope = BackScope(root, priorityScope);
+                    if (scope != null) Ui.GoBack(scope);
+                }
             }
             if (active) EnsureFocus(ResolveScope(root, priorityScope));
         }
@@ -70,6 +73,15 @@ namespace CityHighways.Presentation
             if (root == null) return null;
             return preferred != null && preferred.enabledInHierarchy &&
                 IsVisible(preferred, root) ? preferred : root;
+        }
+
+        // Focus may fall back to the HUD during a transition. A Back action
+        // must never fall through a hidden, disabled or detached modal.
+        public static VisualElement BackScope(VisualElement root, VisualElement preferred)
+        {
+            if (root == null || !root.enabledInHierarchy) return null;
+            if (preferred == null || preferred == root) return root;
+            return ResolveScope(root, preferred) == preferred ? preferred : null;
         }
 
         /// <summary>Find the first active focusable control in visual-tree order.</summary>

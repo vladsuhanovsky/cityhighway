@@ -123,7 +123,11 @@ test("Rules screen responds to sidebar, search and reader viewport sizes", () =>
 });
 
 test("Settings screen responds to sidebar and preview width", () => {
-  assert.match(s.settings, /_nav\.style\.width = InterfaceLayout\.SettingsNavigationWidth/);
+  const sidebar = s.settings.match(/(\w+)\.style\.width\s*=\s*InterfaceLayout\.SettingsNavigationWidth\s*;/);
+  assert.ok(sidebar, "The settings sidebar must use the theme width");
+  const container = sidebar[1];
+  assert.ok(s.settings.includes(container + ".Add(_nav)"), "The themed container must own the category list");
+  assert.ok(s.settings.includes("body.Add(" + container + ")"), "The sidebar must be attached to the settings body");
   assert.match(s.settings, /previewCard\.style\.width = InterfaceLayout\.SettingsPreviewWidth/);
 });
 
@@ -170,4 +174,38 @@ test("profile has five primary routes and retains wallet, style, account managem
   assert.match(s.profile, /"profile\.v2\.full_stats"\), _showStats/);
   assert.doesNotMatch(s.profile, /void StatsTab\(|StatsLog\.LoadAll\(/);
   assert.match(s.profile, /_lastResult = null;/);
+});
+
+test("profile and statistics shrink scroll areas before clipping navigation", () => {
+  assert.match(s.profile, /tabs\.style\.flexWrap = Wrap\.Wrap/);
+  assert.match(s.profile, /_scroll\.style\.minHeight = 0f/);
+  assert.match(s.profile, /_scroll\.style\.flexShrink = 1f/);
+  assert.match(s.profile, /search\.style\.maxWidth = Length\.Percent\(100f\)/);
+  assert.match(s.stats, /scroll\.style\.minHeight = 0f/);
+  assert.match(s.stats, /scroll\.style\.flexShrink = 1f/);
+});
+
+test("history details support submit, back, focus return and independent table scrolling", () => {
+  assert.match(s.stats, /GamepadSelectable\.Attach\(row, Inspect/);
+  assert.match(s.stats, /Ui\.MarkBack\(close, CloseSummary\)/);
+  assert.match(s.stats, /_historyFocus\?\.Focus\(\)/);
+  assert.match(s.stats, /window\.Add\(head\)[\s\S]*window\.Add\(details\)/);
+  assert.match(s.stats, /columns\.Add\(table\);\s*details\.Add\(columns\)/);
+  for (const control of ["_header", "_tabs", "_history"]) {
+    assert.ok(s.stats.includes(control + ".SetEnabled(false)"));
+    assert.ok(s.stats.includes(control + ".SetEnabled(true)"));
+  }
+});
+
+test("turn controls wrap and Magnate popups stay scrollable after resize", () => {
+  const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+  const actions = s.hud.slice(s.hud.indexOf("var actionsRow ="), s.hud.indexOf("_contractsSheet = Sheet("));
+  assert.match(actions, /firstRow\.style\.flexWrap = Wrap\.Wrap/);
+  assert.match(actions, /secondRow\.style\.flexWrap = Wrap\.Wrap/);
+  assert.match(actions, /button\.style\.whiteSpace = WhiteSpace\.Normal/);
+  assert.match(panel, /GeometryChangedEvent[\s\S]*Execute\(PositionOpenPopup\)/);
+  assert.match(panel, /_popupHead\.style\.flexShrink = 0f/);
+  assert.match(panel, /scroll\.style\.minHeight = 0f/);
+  assert.equal((panel.match(/_popup\.style\.maxHeight = PopupHeightLimit\(/g) || []).length, 3);
+  assert.match(panel, /_cargoListOffset = _popupScroll\.scrollOffset/);
 });

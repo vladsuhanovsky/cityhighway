@@ -32,6 +32,10 @@ namespace CityHighways.Presentation
 
         VisualElement _bottom, _popup, _popupHead, _popupBody;
         Label _popupTitle;
+        ScrollView _popupScroll;
+        string _displayedPopup;
+        bool _returnToCargoRow;
+        Vector2 _cargoListOffset;
         readonly List<VisualElement> _sections = new List<VisualElement>();
         /// <summary>Открытое окно: cargo, cargoDetail, contracts, rules, log, truck; null — закрыто.</summary>
         string _popupKind;
@@ -70,17 +74,30 @@ namespace CityHighways.Presentation
             Ui.Shadow(_popup, 14f);
             _popupHead = Ui.Row();
             _popupHead.style.alignItems = Align.Center;
+            _popupHead.style.flexShrink = 0f;
             _popupHead.style.justifyContent = Justify.SpaceBetween;
             Ui.Padding(_popupHead, 10f, 14f);
             _popupHead.style.borderBottomWidth = 1f;
             _popupHead.style.borderBottomColor = Theme.Line;
             _popupTitle = Ui.Text("", 15f, Theme.Text, true);
             _popupTitle.style.flexShrink = 1f;
+            _popupTitle.style.whiteSpace = WhiteSpace.Normal;
             _popupHead.Add(_popupTitle);
             var close = Ui.Button(LocalizationService.Get("magnate.panel.001"), ClosePopup, ButtonKind.Ghost, 12f);
+            close.style.flexShrink = 0f;
+            Ui.MarkBack(close, ClosePopup);
             _popupHead.Add(close);
+            _popup.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Escape || _modal != null || _awaitingHandoff ||
+                    _resultsShown || _map.IsGamepadTargeting || _map.GamepadExitedTargetingThisFrame) return;
+                if (GamepadTextEntry.TryExit(_popup) || Ui.GoBack(_popup))
+                    evt.StopPropagation();
+            });
             _popup.Add(_popupHead);
             var scroll = new ScrollView(ScrollViewMode.Vertical);
+            _popupScroll = scroll;
+            scroll.style.minHeight = 0f;
             scroll.style.flexShrink = 1f;
             Ui.StyleScroller(scroll);
             _popupBody = scroll.contentContainer;
@@ -89,6 +106,10 @@ namespace CityHighways.Presentation
             _popup.Add(scroll);
             Ui.Show(_popup, false);
             Root.Add(_popup);
+            Root.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                if (_popupKind != null) Root.schedule.Execute(PositionOpenPopup);
+            });
         }
 
         VisualElement Section(int index, float grow, Action onClick)
@@ -450,6 +471,9 @@ namespace CityHighways.Presentation
             if (_popupKind == null) return;
             if (_popupKind == "truck") _selectedTruck = -1;
             _popupKind = null;
+            _displayedPopup = null;
+            _returnToCargoRow = false;
+            _cargoListOffset = Vector2.zero;
             _confirmPreviewExit = false;
             _popupCargo = null;
             _popupPreview = null;
@@ -480,6 +504,14 @@ namespace CityHighways.Presentation
                 var shown = _game.GetCargo(_popupCargo);
                 if (shown == null || shown.Truck >= 0) _popupKind = "cargo";   // груз забрали или он истёк
             }
+            string returningCargo = _displayedPopup == "cargoDetail" && _popupKind == "cargo"
+                ? _popupCargo : null;
+            bool restoreRow = _returnToCargoRow || _gamepadFocusActive;
+            _returnToCargoRow = false;
+            bool changed = _displayedPopup != _popupKind;
+            if (changed && _displayedPopup == "cargo")
+                _cargoListOffset = _popupScroll.scrollOffset;
+            _displayedPopup = _popupKind;
             _popupBody.Clear();
             switch (_popupKind)
             {
@@ -492,8 +524,36 @@ namespace CityHighways.Presentation
                 case "log": FillLog(); break;
                 case "truck": FillTruck(_game.GetTruck(_selectedTruck)); break;
             }
+            if (changed && _popupKind != null)
+            {
+                string opened = _popupKind;
+                Vector2 offset = opened == "cargo" ? _cargoListOffset : Vector2.zero;
+                _popupScroll.schedule.Execute(() =>
+                {
+                    if (_popupKind != opened) return;
+                    _popupScroll.scrollOffset = offset;
+                    if (returningCargo != null && restoreRow && _modal == null &&
+                        !_awaitingHandoff && !_resultsShown && !_map.IsGamepadTargeting)
+                        UiGamepadFocus.RestoreNamedFocus(_popup, "gamepad-magnate-cargo-" + returningCargo);
+                });
+            }
+            PositionOpenPopup();
+        }
+
+        public static float PopupHeightLimit(float height, float clearance, float cap)
+        {
+            if (float.IsNaN(height) || float.IsInfinity(height) || height <= 0f) height = 800f;
+            return Mathf.Clamp(height - TopBarHeight - BottomHeight - clearance, 0f, cap);
+        }
+
+        void PositionOpenPopup()
+        {
+            if (_popupKind == null) return;
             float width = Root.layout.width;
-            float height = float.IsNaN(Root.layout.height) ? 800f : Root.layout.height;
+            float height = Root.layout.height;
+            if (float.IsNaN(width) || width <= 0f) width = PopupWidth + 28f;
+            float popupWidth = Mathf.Clamp(width - 28f, 0f, PopupWidth);
+            _popup.style.width = popupWidth;
             if (RightPanel(_popupKind))
             {
                 // Грузы, заказы мэрии и игроки — панелью справа на игровом поле, под кнопкой «Слои карты»
@@ -503,8 +563,8 @@ namespace CityHighways.Presentation
                 const float underLayers = 54f;
                 _popup.style.top = TopBarHeight + underLayers;
                 _popup.style.bottom = StyleKeyword.Auto;
-                _popup.style.maxHeight = new Length(Mathf.Max(240f, height - TopBarHeight - underLayers - BottomHeight - 14f));
-                _popup.style.left = float.IsNaN(width) ? 12f : Mathf.Max(12f, width - PopupWidth - 14f);
+                _popup.style.maxHeight = PopupHeightLimit(height, underLayers + 14f, float.MaxValue);
+                _popup.style.left = Mathf.Max(12f, width - popupWidth - 14f);
                 Ui.Show(_popup, true);
                 return;
             }
@@ -514,11 +574,11 @@ namespace CityHighways.Presentation
                 // Журнал и меню партии — под верхней строкой, правым краем у кнопок справа.
                 _popup.style.top = TopBarHeight + 8f;
                 _popup.style.bottom = StyleKeyword.Auto;
-                _popup.style.maxHeight = new Length(Mathf.Max(240f, height - TopBarHeight - BottomHeight - 24f));
+                _popup.style.maxHeight = PopupHeightLimit(height, 24f, float.MaxValue);
                 float right = 12f;
                 if (_topActions != null && !float.IsNaN(_topActions.worldBound.xMax) && !float.IsNaN(width))
                     right = Mathf.Max(12f, Root.worldBound.xMax - _topActions.worldBound.xMax);
-                float left = float.IsNaN(width) ? 12f : Mathf.Max(12f, width - right - PopupWidth);
+                float left = Mathf.Max(12f, width - right - popupWidth);
                 _popup.style.left = left;
                 Ui.Show(_popup, true);
                 return;
@@ -526,11 +586,11 @@ namespace CityHighways.Presentation
             // Окно — над своим разделом, не вылезая за край экрана.
             _popup.style.top = StyleKeyword.Auto;
             _popup.style.bottom = BottomHeight + 8f;
-            _popup.style.maxHeight = 560f;
+            _popup.style.maxHeight = PopupHeightLimit(height, 16f, 560f);
             float x = 12f;
             if (_popupSection < _sections.Count && !float.IsNaN(_sections[_popupSection].layout.x))
                 x = _sections[_popupSection].layout.x + 12f;
-            if (!float.IsNaN(width) && width > PopupWidth + 24f) x = Mathf.Min(x, width - PopupWidth - 12f);
+            x = Mathf.Clamp(x, 12f, Mathf.Max(12f, width - popupWidth - 12f));
             _popup.style.left = x;
             Ui.Show(_popup, true);
         }
@@ -710,7 +770,14 @@ namespace CityHighways.Presentation
         {
             if (cargo == null) { FillCargoList(); return; }
             _popupTitle.text = $"{Place(_game.Map.LocationName(cargo.From))} → {Place(_game.Map.LocationName(cargo.To))}";
-            var back = Ui.Button(LocalizationService.Get("magnate.panel.035"), () => { _popupKind = "cargo"; _dirty = true; }, ButtonKind.Ghost, 12f);
+            void BackToList()
+            {
+                _returnToCargoRow = true;
+                _popupKind = "cargo";
+                _dirty = true;
+            }
+            var back = Ui.Button(LocalizationService.Get("magnate.panel.035"), BackToList, ButtonKind.Ghost, 12f);
+            Ui.MarkBack(back, BackToList);
             back.style.alignSelf = Align.FlexStart;
             _popupBody.Add(Pad(back));
 
@@ -810,11 +877,19 @@ namespace CityHighways.Presentation
             }
             else if (truck != null && delivery != null)
             {
-                int rounds = _game.RouteRounds(toHub) + _game.RouteRounds(delivery, cargo.Kind);
+                int rounds = MagnateLesson.DeliveryRounds(truck.Location == cargo.From,
+                    _game.RouteRounds(toHub), _game.RouteRounds(delivery, cargo.Kind));
                 int value = _game.ValueIfDelivered(cargo, rounds, truck.Owner);
                 string who = truck.Location == cargo.From
                     ? (En ? $"Truck {TruckNumber(truck)} is at the hub: ~{rounds} rounds to deliver for ~{value} pts." : $"Фура {TruckNumber(truck)} уже на хабе: привезёт за ~{rounds} р. и получит ~{value} очк.")
                     : (En ? $"Closest available truck: {TruckNumber(truck)}, ~{_game.RouteRounds(toHub)} rounds to the hub, ~{rounds} rounds including delivery, ~{value} pts." : $"Ближайшая свободная — фура {TruckNumber(truck)}: до хаба ~{_game.RouteRounds(toHub)} р., с доставкой ~{rounds} р., ~{value} очк.");
+                if (_coachStep >= 0 || _setup.magnateTutorialMap)
+                {
+                    var hub = _game.HubAt(cargo.From);
+                    int fee = hub != null && hub.Owner >= 0 && hub.Owner != truck.Owner ? _game.Config.HubFee : 0;
+                    who += "\n" + MagnateLesson.Estimate(En, value, _game.RouteTolls(truck.Owner, toHub),
+                        _game.RouteTolls(truck.Owner, delivery), fee);
+                }
                 var info = Hint(who);
                 info.style.color = Theme.Gold;
                 info.style.marginTop = 8f;

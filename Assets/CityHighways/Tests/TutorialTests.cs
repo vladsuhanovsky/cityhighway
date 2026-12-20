@@ -8,6 +8,229 @@ namespace CityHighways.Tests
     /// <summary>Обучающая партия: карта центра, упрощённые правила, партия доигрывается.</summary>
     public class TutorialTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FirstRoadAdviceFollowsTurnAndPayment(bool en)
+        {
+            string Hint(bool mine, GamePhase phase, string resource, int have, bool ready) =>
+                TutorialCoach.RoadAdvice(en, mine, phase, resource, 3, have, ready);
+            var action = GamePhase.AwaitingAction;
+            StringAssert.Contains(en ? "Mentor" : "наставника", Hint(false, action, null, 0, false));
+            StringAssert.Contains(en ? "second card" : "вторую карту",
+                Hint(true, GamePhase.DrawingSecondCard, null, 0, false));
+            StringAssert.Contains(en ? "choosing contracts" : "выбор контрактов",
+                Hint(true, GamePhase.ChoosingContracts, null, 0, false));
+            StringAssert.DoesNotContain(en ? "blue" : "голуб", Hint(true, action, null, 0, false).ToLowerInvariant());
+            string draw = Hint(true, action, "X", 1, false);
+            StringAssert.Contains(en ? "1/3" : "1 из 3", draw);
+            StringAssert.Contains(en ? "Draw two" : "Возьмите две", draw);
+            string build = Hint(true, action, "X", 5, true);
+            StringAssert.Contains(en ? "3/3" : "3 из 3", build);
+            StringAssert.Contains(en ? "Click" : "Нажмите", build);
+        }
+
+        [TestCase(true, 1, 2, 2)]
+        [TestCase(false, 2, 3, 5)]
+        public void MagnateApproachOnlyCountsWhenTravelling(bool here, int approach, int loaded, int total)
+        {
+            Assert.AreEqual(total, MagnateLesson.DeliveryRounds(here, approach, loaded));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void MagnateLessonSeparatesEstimateAndCompanyResult(bool en)
+        {
+            string profit = MagnateLesson.Estimate(en, 12, 2, 3, 1);
+            StringAssert.Contains("≈ 6 ", profit);
+            StringAssert.Contains(en ? "Jams" : "Пробки", profit);
+            string loss = MagnateLesson.Estimate(en, 4, 2, 3, 1);
+            StringAssert.Contains("≈ -2 ", loss);
+            StringAssert.Contains(en ? "Compare" : "Сравните", loss);
+            StringAssert.Contains(en ? "Compare" : "Сравните", MagnateLesson.Estimate(en, 6, 2, 3, 1));
+            string travel = MagnateLesson.RoundSummary(en, -3, 0, 2, 1);
+            StringAssert.Contains("-3 ", travel);
+            StringAssert.Contains(en ? "destination" : "при доставке", travel);
+            string done = MagnateLesson.RoundSummary(en, 7, 1, 2, 0);
+            StringAssert.Contains("+7 ", done);
+            StringAssert.DoesNotContain(en ? "destination" : "при доставке", done);
+        }
+
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        [TestCase(GameMode.Magnate)]
+        public void TrainingExitSelectsOnlyModeOnOrdinarySetup(GameMode mode)
+        {
+            var ordinary = GameSetup.CreateDefault();
+            ordinary.sound = false;
+            ordinary.turnSeconds = 45;
+            ordinary.mapResourcePath = "ordinary-map";
+            ordinary.SelectMode(mode == GameMode.Magnate ? GameMode.Coop : GameMode.Magnate);
+            var players = ordinary.players;
+            var lesson = GameSetup.CreateTraining(mode, ordinary, "Learner");
+            lesson.forceMagnateTutorial = false;
+            Assert.AreEqual(mode, lesson.TrainingMode);
+            ordinary.SelectMode(lesson.TrainingMode.Value);
+            Assert.AreEqual(mode == GameMode.Coop, ordinary.cooperative);
+            Assert.AreEqual(mode == GameMode.Magnate, ordinary.magnate);
+            Assert.AreSame(players, ordinary.players);
+            Assert.AreEqual("ordinary-map", ordinary.mapResourcePath);
+            Assert.AreEqual(45, ordinary.turnSeconds);
+            Assert.IsFalse(ordinary.sound);
+            Assert.IsNull(ordinary.TrainingMode);
+            Assert.IsFalse(ordinary.practice || ordinary.tutorial || ordinary.magnateTutorialMap);
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(lesson));
+        }
+
+        [TestCase(0)]
+        [TestCase(3)]
+        public void FirstRunLaterDefersOnlyUntilRestart(int page)
+        {
+            var session = new PlayerBookSession();
+            var owner = new PlayerProfile();
+            Assert.IsTrue(session.ShouldOffer(owner, false));
+            session.Dismiss(owner, owner, page, () => throw new System.Exception("Unexpected profile write"));
+            Assert.AreEqual(0, owner.playerBookVersion);
+            Assert.IsFalse(session.ShouldOffer(owner, false));
+            Assert.IsTrue(new PlayerBookSession().ShouldOffer(owner, false));
+            Assert.IsTrue(session.ShouldOffer(new PlayerProfile(), false));
+            session.Dismiss(owner, owner, PlayerBookView.PageCount - 1, () => true);
+            Assert.IsFalse(new PlayerBookSession().ShouldOffer(owner, false));
+        }
+
+        [Test]
+        public void MenuViewportKeepsNavigationOutsideScrollableOptions()
+        {
+            var page = new UnityEngine.UIElements.VisualElement();
+            var back = new UnityEngine.UIElements.Button();
+            var start = new UnityEngine.UIElements.Button();
+            page.Add(back);
+            var scroll = MainMenuView.AddMenuViewport(page, "new-game-scroll");
+            var option = new UnityEngine.UIElements.Button();
+            scroll.Add(option);
+            page.Add(start);
+            Assert.AreEqual(0f, scroll.style.minHeight.value.value);
+            Assert.AreEqual(1f, scroll.style.flexGrow.value);
+            Assert.AreEqual(UnityEngine.UIElements.ScrollerVisibility.Auto, scroll.verticalScrollerVisibility);
+            Assert.IsTrue(GamepadScrollFocus.ContainsContentTarget(scroll, option));
+            Assert.IsFalse(GamepadScrollFocus.ContainsContentTarget(scroll, back));
+            Assert.IsFalse(GamepadScrollFocus.ContainsContentTarget(scroll, start));
+        }
+
+        [Test]
+        public void FirstRunFailedSaveRetriesNextLaunchAndProtectsOtherOwner()
+        {
+            var owner = new PlayerProfile();
+            var session = new PlayerBookSession();
+            int writes = 0;
+            int last = PlayerBookView.PageCount - 1;
+            session.Dismiss(owner, new PlayerProfile(), last, () => ++writes > 0);
+            Assert.IsTrue(session.ShouldOffer(owner, false));
+            Assert.AreEqual(0, writes);
+            session.Dismiss(owner, owner, last, () => ++writes > 1);
+            Assert.IsFalse(session.ShouldOffer(owner, false));
+            Assert.AreEqual(0, owner.playerBookVersion);
+            var next = new PlayerBookSession();
+            Assert.IsTrue(next.ShouldOffer(owner, false));
+            next.Dismiss(owner, owner, last, () => ++writes > 1);
+            Assert.AreEqual(PlayerBookView.Version, owner.playerBookVersion);
+            Assert.AreEqual(2, writes);
+        }
+
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        [TestCase(GameMode.Magnate)]
+        public void FirstRunLessonToOrdinaryGame(GameMode mode)
+        {
+            var owner = new PlayerProfile();
+            var session = new PlayerBookSession();
+            var ordinary = GameSetup.CreateDefault();
+            Assert.IsTrue(session.ShouldOffer(owner, false));
+            session.Dismiss(owner, owner, PlayerBookView.PageCount - 1, () => true);
+            Assert.IsFalse(owner.coopTrainingCompleted);
+            var lesson = GameSetup.CreateTraining(mode, ordinary, "Learner");
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(lesson));
+            ordinary.SelectMode(lesson.TrainingMode.Value);
+            Assert.AreEqual(mode == GameMode.Coop, ordinary.cooperative);
+            Assert.AreEqual(mode == GameMode.Magnate, ordinary.magnate);
+            Assert.IsNull(ordinary.TrainingMode);
+            Assert.IsFalse(new PlayerBookSession().ShouldOffer(owner, false));
+        }
+
+        [Test]
+        public void FirstRunBookRestoresMenuAndDoesNotDuplicateOverlay()
+        {
+            var root = new UnityEngine.UIElements.VisualElement();
+            var menu = new UnityEngine.UIElements.VisualElement();
+            var hidden = new UnityEngine.UIElements.VisualElement();
+            menu.style.display = UnityEngine.UIElements.DisplayStyle.Flex;
+            hidden.style.display = UnityEngine.UIElements.DisplayStyle.None;
+            hidden.SetEnabled(false);
+            root.Add(menu);
+            root.Add(hidden);
+            var owner = new PlayerProfile();
+            var book = new PlayerBookPage(root, () => { }, _ => { });
+            Assert.IsTrue(book.TryOpenFirstRun(owner));
+            Assert.AreEqual(0, book.CurrentPage);
+            Assert.IsFalse(book.TryOpenFirstRun(owner));
+            Assert.AreEqual(3, root.childCount);
+            Assert.IsFalse(menu.enabledSelf);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, menu.style.display.value);
+            book.Close();
+            Assert.AreEqual(2, root.childCount);
+            Assert.IsTrue(menu.enabledSelf);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex, menu.style.display.value);
+            Assert.IsFalse(hidden.enabledSelf);
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.None, hidden.style.display.value);
+            Assert.IsTrue(PlayerBookView.NeedsIntroduction(owner));
+        }
+
+        [Test]
+        public void OrdinaryPracticeAndPreviewDoNotShowTrainingExit()
+        {
+            var setup = GameSetup.CreateDefault();
+            Assert.IsNull(GameSetup.CreateCoopPractice(setup, "Player").TrainingMode);
+            var preview = GameSetup.CreateMagnatePractice(setup, "Player");
+            preview.magnateTutorialMap = false;
+            preview.forceMagnateTutorial = false;
+            preview.magnateEconomyPreview = true;
+            Assert.IsTrue(preview.IsMagnateEconomyPreview);
+            Assert.IsNull(preview.TrainingMode);
+        }
+
+        [Test]
+        public void CoachPrioritizesDeadlineAndKeepsPanelOrderForTies()
+        {
+            var later = new CityOrder(new Contract("a", "x", "y", 1), 3);
+            var urgent = new CityOrder(new Contract("b", "y", "z", 1), 1);
+            var tied = new CityOrder(new Contract("c", "x", "z", 1), 1);
+            Assert.IsNull(CoopTrainingCoach.NextOrder(new CityOrder[0]));
+            Assert.AreSame(urgent, CoopTrainingCoach.NextOrder(new[] { later, urgent, tied }));
+            Assert.AreSame(later, CoopTrainingCoach.NextOrder(new[] { later }));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TeamAdviceTracksActivePlayerDeadlineAndPayment(bool en)
+        {
+            string Hint(bool mine, GamePhase phase, bool ready, int rounds) =>
+                CoopTrainingCoach.TeamHint(en, mine, phase, "X — Y", rounds, ready, rounds == 1);
+            var action = GamePhase.AwaitingAction;
+            string now = Hint(true, action, true, 1);
+            StringAssert.Contains("X — Y", now);
+            StringAssert.Contains(en ? "Last round" : "Последний круг", now);
+            StringAssert.Contains(en ? "Crisis" : "кризис", now);
+            StringAssert.Contains(en ? "Build" : "Постройте", now);
+            string later = Hint(true, action, false, 3);
+            StringAssert.Contains(en ? "collect cards" : "Соберите карты", later);
+            StringAssert.Contains("3", later);
+            StringAssert.DoesNotContain(en ? "Crisis" : "кризис", later);
+            StringAssert.Contains(en ? "allies" : "союзниками", Hint(false, action, true, 1));
+            StringAssert.Contains(en ? "second card" : "вторую карту",
+                Hint(true, GamePhase.DrawingSecondCard, true, 1));
+            Assert.IsNull(Hint(true, GamePhase.ChoosingContracts, true, 1));
+            Assert.IsNull(CoopTrainingCoach.TeamHint(en, true, action, null, 0, false, false));
+        }
+
         [Test]
         public void BookLesson_ClassicFindsValidAndThenFreeRoute()
         {

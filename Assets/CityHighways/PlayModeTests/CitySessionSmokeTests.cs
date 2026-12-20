@@ -442,6 +442,8 @@ namespace CityHighways.PlayModeTests
                 yield return Press(Key.A);
                 Assert.AreEqual(northYaw, map.Yaw, .001f);
 
+                display.width = 1280;
+                display.height = 960;
                 var menu = new MenuSettingsPage(null, new GameSetup(), display, () => { }, null);
                 root.Add(menu.Root);
                 var controls = menu.Root.Q("gamepad-settings-category-controls");
@@ -453,10 +455,25 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual("A", menu.Root.Q<DropdownField>("camera-key-rotate_left").value);
                 var preview = menu.Root.Q<SettingsPreview>();
                 var formats = menu.Root.Q<Segmented>("settings-preview-formats");
-                formats.Select(1, true);
+                Assert.IsNotNull(preview);
+                Assert.IsNotNull(formats);
+                // Select by visible label so inserting a preset cannot silently change the tested format.
+                void SelectFormat(string label)
+                {
+                    int index = formats.Query<Button>().ToList().FindIndex(button => button.text == label);
+                    Assert.GreaterOrEqual(index, 0, "Missing preview format: " + label);
+                    formats.Select(index, true);
+                }
+
+                Assert.AreEqual(234f, preview.style.height.value.value, .01f, "Auto should use 1280 × 960");
+                SelectFormat("16:9");
+                Assert.AreEqual(175.5f, preview.style.height.value.value, .01f);
+                SelectFormat("16:10");
                 Assert.AreEqual(195f, preview.style.height.value.value, .01f);
-                formats.Select(2, true);
+                SelectFormat("64:27");
                 Assert.AreEqual(131.625f, preview.style.height.value.value, .01f);
+                SelectFormat(LocalizationService.Language == "en" ? "Auto" : "Авто");
+                Assert.AreEqual(234f, preview.style.height.value.value, .01f);
 
                 IEnumerator Press(Key key)
                 {

@@ -30,6 +30,7 @@ namespace CityHighways.Presentation
             _modalLayer.style.justifyContent = Justify.Center;
             _modalLayer.style.display = DisplayStyle.None;
             _modalLayer.style.opacity = 0f;
+            Ui.MarkBack(_modalLayer, CloseModal);
             _modalLayer.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.target == _modalLayer) CloseModal();
