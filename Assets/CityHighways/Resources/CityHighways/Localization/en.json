@@ -981,6 +981,26 @@
       "value": "show layer guides in Profile → Character"
     },
     {
+      "key": "menu.traffic.title",
+      "value": "Menu traffic"
+    },
+    {
+      "key": "menu.traffic.hint",
+      "value": "Auto stops cars when Reduce Animations is on."
+    },
+    {
+      "key": "menu.traffic.auto",
+      "value": "Auto"
+    },
+    {
+      "key": "menu.traffic.on",
+      "value": "On"
+    },
+    {
+      "key": "menu.traffic.off",
+      "value": "Off"
+    },
+    {
       "key": "menu.settings.detail.101",
       "value": "Reduce Animations"
     },
