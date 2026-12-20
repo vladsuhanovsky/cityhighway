@@ -23,10 +23,14 @@ namespace CityHighways.Presentation
         }
 
         public static VisualElement RestorableControl(
-            VisualElement root, VisualElement previouslyFocused)
+            VisualElement root, VisualElement previouslyFocused,
+            VisualElement activeModal = null)
         {
-            return previouslyFocused != null &&
-                !(previouslyFocused is MapView) &&
+            // The dialog can already own focus on its first frame.
+            if (previouslyFocused == null || (activeModal != null &&
+                (previouslyFocused == activeModal || activeModal.Contains(previouslyFocused))))
+                return null;
+            return !(previouslyFocused is MapView) &&
                 UiGamepadFocus.IsEligible(previouslyFocused, root)
                     ? previouslyFocused : null;
         }
@@ -45,9 +49,10 @@ namespace CityHighways.Presentation
             var existing = RestorableControl(root, previouslyFocused);
             if (existing != null) return existing;
 
-            return UiGamepadFocus.IsStableControllerName(previouslyFocused.name)
-                ? UiGamepadFocus.FindEligibleNamed(root, previouslyFocused.name)
-                : null;
+            if (!UiGamepadFocus.IsStableControllerName(previouslyFocused.name)) return null;
+            foreach (var candidate in root.Query<VisualElement>(previouslyFocused.name).ToList())
+                if (RestorableControl(root, candidate) != null) return candidate;
+            return null;
         }
 
         public void Update(VisualElement root, VisualElement preferredScope,
@@ -82,7 +87,7 @@ namespace CityHighways.Presentation
                 // A modal may take focus immediately as it opens. Keep the
                 // last HUD focus recorded on an earlier gameplay frame.
                 if (_lastHudControl == null)
-                    _lastHudControl = RestorableControl(root, focused);
+                    _lastHudControl = RestorableControl(root, focused, scope);
             }
             _previousScope = scope;
         }
