@@ -407,3 +407,12 @@ test("short settings screens retain category navigation and preview after rebuil
     assert.match(source, /if \(inline\) _content\.Add\(_previewCard\);\s*else body\.Add\(_previewCard\)/);
     assert.match(source, /_content\.Add\(section\);\s*if \(_inlinePreview\) _content\.Add\(_previewCard\)/);
 });
+
+test("opaque highway masks background traffic and both lamps follow each car", () => {
+  for (const edge of ["asphaltTop", "asphaltBottom"])
+    assert.match(road, new RegExp(edge + " = new Color\\([^\\n]+, 1f\\);"));
+  const car = road.slice(road.indexOf("static void PixelCar("), road.indexOf("static void Lamp("));
+  assert.match(car, /direction = faceRight \? 1f : -1f/);
+  assert.match(car, /Lamp\(mesh, x \+ direction \* offset, lampY/);
+  assert.match(car, /Lamp\(mesh, x - direction \* offset, lampY/);
+});
