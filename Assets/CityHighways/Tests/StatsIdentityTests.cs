@@ -50,6 +50,38 @@ namespace CityHighways.Tests
             Assert.AreNotEqual(key, StatsLog.Identity(owner));
         }
 
+        [TestCase("human", true)]
+        [TestCase("smart", false)]
+        [TestCase("random", false)]
+        public void LoadedGuestsAndBotsCannotClaimOwnerHistory(string kind, bool guest)
+        {
+            var owner = new PlayerStat { kind = "human", name = "Alex", playerId = "owner",
+                achievements = new[] { "First" } };
+            var other = new PlayerStat { kind = kind, guest = guest, name = "Alex", seat = 1,
+                playerId = owner.playerId, achievements = owner.achievements, total = 42 };
+            Assert.AreNotEqual(StatsLog.Identity(owner), StatsLog.Identity(other));
+            var game = new GameStat { results = new[] { owner, other } };
+            Assert.IsTrue(StatsLog.PrepareLoadedGame(game));
+            Assert.AreEqual("owner", owner.playerId);
+            CollectionAssert.AreEqual(new[] { "First" }, owner.achievements);
+            Assert.IsEmpty(other.playerId);
+            Assert.IsEmpty(other.achievements);
+            Assert.AreEqual(42, other.total);
+        }
+
+        [Test]
+        public void LegacyAchievementsSurviveAndIncompleteMatchesAreSkipped()
+        {
+            var legacy = new PlayerStat { kind = "human", name = "Alex", playerId = " ",
+                achievements = new[] { "First" } };
+            Assert.IsFalse(StatsLog.PrepareLoadedGame(null));
+            Assert.IsFalse(StatsLog.PrepareLoadedGame(new GameStat { results = new PlayerStat[0] }));
+            Assert.IsFalse(StatsLog.PrepareLoadedGame(new GameStat { results = new[] { legacy, null } }));
+            Assert.IsTrue(StatsLog.PrepareLoadedGame(new GameStat { results = new[] { legacy } }));
+            Assert.AreEqual("legacy:Alex", StatsLog.Identity(legacy));
+            CollectionAssert.AreEqual(new[] { "First" }, legacy.achievements);
+        }
+
         [Test]
         public void SameNameGuestsAtDifferentSeatsStaySeparate()
         {
