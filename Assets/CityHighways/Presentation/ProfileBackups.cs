@@ -59,7 +59,14 @@ namespace CityHighways.Presentation
             restored = false;
             bool missing = false;
             ProfileBook current = null;
-            try { current = Parse(MatchJournal.Read(path)); }
+            try
+            {
+                string candidate = MatchJournal.Read(path, out string primary);
+                current = Parse(candidate);
+                // A matching checksum does not guarantee a usable profile.
+                // Never roll a valid primary back to a snapshot because of a bad journal.
+                if (current == null && candidate != primary) current = Parse(primary);
+            }
             catch (FileNotFoundException) { missing = true; }
             catch (DirectoryNotFoundException) { missing = true; }
             catch (InvalidDataException) { }
