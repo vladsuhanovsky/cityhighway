@@ -132,6 +132,9 @@ namespace CityHighways.Presentation
         static bool IsVisible(VisualElement element, VisualElement root)
         {
             if (element == null || root == null) return false;
+            // The navigation scope can itself be inside a hidden page.
+            // Keep checking ancestors after confirming scope membership.
+            bool inScope = false;
             for (var node = element; node != null; node = node.parent)
             {
                 if (node.style.display.value == DisplayStyle.None ||
@@ -142,9 +145,9 @@ namespace CityHighways.Presentation
                      node.resolvedStyle.visibility == Visibility.Hidden ||
                      node.resolvedStyle.opacity < 0.05f))
                     return false;
-                if (node == root) return true;
+                if (node == root) inScope = true;
             }
-            return false;
+            return inScope;
         }
 
         /// <summary>
