@@ -74,6 +74,7 @@ namespace CityHighways.Presentation
 
         sealed class PlayerRow
         {
+            public CharacterView Portrait;
             public VisualElement Root;
             public Label Name;
             public Label Stats;
@@ -87,12 +88,13 @@ namespace CityHighways.Presentation
         /// <summary>Игрок в нижней полосе: кружок его цвета с буквой и видимые очки.</summary>
         sealed class PlayerChip
         {
+            public CharacterView Portrait;
             public VisualElement Root;
             public VisualElement Dot;
             public Label Score;
         }
 
-        /// <summary>Оформление игроков из профилей (эмблема, титул, рамка): за одним компьютером — по имени, в сети — от хоста.</summary>
+        /// <summary>Оформление игроков из профилей (эмблема, титул, рамка): за одним компьютером — только у владельца, в сети — от хоста.</summary>
         PlayerLook[] _looks = new PlayerLook[0];
         /// <summary>Сколько влияния ушло в профили после партии — показывается в итогах.</summary>
         List<Profiles.Credit> _profileCredits;
@@ -113,16 +115,24 @@ namespace CityHighways.Presentation
             return bot ? Outfit.ForBot(_game.Players[index].Name) : Outfit.Parse(LookOf(index).Outfit);
         }
 
+        bool _seatLooksDirty;
+
+        internal static PlayerLook SeatLook(NetSeat seat)
+        {
+            if (seat == null || (seat.isBot && string.IsNullOrEmpty(seat.peer))) return PlayerLook.None;
+            return new PlayerLook(seat.emblem, seat.title, seat.frame, seat.outfit);
+        }
+
         void BuildLooks()
         {
+            _seatLooksDirty = false;
             _looks = new PlayerLook[_game.Players.Count];
             for (int i = 0; i < _looks.Length; i++)
             {
                 if (Online)
                 {
                     var seat = i < _net.Seats.Count ? _net.Seats[i] : null;
-                    _looks[i] = seat == null ? PlayerLook.None
-                        : new PlayerLook(seat.emblem, seat.title, seat.frame, seat.isBot && string.IsNullOrEmpty(seat.peer) ? "" : seat.outfit);
+                    _looks[i] = SeatLook(seat);
                 }
                 else
                 {
@@ -1158,7 +1168,11 @@ namespace CityHighways.Presentation
         /// <summary>Сетевая партия: Game уже собран сессией (у хоста — новый, у клиента — по данным хоста).</summary>
         public void StartOnline()
         {
-            _net.SeatsChanged += () => _dirty = true;
+            _net.SeatsChanged += () =>
+            {
+                _seatLooksDirty = true;
+                _dirty = true;
+            };
             _net.Notice += text => Toast(text, Theme.Gold);
             _net.Resynced += () =>
             {
@@ -2810,7 +2824,7 @@ namespace CityHighways.Presentation
                 _playersBox.Add(row);
                 _playerRows[player.Index] = new PlayerRow
                 {
-                    Root = row, Name = name, Stats = stats, Ability = ability, Badge = badge, Title = title,
+                    Portrait = portrait, Root = row, Name = name, Stats = stats, Ability = ability, Badge = badge, Title = title,
                     Pieces = pieces, Score = score
                 };
 
@@ -2845,7 +2859,7 @@ namespace CityHighways.Presentation
                 int index = player.Index;
                 AttachTooltip(chip, () => PlayerTooltip(index));
                 _playerChipsRow.Add(chip);
-                _playerChips[player.Index] = new PlayerChip { Root = chip, Dot = dot, Score = chipScore };
+                _playerChips[player.Index] = new PlayerChip { Portrait = face, Root = chip, Dot = dot, Score = chipScore };
             }
         }
 
@@ -2853,6 +2867,17 @@ namespace CityHighways.Presentation
 
         void RefreshPlayers()
         {
+            if (_seatLooksDirty)
+            {
+                // Seats can carry new cosmetics after reconnect. Keep existing HUD controls and focus.
+                BuildLooks();
+                foreach (var player in _game.Players)
+                {
+                    var outfit = OutfitOf(player.Index);
+                    _playerRows[player.Index].Portrait.Set(outfit);
+                    _playerChips[player.Index].Portrait.Set(outfit);
+                }
+            }
             foreach (var player in _game.Players)
             {
                 var row = _playerRows[player.Index];

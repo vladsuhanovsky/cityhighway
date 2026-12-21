@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using CityHighways.Core;
 using CityHighways.Net;
+using GameView = CityHighways.Presentation.GameView;
+using PlayerLook = CityHighways.Presentation.PlayerLook;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -260,6 +262,49 @@ namespace CityHighways.Tests
             Assert.AreEqual(Json(host.Game), Json(back.Game));
             Assert.IsNotEmpty(observed);
             Assert.IsFalse(observed.Any(x => x.Contains(firstKey) || x.Contains(secondKey)));
+        }
+
+        [Test]
+        public void ReconnectedLookReachesHostAndOtherPlayer()
+        {
+            var hub = new LoopbackHub();
+            var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var observer = new ClientSession(hub.Connect(), LoadSmall, "Observer");
+            string key = ReconnectCredentialCache.NewKey();
+            var player = new ClientSession(hub.Connect(), LoadSmall, "Player", reconnectKey: key)
+                { Emblem = "emblem_star", Outfit = "hat=old" };
+            var all = new NetSession[] { host, observer, player };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            int index = player.LocalSeat;
+            player.Transport.Dispose();
+            Pump(new NetSession[] { host, observer });
+            Assert.AreEqual("hat=old", GameView.SeatLook(observer.Seats[index]).Outfit);
+
+            int updates = 0;
+            observer.SeatsChanged += () => updates++;
+            var back = new ClientSession(hub.Connect(), LoadSmall, "Player", reconnectKey: key)
+                { Emblem = "emblem_gear", Title = "title_new", Frame = "frame_new", Outfit = "hat=new" };
+            Pump(new NetSession[] { host, observer, back });
+            Assert.AreEqual(index, back.LocalSeat);
+            Assert.Greater(updates, 0);
+            foreach (var session in new NetSession[] { host, observer, back })
+            {
+                var look = GameView.SeatLook(session.Seats[index]);
+                Assert.AreEqual("emblem_gear", look.Emblem);
+                Assert.AreEqual("title_new", look.Title);
+                Assert.AreEqual("frame_new", look.Frame);
+                Assert.AreEqual("hat=new", look.Outfit);
+            }
+        }
+
+        [Test]
+        public void PermanentBotCannotInheritHumanCosmetics()
+        {
+            var seat = new NetSeat { isBot = true, emblem = "emblem_star", outfit = "hat=old" };
+            Assert.AreEqual(PlayerLook.None, GameView.SeatLook(seat));
+            Assert.AreEqual(PlayerLook.None, GameView.SeatLook(null));
         }
 
         [Test]
