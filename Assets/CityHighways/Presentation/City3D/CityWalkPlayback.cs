@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace CityHighways.Presentation
 {
     // Only the selected pedestrian uses this clock. A pause or reversal starts
@@ -6,6 +8,8 @@ namespace CityHighways.Presentation
     {
         public float StartTime { get; private set; }
         public float Elapsed { get; private set; }
+        // Фаза шага растёт в обоих направлениях и замирает на время осмотра.
+        public float MovingSeconds { get; private set; }
         public bool Paused { get; set; }
         public bool Reversed { get; set; }
         float lastTime;
@@ -13,7 +17,8 @@ namespace CityHighways.Presentation
         public void Start(float time)
         {
             lastTime = StartTime = time;
-            Elapsed = 0f;
+            Elapsed = MovingSeconds = 0f;
+            hasHeading = false;
             ResumeForward();
         }
 
@@ -22,7 +27,39 @@ namespace CityHighways.Presentation
             if (float.IsNaN(time) || float.IsInfinity(time)) return;
             float delta = time - lastTime;
             lastTime = time;
-            if (delta > 0f && !Paused) Elapsed += Reversed ? -delta : delta;
+            if (delta > 0f && !Paused)
+            {
+                Elapsed += Reversed ? -delta : delta;
+                MovingSeconds += delta;
+            }
+        }
+
+        const float TurnSeconds = .24f;
+        bool hasHeading, lastInspecting, lastReversed;
+        float turnStart, lastSample;
+        Quaternion startHeading, displayed;
+
+        // Сглаживаем только смену режима или направления, не меняя маршрут и позицию.
+        internal Quaternion Facing(Quaternion target, float time, bool inspecting, bool reducedMotion)
+        {
+            if (!hasHeading || reducedMotion || time < lastSample)
+            {
+                hasHeading = !reducedMotion;
+                startHeading = displayed = target;
+                turnStart = float.NegativeInfinity;
+            }
+            else if (inspecting != lastInspecting || Reversed != lastReversed)
+            {
+                startHeading = displayed;
+                turnStart = time;
+            }
+            lastSample = time;
+            lastInspecting = inspecting;
+            lastReversed = Reversed;
+            float t = Mathf.Clamp01((time - turnStart) / TurnSeconds);
+            displayed = t <= 0f ? startHeading : t >= 1f ? target :
+                Quaternion.Slerp(startHeading, target, t * t * (3f - 2f * t));
+            return displayed;
         }
 
         public void ResumeForward()
