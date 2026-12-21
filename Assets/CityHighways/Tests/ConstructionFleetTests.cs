@@ -62,6 +62,43 @@ namespace CityHighways.Tests
             Assert.IsTrue(reversed);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ApproachSkipsCloserSideMachineRegardlessOfOrder(bool sideFirst)
+        {
+            var choice = new RoadConstructionPlayer.ApproachChoice(Vector3.right * .003f, Vector3.left * .003f, false);
+            var side = Vector3.forward * .16f;
+            var target = Vector3.left * .17f;
+            if (sideFirst) choice.Consider(1, Vector3.zero, side, side.sqrMagnitude);
+            choice.Consider(2, Vector3.zero, target, target.sqrMagnitude);
+            if (!sideFirst) choice.Consider(1, Vector3.zero, side, side.sqrMagnitude);
+            Assert.AreEqual(2L, choice.Id);
+            Assert.IsTrue(choice.Reversed);
+        }
+
+        [Test]
+        public void ApproachKeepsOriginalDirectionWhenNoRouteImprovesDistance()
+        {
+            var choice = new RoadConstructionPlayer.ApproachChoice(Vector3.right * .003f, Vector3.left * .003f, true);
+            var side = Vector3.forward * .16f;
+            choice.Consider(1, Vector3.zero, side, side.sqrMagnitude);
+            Assert.AreEqual(0L, choice.Id);
+            Assert.IsTrue(choice.Reversed);
+        }
+
+        [Test]
+        public void ApproachPrefersNearestThenLowerIdAndUpdatesDirection()
+        {
+            var choice = new RoadConstructionPlayer.ApproachChoice(Vector3.right * .003f, Vector3.left * .003f, true);
+            choice.Consider(1, Vector3.zero, Vector3.right * .18f, .18f * .18f);
+            choice.Consider(3, Vector3.zero, Vector3.left * .16f, .16f * .16f);
+            Assert.AreEqual(3L, choice.Id);
+            Assert.IsTrue(choice.Reversed);
+            choice.Consider(2, Vector3.zero, Vector3.right * .16f, .16f * .16f);
+            Assert.AreEqual(2L, choice.Id);
+            Assert.IsFalse(choice.Reversed);
+        }
+
         [Test]
         public void InspectionRejectsInvalidCoordinates()
         {
