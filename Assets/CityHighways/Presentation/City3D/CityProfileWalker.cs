@@ -21,6 +21,7 @@ namespace CityHighways.Presentation
         bool pendingMotion;
         ProfileAvatarMotionMode requestedMode;
         bool hasMotion;
+        bool wasBehindCamera;
 
 #if UNITY_EDITOR
         ProfileScenarioMotionPreview scenarioMotion;
@@ -298,18 +299,22 @@ namespace CityHighways.Presentation
             if (released || Root == null) return false;
             Root.transform.SetPositionAndRotation(position, rotation);
             if (!Root.activeSelf) Root.SetActive(true);
-            float height = !closeup && (hasMotion || lod != null)
-                ? ProfileAvatarLodPolicy.ScreenHeight(camera, position, Height) : -1f;
+            bool behind = false;
+            float height = !closeup && (hasMotion || (lod != null && !lodFailed))
+                ? ProfileAvatarLodPolicy.ScreenHeight(camera, position, Height, out behind) : -1f;
             if (hasMotion && Finite(phase))
             {
                 if (mode != requestedMode) motionBudget.Reset();
                 requestedMode = mode;
                 requestedPhase = phase;
                 pendingMotion = true;
-                motionDetail = ProfileAvatarLodPolicy.Select(height, motionDetail, closeup);
-                if (motionBudget.ShouldSample(now, motionDetail) && !SampleRequestedMotion()) return false;
+                if (wasBehindCamera && !behind) motionBudget.Reset();
+                wasBehindCamera = behind;
+                if (!behind) motionDetail = ProfileAvatarLodPolicy.Select(height, motionDetail, closeup);
+                var sampleDetail = behind ? ProfileAvatarDetail.Far : motionDetail;
+                if (motionBudget.ShouldSample(now, sampleDetail) && !SampleRequestedMotion()) return false;
             }
-            ApplyDetail(height, closeup);
+            if (!behind) ApplyDetail(height, closeup);
             return true;
         }
 
@@ -371,7 +376,15 @@ namespace CityHighways.Presentation
         public void UpdateDetail(Camera camera, bool closeup)
         {
             if (Root == null || released || lodFailed) return;
-            ApplyDetail(closeup ? -1f : ProfileAvatarLodPolicy.ScreenHeight(camera, Root.transform.position, Height), closeup);
+            if (!Root.activeInHierarchy) return;
+#if UNITY_EDITOR
+            if (lod == null && scenarioLod == null) return;
+#else
+            if (lod == null) return;
+#endif
+            bool behind = false;
+            float height = closeup ? -1f : ProfileAvatarLodPolicy.ScreenHeight(camera, Root.transform.position, Height, out behind);
+            if (!behind) ApplyDetail(height, closeup);
         }
 
         void ApplyDetail(float height, bool closeup)

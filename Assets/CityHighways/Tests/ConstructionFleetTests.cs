@@ -8,6 +8,30 @@ namespace CityHighways.Tests
 {
     public sealed class ConstructionFleetTests
     {
+        [Test]
+        public void StationaryFleetSkipsRepeatedResetsAndResumesImmediately()
+        {
+            var cache = new RoadConstructionPlayer.FleetPoseCache();
+            Assert.IsTrue(cache.NeedsUpdate(0f, 0f, false));
+            for (int frame = 1; frame < 600; frame++)
+                Assert.IsFalse(cache.NeedsUpdate(0f, frame / 60f, false));
+            Assert.IsTrue(cache.NeedsUpdate(0f, 10f, true));
+            Assert.IsFalse(cache.NeedsUpdate(0f, 10f, true));
+            Assert.IsTrue(cache.NeedsUpdate(0f, 10.1f, true));
+            Assert.IsTrue(cache.NeedsUpdate(0f, 10.2f, false));
+        }
+
+        [Test]
+        public void FleetPoseTracksWheelDistanceAndStartsFreshForEachSite()
+        {
+            var cache = new RoadConstructionPlayer.FleetPoseCache();
+            Assert.IsTrue(cache.NeedsUpdate(1f, 0f, false));
+            Assert.IsTrue(cache.NeedsUpdate(2f, 0f, false));
+            Assert.IsFalse(cache.NeedsUpdate(2f, 1f, false));
+            cache = new RoadConstructionPlayer.FleetPoseCache();
+            Assert.IsTrue(cache.NeedsUpdate(2f, 1f, false));
+        }
+
         [TestCase(0, 0, .08f, 0f, true)]
         [TestCase(1, 0, .08f, 0f, false)]
         [TestCase(-1, -1, .08f, 0f, false)]

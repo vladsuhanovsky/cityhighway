@@ -29,15 +29,21 @@ namespace CityHighways.Presentation
             }
         }
 
-        public static float ScreenHeight(Camera camera, Vector3 feet, float height)
+        public static float ScreenHeight(Camera camera, Vector3 feet, float height) =>
+            ScreenHeight(camera, feet, height, out _);
+
+        internal static float ScreenHeight(Camera camera, Vector3 feet, float height, out bool behind)
         {
+            behind = false;
             if (camera == null || !ProfileScenarioIntake.IsFiniteDiagnostic(feet) ||
                 float.IsNaN(height) || float.IsInfinity(height) || height <= 0f) return -1f;
             // Project the vertical span; use viewport units independent of pixels.
             Vector3 a = camera.WorldToViewportPoint(feet);
             Vector3 b = camera.WorldToViewportPoint(feet + Vector3.up * height);
-            if (!ProfileScenarioIntake.IsFiniteDiagnostic(a) || !ProfileScenarioIntake.IsFiniteDiagnostic(b) ||
-                a.z <= camera.nearClipPlane || b.z <= camera.nearClipPlane) return -1f;
+            if (!ProfileScenarioIntake.IsFiniteDiagnostic(a) || !ProfileScenarioIntake.IsFiniteDiagnostic(b)) return -1f;
+            // Не смешиваем положение за камерой с ошибкой проекции или пересечением ближней плоскости.
+            behind = a.z < 0f && b.z < 0f;
+            if (a.z <= camera.nearClipPlane || b.z <= camera.nearClipPlane) return -1f;
             return Mathf.Abs(b.y - a.y);
         }
     }
