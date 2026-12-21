@@ -17,6 +17,44 @@ namespace CityHighways.Tests
                 new Vector3(offset + 1f, 0f, 0f), Uv, Vector3.forward);
         }
 
+        [Test]
+        public void RotatedRoofAndFollowingBeamsMatchIndependentParts()
+        {
+            var actual = new MeshBuilder();
+            var expected = new MeshBuilder();
+            var roof = new MeshBuilder();
+            roof.ChineseRoof(0f, 0f, 4f, 2f, 1f, 0.5f, 0.1f, Uv, Uv);
+            expected.Append(roof, Matrix4x4.TRS(new Vector3(3f, 0f, 5f),
+                Quaternion.Euler(0f, 90f, 0f), Vector3.one));
+            actual.ChineseRoof(3f, 5f, 2f, 4f, 1f, 0.5f, 0.1f, Uv, Uv);
+
+            for (int i = 1; i <= 3; i++)
+            {
+                var a = new Vector3(i, 0f, 0f);
+                var b = new Vector3(0f, 0f, i);
+                var box = new MeshBuilder();
+                box.Box(0f, 0f, 0.2f, (b - a).magnitude, -0.05f, 0.1f, Uv, Uv, true);
+                expected.Append(box, Matrix4x4.TRS((a + b) / 2f,
+                    Quaternion.LookRotation((b - a).normalized, Vector3.up), Vector3.one));
+                actual.Beam(a, b, 0.2f, 0.1f, Uv, Uv);
+            }
+
+            var reference = expected.ToMesh("Reference");
+            var result = actual.ToMesh("Reused");
+            try
+            {
+                CollectionAssert.AreEqual(reference.vertices, result.vertices);
+                CollectionAssert.AreEqual(reference.normals, result.normals);
+                CollectionAssert.AreEqual(reference.uv, result.uv);
+                CollectionAssert.AreEqual(reference.triangles, result.triangles);
+            }
+            finally
+            {
+                Object.DestroyImmediate(reference);
+                Object.DestroyImmediate(result);
+            }
+        }
+
         [TestCase(1, 16)]
         [TestCase(32, 2)]
         [TestCase(16251, 1)]
