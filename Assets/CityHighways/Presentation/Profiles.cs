@@ -551,17 +551,24 @@ namespace CityHighways.Presentation
         }
 
         // Stage collection edits so a failed write also restores a full, capped history.
-        internal static string Purchase(PlayerProfile profile, Action apply, Func<bool> persist = null)
+        internal static string Purchase(PlayerProfile profile, Action apply, Func<bool> persist = null) =>
+            CommitChange(profile, apply, persist, true);
+
+        static string CommitChange(PlayerProfile profile, Action apply, Func<bool> persist, bool purchase = false)
         {
             var owned = profile.owned;
             var history = profile.history;
             int wallet = profile.wallet, opened = profile.containersOpened;
             string emblem = profile.emblem, title = profile.title, frame = profile.frame, outfit = profile.outfit;
+            string alternate = profile.outfitAlt;
             bool committed = false;
             try
             {
-                profile.owned = new List<string>(owned);
-                profile.history = history == null ? new List<WalletEntry>() : new List<WalletEntry>(history);
+                if (purchase)
+                {
+                    profile.owned = new List<string>(owned);
+                    profile.history = history == null ? new List<WalletEntry>() : new List<WalletEntry>(history);
+                }
                 apply();
                 committed = persist == null ? TrySaveLocal() : persist();
             }
@@ -577,8 +584,12 @@ namespace CityHighways.Presentation
                     profile.title = title;
                     profile.frame = frame;
                     profile.outfit = outfit;
+                    profile.outfitAlt = alternate;
                 }
             }
+            if (!committed && !purchase) return LocalizationService.Language == "en"
+                ? "Could not save your appearance. Previous look restored."
+                : "Не удалось сохранить внешний вид. Возвращён прежний образ.";
             if (!committed) return LocalizationService.Language == "en"
                 ? "Could not save the purchase. No influence was spent."
                 : "Не удалось сохранить покупку. Влияние не списано.";
@@ -611,7 +622,9 @@ namespace CityHighways.Presentation
         /// <summary>Купить вещь персонажа и сразу надеть. Возвращает текст ошибки или null.</summary>
         public static string BuyClothing(PlayerProfile profile, CharacterItem item)
         {
-            if (item == null) return "Такой вещи нет.";
+            var listed = item == null || string.IsNullOrEmpty(item.id) ? null : CharacterCatalog.Item(item.id);
+            if (profile == null || listed == null || listed.slot != item.slot || listed.price != item.price) return UnavailableLook;
+            item = listed;
             if (profile.HasClothing(item)) return "Уже есть.";
             if (profile.wallet < item.price) return $"Нужно {item.price} влияния, в кошельке {profile.wallet}.";
             if (!CharacterCatalog.IsKnownSlot(item.slot) || (item.slot != "body" && !item.Fits(profile.Outfit.Gender)))
@@ -625,27 +638,46 @@ namespace CityHighways.Presentation
             });
         }
 
-        /// <summary>Сменить пол персонажа: наряд текущего пола откладывается, надевается отложенный (или наряд по умолчанию).</summary>
-        public static void SetGender(PlayerProfile profile, string gender)
+        internal static string UnavailableLook => LocalizationService.Language == "en"
+            ? "This item is unavailable for this character." : "Этот предмет недоступен для персонажа.";
+
+        internal static string EquipStyle(PlayerProfile profile, ShopKind kind, string id, Func<bool> persist = null)
         {
-            if (profile == null || profile.Outfit.Gender == gender) return;
-            var alt = Outfit.Parse(profile.outfitAlt);
-            profile.outfitAlt = profile.Outfit.Serialize();
-            profile.outfit = (alt.Gender == gender ? alt : Outfit.DefaultFor(gender)).Serialize();
-            Save();
+            if (profile == null || !Enum.IsDefined(typeof(ShopKind), kind)) return UnavailableLook;
+            if (!string.IsNullOrEmpty(id))
+            {
+                var item = Item(id);
+                if (item == null || item.Kind != kind || !profile.Owns(id)) return UnavailableLook;
+            }
+            return CommitChange(profile, () => profile.Equip(kind, id ?? ""), persist);
         }
 
-        /// <summary>Надеть вещь (или снять: id пустой — только для необязательных слотов).</summary>
-        public static void Wear(PlayerProfile profile, string slot, string id)
+        public static string SetGender(PlayerProfile profile, string gender) => ChangeGender(profile, gender, null);
+
+        internal static string ChangeGender(PlayerProfile profile, string gender, Func<bool> persist)
+        {
+            if (profile == null || (gender != CharacterCatalog.Male && gender != CharacterCatalog.Female))
+                return UnavailableLook;
+            if (profile.Outfit.Gender == gender) return null;
+            var alt = Outfit.Parse(profile.outfitAlt);
+            return CommitChange(profile, () =>
+            {
+                profile.outfitAlt = profile.Outfit.Serialize();
+                profile.outfit = (alt.Gender == gender ? alt : Outfit.DefaultFor(gender)).Serialize();
+            }, persist);
+        }
+
+        public static string Wear(PlayerProfile profile, string slot, string id)
         {
             if (profile == null || !CharacterCatalog.IsKnownSlot(slot) ||
-                (string.IsNullOrEmpty(id) && CharacterCatalog.IsRequired(slot))) return;
-            var item = CharacterCatalog.Item(id);
-            if (!string.IsNullOrEmpty(id) && (item == null || item.slot != slot || !profile.HasClothing(item))) return;
-            // Вещь чужого пола на текущую фигуру не надевается (внешность другого пола меняет весь гардероб — см. Outfit.With).
-            if (item != null && slot != "body" && !item.Fits(profile.Outfit.Gender)) return;
-            profile.outfit = profile.Outfit.With(slot, id).Serialize();
-            Save();
+                (string.IsNullOrEmpty(id) && CharacterCatalog.IsRequired(slot))) return UnavailableLook;
+            if (!string.IsNullOrEmpty(id))
+            {
+                var item = CharacterCatalog.Item(id);
+                if (item == null || item.slot != slot || !profile.HasClothing(item) ||
+                    (slot != "body" && !item.Fits(profile.Outfit.Gender))) return UnavailableLook;
+            }
+            return CommitChange(profile, () => profile.outfit = profile.Outfit.With(slot, id ?? "").Serialize(), null);
         }
 
         /// <summary>Итог зачисления после партии: кому сколько ушло в кошелёк.</summary>

@@ -165,14 +165,13 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Надеть выпавшую вещь.</summary>
-        public static void Equip(PlayerProfile profile, LootItem item)
+        public static string Equip(PlayerProfile profile, LootItem item)
         {
-            if (item.Clothing != null) Profiles.Wear(profile, item.Clothing.slot, item.Id);
-            else
-            {
-                profile.Equip(item.Style.Kind, item.Id);
-                Profiles.Save();
-            }
+            if (profile == null || item == null || string.IsNullOrEmpty(item.Id)) return Profiles.UnavailableLook;
+            if (item.Clothing != null)
+                return item.Clothing.id == item.Id ? Profiles.Wear(profile, item.Clothing.slot, item.Id) : Profiles.UnavailableLook;
+            if (item.Style == null || item.Style.Id != item.Id) return Profiles.UnavailableLook;
+            return Profiles.EquipStyle(profile, item.Style.Kind, item.Id);
         }
 
         public static bool IsEquipped(PlayerProfile profile, LootItem item) =>
