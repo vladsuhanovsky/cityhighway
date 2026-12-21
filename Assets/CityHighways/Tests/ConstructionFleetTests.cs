@@ -81,6 +81,40 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ConstructionFleetPolicy.VehicleFor(resource));
         }
 
+        [TestCase("Old", "Owner")]
+        [TestCase("Owner", "Owner")]
+        [TestCase("Old", "Guest")]
+        public void CityUsesProgressSeatAfterRenameAndWithDuplicateNames(string localName, string guestName)
+        {
+            var book = new ProfileBook { active = "Owner" };
+            var owner = new PlayerProfile { name = "Owner", outfit = Outfit.DefaultFor("f").Serialize() };
+            book.profiles.Add(owner);
+            Profiles.SelectPrimary(book);
+            CompanyIdentity.Store(book, owner, CompanyIdentity.Create(owner, "Owner Co", "", "blue", "steel"));
+            FleetLivery.Store(book, owner, "mixer", "reverse", true);
+            var setup = new GameSetup();
+            setup.players.Clear();
+            setup.players.Add(new PlayerSlot("Owner", true));
+            setup.players.Add(new PlayerSlot(localName, false));
+            setup.players.Add(new PlayerSlot(guestName, false));
+
+            Assert.AreEqual(1, Profiles.ProgressSeat(setup));
+            var walker = ConstructionFleetPolicy.ResolveWalker(book, setup, 1, localName, false, false);
+            Assert.IsNotNull(walker);
+            Assert.AreEqual(ProfileAppearance.FromProfile(owner).Serialized, walker.Serialized);
+            var fleet = ConstructionFleetPolicy.Resolve(book, setup, 1, localName, false, Resource.Concrete);
+            Assert.IsNotNull(fleet);
+            Assert.AreEqual("Owner Co", fleet.CompanyName);
+            Assert.IsTrue(fleet.HideEmblem);
+            Assert.IsNotNull(ConstructionFleetPolicy.ResolveMagnate(book, setup, 1, localName, 3, false, Resource.Steel));
+            Assert.IsNull(ConstructionFleetPolicy.ResolveWalker(book, setup, 2, guestName, false, false));
+            Assert.IsNull(ConstructionFleetPolicy.Resolve(book, setup, 2, guestName, false, Resource.Concrete));
+            Assert.IsNull(ConstructionFleetPolicy.ResolveMagnate(book, setup, 2, guestName, 3, false, Resource.Steel));
+            Assert.IsNull(ConstructionFleetPolicy.ForLocalSeat(book, setup, 0, "Owner", false));
+            Assert.IsNull(ConstructionFleetPolicy.ForLocalSeat(book, setup, 1, "Wrong", false));
+            Assert.IsNull(ConstructionFleetPolicy.ForLocalSeat(book, setup, 1, localName, true));
+        }
+
         [Test]
         public void ActualLocalSeatResolvesItsOwnFleetNotActiveProfile()
         {
