@@ -7,6 +7,56 @@ namespace CityHighways.Tests
 {
     public sealed class CityProfileWalkerTests
     {
+        [Test]
+        public void InspectionPausesStrideAndReverseKeepsStrideForward()
+        {
+            var walk = new CityWalkPlayback();
+            walk.Start(10f);
+            walk.Advance(11f);
+            walk.Paused = true;
+            walk.Advance(18f);
+            Assert.AreEqual(1f, walk.MovingSeconds);
+            walk.Paused = false;
+            walk.Reversed = true;
+            walk.Advance(19f);
+            Assert.AreEqual(0f, walk.Elapsed);
+            Assert.AreEqual(2f, walk.MovingSeconds);
+            walk.Start(20f);
+            Assert.AreEqual(0f, walk.MovingSeconds);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InspectionTurnsFromDisplayedPoseEvenWhenInterrupted(bool interrupted)
+        {
+            var walk = new CityWalkPlayback();
+            walk.Start(0f);
+            var road = Quaternion.identity;
+            var machine = Quaternion.Euler(0f, 90f, 0f);
+            walk.Facing(road, 0f, false, false);
+            Assert.AreEqual(road, walk.Facing(machine, 1f, true, false));
+            var pose = walk.Facing(machine, 1.12f, true, false);
+            Assert.That(Quaternion.Angle(road, pose), Is.EqualTo(45f).Within(.1f));
+            if (!interrupted) pose = walk.Facing(machine, 1.3f, true, false);
+            var returning = walk.Facing(road, 1.31f, false, false);
+            Assert.That(Quaternion.Angle(pose, returning), Is.LessThan(.1f));
+            Assert.AreEqual(road, walk.Facing(road, 1.6f, false, false));
+        }
+
+        [Test]
+        public void ReducedMotionAndNewRouteBypassPreviousTurn()
+        {
+            var walk = new CityWalkPlayback();
+            var road = Quaternion.identity;
+            var machine = Quaternion.Euler(0f, 90f, 0f);
+            walk.Start(0f);
+            walk.Facing(road, 0f, false, false);
+            Assert.AreEqual(machine, walk.Facing(machine, 1f, true, true));
+            walk.Facing(machine, 2f, true, false);
+            walk.Start(3f);
+            Assert.AreEqual(road, walk.Facing(road, 3f, false, false));
+        }
+
         [TestCase(ProfileAvatarDetail.Near, .05)]
         [TestCase(ProfileAvatarDetail.Far, .125)]
         public void MotionBudgetSkipsIntermediateSamplesAndNeverCatchesUp(ProfileAvatarDetail detail, double interval)
