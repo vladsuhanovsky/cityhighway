@@ -16,6 +16,16 @@ namespace CityHighways.Presentation
         readonly List<Vector3> _normals;
         readonly List<Vector2> _uvs;
         readonly List<int> _triangles;
+        MeshBuilder _partBuffer;
+
+        // Буфер принадлежит сборщику. Вложенная сборка балок крыши
+        // использует свой буфер, пока сама крыша ещё не скопирована.
+        MeshBuilder BeginPart()
+        {
+            if (_partBuffer == null) _partBuffer = new MeshBuilder(6);
+            else _partBuffer.Clear();
+            return _partBuffer;
+        }
 
         /// <summary>
         /// Reserve space for predictable mesh counts. A reused builder keeps
@@ -281,7 +291,7 @@ namespace CityHighways.Presentation
             if (w < d)
             {
                 // Строим вдоль X и поворачиваем на 90° вокруг центра.
-                var turned = new MeshBuilder();
+                var turned = BeginPart();
                 turned.ChineseRoof(0f, 0f, d, w, y0, rh, lift, roof, ridge);
                 Append(turned, Matrix4x4.TRS(new Vector3(cx, 0f, cz), Quaternion.Euler(0f, 90f, 0f), Vector3.one));
                 return;
@@ -378,7 +388,7 @@ namespace CityHighways.Presentation
             if (length < 0.0001f) return;
             var center = (a + b) / 2f;
             var rotation = Quaternion.LookRotation(along / length, Vector3.up);
-            var local = new MeshBuilder();
+            var local = BeginPart();
             local.Box(0f, 0f, width, length, -height / 2f, height, side, top, true);
             Append(local, Matrix4x4.TRS(center, rotation, Vector3.one));
         }
