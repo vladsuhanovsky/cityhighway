@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace CityHighways.Presentation
 {
-    /// <summary>Local match cosmetic mapping. Unknown or ambiguous seat/profile identity fails closed.</summary>
+    /// <summary>Выбор оформления для участника локальной партии.</summary>
     public static class ConstructionFleetPolicy
     {
         // Cosmetic inspection keeps the pedestrian on the existing lane.
@@ -70,6 +70,16 @@ namespace CityHighways.Presentation
                 string.IsNullOrWhiteSpace(playerName) || book?.profiles == null) return null;
             var slot = setup.players[owner];
             if (slot == null || slot.isBot || !SameName(slot.name, playerName)) return null;
+            // После перехода на единый профиль имя в сохранённой партии может устареть.
+            // Используем то же место, что и при начислении прогресса и показе портрета.
+            if (book.profiles.Count == 1)
+            {
+                var primary = book.profiles[0];
+                if (primary == null || string.IsNullOrWhiteSpace(primary.name)) return null;
+                return owner == Profiles.ProgressSeat(setup) ? primary : null;
+            }
+
+            // Для старых книг до миграции по-прежнему требуется однозначное совпадение имён.
             int matchingSeats = 0;
             foreach (var other in setup.players)
                 if (other != null && SameName(other.name, playerName)) matchingSeats++;
