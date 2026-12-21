@@ -1,21 +1,13 @@
-# Runtime 3D tree-card mesh-buffer reuse
+# Повторное использование буфера деревьев в 3D-городе
 
-The generated 3D city refreshes some tree-card billboard meshes when the camera rotates or changes tilt. Previously each refresh built a brand-new `MeshBuilder` and four managed lists, populated them, wrote to an existing Unity `Mesh`, and discarded the builder. The updated implementation keeps one scratch builder per tree chunk and clears and refills its existing buffers.
+Для всех участков одной сцены используется один временный MeshBuilder. Его ёмкость определяется самым большим числом деревьев на одном участке. Карточка каждого дерева занимает четыре вершины, четыре нормали, четыре пары UV и шесть индексов.
 
-## Changes
+RebuildCards последовательно очищает и заполняет буфер, затем записывает данные в отдельный Mesh участка. Каждый участок сохраняет собственную ориентацию и видимость. При параллельной генерации понадобится отдельный буфер на каждый одновременно выполняющийся расчёт.
 
-- `MeshBuilder(int expectedQuads = 0)` reserves List capacities for 4 vertices/normals/UVs and 6 triangle indices per quad. The no-argument constructor continues to work unchanged.
-- Each 3D tree chunk lazily initializes its own `CardBuilder` using the number of visible tree-card spots and reuses it for later refreshes.
-- Before adding geometry, `RebuildCards` invokes `Clear()`. It then uses exactly the same `QuadWithNormal` calls and `WriteTo(chunk.CardMesh)` as before. The mesh contents and camera-facing math are intended to remain unchanged.
-- Existing visibility and card refresh policies are unchanged; no additional rebuilding is introduced.
-- Four Edit Mode tests cover initial geometry, clearing and rewriting existing meshes, backward-compatible constructor behavior and repeated rebuilds without accumulating geometry.
+Для дальних участков с одними карточками сборщик объёмных деревьев не создаётся. Для остальных участков ссылка на него сбрасывается сразу после загрузки геометрии. При освобождении сцены сбрасывается и ссылка на общий буфер. Порядок генерации деревьев и формат сохранений не меняются.
 
-## Performance claims and validation
+## Проверка
 
-This removes **per-refresh managed list and builder allocations** after the first refresh of each tree chunk, assuming the number of spots stays within the reserved capacity. It does not eliminate Unity's internal `Mesh.SetVertices/SetTriangles` costs, promise a measured FPS gain, pool meshes across districts or alter mesh culling.
+В изолированном тесте на .NET 11 с типами Unity 6000.6.8f1 использованы 256 участков по 1–128 карточек, два повтора последовательности. Измерение GC.GetAllocatedBytesForCurrentThread включает создание сборщиков и массива ссылок. Результат до изменения — 2 581 528 байт, после — 19 760 байт. Пять проходов Clear и QuadWithNormal без загрузки в Unity Mesh в обоих вариантах дали 0 дополнительных байт.
 
-Validate in the Unity Profiler using the same city and camera sequence before and after: observe GC Alloc in `City3DScene.RebuildCards`, frame-time P95 and the rendered billboard appearance. Inspect materials, tree colors and visibility while rotating and zooming.
-
-## Compatibility
-
-This change does not affect the random city generator, gameplay, save data, benchmark JSON schemas, user-facing translations, or the existing construction-prefab pool.
+Тесты Edit Mode проверяют независимость двух мешей при повторном заполнении буфера и возврат к 16-битным индексам. В Unity Profiler следует сравнить одинаковые карты и движение камеры, проверить выделения памяти при генерации, время кадра, видимость и цвета деревьев при наклоне и повороте. Локальный замер не учитывает видеопамять и внутренние затраты Unity.

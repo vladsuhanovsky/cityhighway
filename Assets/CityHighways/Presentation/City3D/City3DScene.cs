@@ -47,9 +47,8 @@ namespace CityHighways.Presentation
             public Vector3 Center;
             public GameObject Root, Full, Cards;
             public Mesh CardMesh;
-            // One reusable scratch builder per chunk. Camera movement can refresh
-            // billboard geometry frequently without allocating new List buffers.
-            public MeshBuilder CardBuilder;
+            // Только на этапе генерации объёмных деревьев.
+            public MeshBuilder FullBuilder;
             public bool ShowCards;
             public float CardLean = float.NaN, CardYaw = float.NaN;
             public readonly List<CardSpot> Spots = new List<CardSpot>();
@@ -72,6 +71,8 @@ namespace CityHighways.Presentation
         Bloom _bloom;
         Material _buildings, _ground, _water, _cards, _decals;
         int _quality, _rendererIndex = -1;
+        // Карточки обновляются последовательно. После WriteTo данные принадлежат мешу участка.
+        MeshBuilder _treeCardBuffer;
         readonly List<TreeChunk> _treeChunks = new List<TreeChunk>();
         // Each chunk tracks its own billboard orientation to avoid rebuilding hidden meshes.
         // Отражения в воде: своя камера рисует зеркальный город в текстуру, шейдер воды берёт из неё картинку.
@@ -1096,7 +1097,7 @@ namespace CityHighways.Presentation
         void BuildTrees(CityPlanner.Plan plan)
         {
             var chunks = new Dictionary<string, TreeChunk>();
-            var builders = new Dictionary<string, MeshBuilder>();
+            int maxCards = 0;
             foreach (var tree in plan.Trees)
             {
                 var at = CityPlanner.ToWorld(tree.At);
@@ -1107,19 +1108,22 @@ namespace CityHighways.Presentation
                 {
                     chunk = new TreeChunk { District = district, Center = new Vector3((cx + 0.5f) * TreeChunkSize, 0f, (cz + 0.5f) * TreeChunkSize) };
                     chunks[key] = chunk;
-                    builders[key] = new MeshBuilder();
+                    if (!tree.CardOnly) chunk.FullBuilder = new MeshBuilder();
                 }
-                if (!tree.CardOnly) CityShapes.BuildTree(builders[key], tree.Kind, at, tree.Size, new System.Random(tree.Seed), false);
+                if (!tree.CardOnly) CityShapes.BuildTree(chunk.FullBuilder, tree.Kind, at, tree.Size, new System.Random(tree.Seed), false);
                 chunk.Spots.Add(new CardSpot { At = at, Size = tree.Size, Tile = CardTile(tree) });
+                maxCards = Mathf.Max(maxCards, chunk.Spots.Count);
             }
+            if (maxCards > 0) _treeCardBuffer = new MeshBuilder(maxCards);
             foreach (var pair in chunks)
             {
                 var chunk = pair.Value;
                 chunk.Root = new GameObject("Trees " + pair.Key);
                 chunk.Root.transform.SetParent(_root.transform, false);
                 // Дальние окрестности — только карточки: туда камера близко не подлетает.
-                if (builders[pair.Key].VertexCount > 0)
-                    chunk.Full = AddMesh("Trees 3D", builders[pair.Key].ToMesh("City3D Trees " + pair.Key), _buildings, chunk.Root.transform, true);
+                if (chunk.FullBuilder != null && chunk.FullBuilder.VertexCount > 0)
+                    chunk.Full = AddMesh("Trees 3D", chunk.FullBuilder.ToMesh("City3D Trees " + pair.Key), _buildings, chunk.Root.transform, true);
+                chunk.FullBuilder = null;
                 chunk.CardMesh = new Mesh { name = "City3D Tree Cards " + pair.Key, hideFlags = HideFlags.DontSave };
                 chunk.Cards = AddMesh("Tree cards", chunk.CardMesh, _cards, chunk.Root.transform, true);
                 chunk.Cards.SetActive(chunk.Full == null);
@@ -1159,9 +1163,7 @@ namespace CityHighways.Presentation
             var cardRight = yaw * Vector3.right;
             // Нормаль почти вверх — карточка освещается как крона, а не как стена.
             var normal = (Vector3.up + toCamera * 0.4f).normalized;
-            if (chunk.CardBuilder == null)
-                chunk.CardBuilder = new MeshBuilder(chunk.Spots.Count);
-            var builder = chunk.CardBuilder;
+            var builder = _treeCardBuffer;
             builder.Clear();
             foreach (var spot in chunk.Spots)
                 {
@@ -2154,6 +2156,7 @@ namespace CityHighways.Presentation
             Shader.SetGlobalFloat("_CityReflectionOn", 0f);
             CityProceduralReplacementResolver.ClearCatalog();
             _treeChunks.Clear();
+            _treeCardBuffer = null;
             _builtRoads.Clear();
             _constructing.Clear();
             _bridgeFleetClaims.Clear();
