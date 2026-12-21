@@ -1031,7 +1031,7 @@ namespace CityHighways.Presentation
                         var dark = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofBlack);
                         local.Prism(0f, 0f, 0.0011f, 0f, 0.028f, 5, dark, dark);
                         local.Beam(new Vector3(-0.005f, 0.027f, 0f), new Vector3(0.008f, 0.027f, 0f), 0.001f, 0.001f, dark, dark);
-                        foreach (float x in new[] { -0.004f, 0.0068f })
+                        foreach (float x in LanternOffsets)
                         {
                             local.Prism(x, 0f, 0.0016f, 0.0205f, 0.0045f, 6, lacquer, lampHead, 0.0012f);
                             local.Prism(x, 0f, 0.0004f, 0.025f, 0.002f, 4, dark, dark);
@@ -1507,15 +1507,23 @@ namespace CityHighways.Presentation
             _hubs[locationId] = (go, level);
         }
 
+        static readonly float[] LanternOffsets = { -0.004f, 0.0068f };
+        static readonly float[] TrackOffsets = { 0.008f, 0.036f, 0.064f };
+        static readonly float[] PlatformOffsets = { 0.022f, 0.05f };
+        static readonly (float, float)[] AirportCarts = { (-0.025f, 0.012f), (-0.019f, 0.012f), (0.06f, 0.05f) };
+        static readonly float[] FuelTankOffsets = { 0.03f, 0.056f };
+        static readonly int[] TrainColors = { CityAtlas.RoofBrown, CityAtlas.RoofMetal, CityAtlas.RoofRed, CityAtlas.RoofCopper, CityAtlas.RoofLight };
+        static readonly int[] PortColors = { CityAtlas.RoofRed, CityAtlas.RoofCopper, CityAtlas.RoofBrown, CityAtlas.RoofMetal, CityAtlas.RoofLight };
+
         /// <summary>
         /// Вокзал у станции в локальных координатах комплекса (−Z — к станции): здание вокзала фасадом к дороге,
         /// за ним три пути на щебёнке, две платформы с навесами на столбиках.
         /// </summary>
         static void BuildRailwayStation(MeshBuilder b, System.Random random, bool building = true, int level = 1)
         {
-            var local = new MeshBuilder();
             if (building)
             {
+                var local = b.BeginPart();
                 CityShapes.Build(local, CityShapes.Kind.Station, 0.11f, 0.042f, 0.034f, random);
                 b.Append(local, Matrix4x4.Translate(new Vector3(0f, 0f, -0.035f)));
             }
@@ -1525,12 +1533,12 @@ namespace CityHighways.Presentation
             var canopy = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofMetal);
             const float y = 0.004f, half = 0.13f;
             b.Quad(new Vector3(-half, y, -0.006f), new Vector3(-half, y, 0.078f), new Vector3(half, y, 0.078f), new Vector3(half, y, -0.006f), ballast);
-            foreach (float z in new[] { 0.008f, 0.036f, 0.064f })
+            foreach (float z in TrackOffsets)
             {
                 b.Beam(new Vector3(-half, y + 0.0008f, z - 0.0035f), new Vector3(half, y + 0.0008f, z - 0.0035f), 0.0012f, 0.0016f, rail, rail);
                 b.Beam(new Vector3(-half, y + 0.0008f, z + 0.0035f), new Vector3(half, y + 0.0008f, z + 0.0035f), 0.0012f, 0.0016f, rail, rail);
             }
-            foreach (float z in new[] { 0.022f, 0.05f })
+            foreach (float z in PlatformOffsets)
             {
                 b.Box(0f, z, 0.2f, 0.011f, y, 0.004f, concrete, concrete);
                 b.Box(0f, z, 0.16f, 0.016f, 0.017f, 0.0025f, canopy, canopy);
@@ -1561,7 +1569,7 @@ namespace CityHighways.Presentation
             float x = x0;
             b.Box(x + 0.012f, z, 0.024f, 0.0085f, y, 0.0095f, loco, roof);
             x += 0.026f;
-            var colors = new[] { CityAtlas.RoofBrown, CityAtlas.RoofMetal, CityAtlas.RoofRed, CityAtlas.RoofCopper, CityAtlas.RoofLight };
+            var colors = TrainColors;
             for (int i = 0; i < cars; i++)
             {
                 float length = passenger ? 0.03f : 0.022f;
@@ -1578,7 +1586,7 @@ namespace CityHighways.Presentation
         static void BuildPortYard(MeshBuilder b, System.Random random, int level)
         {
             if (level < 2) return;
-            var colors = new[] { CityAtlas.RoofRed, CityAtlas.RoofCopper, CityAtlas.RoofBrown, CityAtlas.RoofMetal, CityAtlas.RoofLight };
+            var colors = PortColors;
             var top = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofMetal);
             int rows = level >= 3 ? 2 : 1;
             for (int side = -1; side <= 1; side += 2)
@@ -1632,14 +1640,16 @@ namespace CityHighways.Presentation
                 }
 
             // Самолёты на перроне: фюзеляж, крылья, стабилизатор и киль (носом к терминалу).
+            // После копирования башни буфер свободен. Все стоянки используют одну модель.
+            var plane = local;
+            plane.Clear();
+            const float y = 0.0075f;
+            plane.Beam(new Vector3(0f, y, -0.02f), new Vector3(0f, y, 0.02f), 0.0055f, 0.0055f, white, white);
+            plane.Box(0f, 0.002f, 0.044f, 0.009f, y - 0.0008f, 0.0014f, white, white);
+            plane.Box(0f, 0.017f, 0.016f, 0.004f, y + 0.0005f, 0.0011f, white, white);
+            plane.Box(0f, 0.018f, 0.0013f, 0.006f, y + 0.002f, 0.007f, tail, tail);
             void Plane(float x, float z, float yaw)
             {
-                var plane = new MeshBuilder();
-                const float y = 0.0075f;
-                plane.Beam(new Vector3(0f, y, -0.02f), new Vector3(0f, y, 0.02f), 0.0055f, 0.0055f, white, white);
-                plane.Box(0f, 0.002f, 0.044f, 0.009f, y - 0.0008f, 0.0014f, white, white);
-                plane.Box(0f, 0.017f, 0.016f, 0.004f, y + 0.0005f, 0.0011f, white, white);
-                plane.Box(0f, 0.018f, 0.0013f, 0.006f, y + 0.002f, 0.007f, tail, tail);
                 b.Append(plane, Matrix4x4.TRS(new Vector3(x, 0f, z), Quaternion.Euler(0f, yaw, 0f), Vector3.one));
             }
             Plane(-0.05f, 0.03f, (float)(random.NextDouble() * 10.0 - 5.0));
@@ -1647,17 +1657,17 @@ namespace CityHighways.Presentation
 
             // Перронная техника: багажные тележки и топливозаправщик.
             var cart = CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.Spire);
-            foreach (var (x, z) in new[] { (-0.025f, 0.012f), (-0.019f, 0.012f), (0.06f, 0.05f) })
+            foreach (var (x, z) in AirportCarts)
                 b.Box(x, z, 0.004f, 0.006f, 0.0042f, 0.003f, cart, cart);
             b.Box(0.012f, 0.05f, 0.006f, 0.014f, 0.0042f, 0.005f, white, white);
             // Уровень 2: ангар и топливные баки сбоку от перрона.
             if (level >= 2)
             {
-                var hangar = new MeshBuilder();
+                var hangar = b.BeginPart();
                 CityShapes.Build(hangar, CityShapes.Kind.Hangar, 0.05f, 0.04f, 0.026f, random);
                 b.Append(hangar, Matrix4x4.Translate(new Vector3(-0.145f, 0f, 0.035f)));
                 var tank = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofLight);
-                foreach (float z in new[] { 0.03f, 0.056f })
+                foreach (float z in FuelTankOffsets)
                     b.Prism(0.138f, z, 0.011f, 0.0042f, 0.012f, 10, tank, tank);
             }
             // Уровень 3: самолёт выруливает к полосе.
