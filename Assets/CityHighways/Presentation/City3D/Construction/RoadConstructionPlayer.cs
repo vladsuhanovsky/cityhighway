@@ -38,6 +38,24 @@ namespace CityHighways.Presentation
         readonly List<Dust> _puffs = new List<Dust>();
 
         /// <summary>Одна стройка: дорога, время, техника и рабочие.</summary>
+        // Состояние относится к стройке, а не к модели, которая возвращается в пул.
+        internal struct FleetPoseCache
+        {
+            bool valid, moving;
+            float lastDistance, lastTime;
+
+            internal bool NeedsUpdate(float distance, float time, bool working)
+            {
+                if (!working) time = 0f;
+                if (valid && moving == working && lastDistance == distance && lastTime == time) return false;
+                valid = true;
+                moving = working;
+                lastDistance = distance;
+                lastTime = time;
+                return true;
+            }
+        }
+
         sealed class Site
         {
             public BuiltRoad Road;
@@ -45,6 +63,7 @@ namespace CityHighways.Presentation
             public Action<BuiltRoad> Done;
             public GameObject Excavator, Roller;
             public FleetVehicleVisual Fleet;
+            public FleetPoseCache PoseCache;
             public int OwnerSeat = -1;
             public long InspectionId;
             public bool CosmeticBridge;
@@ -372,8 +391,11 @@ namespace CityHighways.Presentation
                 // Original fleet geometry is ~2 units long; the existing machinery is ~0.08.
                 t.localScale = Vector3.one * (.032f * scale);
                 float distance = site.CosmeticBridge ? 0f : Mathf.Clamp(front - settings.rollerLag, 0f, road.Length) / .032f;
-                if (Ui.ReducedMotion) site.Fleet.ResetMotion();
-                else site.Fleet.SampleMotion(distance, site.Time, site.Time <= site.Duration + settings.linger);
+                bool reduced = Ui.ReducedMotion;
+                bool working = !reduced && site.Time <= site.Duration + settings.linger;
+                if (reduced) distance = 0f;
+                if (site.PoseCache.NeedsUpdate(distance, site.Time, working))
+                    site.Fleet.SampleMotion(distance, site.Time, working);
             }
             foreach (var runner in site.Workers) UpdateWorker(site, runner, scale);
         }
