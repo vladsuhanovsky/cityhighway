@@ -17,6 +17,42 @@ namespace CityHighways.Tests
                 new Vector3(offset + 1f, 0f, 0f), Uv, Vector3.forward);
         }
 
+        [TestCase(1, 16)]
+        [TestCase(32, 2)]
+        [TestCase(16251, 1)]
+        public void SharedBufferKeepsIndependentChunkGeometry(int firstCount, int secondCount)
+        {
+            var builder = new MeshBuilder(Mathf.Max(firstCount, secondCount));
+            var first = new Mesh();
+            var second = new Mesh();
+            try
+            {
+                for (int i = 0; i < firstCount; i++) OneQuad(builder, i);
+                builder.WriteTo(first);
+                var bounds = first.bounds;
+                builder.Clear();
+                for (int i = 0; i < secondCount; i++) OneQuad(builder, i + 100f);
+                builder.WriteTo(second);
+                Assert.AreEqual(firstCount * 4, first.vertexCount);
+                Assert.AreEqual(firstCount * 6, first.triangles.Length);
+                Assert.AreEqual(bounds, first.bounds);
+                Assert.AreEqual(0f, first.vertices[0].x);
+                Assert.AreEqual(secondCount * 4, second.vertexCount);
+                Assert.AreEqual(100f, second.vertices[0].x);
+                builder.Clear();
+                OneQuad(builder, -10f);
+                builder.WriteTo(first);
+                Assert.AreEqual(4, first.vertexCount);
+                Assert.AreEqual(UnityEngine.Rendering.IndexFormat.UInt16, first.indexFormat);
+                Assert.AreEqual(100f, second.vertices[0].x);
+            }
+            finally
+            {
+                Object.DestroyImmediate(first);
+                Object.DestroyImmediate(second);
+            }
+        }
+
         [Test]
         public void ReservedBuilderProducesExpectedGeometry()
         {
