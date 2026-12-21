@@ -1254,7 +1254,11 @@ namespace CityHighways.Presentation
             SampleWalk(_profileRoute, true, elapsed + .5f, false, out var forward, out _);
             SampleWalk(_profileRoute, true, elapsed - .5f, true, out var backward, out _);
             approaching = ConstructionFleetPolicy.TryApproachDirection(feet, forward, backward,
-                machine, reversed, out reversed);
+                machine, _walkPlayback.Reversed, out reversed);
+            if (approaching) return true;
+            // Повторный поиск нужен только тогда, когда ближайшая машина недоступна с маршрута.
+            approaching = _construction.TryApproachTarget(_profileWalkerSeat, feet, forward, backward,
+                _walkPlayback.Reversed, out id, out reversed);
             return approaching;
         }
 
