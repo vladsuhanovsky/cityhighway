@@ -2157,6 +2157,7 @@ namespace CityHighways.Presentation
             CityProceduralReplacementResolver.ClearCatalog();
             _treeChunks.Clear();
             _treeCardBuffer = null;
+            _roadDetailBuffer = null;
             _builtRoads.Clear();
             _constructing.Clear();
             _bridgeFleetClaims.Clear();
