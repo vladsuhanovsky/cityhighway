@@ -1486,8 +1486,11 @@ namespace CityHighways.Presentation
                 bool inspecting = IsInspectingConstruction && !IsApproachingConstruction && WalkPaused;
                 var mode = inspecting ? ProfileAvatarMotionMode.Inspect :
                     WalkPaused ? ProfileAvatarMotionMode.Idle : ProfileAvatarMotionMode.Walk;
+                rotation = _walkPlayback.Facing(rotation, time, inspecting, Ui.ReducedMotion);
                 float phase = inspecting ? (time - _inspectionPoseStart) * .65f :
-                    _profilePadRoute != null ? time - _walkPlayback.StartTime : time * 1.1f;
+                    mode == ProfileAvatarMotionMode.Idle ? time :
+                    _profilePadRoute != null ? _walkPlayback.MovingSeconds :
+                    (_walkPlayback.StartTime + _walkPlayback.MovingSeconds) * 1.1f;
                 if (!_profileWalker.SetPose(position, rotation, phase, _camera, closeup, mode))
                 {
                     walker.Go.transform.SetPositionAndRotation(position, rotation);
