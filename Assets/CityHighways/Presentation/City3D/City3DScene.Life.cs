@@ -84,6 +84,15 @@ namespace CityHighways.Presentation
         }
 
         const float RoadTop = 0.006f;
+        MeshBuilder _roadDetailBuffer;
+
+        // ToMesh копирует данные каждой детали до начала следующей.
+        MeshBuilder BeginRoadDetail()
+        {
+            if (_roadDetailBuffer == null) _roadDetailBuffer = new MeshBuilder();
+            else _roadDetailBuffer.Clear();
+            return _roadDetailBuffer;
+        }
 
         /// <summary>
         /// Все детали строятся по окончательному BuiltRoad, а не повторно по координатам станций.
@@ -99,7 +108,7 @@ namespace CityHighways.Presentation
 
             if (curbMaterial != null)
             {
-                var bands = new MeshBuilder();
+                var bands = BeginRoadDetail();
                 var paint = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofLight);
                 float outer = RoadWidth / 2f - (bridge ? 0.006f : 0.008f), inner = outer - 0.014f;
                 foreach (var q in RoadMarkingGeometry.Strips(built, 0f, built.Length, inner, outer, 0.0006f))
@@ -112,13 +121,13 @@ namespace CityHighways.Presentation
 
             if (curbMaterial != null)
             {
-                var curbs = new MeshBuilder();
+                var curbs = BeginRoadDetail();
                 var solid = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofLight);
                 var across = RoadMarkingGeometry.Across(built);
                 foreach (var piece in built.Pieces)
                 {
                     if (piece.Kind != RoadPieceKind.Road || piece.To - piece.From < 1e-5f) continue;
-                    foreach (float side in new[] { -1f, 1f })
+                    for (int side = -1; side <= 1; side += 2)
                     {
                         var offset = across * (edge * side) + Vector3.up * 0.0015f;
                         var a = RoadMarkingGeometry.SurfaceAt(built, piece, piece.From) + offset;
@@ -129,7 +138,7 @@ namespace CityHighways.Presentation
                 if (curbs.VertexCount > 0) AddMesh("Curbs", curbs.ToMesh("City3D Curbs " + roadId), curbMaterial, root.transform, false);
             }
 
-            var marks = new MeshBuilder();
+            var marks = BeginRoadDetail();
             foreach (var q in RoadMarkingGeometry.LaneMarks(built))
                 marks.Quad(q.A, q.B, q.C, q.D, white);
             if (marks.VertexCount > 0) AddMesh("Lane marks", marks.ToMesh("City3D Marks " + roadId), _buildings, root.transform, false);
