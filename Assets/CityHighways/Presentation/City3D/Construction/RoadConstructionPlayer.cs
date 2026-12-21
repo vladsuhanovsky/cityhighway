@@ -113,8 +113,64 @@ namespace CityHighways.Presentation
             return false;
         }
 
-        // Find the closest eligible personalized vehicle or retain the exact
-        // selected construction instance. A pooled GameObject is not identity.
+        // Общие условия для осмотра с места, подхода и проверки уже выбранной техники.
+        bool TryMachine(Site site, int ownerSeat, Vector3 feet, bool allowApproach,
+            out Vector3 position, out Quaternion heading, out float distance)
+        {
+            position = default;
+            heading = Quaternion.identity;
+            distance = float.PositiveInfinity;
+            if (site.InspectionId <= 0 || site.Road?.Root == null || !site.Road.Root.activeInHierarchy ||
+                site.Fleet?.Root == null || !site.Fleet.Root.activeInHierarchy ||
+                site.Time < settings.popIn || site.Time > site.Duration + settings.linger) return false;
+            position = site.Fleet.Root.transform.position;
+            return ConstructionFleetPolicy.TryInspectionHeading(ownerSeat, site.OwnerSeat, feet,
+                position, out heading, out distance, allowApproach);
+        }
+
+        internal struct ApproachChoice
+        {
+            readonly Vector3 _forward, _backward;
+            readonly bool _reversed;
+            float _best;
+            public long Id { get; private set; }
+            public bool Reversed { get; private set; }
+
+            internal ApproachChoice(Vector3 forward, Vector3 backward, bool reversed)
+            {
+                _forward = forward;
+                _backward = backward;
+                _reversed = reversed;
+                Id = 0;
+                Reversed = reversed;
+                _best = float.PositiveInfinity;
+            }
+
+            internal void Consider(long id, Vector3 feet, Vector3 machine, float distanceSquared)
+            {
+                if (id <= 0 || distanceSquared > _best || (distanceSquared == _best && id >= Id)) return;
+                if (!ConstructionFleetPolicy.TryApproachDirection(feet, _forward, _backward,
+                    machine, _reversed, out var direction)) return;
+                Id = id;
+                Reversed = direction;
+                _best = distanceSquared;
+            }
+        }
+
+        internal bool TryApproachTarget(int ownerSeat, Vector3 feet, Vector3 forward, Vector3 backward,
+            bool priorReverse, out long id, out bool reversed)
+        {
+            var choice = new ApproachChoice(forward, backward, priorReverse);
+            // Сначала проверяем возможность сближения по тротуару, затем сравниваем расстояния.
+            if (ownerSeat >= 0 && isActiveAndEnabled && settings != null && !Ui.ReducedMotion)
+                foreach (var site in _sites)
+                    if (TryMachine(site, ownerSeat, feet, true, out var position, out _, out var distance))
+                        choice.Consider(site.InspectionId, feet, position, distance);
+            id = choice.Id;
+            reversed = choice.Reversed;
+            return id != 0;
+        }
+
         public bool TryInspectionTarget(int ownerSeat, Vector3 feet, long requiredId,
             out long inspectionId, out Quaternion heading) =>
             TryInspectionTarget(ownerSeat, feet, requiredId, false, out inspectionId, out heading, out _);
@@ -129,13 +185,8 @@ namespace CityHighways.Presentation
             float best = float.PositiveInfinity;
             foreach (var site in _sites)
             {
-                if (site.InspectionId <= 0 || (requiredId != 0 && site.InspectionId != requiredId) ||
-                    site.Road?.Root == null || !site.Road.Root.activeInHierarchy ||
-                    site.Fleet?.Root == null || !site.Fleet.Root.activeInHierarchy ||
-                    site.Time < settings.popIn || site.Time > site.Duration + settings.linger) continue;
-                var position = site.Fleet.Root.transform.position;
-                if (!ConstructionFleetPolicy.TryInspectionHeading(ownerSeat, site.OwnerSeat, feet,
-                    position, out var direction, out var distance, allowApproach)) continue;
+                if (requiredId != 0 && site.InspectionId != requiredId) continue;
+                if (!TryMachine(site, ownerSeat, feet, allowApproach, out var position, out var direction, out var distance)) continue;
                 if (distance > best || (distance == best && inspectionId != 0 && site.InspectionId >= inspectionId)) continue;
                 best = distance;
                 inspectionId = site.InspectionId;
