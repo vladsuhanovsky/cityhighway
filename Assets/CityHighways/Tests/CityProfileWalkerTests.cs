@@ -1175,6 +1175,29 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, ProfileAvatarLodPolicy.Select(height, previous, closeup));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProjectionDistinguishesBehindCameraFromClippingAndInvalidInput(bool orthographic)
+        {
+            var owner = new GameObject("Проверка положения персонажа");
+            try
+            {
+                var camera = owner.AddComponent<Camera>();
+                camera.enabled = false;
+                camera.orthographic = orthographic;
+                camera.nearClipPlane = .3f;
+                Assert.AreEqual(-1f, ProfileAvatarLodPolicy.ScreenHeight(camera, Vector3.back, 1f, out var behind));
+                Assert.IsTrue(behind);
+                Assert.AreEqual(-1f, ProfileAvatarLodPolicy.ScreenHeight(camera, Vector3.forward * .1f, 1f, out behind));
+                Assert.IsFalse(behind);
+                Assert.Greater(ProfileAvatarLodPolicy.ScreenHeight(camera, Vector3.forward * 3f, 1f, out behind), 0f);
+                Assert.IsFalse(behind);
+                Assert.AreEqual(-1f, ProfileAvatarLodPolicy.ScreenHeight(null, Vector3.back, 1f, out behind));
+                Assert.IsFalse(behind);
+            }
+            finally { Object.DestroyImmediate(owner); }
+        }
+
         [Test]
         public void ProjectedHeightWorksForOrthographicCameraAndRejectsBehindCamera()
         {
