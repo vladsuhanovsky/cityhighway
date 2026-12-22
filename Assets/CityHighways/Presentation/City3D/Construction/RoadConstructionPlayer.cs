@@ -58,7 +58,18 @@ namespace CityHighways.Presentation
 
         sealed class Site
         {
-            public BuiltRoad Road;
+            public readonly BuiltRoad Road;
+            public readonly Quaternion Rotation;
+            public readonly Vector3 Side;
+
+            public Site(BuiltRoad road)
+            {
+                Road = road;
+                var forward = PlanDirection(road.Start, road.End);
+                Rotation = Quaternion.LookRotation(forward, Vector3.up);
+                Side = new Vector3(forward.z, 0f, -forward.x);
+            }
+
             public float Duration, Time;
             public Action<BuiltRoad> Done;
             public GameObject Excavator, Roller;
@@ -234,9 +245,8 @@ namespace CityHighways.Presentation
             if (road == null) return null;
             RoadAppearAnimator.Reveal(road, 0f); // всё спрятано, проявится по фронту
 
-            var site = new Site { Road = road, Duration = Mathf.Max(0.3f, duration), Done = completed };
-            var forward = Forward(road);
-            var rotation = Quaternion.LookRotation(forward, Vector3.up);
+            var site = new Site(road) { Duration = Mathf.Max(0.3f, duration), Done = completed };
+            var rotation = site.Rotation;
 
             if (_excavators != null)
             {
@@ -255,7 +265,7 @@ namespace CityHighways.Presentation
             }
             if (site.Fleet == null && _rollers != null)
             {
-                site.Roller = _rollers.Get(RollerPosition(site, 0f), rotation, transform);
+                site.Roller = _rollers.Get(Surface(road, Mathf.Clamp(-settings.rollerLag, 0f, road.Length)), rotation, transform);
                 site.Compactor = site.Roller.GetComponent<ConstructionMachine>();
                 site.RollerScale = site.Roller.transform.localScale;
             }
@@ -266,7 +276,7 @@ namespace CityHighways.Presentation
                 for (int i = 0; i < count; i++) site.Workers.Add(SpawnWorker(site, i, random));
             }
             _sites.Add(site);
-            UpdateSite(site, 0f);
+            UpdateSite(site);
             return road;
         }
 
@@ -281,7 +291,7 @@ namespace CityHighways.Presentation
                 if (existing.Road == road) return false;
             var fleet = AcquireFleet(livery);
             if (fleet == null) return false;
-            var site = new Site { Road = road, Duration = 1.4f, Fleet = fleet,
+            var site = new Site(road) { Duration = 1.4f, Fleet = fleet,
                 CosmeticBridge = true, BridgePosition = position };
             if (ownerSeat >= 0)
             {
@@ -289,14 +299,14 @@ namespace CityHighways.Presentation
                 site.InspectionId = ++_nextInspectionId;
             }
             _sites.Add(site);
-            UpdateSite(site, 0f);
+            UpdateSite(site);
             return true;
         }
 
         Runner SpawnWorker(Site site, int index, System.Random random)
         {
             var path = WorkerPath(site, index, random);
-            var go = _workers.Get(path[0], Quaternion.LookRotation(Forward(site.Road), Vector3.up), transform);
+            var go = _workers.Get(path[0], site.Rotation, transform);
             var runner = new Runner
             {
                 Go = go,
@@ -334,7 +344,7 @@ namespace CityHighways.Presentation
         {
             int legs = Mathf.Max(2, Mathf.CeilToInt(site.Duration / Mathf.Max(0.1f, settings.workerLegTime)));
             var points = new Vector3[legs + 1];
-            var side = Side(site.Road);
+            var side = site.Side;
             float sign = index % 2 == 0 ? 1f : -1f;
             float shoulder = roadBuilder.Prefabs.width / 2f + settings.workerShoulder;
             for (int k = 0; k <= legs; k++)
@@ -360,7 +370,7 @@ namespace CityHighways.Presentation
                 var site = _sites[i];
                 if (site.Road.Root == null || (site.CosmeticBridge && !site.Road.Root.activeInHierarchy)) { Abort(site); _sites.RemoveAt(i); continue; }
                 site.Time += dt;
-                UpdateSite(site, dt);
+                UpdateSite(site);
                 if (site.Time >= site.Duration + settings.linger + settings.popOut)
                 {
                     Finish(site);
@@ -370,10 +380,12 @@ namespace CityHighways.Presentation
             UpdateDust(dt);
         }
 
-        void UpdateSite(Site site, float dt)
+        void UpdateSite(Site site)
         {
             var road = site.Road;
-            float front = Front(site, site.Time);
+            float front = site.CosmeticBridge ? 0f : Front(site, site.Time);
+            float rollerDistance = site.CosmeticBridge ? 0f :
+                Mathf.Clamp(front - settings.rollerLag, 0f, road.Length);
             // Постепенное появление: куски вытягиваются до фронта, опоры поднимаются, когда фронт над ними.
             if (!site.CosmeticBridge) RoadAppearAnimator.Reveal(road, front);
 
@@ -382,15 +394,15 @@ namespace CityHighways.Presentation
             float vanish = 1f - InBack(Mathf.Clamp01((site.Time - site.Duration - settings.linger) / Mathf.Max(0.01f, settings.popOut)));
             float scale = Mathf.Max(0.0001f, appear * vanish);
 
-            if (site.Excavator != null) UpdateExcavator(site, scale);
-            if (site.Roller != null) UpdateRoller(site, scale);
+            if (site.Excavator != null) UpdateExcavator(site, scale, front);
+            if (site.Roller != null) UpdateRoller(site, scale, rollerDistance);
             if (site.Fleet != null && site.Fleet.Root != null)
             {
                 var t = site.Fleet.Root.transform;
-                t.SetPositionAndRotation(site.CosmeticBridge ? site.BridgePosition : RollerPosition(site, site.Time), Quaternion.LookRotation(Forward(road), Vector3.up));
+                t.SetPositionAndRotation(site.CosmeticBridge ? site.BridgePosition : Surface(road, rollerDistance), site.Rotation);
                 // Original fleet geometry is ~2 units long; the existing machinery is ~0.08.
                 t.localScale = Vector3.one * (.032f * scale);
-                float distance = site.CosmeticBridge ? 0f : Mathf.Clamp(front - settings.rollerLag, 0f, road.Length) / .032f;
+                float distance = rollerDistance / .032f;
                 bool reduced = Ui.ReducedMotion;
                 bool working = !reduced && site.Time <= site.Duration + settings.linger;
                 if (reduced) distance = 0f;
@@ -401,10 +413,10 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Экскаватор впереди фронта: едет вместе с ним и копает — стрела вниз, ковш загребает, башня отворачивает.</summary>
-        void UpdateExcavator(Site site, float scale)
+        void UpdateExcavator(Site site, float scale, float front)
         {
             var t = site.Excavator.transform;
-            t.position = ExcavatorPosition(site, site.Time);
+            t.position = ExcavatorPosition(site, front);
             t.localScale = site.ExcavatorScale * scale;
             var m = site.Digger;
             if (m == null) return;
@@ -424,11 +436,10 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Каток позади фронта: валец крутится ровно на пройденный путь, корпус мелко дрожит.</summary>
-        void UpdateRoller(Site site, float scale)
+        void UpdateRoller(Site site, float scale, float distance)
         {
             var t = site.Roller.transform;
-            float distance = Mathf.Clamp(Front(site, site.Time) - settings.rollerLag, 0f, site.Road.Length);
-            t.position = RollerPosition(site, site.Time);
+            t.position = Surface(site.Road, distance);
             t.localScale = site.RollerScale * scale;
             var m = site.Compactor;
             if (m == null) return;
@@ -590,29 +601,17 @@ namespace CityHighways.Presentation
             return site.Road.Length * Mathf.Lerp(t, eased, 0.6f);
         }
 
-        Vector3 ExcavatorPosition(Site site, float time)
+        Vector3 ExcavatorPosition(Site site, float front)
         {
-            float distance = Mathf.Clamp(Front(site, time) + settings.excavatorLead, 0f, site.Road.Length);
-            return Ground(site.Road, distance) + Side(site.Road) * settings.excavatorSide;
+            float distance = Mathf.Clamp(front + settings.excavatorLead, 0f, site.Road.Length);
+            return Ground(site.Road, distance) + site.Side * settings.excavatorSide;
         }
 
-        Vector3 RollerPosition(Site site, float time)
+        internal static Vector3 PlanDirection(Vector3 start, Vector3 end)
         {
-            float distance = Mathf.Clamp(Front(site, time) - settings.rollerLag, 0f, site.Road.Length);
-            return Surface(site.Road, distance);
-        }
-
-        static Vector3 Forward(BuiltRoad road)
-        {
-            var flat = road.End - road.Start;
+            var flat = end - start;
             flat.y = 0f;
             return flat.sqrMagnitude > 1e-10f ? flat.normalized : Vector3.forward;
-        }
-
-        static Vector3 Side(BuiltRoad road)
-        {
-            var f = Forward(road);
-            return new Vector3(f.z, 0f, -f.x);
         }
 
         /// <summary>Точка на земле под дорогой.</summary>
