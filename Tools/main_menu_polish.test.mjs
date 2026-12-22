@@ -133,7 +133,7 @@ test("gradient falls off horizontally and before the highway", () => {
 test("pixel vehicles replace ambiguous headlight dots on the new signature road", () => {
   assert.match(road, /static void PixelCar\(/);
   assert.match(road, /mesh\.Rect\(new Rect\(x - w \* 0\.5f/);
-  assert.match(road, /PixelCar\(_mesh, x, cy, paint, right, scale, kind, Darkness\)/);
+  assert.match(road, /PixelCar\(_mesh, x, cy, paint, right, scale, kind, Darkness, Paver\)/);
   assert.match(road, /new Color\(0\.94f, 0\.38f, 0\.31f\)/);
   assert.match(road, /new Color\(0\.22f, 0\.69f, 0\.76f\)/);
 });
@@ -424,6 +424,9 @@ test("living city follows menu time and honors manual light settings", () => {
   assert.match(sky, /if \(!Ui.ReducedMotion\) _time/);
   assert.match(view, /_background.SkylineLevel = level/);
   assert.match(view, /_background.Awards = player.achievements/);
+  assert.match(view, /FleetLivery.Read\(Profiles.Book, player, "paver"\)/);
+  assert.match(road, /paint = Paver.Primary/);
+  assert.match(road, /livery.Secondary/);
 });
 
 test("profile and news share the home footer and every bulletin has both translations", () => {

@@ -303,8 +303,8 @@ namespace CityHighways.Presentation
             int level = ProfileLevel.Of(ProfileLevel.Xp(player), out _, out _);
             _background.SkylineLevel = level;
             _background.Awards = player.achievements?.Count ?? 0;
-            var frame = Profiles.FrameColor(player.frame);
-            _highway.FleetColor = frame.a > 0 ? frame : ProfileLevel.TierColor(level);
+            _highway.FleetColor = CompanyIdentity.Paint(CompanyIdentity.Read(Profiles.Book, player).Primary);
+            _highway.Paver = FleetLivery.Read(Profiles.Book, player, "paver");
             _highway.Festive = _display.menuFestive;
             _highway.MarkDirtyRepaint();
         }

@@ -18,7 +18,8 @@ namespace CityHighways.Presentation
         internal bool Festive;
         internal float Darkness;
         internal Color FleetColor = Theme.Gold;
-        enum Vehicle { Car, Bus, DumpTruck }
+        internal FleetLivery Paver;
+        enum Vehicle { Car, Bus, DumpTruck, Paver }
 
         internal float TrafficTime => _trafficTime;
         public bool Departing => _departing;
@@ -58,7 +59,7 @@ namespace CityHighways.Presentation
         }
 
         static void PixelCar(ColorMesh mesh, float x, float y, Color paint,
-            bool faceRight, float scale = 2.4f, Vehicle kind = Vehicle.Car, float night = 0f)
+            bool faceRight, float scale = 2.4f, Vehicle kind = Vehicle.Car, float night = 0f, FleetLivery livery = null)
         {
             float w = (kind == Vehicle.Car ? 17f : kind == Vehicle.Bus ? 30f : 24f) * scale, h = 8f * scale;
             float direction = faceRight ? 1f : -1f;
@@ -81,6 +82,17 @@ namespace CityHighways.Presentation
                 mesh.Rect(new Rect(x - w / 2, y - h, w, h), paint);
                 for (int j = 0; j < 7; j++)
                     mesh.Rect(new Rect(x - w / 2 + (1 + j * 4) * scale, y - h * .85f, scale * 3, h * .48f), glass);
+            }
+            else if (kind == Vehicle.Paver && livery != null)
+            {
+                // Compact asphalt paver, with a forward hopper and rear screed.
+                float left = x - w * .5f;
+                mesh.Rect(new Rect(left, y-h*.45f, w*.53f, h*.52f), livery.Primary);
+                mesh.Rect(new Rect(left+scale*3, y-h*1.1f, scale*2, h*.74f), livery.Secondary);
+                mesh.Rect(new Rect(left+scale, y-h*1.18f, scale*11, scale*1.5f), livery.Secondary);
+                mesh.Rect(new Rect(x+scale*2, y-h*.55f, scale*10, h*.68f), livery.Secondary);
+                mesh.Rect(new Rect(left-scale*3, y+h*.35f, scale*6, scale*2), livery.Secondary);
+                mesh.Rect(new Rect(left+scale, y+h*.34f, w*.65f, scale*3), new Color(.09f,.1f,.12f));
             }
             else if (kind == Vehicle.DumpTruck)
             {
@@ -209,8 +221,13 @@ namespace CityHighways.Presentation
                         new Color(0.86f, 0.89f, 0.88f);
                     var kind = i == 1 && right ? Vehicle.DumpTruck : i == 2 && !right ? Vehicle.Bus : Vehicle.Car;
                     if (kind == Vehicle.DumpTruck) paint = FleetColor;
+                    if (right && i == count - 1 && Paver != null)
+                    {
+                        kind = Vehicle.Paver;
+                        paint = Paver.Primary;
+                    }
                     float scale = Mathf.Min(2.4f, h / 33f);
-                    PixelCar(_mesh, x, cy, paint, right, scale, kind, Darkness);
+                    PixelCar(_mesh, x, cy, paint, right, scale, kind, Darkness, Paver);
                 }
             }
 
