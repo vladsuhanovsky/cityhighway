@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -13,6 +14,7 @@ STEPS = {
 
 def activation_timeout(log):
     # Never print job logs: the activation phase contains account metadata.
+    log = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log)
     markers = (
         "Failed to update license file.",
         "Status: 408",
@@ -53,7 +55,11 @@ def retry(run, repo, api, pause):
 
 
 def github(path, method="GET"):
-    return subprocess.check_output(["gh", "api", "--method", method, path],
+    command = ["gh", "api", "--method", method]
+    # Only job logs may contain terminal colors. Keep stdout in the pipe.
+    if method == "GET" and re.fullmatch(r"repos/[^/]+/[^/]+/actions/jobs/[0-9]+/logs", path):
+        command.append("--allow-escape-sequences")
+    return subprocess.check_output([*command, path],
                                    text=True, encoding="utf-8", errors="replace", timeout=60)
 
 
