@@ -695,12 +695,27 @@ namespace CityHighways.Presentation
 
         // ================================================================== История
 
+        internal const int HistoryPageSize = 15;
+
+        // Журнал записан от старых партий к новым. Сначала применяем фильтр.
+        internal static List<GameStat> HistoryMatches(List<GameStat> games, Func<GameStat, bool> matches)
+        {
+            var result = new List<GameStat>();
+            for (int i = games.Count - 1; i >= 0; i--)
+                if (matches(games[i])) result.Add(games[i]);
+            return result;
+        }
+
+        internal static int HistoryStart(int page, int count) =>
+            Mathf.Clamp(page, 0, Mathf.Max(0, count - 1) / HistoryPageSize) * HistoryPageSize;
+
         VisualElement History()
         {
             var card = Ui.Card(16f);
             card.style.backgroundColor = Theme.Panel;
             Ui.Radius(card, 12f);
             var head = Ui.Row();
+            head.style.flexWrap = Wrap.Wrap;
             head.style.alignItems = Align.Center;
             head.style.marginBottom = 8f;
             var title = Ui.SectionTitle(LocalizationService.Get("menu.stats.062"));
@@ -731,20 +746,57 @@ namespace CityHighways.Presentation
             }
 
             var weekAgo = DateTime.Now.AddDays(-7);
-            var list = Enumerable.Reverse(_games).Where(g =>
+            var list = HistoryMatches(_games, g =>
             {
-                var me = Mine(g);
                 switch (_filter)
                 {
-                    case HistoryFilter.Wins: return me != null && me.winner;
+                    case HistoryFilter.Wins: return Mine(g)?.winner == true;
                     case HistoryFilter.Online: return g.online;
                     case HistoryFilter.Week: return ParseDate(g.date) is DateTime d && d >= weekAgo;
                     default: return true;
                 }
-            }).Take(15).ToList();
+            });
             if (list.Count == 0)
                 card.Add(Caption(_filter == HistoryFilter.Online ? LocalizationService.Get("menu.stats.068") : LocalizationService.Get("menu.stats.069"), 13f, Theme.TextDim, 4f));
-            foreach (var game in list) card.Add(HistoryRow(game));
+            var rows = Ui.Column();
+            int page = 0;
+            var range = Ui.Text("", 14f, Theme.Text, true);
+            range.style.unityTextAlign = TextAnchor.MiddleCenter;
+            range.style.flexGrow = 1f;
+            var newer = Ui.Button(LocalizationService.Get("menu.stats.newer"), null, ButtonKind.Secondary, 14f);
+            var older = Ui.Button(LocalizationService.Get("menu.stats.older"), null, ButtonKind.Secondary, 14f);
+            void ShowPage(int requested)
+            {
+                int start = HistoryStart(requested, list.Count);
+                int end = Math.Min(start + HistoryPageSize, list.Count);
+                page = start / HistoryPageSize;
+                rows.Clear();
+                for (int i = start; i < end; i++) rows.Add(HistoryRow(list[i]));
+                range.text = $"{start + 1}–{end} / {list.Count}";
+                newer.SetEnabled(start > 0);
+                older.SetEnabled(end < list.Count);
+            }
+            if (list.Count > HistoryPageSize)
+            {
+                var pager = Ui.Row();
+                pager.style.alignItems = Align.Center;
+                pager.Add(newer);
+                pager.Add(range);
+                pager.Add(older);
+                card.Add(pager);
+                newer.clicked += () =>
+                {
+                    ShowPage(page - 1);
+                    if (page == 0) older.Focus();
+                };
+                older.clicked += () =>
+                {
+                    ShowPage(page + 1);
+                    if ((page + 1) * HistoryPageSize >= list.Count) newer.Focus();
+                };
+            }
+            card.Add(rows);
+            if (list.Count > 0) ShowPage(0);
             card.Add(Caption(LocalizationService.Get("menu.stats.070") +
                              LocalizationService.Get("menu.stats.071"), 11f, Theme.TextDim, 8f));
             return card;

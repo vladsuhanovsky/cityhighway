@@ -1885,6 +1885,14 @@
       "value": "Record"
     },
     {
+      "key": "menu.stats.newer",
+      "value": "‹ Newer"
+    },
+    {
+      "key": "menu.stats.older",
+      "value": "Older ›"
+    },
+    {
       "key": "menu.stats.062",
       "value": "Game History"
     },

@@ -6,6 +6,29 @@ namespace CityHighways.Tests
 {
     public sealed class MenuHomeActionLayoutTests
     {
+        [TestCase(0, 0, 0)]
+        [TestCase(15, 1, 0)]
+        [TestCase(16, 1, 15)]
+        [TestCase(30, 2, 15)]
+        [TestCase(31, 2, 30)]
+        [TestCase(31, -1, 0)]
+        public void HistoryClampsToExistingPages(int count, int page, int start)
+        {
+            Assert.AreEqual(start, StatsView.HistoryStart(page, count));
+        }
+
+        [Test]
+        public void HistoryFiltersBeforePagingWithoutChangingJournalOrder()
+        {
+            var games = new System.Collections.Generic.List<GameStat>();
+            for (int i = 0; i < 32; i++) games.Add(new GameStat { turns = i, online = i % 2 == 0 });
+            var matches = StatsView.HistoryMatches(games, game => game.online);
+            Assert.AreEqual(16, matches.Count);
+            Assert.AreSame(games[30], matches[0]);
+            Assert.AreEqual(0, matches[StatsView.HistoryStart(1, matches.Count)].turns);
+            Assert.AreEqual(0, games[0].turns);
+        }
+
         [Test]
         public void CharacterRecordExcludesGuestsBotsAndUnattributedMatches()
         {
