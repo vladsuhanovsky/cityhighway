@@ -14,6 +14,21 @@ namespace CityHighways.Presentation
         public const float WarmupSeconds = 2f;
         readonly float[] frameMs = new float[Capacity];
         int next, count;
+        float[] sorted;
+        bool dirty = true;
+
+        // Both views share one sorted prefix. Never sort the ring itself.
+        float[] SortedSamples()
+        {
+            if (dirty)
+            {
+                sorted ??= new float[Capacity];
+                Array.Copy(frameMs, sorted, count);
+                Array.Sort(sorted, 0, count);
+                dirty = false;
+            }
+            return sorted;
+        }
         float warmupUntil;
 
 #if UNITY_EDITOR || CITY_HIGHWAYS_STANDALONE_SMOKE
@@ -62,21 +77,19 @@ namespace CityHighways.Presentation
                 return result;
             }
 
-            var values = new float[count];
-            Array.Copy(frameMs, values, count);
-            Array.Sort(values);
+            var values = SortedSamples();
             // Even sample counts: average the two middle entries.
             int middle = count / 2;
             result.MedianMs = count % 2 == 0
                 ? (float)(((double)values[middle - 1] + values[middle]) / 2d)
                 : values[middle];
-            float p95 = Percentile(values, .95f);
+            float p95 = Percentile(values, count, .95f);
             result.P95ToMedianRatio = p95 / result.MedianMs;
             // A spike is strictly greater than twice the median; ties
             // at exactly 2x are not spikes.
             double threshold = 2d * result.MedianMs;
-            foreach (var value in values)
-                if (value > threshold) result.SpikeFrames++;
+            for (int i = 0; i < count; i++)
+                if (values[i] > threshold) result.SpikeFrames++;
             result.SpikePercent = 100f * result.SpikeFrames / count;
             result.HasEnoughSamples = true;
             result.HasWarning = result.P95ToMedianRatio > 1.5f ||
@@ -105,6 +118,7 @@ namespace CityHighways.Presentation
 
         public void ResetSamples()
         {
+            dirty = true;
             next = 0;
             count = 0;
         }
@@ -114,6 +128,7 @@ namespace CityHighways.Presentation
         {
             if (float.IsNaN(milliseconds) || float.IsInfinity(milliseconds) ||
                 milliseconds <= 0f) return;
+            dirty = true;
             frameMs[next] = milliseconds;
             next = (next + 1) % Capacity;
             if (count < Capacity) count++;
@@ -123,34 +138,34 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Computes percentiles only when requested, never during Update.</summary>
-        public Snapshot Capture()
-        {
-            var values = new float[count];
-            Array.Copy(frameMs, values, count);
-            return Summarize(values);
-        }
+        public Snapshot Capture() =>
+            count == 0 ? default : SummarizeSorted(SortedSamples(), count);
 
         internal static Snapshot Summarize(float[] values)
         {
-            int count = values.Length;
+            Array.Sort(values);
+            return SummarizeSorted(values, values.Length);
+        }
+
+        static Snapshot SummarizeSorted(float[] values, int count)
+        {
             var result = new Snapshot { Frames = count };
             if (count == 0) return result;
-            Array.Sort(values);
             double sum = 0d;
-            foreach (float value in values) sum += value;
+            for (int i = 0; i < count; i++) sum += values[i];
             result.AverageMs = (float)(sum / count);
-            result.P95Ms = Percentile(values, 0.95f);
-            result.P99Ms = Percentile(values, 0.99f);
+            result.P95Ms = Percentile(values, count, 0.95f);
+            result.P99Ms = Percentile(values, count, 0.99f);
             result.MaxMs = values[count - 1];
             result.EstimatedFps = 1000f / result.AverageMs;
             result.OnePercentLowFps = 1000f / result.P99Ms;
             return result;
         }
 
-        static float Percentile(float[] sorted, float percentile)
+        static float Percentile(float[] sorted, int count, float percentile)
         {
-            int index = Mathf.Clamp(Mathf.CeilToInt(sorted.Length * percentile) - 1,
-                0, sorted.Length - 1);
+            int index = Mathf.Clamp(Mathf.CeilToInt(count * percentile) - 1,
+                0, count - 1);
             return sorted[index];
         }
     }

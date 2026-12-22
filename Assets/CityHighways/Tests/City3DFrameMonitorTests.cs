@@ -22,6 +22,24 @@ namespace CityHighways.Tests
         public void TearDown() => Object.DestroyImmediate(root);
 
         [Test]
+        public void SharedWindowTracksOverwriteAndResetInEitherReadOrder()
+        {
+            monitor.RecordFrame(400f);
+            for (int i = 1; i < monitor.SampleCapacity; i++) monitor.RecordFrame(20f);
+            Assert.AreEqual(1, monitor.AnalyzeStability().SpikeFrames);
+            Assert.AreEqual(400f, monitor.Capture().MaxMs);
+            monitor.RecordFrame(10f);
+            Assert.AreEqual(20f, monitor.Capture().MaxMs);
+            Assert.AreEqual(0, monitor.AnalyzeStability().SpikeFrames);
+            monitor.ResetSamples();
+            Assert.AreEqual(0, monitor.Capture().Frames);
+            for (int i = 0; i < 61; i++) monitor.RecordFrame(i == 0 ? 8f : 3f);
+            Assert.AreEqual(1, monitor.AnalyzeStability().SpikeFrames);
+            Assert.AreEqual(3f, monitor.Capture().P95Ms);
+            Assert.AreEqual(8f, monitor.Capture().MaxMs);
+        }
+
+        [Test]
         public void EmptySnapshotContainsNoMeasurements()
         {
             var result = monitor.Capture();
