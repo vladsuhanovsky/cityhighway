@@ -244,6 +244,9 @@ namespace CityHighways.Presentation
         Mesh _busMesh;
         GameObject _carRoot;
         MaterialPropertyBlock _tint;
+        readonly List<Renderer> _tintRenderers = new List<Renderer>();
+        readonly List<string> _removedTrafficRoads = new List<string>();
+        readonly List<int> _removedTruckIds = new List<int>();
 
         static readonly Color[] CarColors =
         {
@@ -260,6 +263,14 @@ namespace CityHighways.Presentation
         /// <summary>Слои карты: машины на дорогах и пешеходы (выключенные — спрятаны и не двигаются).</summary>
         public bool ShowTraffic = true, ShowPeople = true;
 
+        // Один цикл включает проезд туда и обратно. В точке разворота уже меняется полоса.
+        public static float TrafficProgress(float run, out bool forward)
+        {
+            float phase = Mathf.Repeat(run, 2f);
+            forward = phase < 1f;
+            return 1f - Mathf.Abs(phase - 1f);
+        }
+
         public void SyncTraffic(Game game, float time)
         {
             if (_root == null || game == null) return;
@@ -270,6 +281,7 @@ namespace CityHighways.Presentation
             }
             if (_carRoot.activeSelf != ShowTraffic) _carRoot.SetActive(ShowTraffic);
             if (!ShowTraffic) return;
+            int activeRoads = 0;
             foreach (var road in game.Map.Roads)
             {
                 var owner = game.GetRoadOwner(road.Id);
@@ -292,7 +304,8 @@ namespace CityHighways.Presentation
                     }
                     continue;
                 }
-                if (cars == null) _cars[road.Id] = cars = new List<Car>();
+                activeRoads++;
+                if (cars == null) _cars[road.Id] = cars = new List<Car>(want);
                 int seed = road.Id.GetHashCode();
                 while (cars.Count < want) cars.Add(MakeCar(seed, cars.Count));
                 while (cars.Count > want)
@@ -317,25 +330,25 @@ namespace CityHighways.Presentation
                 {
                     float speed = (jammed ? 0.02f : car.Speed) / length;
                     float run = time * speed + car.Phase;
-                    float t = Mathf.PingPong(run, 1f);
-                    bool forward = Mathf.Repeat(run, 2f) < 1f;
+                    float t = TrafficProgress(run, out bool forward);
                     // Правостороннее движение: полоса справа по ходу.
                     var lane = across * (forward ? -0.022f : 0.022f);
                     var position = Vector3.Lerp(start, end, Mathf.Lerp(0.04f, 0.96f, t)) + lane + Vector3.up * RoadTop;
                     car.Go.transform.SetPositionAndRotation(position, Quaternion.LookRotation(forward ? along : -along, Vector3.up));
                 }
             }
-            // Дороги, которых больше нет (снесли, перешли к другому), — машины убираем.
-            List<string> gone = null;
+            // Машины на закрытых дорогах уже убраны выше. Лишние ключи
+            // остаются только при удалении дорог из самой карты.
+            if (_cars.Count == activeRoads) return;
+            _removedTrafficRoads.Clear();
             foreach (var pair in _cars)
-                if (game.Map.GetRoad(pair.Key) == null || !game.GetRoadOwner(pair.Key).HasValue)
-                    (gone ??= new List<string>()).Add(pair.Key);
-            if (gone != null)
-                foreach (var id in gone)
-                {
-                    foreach (var car in _cars[id]) if (car.Go != null) Destroy(car.Go);
-                    _cars.Remove(id);
-                }
+                if (game.Map.GetRoad(pair.Key) == null) _removedTrafficRoads.Add(pair.Key);
+            foreach (var id in _removedTrafficRoads)
+            {
+                foreach (var car in _cars[id]) if (car.Go != null) Destroy(car.Go);
+                _cars.Remove(id);
+            }
+            _removedTrafficRoads.Clear();
         }
 
         Car MakeCar(int seed, int index)
@@ -404,13 +417,15 @@ namespace CityHighways.Presentation
         {
             _tint ??= new MaterialPropertyBlock();
             var c = Color.Lerp(Color.white, color, amount);
-            foreach (var renderer in model.GetComponentsInChildren<Renderer>())
+            model.GetComponentsInChildren(false, _tintRenderers);
+            foreach (var renderer in _tintRenderers)
             {
                 renderer.GetPropertyBlock(_tint);
                 _tint.SetColor("_BaseColor", c);
                 _tint.SetColor("baseColorFactor", c);
                 renderer.SetPropertyBlock(_tint);
             }
+            _tintRenderers.Clear();
         }
 
         // ================================================================== Фуры магната
@@ -451,8 +466,9 @@ namespace CityHighways.Presentation
         {
             if (_root == null) return;
             _seenTrucks.Clear();
-            foreach (var view in trucks)
+            for (int i = 0; i < trucks.Count; i++)
             {
+                var view = trucks[i];
                 _seenTrucks.Add(view.Id);
                 if (!_truckViews.TryGetValue(view.Id, out var truck))
                 {
@@ -465,19 +481,20 @@ namespace CityHighways.Presentation
                 truck.Root.transform.SetPositionAndRotation(view.Position + Vector3.up * RoadTop, Quaternion.LookRotation(heading.normalized, Vector3.up));
                 if (truck.CargoChanged(view.Cargo))
                 {
-                    truck.Cargo.SetActive(view.Cargo.HasValue);
+                    if (truck.Cargo.activeSelf != view.Cargo.HasValue) truck.Cargo.SetActive(view.Cargo.HasValue);
                     if (view.Cargo.HasValue) Tint(truck.Cargo, view.Cargo.Value, 1f);
                 }
             }
-            List<int> gone = null;
+            // Все увиденные ключи уже есть в словаре, включая новые фуры.
+            if (_seenTrucks.Count == _truckViews.Count) return;
+            _removedTruckIds.Clear();
             foreach (var pair in _truckViews)
-                if (!_seenTrucks.Contains(pair.Key)) (gone ??= new List<int>()).Add(pair.Key);
-            if (gone != null)
-                foreach (var id in gone)
-                {
-                    if (_truckViews[id].Root != null) Destroy(_truckViews[id].Root);
-                    _truckViews.Remove(id);
-                }
+                if (!_seenTrucks.Contains(pair.Key)) _removedTruckIds.Add(pair.Key);
+            foreach (var id in _removedTruckIds)
+            {
+                if (_truckViews[id].Root != null) Destroy(_truckViews[id].Root);
+                _truckViews.Remove(id);
+            }
         }
 
         const float TruckLength = 0.05f;
