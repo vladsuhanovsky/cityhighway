@@ -6,6 +6,15 @@ namespace CityHighways.Tests
 {
     public sealed class MenuHomeActionLayoutTests
     {
+        [Test]
+        public void BulletinsWrapBothWays()
+        {
+            int last = MainMenuView.BulletinIndex(0, -1);
+            Assert.Greater(last, 0);
+            Assert.AreEqual(0, MainMenuView.BulletinIndex(last, 1));
+            Assert.AreEqual(0, MainMenuView.BulletinIndex(MainMenuView.BulletinIndex(0, 1), -1));
+        }
+
         [TestCase(0, 0, 0)]
         [TestCase(15, 1, 0)]
         [TestCase(16, 1, 15)]
