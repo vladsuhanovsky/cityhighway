@@ -8,6 +8,19 @@ namespace CityHighways.Tests
 {
     public sealed class ConstructionFleetTests
     {
+        [TestCase(3f, 4f, .6f, .8f)]
+        [TestCase(-3f, -4f, -.6f, -.8f)]
+        [TestCase(0f, 0f, 0f, 1f)]
+        [TestCase(-5f, 0f, -1f, 0f)]
+        public void SiteOrientationUsesHorizontalEndpoints(float dx, float dz, float x, float z)
+        {
+            var start = new Vector3(12f, 4f, -2f);
+            var forward = RoadConstructionPlayer.PlanDirection(start, start + new Vector3(dx, 9f, dz));
+            Assert.AreEqual(x, forward.x, .00001f);
+            Assert.AreEqual(0f, forward.y);
+            Assert.AreEqual(z, forward.z, .00001f);
+        }
+
         [Test]
         public void StationaryFleetSkipsRepeatedResetsAndResumesImmediately()
         {
