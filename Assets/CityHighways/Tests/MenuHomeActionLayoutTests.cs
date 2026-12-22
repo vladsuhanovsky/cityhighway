@@ -1,10 +1,62 @@
 using CityHighways.Presentation;
 using NUnit.Framework;
+using UnityEngine.UIElements;
 
 namespace CityHighways.Tests
 {
     public sealed class MenuHomeActionLayoutTests
     {
+        [Test]
+        public void CharacterRecordExcludesGuestsBotsAndUnattributedMatches()
+        {
+            PlayerStat Entry(string id, bool won, bool guest = false, string kind = "human") =>
+                new PlayerStat { playerId = id, name = "Same", character = "A", winner = won, guest = guest, kind = kind };
+            var games = new[]
+            {
+                new GameStat { results = new[] { Entry("owner", false), Entry("owner", true, true),
+                    Entry("", true), Entry("other", true), Entry("owner", true, false, "smart") } },
+                new GameStat { results = new[] { Entry("owner", true) } },
+                new GameStat { mode = "magnate", results = new[] { Entry("owner", true) } }
+            };
+            var record = MainMenuView.CharacterRecord(games, "owner")["A"];
+            Assert.AreEqual(2, record.played);
+            Assert.AreEqual(1, record.won);
+            Assert.IsEmpty(MainMenuView.CharacterRecord(games, ""));
+        }
+
+        [TestCase(0, 3, -1, 2)]
+        [TestCase(2, 3, 1, 0)]
+        [TestCase(1, 3, -1, 0)]
+        [TestCase(0, 1, -1, 0)]
+        [TestCase(-1, 4, 1, 1)]
+        public void MapAndScenarioChoiceWrapsInBothDirections(int current, int count, int step, int expected)
+        {
+            Assert.AreEqual(expected, MainMenuView.StepChoice(current, count, step));
+        }
+
+        [Test]
+        public void PlayerCardsFollowProgressSeatEvenWithMatchingNames()
+        {
+            var setup = new GameSetup { magnate = true };
+            setup.players.Clear();
+            setup.players.Add(new PlayerSlot("A", true));
+            setup.players.Add(new PlayerSlot("A", false));
+            setup.players.Add(new PlayerSlot("A", false));
+            VisualElement Card(int i) => MainMenuView.PlayerCard(setup, i, _ => { }, _ => { });
+            Assert.IsNull(Card(0).Q("seat-owner"));
+            Assert.IsNull(Card(0).Q("seat-guest"));
+            Assert.IsNotNull(Card(1).Q("seat-owner"));
+            Assert.IsNotNull(Card(2).Q("seat-guest"));
+            Assert.IsNull(Card(1).Q("seat-character-1"));
+            Assert.IsTrue(Card(1).Q<Button>("seat-remove-1").enabledSelf);
+            setup.players.RemoveAt(1);
+            setup.magnate = false;
+            var remaining = Card(1);
+            Assert.IsNotNull(remaining.Q("seat-owner"));
+            Assert.IsNotNull(remaining.Q("seat-character-1"));
+            Assert.IsFalse(remaining.Q<Button>("seat-remove-1").enabledSelf);
+        }
+
         [Test]
         public void AllSixActionsReadOneEditableWidth()
         {

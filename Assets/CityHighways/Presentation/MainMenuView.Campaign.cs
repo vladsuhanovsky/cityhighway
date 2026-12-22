@@ -15,8 +15,11 @@ namespace CityHighways.Presentation
         VisualElement BuildCampaign()
         {
             var page = Ui.Column();
+            page.style.flexGrow = 1f;
+            page.style.minHeight = 0f;
             page.Add(PageTitle(CampaignText.Title, () => ShowPage(Page.NewGame)));
             _campaignBody = Ui.Column();
+            _campaignBody.style.flexGrow = 1f;
             _campaignBody.style.flexShrink = 1f;
             _campaignBody.style.minHeight = 0f;
             page.Add(_campaignBody);
@@ -54,22 +57,46 @@ namespace CityHighways.Presentation
             progress.style.marginTop = 5f;
             header.Add(progress);
             header.Add(CampaignLabel(CampaignText.T("Fixed starting conditions · separate campaign progress", "Фиксированные стартовые условия · отдельный прогресс кампании"), 12, Theme.TextDim));
+            var shortcuts = Ui.Row();
+            shortcuts.name = "campaign-shortcuts";
+            shortcuts.style.flexWrap = Wrap.Wrap;
+            shortcuts.style.marginTop = 6f;
+            header.Add(shortcuts);
             _campaignBody.Add(header);
 
             string path = CampaignStorage.CheckpointPath(owner);
             bool slotExists = CampaignMenuPolicy.SlotExists(path);
-            if (slotExists)
-                _campaignBody.Add(CampaignCheckpointCard(owner, completed, path));
+
 
             var scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.name = "campaign-mission-scroll";
-            scroll.style.height = 380f;
+            scroll.style.flexGrow = 1f;
             scroll.style.maxHeight = Length.Percent(100f);
             scroll.style.flexShrink = 1f;
             scroll.style.minHeight = 80f;
             Ui.StyleScroller(scroll);
             _campaignBody.Add(scroll);
             _campaignScroll = scroll;
+            void Jump(string id, string label, VisualElement target, VisualElement focus)
+            {
+                var shortcut = Ui.Button(label, () =>
+                {
+                    if (scroll != _campaignScroll || target.panel == null) return;
+                    scroll.ScrollTo(target);
+                    focus?.Focus();
+                }, ButtonKind.Secondary, 14f);
+                shortcut.name = "campaign-jump-" + id;
+                shortcut.style.marginRight = 6f;
+                shortcut.style.marginBottom = 3f;
+                shortcuts.Add(shortcut);
+            }
+
+            if (slotExists)
+            {
+                var checkpoint = CampaignCheckpointCard(owner, completed, path);
+                scroll.Add(checkpoint);
+                Jump("save", CampaignText.T("Saved mission", "Сохранение"), checkpoint, checkpoint.Q<Button>());
+            }
             var daily = new DailyMatch(DateTimeOffset.UtcNow, owner);
             var dailyCard = Ui.Card(12f);
             dailyCard.name = "daily-match";
@@ -138,13 +165,15 @@ namespace CityHighways.Presentation
             dailyCard.Add(toggle);
             dailyCard.Add(history);
             scroll.Add(dailyCard);
+            Jump("daily", CampaignText.T("Daily match", "Партия дня"), dailyCard, dailyCard.Q<Button>());
 
             for (int i = 0; i < CampaignCatalog.All.Count; i++)
             {
                 var mission = CampaignCatalog.All[i];
-                if (i == 0 || i == 8)
+                bool chapterStart = i == 0 || mission.Coop != CampaignCatalog.All[i - 1].Coop;
+                if (chapterStart)
                 {
-                    var chapter = Ui.SectionTitle(i == 0 ? CampaignText.T("I · Competitive missions", "I · Соревновательные миссии")
+                    var chapter = Ui.SectionTitle(!mission.Coop ? CampaignText.T("I · Competitive missions", "I · Соревновательные миссии")
                         : CampaignText.T("II · Cooperative missions", "II · Кооперативные миссии"));
                     chapter.style.marginTop = 8f;
                     scroll.Add(chapter);
@@ -152,9 +181,21 @@ namespace CityHighways.Presentation
                 var state = CampaignMenuPolicy.State(mission.Id, completed);
                 var card = Ui.Card(12f);
                 card.name = "campaign-card-" + mission.Id;
+                bool available = state == CampaignMenuPolicy.MissionState.Available;
+                if (available)
+                {
+                    card.style.backgroundColor = Theme.Panel;
+                    Ui.Border(card, 2f, Theme.Gold);
+                }
                 card.style.marginBottom = 8f;
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
+                var icon = new MenuIcon(available ? MenuIcon.Glyph.Flag :
+                    state == CampaignMenuPolicy.MissionState.Completed ? MenuIcon.Glyph.Trophy : MenuIcon.Glyph.Book,
+                    26f, state == CampaignMenuPolicy.MissionState.Locked ? Theme.TextDim : Theme.Gold);
+                icon.style.marginRight = 12f;
+                icon.style.flexShrink = 0f;
+                row.Add(icon);
                 var content = Ui.Column();
                 content.style.flexGrow = 1f;
                 content.style.flexShrink = 1f;
@@ -174,6 +215,11 @@ namespace CityHighways.Presentation
                 row.Add(button);
                 card.Add(row);
                 scroll.Add(card);
+                if (chapterStart)
+                    Jump(mission.Id, mission.Coop ? CampaignText.T("II · Co-op", "II · Кооператив")
+                        : CampaignText.T("I · Competitive", "I · Соревнование"), card, button);
+                if (available)
+                    Jump("current", CampaignText.T($"Current mission · {i + 1}", $"Текущая миссия · {i + 1}"), card, button);
             }
             if (offset > 0) scroll.schedule.Execute(() => scroll.scrollOffset = new Vector2(0, offset));
         }

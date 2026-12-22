@@ -27,7 +27,7 @@ namespace CityHighways.Presentation
             int current = _setup.players[slotIndex].character;
             var all = Characters.All;
             _pickerIndex = current > 0 ? Mathf.Max(0, all.ToList().IndexOf((CharacterKind)current)) : 0;
-            _pickerStats = LoadCharacterStats();
+            _pickerStats = Profiles.ProgressSeat(_setup) == slotIndex ? LoadCharacterStats() : null;
             BuildCharacterPicker();
         }
 
@@ -35,7 +35,9 @@ namespace CityHighways.Presentation
         {
             _pickerOverlay?.RemoveFromHierarchy();
             _pickerOverlay = null;
+            int previous = _pickerSlot;
             _pickerSlot = -1;
+            if (previous >= 0) FocusSeat(previous, "character");
         }
 
         void PickCharacter(int value)
@@ -44,8 +46,8 @@ namespace CityHighways.Presentation
             _setup.players[_pickerSlot].character = value;
             _lastCharacterSlot = _pickerSlot;
             Ui.ButtonClicked?.Invoke();
-            CloseCharacterPicker();
             Refresh();
+            CloseCharacterPicker();
         }
 
         void FlipCharacter(int step)
@@ -55,26 +57,35 @@ namespace CityHighways.Presentation
             BuildCharacterPicker();
         }
 
-        /// <summary>Сыграно и побед этим персонажем — по людям в локальной статистике (соревнование и кооператив).</summary>
         static Dictionary<string, (int, int)> LoadCharacterStats()
         {
-            var result = new Dictionary<string, (int, int)>();
             try
             {
-                foreach (var game in StatsLog.LoadAll())
-                {
-                    if (game?.results == null || game.mode == "magnate") continue;
-                    foreach (var player in game.results)
-                    {
-                        if (player == null || player.kind != "human" || string.IsNullOrEmpty(player.character)) continue;
-                        result.TryGetValue(player.character, out var stat);
-                        result[player.character] = (stat.Item1 + 1, stat.Item2 + (player.winner ? 1 : 0));
-                    }
-                }
+                return CharacterRecord(StatsLog.LoadAll(), Profiles.Book.playerId);
             }
             catch (System.Exception e)
             {
                 Debug.LogWarning(LocalizationService.Get("menu.characters.001") + e.Message);
+                return new Dictionary<string, (int, int)>();
+            }
+        }
+
+        // A seat name can also belong to a guest. Do not infer identity from it.
+        internal static Dictionary<string, (int played, int won)> CharacterRecord(
+            IEnumerable<GameStat> games, string ownerId)
+        {
+            var result = new Dictionary<string, (int played, int won)>();
+            if (string.IsNullOrWhiteSpace(ownerId)) return result;
+            foreach (var game in games)
+            {
+                if (game?.results == null || game.mode == "magnate") continue;
+                foreach (var player in game.results)
+                {
+                    if (player == null || player.guest || player.kind != "human" ||
+                        player.playerId != ownerId || string.IsNullOrEmpty(player.character)) continue;
+                    result.TryGetValue(player.character, out var stat);
+                    result[player.character] = (stat.played + 1, stat.won + (player.winner ? 1 : 0));
+                }
             }
             return result;
         }
@@ -236,13 +247,16 @@ namespace CityHighways.Presentation
 
             right.Add(Divider());
             right.Add(SectionTitle(LocalizationService.Get("menu.characters.005"), accent));
-            _pickerStats.TryGetValue(CharacterLocalization.Title(kind), out var stat);
-            string statText = stat.played == 0
-                ? LocalizationService.Get("menu.characters.006")
-                : string.Format(LocalizationService.Get("menu.characters.dynamic.record"), stat.played, stat.won, Mathf.RoundToInt(100f * stat.won / stat.played));
-            var stats = Ui.Text(statText, 15f, Theme.Text);
-            stats.style.marginTop = 4f;
-            right.Add(stats);
+            if (_pickerStats != null)
+            {
+                _pickerStats.TryGetValue(Characters.Title(kind), out var stat);
+                string statText = stat.played == 0
+                    ? LocalizationService.Get("menu.characters.006")
+                    : string.Format(LocalizationService.Get("menu.characters.dynamic.record"), stat.played, stat.won, Mathf.RoundToInt(100f * stat.won / stat.played));
+                var stats = Ui.Text(statText, 15f, Theme.Text);
+                stats.style.marginTop = 4f;
+                right.Add(stats);
+            }
             if (stat.played > 0)
             {
                 var bar = new VisualElement();

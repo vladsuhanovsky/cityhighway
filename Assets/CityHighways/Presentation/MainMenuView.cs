@@ -201,7 +201,7 @@ namespace CityHighways.Presentation
             if (_gamepadGuide != null)
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
             bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
-                page == Page.Profile || page == Page.Stats;
+                page == Page.Profile || page == Page.Stats || page == Page.Campaign;
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -1344,6 +1344,7 @@ namespace CityHighways.Presentation
             playerScroll.style.flexShrink = 1f;
             playerScroll.style.minHeight = 0f;
             Ui.StyleScroller(playerScroll);
+            _playerScroll = playerScroll;
             playersList = Ui.Column();
             playerScroll.Add(playersList);
             playersCard.Add(playerScroll);
@@ -1368,17 +1369,13 @@ namespace CityHighways.Presentation
 
             var mapRow = SettingRow(LocalizationService.Get("menu.new_game.map"));
             _mapRow = mapRow;
-            _mapButton = Ui.Button("", NextMap, ButtonKind.Secondary, 14f);
-            _mapButton.style.width = 170f;
-            mapRow.Add(_mapButton);
+            _mapButton = AddChoice(mapRow, "map", ChangeMap);
             gameCard.Add(mapRow);
             _mapHint = Hint();
             gameCard.Add(_mapHint);
 
             var scenarioRow = SettingRow(LocalizationService.Get("menu.new_game.scenario"));
-            _scenarioButton = Ui.Button("", NextScenario, ButtonKind.Secondary, 14f);
-            _scenarioButton.style.width = 170f;
-            scenarioRow.Add(_scenarioButton);
+            _scenarioButton = AddChoice(scenarioRow, "scenario", ChangeScenario);
             gameCard.Add(scenarioRow);
             _scenarioRow = scenarioRow;
             _scenarioHint = Ui.Text("", 12f, Theme.TextDim);
@@ -1623,8 +1620,10 @@ namespace CityHighways.Presentation
         {
             var row = Ui.Row();
             row.style.justifyContent = Justify.SpaceBetween;
+            row.style.flexWrap = Wrap.Wrap;
             row.style.marginBottom = 10f;
             var label = Ui.Text(caption, 16f);
+            label.style.marginRight = 6f;
             label.style.flexGrow = 1f;
             row.Add(label);
             return row;
@@ -1712,21 +1711,62 @@ namespace CityHighways.Presentation
                     : LocalizationService.Get("menu.new_game.hotseat_hint");
         }
 
-        VisualElement PlayerRow(int index)
-        {
-            var slot = _setup.players[index];
-            var row = Ui.Row();
-            row.style.marginBottom = 8f;
+        ScrollView _playerScroll;
 
-            var chip = Ui.Box();
-            chip.style.width = 18f;
-            chip.style.height = 18f;
-            chip.style.marginRight = 12f;
-            chip.style.backgroundColor = Palette.PlayerColor(index);
-            Ui.Radius(chip, 4f);
+        void FocusSeat(int index, string control)
+        {
+            var target = _playersList.Q<VisualElement>("seat-" + control + "-" + index);
+            if (target == null) return;
+            target.schedule.Execute(() =>
+            {
+                if (_page != Page.NewGame || target.panel == null) return;
+                _playerScroll.ScrollTo(target);
+                target.Focus();
+            });
+        }
+
+        VisualElement PlayerRow(int index) => PlayerCard(_setup, index, OpenCharacterPicker, remove =>
+        {
+            if (remove)
+            {
+                if (_setup.players.Count <= MinPlayers) return;
+                _setup.players.RemoveAt(index);
+                if (_lastCharacterSlot == index) _lastCharacterSlot = -1;
+                else if (_lastCharacterSlot > index) _lastCharacterSlot--;
+            }
+            else CycleKind(_setup.players[index]);
+            Refresh();
+            FocusSeat(Mathf.Min(index, _setup.players.Count - 1), "kind");
+        });
+
+        internal static VisualElement PlayerCard(GameSetup setup, int index, Action<int> pick, Action<bool> change)
+        {
+            var slot = setup.players[index];
+            var card = Ui.Card(10f);
+            card.name = "seat-card-" + index;
+            card.style.flexShrink = 0f;
+            card.style.marginBottom = 8f;
+            var color = Palette.PlayerColor(index);
+            card.style.borderLeftColor = color;
+            card.style.borderLeftWidth = 4f;
+            var row = Ui.Row();
+            row.style.marginBottom = 6f;
+            card.Add(row);
+
+            var chip = Ui.Number((index + 1).ToString(), 16f, Theme.Text, true);
+            chip.style.width = 30f;
+            chip.style.height = 30f;
+            chip.style.marginRight = 8f;
+            chip.style.unityTextAlign = TextAnchor.MiddleCenter;
+            chip.style.backgroundColor = Theme.Panel;
+            Ui.Radius(chip, 15f);
+            Ui.Border(chip, 2f, color);
             row.Add(chip);
 
-            var field = new TextField();
+            var field = new TextField { name = "seat-name-" + index };
+            field.style.minWidth = 0f;
+            field.style.flexBasis = 0f;
+            field.style.flexShrink = 1f;
             field.value = slot.name;
             field.maxLength = 16;
             field.style.flexGrow = 1f;
@@ -1746,48 +1786,57 @@ namespace CityHighways.Presentation
             field.RegisterValueChangedCallback(e => slot.name = e.newValue);
             row.Add(field);
 
-            var kind = Ui.Button(KindLabel(slot), () =>
-            {
-                CycleKind(slot);
-                Refresh();
-            }, ButtonKind.Secondary, 14f);
-            kind.style.width = 170f;
-            kind.style.marginRight = 8f;
-            var kindColumn = Ui.Column();
-            kindColumn.style.width = 178f;
-            kindColumn.style.flexShrink = 0f;
-            kindColumn.Add(kind);
-            if (_setup.ShowsClassicBotPersonality(slot))
-                kindColumn.Add(CreateClassicBotStyleControl(slot, index));
-            row.Add(kindColumn);
-
-            // Персонаж: кнопка открывает окно выбора с карточкой персонажа (MainMenuView.CharacterPicker).
-            var character = Ui.Button(CharacterLabel(slot), () => OpenCharacterPicker(index), ButtonKind.Secondary, 14f);
-            character.style.width = 190f;
-            character.style.marginRight = 8f;
-            // Значок рядом с кнопкой (у кнопки-текста свои дети накладывались бы на подпись).
-            var icon = new CharacterIcon(30f, slot.character > 0 ? (CharacterKind)slot.character : CharacterKind.None,
-                Palette.PlayerColor(index));
-            icon.style.marginRight = 6f;
-            icon.style.opacity = slot.character > 0 ? 1f : 0.35f;
-            icon.pickingMode = PickingMode.Position;
-            icon.RegisterCallback<ClickEvent>(_ => OpenCharacterPicker(index));
-            // В магнате персонажей нет — кнопку не показываем.
-            if (!_setup.magnate)
-            {
-                row.Add(icon);
-                row.Add(character);
-            }
-
-            var remove = Ui.Button("×", () =>
-            {
-                _setup.players.RemoveAt(index);
-                Refresh();
-            }, ButtonKind.Ghost, 16f);
-            remove.style.width = 44f;
-            Ui.SetEnabled(remove, _setup.players.Count > MinPlayers);
+            var remove = Ui.Button("×", () => change(true), ButtonKind.Ghost, 19f);
+            remove.name = "seat-remove-" + index;
+            remove.tooltip = LocalizationService.Language == "en" ? "Remove player" : "Убрать игрока";
+            remove.style.width = 40f;
+            Ui.Padding(remove, 2f, 4f);
+            Ui.SetEnabled(remove, setup.players.Count > MinPlayers);
             row.Add(remove);
-            return row;
+
+            if (!slot.isBot)
+            {
+                bool owner = Profiles.ProgressSeat(setup) == index;
+                bool english = LocalizationService.Language == "en";
+                var role = Ui.Text(owner ? (english ? "Main profile" : "Основной профиль")
+                    : (english ? "Guest · no progress saved" : "Гость · прогресс не сохраняется"),
+                    13f, owner ? Theme.Gold : Theme.Text, true);
+                role.name = owner ? "seat-owner" : "seat-guest";
+                role.style.marginBottom = 6f;
+                card.Add(role);
+            }
+            var controls = Ui.Row();
+            controls.style.flexWrap = Wrap.Wrap;
+            controls.style.alignItems = Align.FlexStart;
+            card.Add(controls);
+            var kind = Ui.Button(KindLabel(slot), () => change(false), ButtonKind.Secondary, 14f);
+            kind.name = "seat-kind-" + index;
+            kind.style.width = 170f;
+            kind.style.whiteSpace = WhiteSpace.Normal;
+            kind.style.marginRight = 8f;
+            controls.Add(kind);
+
+            if (!setup.magnate)
+            {
+                var character = Ui.Button(CharacterLabel(slot), () => pick(index), ButtonKind.Secondary, 14f);
+                character.name = "seat-character-" + index;
+                character.style.flexBasis = 205f;
+                character.style.flexGrow = 1f;
+                character.style.whiteSpace = WhiteSpace.Normal;
+                Ui.Padding(character, 6f, 6f);
+                character.style.paddingLeft = 36f;
+                var icon = new CharacterIcon(24f, slot.character > 0 ? (CharacterKind)slot.character : CharacterKind.None, color);
+                icon.style.position = Position.Absolute;
+                icon.style.left = 6f;
+                icon.style.top = 6f;
+                icon.style.opacity = slot.character > 0 ? 1f : .45f;
+                icon.pickingMode = PickingMode.Ignore;
+                character.Add(icon);
+                controls.Add(character);
+            }
+            if (setup.ShowsClassicBotPersonality(slot))
+                card.Add(CreateClassicBotStyleControl(slot, index));
+            return card;
         }
 
         // A native Button uses the existing keyboard/gamepad submit and focus handling.
@@ -1812,7 +1861,7 @@ namespace CityHighways.Presentation
             control.Add(styleButton);
             styleHint = Ui.Text(styleButton.tooltip, 11f, Theme.TextDim);
             styleHint.style.whiteSpace = WhiteSpace.Normal;
-            styleHint.style.width = 170f;
+            styleHint.style.maxWidth = Length.Percent(100f);
             styleHint.style.marginTop = 2f;
             control.Add(styleHint);
             return control;
@@ -1844,6 +1893,7 @@ namespace CityHighways.Presentation
                        ?? "Игрок " + (_setup.players.Count + 1);
             _setup.players.Add(new PlayerSlot(name, true, BotLevel.Smart));
             Refresh();
+            FocusSeat(_setup.players.Count - 1, "kind");
         }
 
         UnityEngine.UIElements.Button _scenarioButton;
@@ -1860,17 +1910,57 @@ namespace CityHighways.Presentation
             return hint;
         }
 
-        void NextMap()
+        internal static int StepChoice(int current, int count, int step)
+        {
+            if (count < 1) throw new ArgumentOutOfRangeException(nameof(count));
+            return (Mathf.Clamp(current, 0, count - 1) + count + step % count) % count;
+        }
+
+        static Button AddChoice(VisualElement row, string key, Action<int> move)
+        {
+            var group = Ui.Row();
+            group.style.flexGrow = 1f;
+            group.style.flexBasis = 220f;
+            group.style.maxWidth = Length.Percent(100f);
+            row.Add(group);
+            Button Arrow(int step)
+            {
+                var arrow = Ui.Button(step < 0 ? "‹" : "›", () => move(step), ButtonKind.Secondary, 20f);
+                arrow.name = key + (step < 0 ? "-previous" : "-next");
+                bool english = LocalizationService.Language == "en";
+                arrow.tooltip = key == "map"
+                    ? (step < 0 ? (english ? "Previous map" : "Предыдущая карта") : (english ? "Next map" : "Следующая карта"))
+                    : (step < 0 ? (english ? "Previous scenario" : "Предыдущий сценарий") : (english ? "Next scenario" : "Следующий сценарий"));
+                arrow.style.width = 36f;
+                arrow.style.flexShrink = 0f;
+                Ui.Padding(arrow, 4f, 2f);
+                return arrow;
+            }
+            group.Add(Arrow(-1));
+            var value = Ui.Button("", () => move(1), ButtonKind.Secondary, 14f);
+            value.name = key + "-value";
+            value.style.flexBasis = 0f;
+            value.style.flexGrow = 1f;
+            value.style.whiteSpace = WhiteSpace.Normal;
+            Ui.Margin(value, 3f);
+            Ui.Padding(value, 6f, 4f);
+            group.Add(value);
+            group.Add(Arrow(1));
+            return value;
+        }
+
+        void ChangeMap(int step)
         {
             if (_setup.magnate) return; // в магнате город генерируется сам
             int index = System.Array.FindIndex(GameSetup.Maps, m => m.Path == GameSetup.MapOf(_setup.mapResourcePath).Path);
-            _setup.mapResourcePath = GameSetup.Maps[(index + 1) % GameSetup.Maps.Length].Path;
+            _setup.mapResourcePath = GameSetup.Maps[StepChoice(index, GameSetup.Maps.Length, step)].Path;
             Refresh();
         }
 
-        void NextScenario()
+        void ChangeScenario(int step)
         {
-            _setup.scenario = (Mathf.Clamp(_setup.scenario, 0, Scenarios.All.Count - 1) + 1) % Scenarios.All.Count;
+            if (_setup.magnate) return;
+            _setup.scenario = StepChoice(_setup.scenario, Scenarios.All.Count, step);
             Refresh();
         }
 
