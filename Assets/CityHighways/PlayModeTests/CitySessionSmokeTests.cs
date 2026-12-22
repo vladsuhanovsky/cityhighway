@@ -338,7 +338,7 @@ namespace CityHighways.PlayModeTests
                 // because speed varies over time even when there is no pause.
                 var reference = new MenuHighwayOverlay();
                 const float width = 1200f;
-                float Upper() => highway.CarX(1, 0, width);
+                float Upper() => highway.CarX(2, 0, width);
                 float Lower() => highway.CarX(1, 1, width);
                 float firstUpper = Upper(), firstLower = Lower();
                 highway.Tick(0.5f, display.PauseMenuTraffic);
@@ -359,7 +359,7 @@ namespace CityHighways.PlayModeTests
                 reference.Tick(1f, false);
                 Assert.Less(Upper(), upper);
                 Assert.Greater(Lower(), lower);
-                Assert.AreEqual(reference.CarX(1, 0, width), Upper(), 0.01f);
+                Assert.AreEqual(reference.CarX(2, 0, width), Upper(), 0.01f);
                 Assert.AreEqual(reference.CarX(1, 1, width), Lower(), 0.01f);
             }
             finally
