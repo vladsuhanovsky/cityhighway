@@ -245,10 +245,10 @@ namespace CityHighways.Presentation
             hint.style.marginTop = 6f;
             right.Add(hint);
 
-            right.Add(Divider());
-            right.Add(SectionTitle(LocalizationService.Get("menu.characters.005"), accent));
             if (_pickerStats != null)
             {
+                right.Add(Divider());
+                right.Add(SectionTitle(LocalizationService.Get("menu.characters.005"), accent));
                 _pickerStats.TryGetValue(Characters.Title(kind), out var stat);
                 string statText = stat.played == 0
                     ? LocalizationService.Get("menu.characters.006")
@@ -256,21 +256,21 @@ namespace CityHighways.Presentation
                 var stats = Ui.Text(statText, 15f, Theme.Text);
                 stats.style.marginTop = 4f;
                 right.Add(stats);
-            }
-            if (stat.played > 0)
-            {
-                var bar = new VisualElement();
-                bar.style.height = 6f;
-                bar.style.marginTop = 6f;
-                bar.style.backgroundColor = new Color(1f, 1f, 1f, 0.1f);
-                Ui.Radius(bar, 3f);
-                var fill = new VisualElement();
-                fill.style.height = Length.Percent(100f);
-                fill.style.width = Length.Percent(100f * stat.won / stat.played);
-                fill.style.backgroundColor = accent;
-                Ui.Radius(fill, 3f);
-                bar.Add(fill);
-                right.Add(bar);
+                if (stat.played > 0)
+                {
+                    var bar = new VisualElement();
+                    bar.style.height = 6f;
+                    bar.style.marginTop = 6f;
+                    bar.style.backgroundColor = new Color(1f, 1f, 1f, 0.1f);
+                    Ui.Radius(bar, 3f);
+                    var fill = new VisualElement();
+                    fill.style.height = Length.Percent(100f);
+                    fill.style.width = Length.Percent(100f * stat.won / stat.played);
+                    fill.style.backgroundColor = accent;
+                    Ui.Radius(fill, 3f);
+                    bar.Add(fill);
+                    right.Add(bar);
+                }
             }
             body.Add(right);
             // Текст карточки появляется вслед за аватаром, строка за строкой.
