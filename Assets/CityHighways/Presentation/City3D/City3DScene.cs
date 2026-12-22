@@ -64,6 +64,7 @@ namespace CityHighways.Presentation
         readonly CityMap _map;
         readonly GameObject _root;
         readonly List<UnityEngine.Object> _owned = new List<UnityEngine.Object>();
+        readonly Dictionary<string, string> _districtIds = new Dictionary<string, string>();
         readonly Dictionary<string, GameObject> _districts = new Dictionary<string, GameObject>();
         readonly List<(Camera camera, bool enabled)> _otherCameras = new List<(Camera, bool)>();
         Camera _camera;
@@ -1119,14 +1120,14 @@ namespace CityHighways.Presentation
         /// </summary>
         void BuildTrees(CityPlanner.Plan plan)
         {
-            var chunks = new Dictionary<string, TreeChunk>();
+            var chunks = new Dictionary<(string District, int X, int Z, bool Far), TreeChunk>();
             int maxCards = 0;
             foreach (var tree in plan.Trees)
             {
                 var at = CityPlanner.ToWorld(tree.At);
                 int cx = Mathf.FloorToInt(at.x / TreeChunkSize), cz = Mathf.FloorToInt(at.z / TreeChunkSize);
                 string district = tree.District ?? "_";
-                string key = district + "#" + cx + "," + cz + (tree.CardOnly ? "#far" : "");
+                var key = (district, cx, cz, tree.CardOnly);
                 if (!chunks.TryGetValue(key, out var chunk))
                 {
                     chunk = new TreeChunk { District = district, Center = new Vector3((cx + 0.5f) * TreeChunkSize, 0f, (cz + 0.5f) * TreeChunkSize) };
@@ -1138,23 +1139,26 @@ namespace CityHighways.Presentation
                 maxCards = Mathf.Max(maxCards, chunk.Spots.Count);
             }
             if (maxCards > 0) _treeCardBuffer = new MeshBuilder(maxCards);
+            var initialFrame = new CityTreeCardFrame(0f, 0f);
             foreach (var pair in chunks)
             {
                 var chunk = pair.Value;
-                chunk.Root = new GameObject("Trees " + pair.Key);
+                var key = pair.Key;
+                string label = key.District + "#" + key.X + "," + key.Z + (key.Far ? "#far" : "");
+                chunk.Root = new GameObject("Trees " + label);
                 chunk.Root.transform.SetParent(_root.transform, false);
                 // Дальние окрестности — только карточки: туда камера близко не подлетает.
                 if (chunk.FullBuilder != null && chunk.FullBuilder.VertexCount > 0)
-                    chunk.Full = AddMesh("Trees 3D", chunk.FullBuilder.ToMesh("City3D Trees " + pair.Key), _buildings, chunk.Root.transform, true);
+                    chunk.Full = AddMesh("Trees 3D", chunk.FullBuilder.ToMesh("City3D Trees " + label), _buildings, chunk.Root.transform, true);
                 chunk.FullBuilder = null;
-                chunk.CardMesh = new Mesh { name = "City3D Tree Cards " + pair.Key, hideFlags = HideFlags.DontSave };
+                chunk.CardMesh = new Mesh { name = "City3D Tree Cards " + label, hideFlags = HideFlags.DontSave };
                 chunk.Cards = AddMesh("Tree cards", chunk.CardMesh, _cards, chunk.Root.transform, true);
                 chunk.Cards.SetActive(chunk.Full == null);
                 chunk.ShowCards = chunk.Full == null;
+                // У объёмных деревьев первый переход на карточки определяется по NaN.
+                if (chunk.ShowCards) RebuildCards(chunk, initialFrame);
                 _treeChunks.Add(chunk);
             }
-            foreach (var chunk in _treeChunks)
-                RebuildCards(chunk, 0f, 0f);
         }
 
         /// <summary>Плитка карточки — того же вида и оттенка, что объёмное дерево (тот же порядок случайных чисел, что в BuildTree).</summary>
@@ -1174,29 +1178,21 @@ namespace CityHighways.Presentation
         /// Пересобрать карточки под наклон камеры: плоскость перпендикулярна взгляду (сверху — лежит, под углом —
         /// наклонена к зрителю), середина — на половине высоты дерева, низ никогда не уходит под землю.
         /// </summary>
-        void RebuildCards(TreeChunk chunk, float leanDegrees, float yawDegrees)
+        void RebuildCards(TreeChunk chunk, in CityTreeCardFrame frame)
         {
-            chunk.CardLean = leanDegrees;
-            chunk.CardYaw = yawDegrees;
-            float t = leanDegrees * Mathf.Deg2Rad;
-            // Карточки повёрнуты к камере и по наклону, и по повороту вокруг вертикали.
-            var yaw = Quaternion.Euler(0f, yawDegrees, 0f);
-            var toCamera = yaw * new Vector3(0f, Mathf.Cos(t), -Mathf.Sin(t));
-            var cardUp = yaw * new Vector3(0f, Mathf.Sin(t), Mathf.Cos(t));
-            var cardRight = yaw * Vector3.right;
-            // Нормаль почти вверх — карточка освещается как крона, а не как стена.
-            var normal = (Vector3.up + toCamera * 0.4f).normalized;
+            chunk.CardLean = frame.Tilt;
+            chunk.CardYaw = frame.Yaw;
             var builder = _treeCardBuffer;
             builder.Clear();
             foreach (var spot in chunk.Spots)
-                {
-                    float size = spot.Size * 1.05f, half = size / 2f;
-                    var center = spot.At + Vector3.up * half;
-                    var right = cardRight * half;
-                    var up = cardUp * half;
-                    builder.QuadWithNormal(center - right - up, center - right + up, center + right + up, center + right - up,
-                        CityTextures.CardUv(spot.Tile), normal);
-                }
+            {
+                float size = spot.Size * 1.05f, half = size / 2f;
+                var center = spot.At + Vector3.up * half;
+                var right = frame.Right * half;
+                var up = frame.Up * half;
+                builder.QuadWithNormal(center - right - up, center - right + up, center + right + up, center + right - up,
+                    CityTextures.CardUv(spot.Tile), frame.Normal);
+            }
             builder.WriteTo(chunk.CardMesh);
         }
 
@@ -2045,8 +2041,12 @@ namespace CityHighways.Presentation
 
             foreach (var pair in _districts)
             {
-                int mark = pair.Key.IndexOf('#'); // «район#bridges», «район#decals»
-                string id = mark >= 0 ? pair.Key.Substring(0, mark) : pair.Key;
+                if (!_districtIds.TryGetValue(pair.Key, out var id))
+                {
+                    int mark = pair.Key.IndexOf('#');
+                    id = mark >= 0 ? pair.Key.Substring(0, mark) : pair.Key;
+                    _districtIds.Add(pair.Key, id);
+                }
                 bool open = id == "_" || districtOpen == null || districtOpen(id);
                 if (pair.Value.activeSelf != open) pair.Value.SetActive(open);
             }
@@ -2072,9 +2072,9 @@ namespace CityHighways.Presentation
         {
             float lean = layout.CameraTilt;
             float yaw = layout.CameraYaw;
-            float threshold = _quality == 0 ? 125f : _quality == 1 ? 100f : 80f;
-            // A single shared camera-facing vector instead of per-chunk quaternion work.
-            var across = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+            if (_treeChunks.Count == 0) return;
+            var frame = new CityTreeCardFrame(lean, yaw);
+            var across = frame.Right;
             foreach (var chunk in _treeChunks)
             {
                 bool open = chunk.District == "_" || districtOpen == null || districtOpen(chunk.District);
@@ -2088,7 +2088,7 @@ namespace CityHighways.Presentation
                     var left = layout.WorldToScreen(chunk.Center - across * 0.5f);
                     var right = layout.WorldToScreen(chunk.Center + across * 0.5f);
                     float perUnit = (right - left).magnitude;
-                    bool cards = perUnit < (chunk.ShowCards ? threshold + 10f : threshold);
+                    bool cards = CityTreeCardRefreshPolicy.UseCards(perUnit, _quality, chunk.ShowCards);
                     if (cards != chunk.ShowCards || chunk.Full.activeSelf == cards)
                     {
                         chunk.ShowCards = cards;
@@ -2102,7 +2102,7 @@ namespace CityHighways.Presentation
                 // longer require card mesh writes on camera movement.
                 if (CityTreeCardRefreshPolicy.ShouldRefresh(chunk.Cards.activeSelf,
                     chunk.CardLean, chunk.CardYaw, lean, yaw))
-                    RebuildCards(chunk, lean, yaw);
+                    RebuildCards(chunk, frame);
             }
         }
 
@@ -2204,6 +2204,7 @@ namespace CityHighways.Presentation
             foreach (var item in _owned) if (item != null) Destroy(item);
             _owned.Clear();
             _districts.Clear();
+            _districtIds.Clear();
             _districtGrowth.Clear();
             _camera = null;
             _sun = null;
