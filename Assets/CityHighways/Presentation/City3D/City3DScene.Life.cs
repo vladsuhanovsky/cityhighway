@@ -574,7 +574,19 @@ namespace CityHighways.Presentation
         {
             public GameObject Go;
             public string Location;
-            public Vector3 A, B;
+            public readonly Vector3 A, B;
+            public readonly Quaternion TowardA, TowardB;
+            public Walker(Vector3 a, Vector3 b)
+            {
+                A = a;
+                B = b;
+                var heading = b - a;
+                heading.y = 0f;
+                bool valid = heading.sqrMagnitude > 1e-8f;
+                TowardB = valid ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
+                TowardA = valid ? Quaternion.LookRotation(-heading, Vector3.up) : Quaternion.identity;
+            }
+
             public float Phase, Speed;
             public bool OnPad;     // по площадке хаба (высота площадки), а не по земле
         }
@@ -1583,13 +1595,11 @@ namespace CityHighways.Presentation
             if (selected && _profileReturnRun.HasValue)
                 run = _profileReturnRun.Value + elapsedOrTime * walker.Speed;
 #endif
-            position = Vector3.Lerp(walker.A, walker.B, Mathf.PingPong(run, 1f));
-            if (!walker.OnPad) position.y = Relief.At(position.x, position.z);
             float cycle = Mathf.Repeat(run, 2f);
+            position = Vector3.Lerp(walker.A, walker.B, 1f - Mathf.Abs(cycle - 1f));
+            if (!walker.OnPad) position.y = Relief.At(position.x, position.z);
             bool towardB = reversed ? cycle == 0f || cycle > 1f : cycle < 1f;
-            var heading = towardB ? walker.B - walker.A : walker.A - walker.B;
-            heading.y = 0f;
-            rotation = heading.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(heading, Vector3.up) : Quaternion.identity;
+            rotation = towardB ? walker.TowardB : walker.TowardA;
         }
 
         // Diagnostic snapshot, built only on demand. Existing station lanes
@@ -1729,9 +1739,9 @@ namespace CityHighways.Presentation
                 renderer.sharedMaterial = _buildings;
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
                 renderer.lightProbeUsage = LightProbeUsage.Off;
-                _walkers.Add(new Walker
+                _walkers.Add(new Walker(a, b)
                 {
-                    Go = go, Location = location, A = a, B = b, OnPad = onPad,
+                    Go = go, Location = location, OnPad = onPad,
                     Phase = (float)random.NextDouble() * 2f,
                     Speed = 0.05f + (float)random.NextDouble() * 0.05f
                 });
