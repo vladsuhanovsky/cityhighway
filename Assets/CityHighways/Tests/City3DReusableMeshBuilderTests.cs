@@ -55,6 +55,51 @@ namespace CityHighways.Tests
             }
         }
 
+        [TestCase(CityPlanner.CityStyle.Standard, 79)]
+        [TestCase(CityPlanner.CityStyle.Chinese, 199)]
+        [TestCase(CityPlanner.CityStyle.European, 124)]
+        public void LampCopiesKeepStyleAndDistrictAcrossMixedProps(CityPlanner.CityStyle style, int count)
+        {
+            var build = typeof(City3DScene).GetMethod("BuildPropBatches",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.NotNull(build);
+            var plan = new CityPlanner.Plan { Style = style };
+            var lamp = new CityPlanner.Prop { Kind = CityPlanner.PropKind.Lamp, District = "A" };
+            plan.Props.Add(lamp);
+            plan.Props.Add(new CityPlanner.Prop { Kind = CityPlanner.PropKind.Bush, Size = 0.02f });
+            lamp.District = "B";
+            lamp.Angle = 90f;
+            lamp.At = new Vector2(150f, 50f);
+            lamp.Seed = 42;
+            plan.Props.Add(lamp);
+            plan.Props.Add(new CityPlanner.Prop { Kind = CityPlanner.PropKind.Boat });
+            lamp.District = "A";
+            plan.Props.Add(lamp);
+
+            var batches = (System.Collections.Generic.Dictionary<string, MeshBuilder>)
+                build.Invoke(null, new object[] { plan });
+            Assert.AreEqual(2 * count, batches["A"].VertexCount);
+            Assert.AreEqual(count, batches["B"].VertexCount);
+            Assert.Greater(batches["_"].VertexCount, 0);
+            var a = new Mesh();
+            var b = new Mesh();
+            try
+            {
+                batches["A"].WriteTo(a);
+                batches["B"].WriteTo(b);
+                CollectionAssert.AreEqual(b.vertices, new System.ArraySegment<Vector3>(a.vertices, count, count));
+                CollectionAssert.AreEqual(b.normals, new System.ArraySegment<Vector3>(a.normals, count, count));
+                CollectionAssert.AreEqual(b.uv, new System.ArraySegment<Vector2>(a.uv, count, count));
+                CollectionAssert.AreEqual(b.uv, new System.ArraySegment<Vector2>(a.uv, 0, count));
+                Assert.AreNotEqual(a.vertices[0], b.vertices[0]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(a);
+                Object.DestroyImmediate(b);
+            }
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void AirportUpgradeKeepsApronAndAddsTaxiingPlane(bool buildings)
