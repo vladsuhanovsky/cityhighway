@@ -600,7 +600,12 @@ namespace CityHighways.Presentation
             bool expanded = false;
             var nav = Ui.Row();
             nav.style.alignItems = Align.Center;
-            var more = Ui.Button(LocalizationService.Get("menu.news.more"), () => { expanded = !expanded; Render(); }, ButtonKind.Secondary, 14);
+            var more = Ui.Button(LocalizationService.Get("menu.news.more"), null, ButtonKind.Secondary, 14);
+            more.clicked += () =>
+            {
+                expanded = !expanded;
+                Render();
+            };
             void Render()
             {
                 var item = News[index];
