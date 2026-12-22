@@ -20,7 +20,8 @@ namespace CityHighways.Presentation
 
         // Буфер принадлежит сборщику. Вложенная сборка балок крыши
         // использует свой буфер, пока сама крыша ещё не скопирована.
-        MeshBuilder BeginPart()
+        // Использовать до следующего BeginPart, Beam или ChineseRoof на этом сборщике.
+        internal MeshBuilder BeginPart()
         {
             if (_partBuffer == null) _partBuffer = new MeshBuilder(6);
             else _partBuffer.Clear();
@@ -530,7 +531,7 @@ namespace CityHighways.Presentation
                     const int arcs = 7;
                     var metal = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofMetal);
                     var end = CityAtlas.Uv(CityAtlas.Row.Industrial, col);
-                    var local = new MeshBuilder();
+                    var local = b.BeginPart();
                     for (int i = 0; i < arcs; i++)
                     {
                         float a0 = Mathf.PI * i / arcs, a1 = Mathf.PI * (i + 1) / arcs;

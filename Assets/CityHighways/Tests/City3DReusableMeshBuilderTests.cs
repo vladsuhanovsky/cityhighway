@@ -55,6 +55,46 @@ namespace CityHighways.Tests
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AirportUpgradeKeepsApronAndAddsTaxiingPlane(bool buildings)
+        {
+            var build = typeof(City3DScene).GetMethod("BuildAirport",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.NotNull(build);
+            var builder = new MeshBuilder();
+            var apron = new Mesh();
+            var upgraded = new Mesh();
+            try
+            {
+                build.Invoke(null, new object[] { builder, new System.Random(42), buildings, 2 });
+                builder.WriteTo(apron);
+                builder.Clear();
+                build.Invoke(null, new object[] { builder, new System.Random(42), buildings, 3 });
+                builder.WriteTo(upgraded);
+
+                // Фюзеляж с дном и три детали без дна.
+                const int planeVertices = (6 + 3 * 5) * 4;
+                Assert.AreEqual(apron.vertexCount + planeVertices, upgraded.vertexCount);
+                var vertices = upgraded.vertices;
+                CollectionAssert.AreEqual(apron.vertices,
+                    new System.ArraySegment<Vector3>(vertices, 0, apron.vertexCount));
+                var bounds = new Bounds(vertices[apron.vertexCount], Vector3.zero);
+                for (int i = apron.vertexCount; i < vertices.Length; i++)
+                    bounds.Encapsulate(vertices[i]);
+                Assert.That(bounds.center.x, Is.EqualTo(0f).Within(0.00001f));
+                // Киль выступает на 0.001 за фюзеляж в сторону уменьшения Z.
+                Assert.That(bounds.center.z, Is.EqualTo(0.0695f).Within(0.00001f));
+                Assert.That(bounds.size.x, Is.EqualTo(0.044f).Within(0.00001f));
+                Assert.That(bounds.size.z, Is.EqualTo(0.041f).Within(0.00001f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(apron);
+                Object.DestroyImmediate(upgraded);
+            }
+        }
+
         [TestCase(1, 16)]
         [TestCase(32, 2)]
         [TestCase(16251, 1)]
