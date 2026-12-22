@@ -70,6 +70,7 @@ namespace CityHighways.Presentation
         Camera _camera;
         Light _sun;
         Bloom _bloom;
+        float _appliedLampIntensity = float.NaN;
         Material _buildings, _ground, _water, _cards, _decals;
         int _quality, _rendererIndex = -1;
         // Карточки обновляются последовательно. После WriteTo данные принадлежат мешу участка.
@@ -436,6 +437,7 @@ namespace CityHighways.Presentation
             NoSpecular(_buildings);
             _buildings.EnableKeyword("_EMISSION");
             _buildings.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            _appliedLampIntensity = float.NaN;
             _buildings.SetColor("_EmissionColor", Color.black);
 
             _ground = LoadMaterial("CityGround", Color.white);
@@ -2144,9 +2146,11 @@ namespace CityHighways.Presentation
             _camera.backgroundColor = RenderSettings.fogColor;
             RenderSettings.fogEndDistance = cameraDistance * 2.6f;
 
-            // Окна загораются вместе с фонарями.
+            // Камера и туман обновляются независимо от яркости окон.
+            if (_appliedLampIntensity == l.Lamps) return;
             _buildings.SetColor("_EmissionColor", new Color(1f, 0.86f, 0.62f) * (l.Lamps * 1.8f));
             if (_bloom != null) _bloom.intensity.Override(Mathf.Lerp(0.3f, 1.1f, l.Lamps));
+            _appliedLampIntensity = l.Lamps;
         }
 
         // ================================================================== Уборка
