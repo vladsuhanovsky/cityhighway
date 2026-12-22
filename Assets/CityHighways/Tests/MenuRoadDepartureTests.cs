@@ -6,6 +6,29 @@ namespace CityHighways.Tests
 {
     public sealed class MenuRoadDepartureTests
     {
+        [TestCase(0f, 0f)]
+        [TestCase(.08f, 0f)]
+        [TestCase(.4f, .5f)]
+        [TestCase(.72f, 1f)]
+        [TestCase(1f, 1f)]
+        public void StreetLampsFadeAtDusk(float darkness, float power)
+        {
+            Assert.AreEqual(power, MenuHighwayOverlay.StreetLight(darkness), .001f);
+        }
+
+        [Test]
+        public void PausedTrafficStillAcceptsLightingChanges()
+        {
+            var road = new MenuHighwayOverlay();
+            float x = road.CarX(1, 0, 1280f);
+            road.Darkness = 1f;
+            road.Tick(3f, true);
+            Assert.AreEqual(1f, road.Darkness);
+            Assert.AreEqual(x, road.CarX(1, 0, 1280f));
+            road.Darkness = 0f;
+            Assert.AreEqual(0f, road.Darkness);
+        }
+
         [TestCase(-5f, 0f)]
         [TestCase(0f, 0f)]
         [TestCase(0.425f, 0.5f)]

@@ -214,6 +214,8 @@ namespace CityHighways.Presentation
             if (page == Page.Campaign) RefreshCampaign();
             // На страницах с текстом фон приглушается, верхние значки и уведомления — только на главной.
             _background.Dim = page == Page.Home ? 0f : 1f;
+            _background.HighwayCovered = page == Page.Home;
+            _background.MarkDirtyRepaint();
             Ui.Show(_highway, page == Page.Home);
             Ui.Show(_legibility, page == Page.Home);
             if (page != Page.Home) _newGameTransition = -1f;
