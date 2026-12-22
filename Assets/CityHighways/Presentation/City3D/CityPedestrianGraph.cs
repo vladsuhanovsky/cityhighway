@@ -278,61 +278,136 @@ namespace CityHighways.Presentation
             return TryFindPathTo(from,node=>node == to,locationOpen,connectionOpen,out path);
         }
 
+        // Одна запись на узел. При равной длине сохраняем прежний порядок по индексу.
+        sealed class SearchBuffer
+        {
+            public readonly double[] Distance;
+            public readonly int[] Previous;
+            readonly int[] heap, slot;
+            int count;
+            const int Unseen = -1, Closed = -2;
+
+            public SearchBuffer(int capacity)
+            {
+                Distance = new double[capacity];
+                Previous = new int[capacity];
+                heap = new int[capacity];
+                slot = new int[capacity];
+            }
+
+            public void Reset(List<string> ids, int n, Func<string, bool> open)
+            {
+                count = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    slot[i] = open == null || open(ids[i]) ? Unseen : Closed;
+                    Distance[i] = double.PositiveInfinity;
+                    Previous[i] = -1;
+                }
+            }
+
+            public bool IsClosed(int node) => slot[node] == Closed;
+
+            bool Before(int a, int b) => Distance[a] < Distance[b] ||
+                (Distance[a] == Distance[b] && a < b);
+
+            void Put(int index, int node)
+            {
+                heap[index] = node;
+                slot[node] = index;
+            }
+
+            public void Improve(int node, double distance, int previous)
+            {
+                Distance[node] = distance;
+                Previous[node] = previous;
+                int index = slot[node] == Unseen ? count++ : slot[node];
+                while (index > 0)
+                {
+                    int parent = (index - 1) / 2;
+                    if (!Before(node, heap[parent])) break;
+                    Put(index, heap[parent]);
+                    index = parent;
+                }
+                Put(index, node);
+            }
+
+            public bool TryPop(out int node)
+            {
+                node = -1;
+                if (count == 0) return false;
+                node = heap[0];
+                slot[node] = Closed;
+                int last = heap[--count];
+                if (count == 0) return true;
+                int index = 0;
+                while (2 * index + 1 < count)
+                {
+                    int child = 2 * index + 1;
+                    if (child + 1 < count && Before(heap[child + 1], heap[child])) child++;
+                    if (!Before(heap[child], last)) break;
+                    Put(index, heap[child]);
+                    index = child;
+                }
+                Put(index, last);
+                return true;
+            }
+        }
+
+        SearchBuffer spareSearch;
+
         bool TryFindPathTo(int from,Func<int,bool> destination,Func<string,bool> locationOpen,
             Func<int,int,bool> connectionOpen,out int[] path,Func<int,bool> fallback = null)
         {
             path = Array.Empty<int>();
             if (!ValidNode(from)) return false;
             int n = NodeCount;
-            var allowed = new bool[n];
-            var visited = new bool[n];
-            var distance = new double[n];
-            var previous = new int[n];
-            for (int i = 0; i < n; i++)
+            // Предикаты могут запустить вложенный поиск. Активный буфер не разделяем.
+            var search = System.Threading.Interlocked.Exchange(ref spareSearch, null);
+            if (search == null || search.Distance.Length < n)
+                search = new SearchBuffer(Mathf.NextPowerOfTwo(n));
+            try
             {
-                allowed[i] = locationOpen == null || locationOpen(locations[i]);
-                distance[i] = double.PositiveInfinity;
-                previous[i] = -1;
+                search.Reset(locations, n, locationOpen);
+                if (search.IsClosed(from)) return false;
+                search.Improve(from, 0d, -1);
+                int fallbackNode = -1;
+                while (search.TryPop(out int current))
+                {
+                    double best = search.Distance[current];
+                    if (destination(current))
+                    {
+                        path = ReconstructPath(current,search.Previous);
+                        return true;
+                    }
+                    if (fallbackNode < 0 && fallback != null && fallback(current))
+                        fallbackNode = current;
+                    foreach (int next in links[current])
+                    {
+                        if (search.IsClosed(next) ||
+                            (connectionOpen != null && !connectionOpen(current, next))) continue;
+                        double candidate = best + Vector3.Distance(positions[current], positions[next]);
+                        if (candidate < search.Distance[next])
+                            search.Improve(next, candidate, current);
+                    }
+                }
+                if (fallbackNode < 0) return false;
+                path = ReconstructPath(fallbackNode,search.Previous);
+                return true;
             }
-            if (!allowed[from]) return false;
-            distance[from] = 0d;
-            int fallbackNode = -1;
-            for (int count = 0; count < n; count++)
+            finally
             {
-                int current = -1;
-                double best = double.PositiveInfinity;
-                for (int i = 0; i < n; i++)
-                    if (allowed[i] && !visited[i] && distance[i] < best)
-                    { current = i; best = distance[i]; }
-                if (current < 0) break;
-                if (destination(current))
-                {
-                    path = ReconstructPath(current,previous);
-                    return true;
-                }
-                if (fallbackNode < 0 && fallback != null && fallback(current))
-                    fallbackNode = current;
-                visited[current] = true;
-                foreach (int next in links[current])
-                {
-                    if (!allowed[next] || visited[next] ||
-                        (connectionOpen != null && !connectionOpen(current, next))) continue;
-                    double candidate = best + Vector3.Distance(positions[current], positions[next]);
-                    if (candidate < distance[next])
-                    { distance[next] = candidate; previous[next] = current; }
-                }
+                System.Threading.Interlocked.Exchange(ref spareSearch, search);
             }
-            if (fallbackNode < 0) return false;
-            path = ReconstructPath(fallbackNode,previous);
-            return true;
         }
 
         static int[] ReconstructPath(int destination,int[] previous)
         {
-            var route = new List<int>();
-            for (int i = destination; i >= 0; i = previous[i]) route.Add(i);
-            route.Reverse();
-            return route.ToArray();
+            int length = 0;
+            for (int i = destination; i >= 0; i = previous[i]) length++;
+            var route = new int[length];
+            for (int i = destination; i >= 0; i = previous[i]) route[--length] = i;
+            return route;
         }
     }
 }
