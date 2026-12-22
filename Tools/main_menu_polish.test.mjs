@@ -133,7 +133,7 @@ test("gradient falls off horizontally and before the highway", () => {
 test("pixel vehicles replace ambiguous headlight dots on the new signature road", () => {
   assert.match(road, /static void PixelCar\(/);
   assert.match(road, /mesh\.Rect\(new Rect\(x - w \* 0\.5f/);
-  assert.match(road, /PixelCar\(_mesh, x, cy, paint, right\)/);
+  assert.match(road, /PixelCar\(_mesh, x, cy, paint, right, scale, kind, Darkness\)/);
   assert.match(road, /new Color\(0\.94f, 0\.38f, 0\.31f\)/);
   assert.match(road, /new Color\(0\.22f, 0\.69f, 0\.76f\)/);
 });
@@ -415,4 +415,24 @@ test("opaque highway masks background traffic and both lamps follow each car", (
   assert.match(car, /direction = faceRight \? 1f : -1f/);
   assert.match(car, /Lamp\(mesh, x \+ direction \* offset, lampY/);
   assert.match(car, /Lamp\(mesh, x - direction \* offset, lampY/);
+});
+
+test("living city follows menu time and honors manual light settings", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  assert.doesNotMatch(sky, /DateTime\.|IsNightNow/);
+  assert.match(sky, /CycleHour\(_time\)/);
+  assert.match(sky, /if \(!Ui.ReducedMotion\) _time/);
+  assert.match(view, /_background.SkylineLevel = level/);
+  assert.match(view, /_background.Awards = player.achievements/);
+});
+
+test("profile and news share the home footer and every bulletin has both translations", () => {
+  assert.match(view, /_footer.Add\(_profileCorner\)/);
+  assert.match(view, /_footer.Add\(_newsBox\)/);
+  assert.doesNotMatch(home, /page.Add\(_newsBox\)/);
+  const items = [...view.matchAll(/\("(menu\.news\.\w+)", "(\d{2}\.\d{2}\.\d{4})", MenuIcon/g)];
+  assert.ok(items.length >= 2);
+  for (const [, key] of items)
+    for (const suffix of ["", ".short", ".body"])
+      for (const lang of [ru, en]) assert.ok(translated(lang, key + suffix), key);
 });

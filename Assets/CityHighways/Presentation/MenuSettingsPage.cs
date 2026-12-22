@@ -30,6 +30,7 @@ namespace CityHighways.Presentation
         bool _inlinePreview;
         readonly Action _openBook;
         readonly SettingsPreview _preview;
+        internal void PreviewNight(bool night) => _preview.CycleNight = night;
         bool _autoPreview = true;
         readonly Label _previewNote;
         Category _category = Category.Screen;
@@ -359,6 +360,13 @@ namespace CityHighways.Presentation
                     Save();
                     _backgroundChanged?.Invoke();
                     UpdatePreview(string.Format(LocalizationService.Get("menu.settings.dynamic.palette"), LocalizationService.Get("menu.palette." + i)));
+                })));
+            s.Add(Row(LocalizationService.Get("menu.home.festive"), LocalizationService.Get("menu.home.garland"),
+                new SwitchToggle(_display.menuFestive, on =>
+                {
+                    _display.menuFestive = on;
+                    Save();
+                    _backgroundChanged?.Invoke();
                 })));
             if (GeneratedArt.Load(GeneratedArt.KeyArt) != null)
                 s.Add(Row(LocalizationService.Get("menu.settings.detail.022"), LocalizationService.Get("menu.settings.detail.023"),

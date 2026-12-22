@@ -120,14 +120,14 @@ namespace CityHighways.Presentation
     /// </summary>
     public sealed class MenuBackground : VisualElement
     {
-        /// <summary>Режим света: по часам компьютера, всегда день или всегда ночь.</summary>
+        /// <summary>Режим света: игровой цикл, всегда день или всегда ночь.</summary>
         public enum LightMode { Auto, Day, Night }
 
         sealed class Building
         {
             public float X, Width, Height;   // в долях ширины и высоты окна
             public int Kind;                 // 0 — коробка, 1 — высотка со шпилем, 2 — стеклянная башня
-            public int Seed;
+            public int Seed, Unlock;
         }
 
         struct Palette3
@@ -141,7 +141,7 @@ namespace CityHighways.Presentation
             new Palette3
             {
                 SkyDayTop = new Color(0.29f, 0.56f, 0.76f), SkyDayBottom = new Color(0.66f, 0.83f, 0.93f),
-                SkyNightTop = new Color(0.04f, 0.08f, 0.15f), SkyNightBottom = new Color(0.12f, 0.21f, 0.31f),
+                SkyNightTop = new Color(0.025f, 0.055f, 0.22f), SkyNightBottom = new Color(0.12f, 0.21f, 0.31f),
                 Window = new Color(1f, 0.82f, 0.48f), WindowAlt = new Color(0.98f, 0.93f, 0.75f), Glass = new Color(0.55f, 0.75f, 0.90f)
             },
             // «Закат».
@@ -169,13 +169,16 @@ namespace CityHighways.Presentation
             return night ? (p.SkyNightTop, p.SkyNightBottom, p.Window) : (p.SkyDayTop, p.SkyDayBottom, p.WindowAlt);
         }
 
-        /// <summary>Ночь ли сейчас для режима «по часам» (тот же порог, что у фона).</summary>
-        public static bool IsNightNow() => DateTime.Now.Hour < 7 || DateTime.Now.Hour >= 20;
+        internal int SkylineLevel = 1;
+        internal int Awards;
+        internal float Darkness => Night;
+        internal static float CycleHour(float seconds) =>
+            13f + 10f * Mathf.PingPong(0.55f + seconds / 120f, 1f);
 
         readonly List<Building>[] _layers = { new List<Building>(), new List<Building>(), new List<Building>() };
         readonly ColorMesh _mesh = new ColorMesh();
         float _time;
-        float _hour = 13f;
+        float _hour;
         Vector2 _pointer = new Vector2(0.5f, 0.5f), _smoothPointer = new Vector2(0.5f, 0.5f);
 
         public LightMode Mode = LightMode.Auto;
@@ -201,24 +204,17 @@ namespace CityHighways.Presentation
 
         float TargetHour()
         {
-            switch (Mode)
-            {
-                case LightMode.Day: return 13f;
-                case LightMode.Night: return 23f;
-                default:
-                    var now = DateTime.Now;
-                    return now.Hour + now.Minute / 60f;
-            }
+            return Mode == LightMode.Day ? 13f :
+                Mode == LightMode.Night ? 23f : CycleHour(_time);
         }
 
         public void Tick(float dt)
         {
-            _time += dt;
-            // Час плавно догоняет цель: переключили день/ночь — небо перетекает за пару секунд.
+            if (!Ui.ReducedMotion) _time += Mathf.Max(dt, 0f);
             float target = TargetHour();
-            if (Mode == LightMode.Auto && Mathf.Abs(target - _hour) > 12f) _hour = target; // переход через полночь
-            _hour = Mathf.MoveTowards(_hour, target, dt * 6f);
-            _smoothPointer = Vector2.Lerp(_smoothPointer, _pointer, 1f - Mathf.Exp(-dt * 4f));
+            _hour = Ui.ReducedMotion ? target : Mathf.MoveTowards(_hour, target, dt * 5f);
+            _smoothPointer = Ui.ReducedMotion ? new Vector2(.5f, .5f) :
+                Vector2.Lerp(_smoothPointer, _pointer, 1f - Mathf.Exp(-dt * 4f));
             _dim = Mathf.MoveTowards(_dim, Dim, dt * 2f);
             MarkDirtyRepaint();
         }
@@ -283,6 +279,9 @@ namespace CityHighways.Presentation
                 });
                 x += w + Range(0.006f, 0.03f);
             }
+            for (int i = 0; i < 4; i++)
+                _layers[1].Add(new Building { X = i % 2 == 0 ? .19f + i * .06f : .91f - (i - 1) * .15f,
+                    Width = .045f, Height = .36f + i * .037f, Kind = i % 2 + 1, Seed = 220 + i, Unlock = 2 + i * 3 });
             // Высокие — позади низких в своём слое.
             foreach (var layer in _layers) layer.Sort((a, b) => b.Height.CompareTo(a.Height));
         }
@@ -294,13 +293,14 @@ namespace CityHighways.Presentation
             var pal = Palettes[Mathf.Clamp(PaletteIndex, 0, Palettes.Length - 1)];
             float night = Night, dusk = Dusk;
             var parallax = (_smoothPointer - new Vector2(0.5f, 0.5f)) * 2f; // −1..1
-            float horizon = r.height * 0.78f;
+            float horizon = r.height * MenuRoadDeparture.RoadTop;
 
             _mesh.Clear();
             // Небо: день ↔ ночь, у горизонта к закату — тёплая полоса.
             var top = Color.Lerp(pal.SkyDayTop, pal.SkyNightTop, night);
             var bottom = Color.Lerp(pal.SkyDayBottom, pal.SkyNightBottom, night);
-            bottom = Color.Lerp(bottom, new Color(1f, 0.55f, 0.30f), dusk * 0.55f);
+            top = Color.Lerp(top, new Color(.93f, .39f, .29f), dusk * .91f);
+            bottom = Color.Lerp(bottom, new Color(1f, .72f, .42f), dusk);
             _mesh.VerticalGradient(new Rect(0f, 0f, r.width, horizon), top, bottom);
             _mesh.Rect(new Rect(0f, horizon, r.width, r.height - horizon), Color.Lerp(new Color(0.18f, 0.22f, 0.26f), new Color(0.05f, 0.06f, 0.09f), night));
             _mesh.Flush(context);
@@ -357,15 +357,32 @@ namespace CityHighways.Presentation
             }
 
             // Три слоя домов: дальний бледнее и сдвигается меньше всего.
-            float[] shifts = { 8f, 18f, 32f };
+            for (int i = 0; i < 7; i++)
+            {
+                float x = Mathf.Repeat(Hash(i, 91) * (r.width + 180f) + _time * (3 + i), r.width + 180f) - 170f;
+                float y = horizon * (.11f + .27f * Hash(i, 17));
+                var mist = new Color(1f, .94f, .81f, .42f - night * .34f);
+                _mesh.Rect(new Rect(x, y, 150, 8), mist);
+                _mesh.Rect(new Rect(x + 24, y - 9, 104, 9), mist);
+                _mesh.Rect(new Rect(x + 47, y - 18, 40 + i * 4, 9), mist);
+            }
             for (int layer = 0; layer < 3; layer++)
             {
                 float k = layer / 2f;
                 var dayColor = Color.Lerp(Color.Lerp(bottom, new Color(0.45f, 0.52f, 0.60f), 0.55f), new Color(0.32f, 0.38f, 0.45f), k);
                 var nightColor = Color.Lerp(new Color(0.10f, 0.14f, 0.21f), new Color(0.05f, 0.07f, 0.11f), k);
                 var color = Color.Lerp(dayColor, nightColor, night);
-                var offset = new Vector2(-parallax.x * shifts[layer], -parallax.y * shifts[layer] * 0.35f);
-                foreach (var b in _layers[layer]) AddBuilding(b, r, horizon, offset, color, layer, pal, night);
+                float shift = layer == 0 ? 8f : layer == 1 ? 18f : 32f;
+                var offset = new Vector2(-parallax.x * shift, -parallax.y * shift * .35f);
+                foreach (var b in _layers[layer]) if (b.Unlock <= SkylineLevel) AddBuilding(b, r, horizon, offset, color, layer, pal, night);
+            }
+            // Флаги достижений на опорах эстакады.
+            for (int i = 0; i < Mathf.Min(6, Awards); i++)
+            {
+                float x = -40f + (i % 2 == 0 ? 1 + i / 2 : 7 - i / 2) * (r.width + 80f) / 8f - parallax.x * 24f;
+                float y = horizon - r.height * .12f - parallax.y * 6f;
+                _mesh.Rect(new Rect(x, y - 32, 2, 32), Color.white);
+                _mesh.Rect(new Rect(x + 2, y - 32, 20, 12), Theme.Gold);
             }
             // Эстакада между средним и ближним слоем — тонкая полоса с огоньками.
             float overpassY = horizon - r.height * 0.12f;
@@ -475,10 +492,10 @@ namespace CityHighways.Presentation
                     // Днём окна — блики стекла, ночью — тёплые огни.
                     if (night > 0.05f)
                     {
-                        float flicker = Hash(b.Seed + col, row + Mathf.FloorToInt(_time * 0.2f + hash * 10f));
-                        if (hash > 0.55f || flicker < 0.08f) continue;
+                        if (hash > .55f) continue;
+                        float power = Smooth(hash, hash + .32f, night);
                         var lamp = hash < 0.12f ? pal.WindowAlt : pal.Window;
-                        _mesh.Rect(new Rect(wx, wy, cell * 0.5f, cell * 0.7f), new Color(lamp.r, lamp.g, lamp.b, 0.85f * night));
+                        _mesh.Rect(new Rect(wx, wy, cell * 0.5f, cell * 0.7f), new Color(lamp.r, lamp.g, lamp.b, 0.85f * power));
                     }
                     else if (hash < 0.35f)
                         _mesh.Rect(new Rect(wx, wy, cell * 0.5f, cell * 0.7f), new Color(1f, 1f, 1f, 0.10f));

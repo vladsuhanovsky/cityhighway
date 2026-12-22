@@ -12,21 +12,21 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 54af2c07fb5e4e51ad90b744615b125e, type: 3}
   m_Name: MainMenuStyle
   m_EditorClassIdentifier: 
-  buttonWidth: 480
-  primaryHeight: 58
-  secondaryHeight: 46
+  buttonWidth: 530
+  primaryHeight: 62
+  secondaryHeight: 56
   insidePairGap: 4
-  betweenGroupsGap: 12
-  primaryFontSize: 20
-  secondaryFontSize: 17
-  logoFontSize: 72
+  betweenGroupsGap: 20
+  primaryFontSize: 25
+  secondaryFontSize: 23
+  logoFontSize: 88
   subtitleFontSize: 17
-  newsWidth: 780
+  newsWidth: 500
   newsMinHeight: 48
-  newsBottomGap: 18
-  newGameGradientStart: {r: 0.75, g: 0.22, b: 0.17, a: 1}
-  newGameGradientEnd: {r: 0.91, g: 0.3, b: 0.24, a: 1}
-  secondaryNormal: {r: 0.16, g: 0.23, b: 0.31, a: 0.98}
+  newsBottomGap: 0
+  newGameGradientStart: {r: 0.78, g: 0.09, b: 0.16, a: 1}
+  newGameGradientEnd: {r: 0.93, g: 0.17, b: 0.24, a: 1}
+  secondaryNormal: {r: 0.10, g: 0.18, b: 0.27, a: 0.98}
   secondaryHover: {r: 0.25, g: 0.35, b: 0.45, a: 1}
   centerDarkening: 0.5
   trafficSpeed: 1

@@ -91,6 +91,7 @@ namespace CityHighways.Presentation
             Root.Add(_legibility);
             Root.RegisterCallback<PointerMoveEvent>(e =>
             {
+                if (_display.reducedMotion) return;
                 var size = Root.layout.size;
                 if (size.x < 1f || size.y < 1f) return;
                 var local = Root.WorldToLocal(e.position);
@@ -143,7 +144,18 @@ namespace CityHighways.Presentation
             Ui.Show(_overlay, false);
 
             _profileCorner = BuildProfileCorner();
-            Root.Add(_profileCorner);
+            _footer = Ui.Row();
+            _footer.style.position = Position.Absolute;
+            _footer.style.bottom = 0f;
+            _footer.style.height = 130f;
+            _footer.style.alignItems = Align.Center;
+            _footer.style.justifyContent = Justify.SpaceBetween;
+            _footer.pickingMode = PickingMode.Ignore;
+            _footer.Add(_profileCorner);
+            _footer.Add(_newsBox);
+            Root.Add(_footer);
+            Root.RegisterCallback<GeometryChangedEvent>(_ => FitHome());
+            _pages[Page.Home].RegisterCallback<GeometryChangedEvent>(_ => FitHome());
             _topBar = BuildTopBar();
             Root.Add(_topBar);
             _bellPanel = BuildBellPanel();
@@ -186,6 +198,8 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             _page = page;
+            if (_gamepadGuide != null)
+                _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
             bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
                 page == Page.Profile || page == Page.Stats;
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
@@ -218,11 +232,33 @@ namespace CityHighways.Presentation
             if (_profileCorner != null)
             {
                 // Аватар в углу — на главной; на остальных страницах он только мешал бы.
-                Ui.Show(_profileCorner, page == Page.Home);
+                Ui.Show(_footer, page == Page.Home);
                 if (page == Page.Home) RefreshProfileCorner();
             }
             // Controller users must not remain focused on a hidden old page.
             if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
+        }
+
+        readonly VisualElement _footer;
+
+        void FitHome()
+        {
+            float w = Root.layout.width, h = Root.layout.height;
+            if (!(w > 0 && h > 0)) return;
+            var home = _pages[Page.Home];
+            // Keep the entire saved-game card above the highway on short screens.
+            if (home.layout.height > 0)
+            {
+                float zoom = Mathf.Clamp(Mathf.Min((h * .69f - 32f) / home.layout.height, w / 930f), .1f, 1f);
+                home.style.scale = new Scale(new Vector3(zoom, zoom, 1));
+                home.style.translate = new Translate(0f, -.112f * h);
+            }
+            float scale = Mathf.Min(1f, h * .13f / 130f, w / (550f + MenuHomeActionLayout.NewsWidth));
+            float width = w / scale - 36f;
+            _footer.style.width = width;
+            _footer.style.left = (w - width) / 2;
+            _footer.style.scale = new Scale(new Vector3(scale, scale, 1));
+            _footer.style.translate = new Translate(0f, (1f - scale) * 65f);
         }
 
         VisualElement _profileCorner;
@@ -232,10 +268,11 @@ namespace CityHighways.Presentation
         VisualElement BuildProfileCorner()
         {
             var corner = Ui.Column();
-            corner.style.position = Position.Absolute;
-            corner.style.left = 28f;
-            corner.style.bottom = 28f;
-            corner.style.width = 160f;
+            corner.style.flexDirection = FlexDirection.Row;
+            corner.style.width = 500f;
+            corner.style.backgroundColor = Theme.PanelGlass;
+            Ui.Radius(corner, 16f);
+            Ui.Border(corner, 1f, Theme.Line);
             corner.style.alignItems = Align.Center;
             _profileCard = new ProfileCard(() =>
             {
@@ -247,17 +284,30 @@ namespace CityHighways.Presentation
             // Personal statistics belong next to the active avatar, not to
             // the global primary navigation. No hard-coded Steam nickname.
             var stats = Ui.Button(LocalizationService.Get("menu.home.stats"),
-                () => OpenStats(Page.Home), ButtonKind.Secondary, 13f);
-            stats.style.width = 150f;
+                () => OpenStats(Page.Home), ButtonKind.Secondary, 16f);
+            stats.style.width = 140f;
             stats.style.minHeight = 32f;
-            stats.style.marginTop = 7f;
+            stats.style.marginLeft = 4f;
             stats.style.backgroundColor = new Color(0.085f, 0.13f, 0.20f, 0.94f);
             corner.Add(stats);
             _profileCard.schedule.Execute(RefreshProfileCorner).Every(1000);
             return corner;
         }
 
-        void RefreshProfileCorner() => _profileCard?.Set(Profiles.Active);
+        void RefreshProfileCorner()
+        {
+            if (_page != Page.Home) return;
+            var player = Profiles.Active;
+            if (player == null) return;
+            _profileCard.Set(player);
+            int level = ProfileLevel.Of(ProfileLevel.Xp(player), out _, out _);
+            _background.SkylineLevel = level;
+            _background.Awards = player.achievements?.Count ?? 0;
+            var frame = Profiles.FrameColor(player.frame);
+            _highway.FleetColor = frame.a > 0 ? frame : ProfileLevel.TierColor(level);
+            _highway.Festive = _display.menuFestive;
+            _highway.MarkDirtyRepaint();
+        }
 
         /// <summary>Счётчик партий пересобирается после сброса статистики.</summary>
         void OpenStats(Page returnTo)
@@ -326,46 +376,77 @@ namespace CityHighways.Presentation
             var title = Ui.Text("City Highways", MenuHomeActionLayout.LogoFontSize, Theme.Gold, true);
             Fonts.Apply(title, Fonts.Weight.Logo);
             title.style.unityTextAlign = TextAnchor.MiddleCenter;
-            titleRow.Add(title);
+            title.style.whiteSpace = WhiteSpace.NoWrap;
+            var mark = new VisualElement { pickingMode = PickingMode.Ignore };
+            titleRow.Add(mark);
+            mark.Add(title);
+            // Pixel extrusion and clipped gold bands use the actual logo font metrics.
+            Label Layer(Color color, float offset)
+            {
+                var copy = Ui.Text(title.text, MenuHomeActionLayout.LogoFontSize, color, true);
+                Fonts.Apply(copy, Fonts.Weight.Logo);
+                copy.style.unityTextAlign = TextAnchor.MiddleCenter;
+                copy.style.position = Position.Absolute;
+                copy.style.whiteSpace = WhiteSpace.NoWrap;
+                copy.style.left = offset;
+                copy.style.top = offset;
+                copy.pickingMode = PickingMode.Ignore;
+                return copy;
+            }
+            for (int i = 1; i <= 4; i++) mark.Insert(0, Layer(new Color(.07f,.12f,.22f), i * 2));
+            for (int i = 0; i < 4; i++)
+            {
+                var band = new VisualElement { pickingMode = PickingMode.Ignore };
+                Ui.Fill(band);
+                band.style.bottom = StyleKeyword.Auto;
+                band.style.height = Length.Percent(66 - i * 10);
+                band.style.overflow = Overflow.Hidden;
+                band.Add(Layer(Color.Lerp(Theme.Gold, new Color(1f,.93f,.42f), (i+1)/4f), 0));
+                mark.Add(band);
+            }
+            var road = Ui.Row();
+            road.style.position = Position.Absolute;
+            road.style.bottom = -4f;
+            road.style.left = Length.Percent(36);
+            road.style.width = Length.Percent(28);
+            road.style.justifyContent = Justify.SpaceAround;
+            road.style.backgroundColor = Theme.Panel;
+            Ui.Padding(road, 3f, 4f);
+            for (int i = 0; i < 7; i++)
+            {
+                var dash = new VisualElement();
+                dash.style.width = 12f;
+                dash.style.height = 2f;
+                dash.style.backgroundColor = Theme.Gold;
+                road.Add(dash);
+            }
+            mark.Add(road);
             var rightCity = new MenuIcon(MenuIcon.Glyph.Skyline, 52f, new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.85f));
             rightCity.style.marginLeft = 18f;
             titleRow.Add(rightCity);
             page.Add(titleRow);
             var subtitle = Ui.Text(LocalizationService.Get("menu.home.subtitle"), MenuHomeActionLayout.SubtitleFontSize, Theme.Text);
             subtitle.style.unityTextAlign = TextAnchor.MiddleCenter;
-            subtitle.style.marginTop = 6f;
+            subtitle.style.marginTop = 12f;
+            subtitle.style.backgroundColor = Theme.PanelGlass;
+            Ui.Padding(subtitle, 3f, 12f);
+            Ui.Radius(subtitle, 9f);
             subtitle.style.marginBottom = 18f;
             page.Add(subtitle);
 
-            // Новости: что появилось в игре, меняются каждые несколько секунд.
-            _newsBox = Ui.Row();
+            _newsBox = Ui.Column();
             _newsBox.style.width = MenuHomeActionLayout.NewsWidth;
             _newsBox.style.alignSelf = Align.Center;
-            _newsBox.style.alignItems = Align.Center;
+            _newsBox.style.alignItems = Align.Stretch;
             _newsBox.style.minHeight = MenuHomeActionLayout.NewsMinHeight;
+            _newsBox.style.flexShrink = 0f;
             _newsBox.style.backgroundColor = Theme.PanelGlass;
             Ui.Radius(_newsBox, 12f);
             Ui.Border(_newsBox, 1f, Theme.Line);
             Ui.Padding(_newsBox, 10f, 14f);
             _newsBox.style.marginBottom = MenuHomeActionLayout.NewsBottomGap;
             Ui.Shadow(_newsBox, 12f);
-            var newsIcon = new MenuIcon(MenuIcon.Glyph.News, 22f, Theme.Gold);
-            newsIcon.style.flexShrink = 0f;
-            _newsBox.Add(newsIcon);
-            var newsCaption = Ui.Text(LocalizationService.Get("menu.home.news"), 15f, Theme.Gold, true);
-            newsCaption.style.marginLeft = 10f;
-            newsCaption.style.marginRight = 8f;
-            // Подпись не сжимается и не переносится: иначе «Новости» рвётся на «Новост / и:».
-            newsCaption.style.flexShrink = 0f;
-            newsCaption.style.whiteSpace = WhiteSpace.NoWrap;
-            _newsBox.Add(newsCaption);
-            _newsText = Ui.Text(LocalizationService.Get(NewsKeys[0]), 15f, Theme.Text);
-            _newsText.style.flexShrink = 1f;
-            _newsText.style.flexGrow = 1f;
-            _newsText.style.whiteSpace = WhiteSpace.Normal;
-            Ui.Transitions(_newsText, "opacity");
-            _newsBox.Add(_newsText);
-            page.Add(_newsBox);
+            BuildBulletins();
 
             if (saved != null)
             {
@@ -419,6 +500,16 @@ namespace CityHighways.Presentation
                 sub.style.minHeight = MenuHomeActionLayout.SecondaryHeight;
                 sub.style.marginBottom = 0f;
                 sub.style.alignSelf = Align.Stretch;
+                sub.style.unityTextAlign = TextAnchor.MiddleLeft;
+                sub.style.paddingLeft = 58f;
+                var icon = new MenuIcon(key == "menu.home.quick_start" ? MenuIcon.Glyph.Play :
+                    key == "menu.home.rules" ? MenuIcon.Glyph.Book : MenuIcon.Glyph.Person, 26f, Theme.Text);
+                icon.style.position = Position.Absolute;
+                icon.style.left = 18f;
+                icon.style.top = (MenuHomeActionLayout.SecondaryHeight - 26f) * .5f;
+                icon.pickingMode = PickingMode.Ignore;
+                sub.Add(icon);
+                Ui.Radius(sub, 13f);
                 group.Add(sub);
                 return sub;
             }
@@ -459,9 +550,7 @@ namespace CityHighways.Presentation
             // Profile-linked Statistics now lives next to the profile card.
             // Settings and language live together at the top-right gear.
 
-            var summary = Ui.Text(StatsLog.Summary(), 14f, Theme.Text);
-            summary.style.marginTop = 8f;
-            page.Add(summary);
+            page.style.flexShrink = 0f;
             return page;
         }
 
@@ -478,73 +567,70 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        /// <summary>Что нового в игре — короткие строки для ленты на главной.</summary>
-        static readonly string[] NewsKeys =
+        const int NewsVersion = 62;
+        const string NewsSeenKey = "CityHighways.NewsSeen";
+        static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
-            "menu.main.legacy.002",
-            "menu.main.legacy.003",
-            "menu.main.legacy.004",
-            "menu.main.legacy.005",
-            "menu.main.legacy.006",
-            "menu.main.legacy.007",
-            "menu.main.legacy.008",
-            "menu.main.legacy.009",
-            "menu.main.legacy.010",
-            "menu.main.legacy.011",
-            "menu.main.legacy.012",
-            "menu.main.legacy.013",
-            "menu.main.legacy.014",
-            "menu.main.legacy.015",
-            "menu.main.legacy.016",
-            "menu.main.legacy.017",
-            "menu.main.legacy.018",
-            "menu.main.legacy.019",
-            "menu.main.legacy.020",
-            "menu.main.legacy.021",
-            "menu.main.legacy.022",
-            "menu.main.legacy.023",
-            "menu.main.legacy.024",
-            "menu.main.legacy.025",
-            "menu.main.legacy.026",
-            "menu.main.legacy.027",
-            "menu.main.legacy.028",
-            "menu.main.legacy.029",
-            "menu.main.legacy.030",
-            "menu.main.legacy.031",
-            "menu.main.legacy.032",
-            "menu.main.legacy.033",
-            "menu.main.legacy.034",
-            "menu.main.legacy.035",
-            "menu.main.legacy.036",
-            "menu.main.legacy.037",
-            "menu.main.legacy.038",
-            "menu.main.legacy.039",
-            "menu.main.legacy.040",
-            "menu.main.legacy.041",
-            "menu.main.legacy.042"
+            ("menu.news.paths", "22.12.2026", MenuIcon.Glyph.Person),
+            ("menu.news.traffic", "22.12.2026", MenuIcon.Glyph.Road),
+            ("menu.news.districts", "22.12.2026", MenuIcon.Glyph.Skyline)
         };
 
-        /// <summary>Номер выпуска новостей: если больше прочитанного — в уведомлениях «Что нового».</summary>
-        const int NewsVersion = 61;
-        const string NewsSeenKey = "CityHighways.NewsSeen";
-
-        int _newsIndex;
-        float _newsTimer;
-
-        void TickNews(float dt)
+        void BuildBulletins()
         {
-            if (_newsText == null) return;
-            _newsTimer += dt;
-            if (_newsTimer < 7f) return;
-            _newsTimer = 0f;
-            _newsIndex = (_newsIndex + 1) % NewsKeys.Length;
-            int index = _newsIndex;
-            _newsText.style.opacity = 0f;
-            _newsText.schedule.Execute(() =>
+            var heading = Ui.Row();
+            heading.style.alignItems = Align.Center;
+            var art = new MenuIcon(News[0].Art, 32, Theme.Gold);
+            art.style.marginRight = 10;
+            heading.Add(art);
+            var title = Ui.Text("", 17, Theme.Gold, true);
+            title.style.flexGrow = 1;
+            heading.Add(title);
+            var date = Ui.Text("", 14, Theme.TextDim);
+            heading.Add(date);
+            var caption = Ui.Text(LocalizationService.Get("menu.home.news"), 14, Theme.Text, true);
+            caption.style.marginRight = 6;
+            heading.Insert(1, caption);
+            _newsBox.Add(heading);
+            _newsText = Ui.Text("", 14, Theme.Text);
+            _newsText.style.whiteSpace = WhiteSpace.Normal;
+            _newsText.style.height = 40;
+            _newsBox.Add(_newsText);
+            int index = 0;
+            bool expanded = false;
+            var nav = Ui.Row();
+            nav.style.alignItems = Align.Center;
+            var more = Ui.Button(LocalizationService.Get("menu.news.more"), () => { expanded = !expanded; Render(); }, ButtonKind.Secondary, 14);
+            void Render()
             {
-                _newsText.text = LocalizationService.Get(NewsKeys[index]);
-                _newsText.style.opacity = 1f;
-            }).ExecuteLater(320);
+                var item = News[index];
+                title.text = LocalizationService.Get(item.Key);
+                art.SetGlyph(item.Art);
+                date.text = item.Date;
+                _newsText.text = LocalizationService.Get(item.Key + (expanded ? ".body" : ".short"));
+                more.text = LocalizationService.Get(expanded ? "menu.news.less" : "menu.news.more");
+            }
+            void Step(int delta)
+            {
+                expanded = false;
+                index = (index + delta + News.Length) % News.Length;
+                Render();
+            }
+            var prev = Ui.Button("‹", () => Step(-1), ButtonKind.Secondary, 18);
+            var next = Ui.Button("›", () => Step(1), ButtonKind.Secondary, 18);
+            prev.tooltip = LocalizationService.Get("menu.news.prev");
+            next.tooltip = LocalizationService.Get("menu.news.next");
+            foreach (var button in new[] { prev, more, next })
+            {
+                Ui.Padding(button, 1, 15);
+                button.style.minHeight = 30;
+                button.style.height = 30;
+                button.style.marginBottom = 0;
+                nav.Add(button);
+            }
+            more.style.flexGrow = 1;
+            _newsBox.Add(nav);
+            Render();
         }
 
         // ------------------------------------------------------------------ Верхняя панель
@@ -643,9 +729,13 @@ namespace CityHighways.Presentation
                 ? MenuBackground.LightMode.Auto : MenuBackground.LightMode.Night));
             _sunButton = TopIcon(MenuIcon.Glyph.Sun, () => SetLight(_background.Mode == MenuBackground.LightMode.Day
                 ? MenuBackground.LightMode.Auto : MenuBackground.LightMode.Day));
+            _moonButton.tooltip = LocalizationService.Get("menu.home.moon");
+            _sunButton.tooltip = LocalizationService.Get("menu.home.sun");
             left.Add(_moonButton);
             left.Add(_sunButton);
-            left.Add(TopIcon(MenuIcon.Glyph.Palette, NextPalette));
+            var palette = TopIcon(MenuIcon.Glyph.Palette, NextPalette);
+            palette.tooltip = LocalizationService.Get("menu.settings.detail.020");
+            left.Add(palette);
             _lightCaption = Ui.Text("", 13f, Theme.Text);
             _lightCaption.style.marginLeft = 4f;
             _lightCaption.style.backgroundColor = new Color(0f, 0f, 0f, 0.3f);
@@ -668,6 +758,7 @@ namespace CityHighways.Presentation
             Ui.Radius(_bellCount, 9f);
             Ui.Padding(_bellCount, 0f, 4f);
             bell.Add(_bellCount);
+            bell.tooltip = LocalizationService.Get("menu.main.legacy.050");
             right.Add(bell);
             var gear = TopIcon(MenuIcon.Glyph.Gear, ToggleSettingsPopup);
             _settingsGear = gear;
@@ -677,7 +768,15 @@ namespace CityHighways.Presentation
             {
                 var quit = TopIcon(MenuIcon.Glyph.Close, ConfirmQuit);
                 quit.style.marginRight = 0f;
+                quit.tooltip = LocalizationService.Get("menu.main.legacy.048");
                 right.Add(quit);
+            }
+            foreach (var panel in new[] { left, right })
+            {
+                panel.style.backgroundColor = Theme.PanelGlass;
+                panel.style.alignItems = Align.Center;
+                Ui.Padding(panel, 5, 6);
+                Ui.Radius(panel, 26);
             }
             bar.Add(right);
 
@@ -720,6 +819,7 @@ namespace CityHighways.Presentation
         /// <summary>Свет и палитра фона поменялись в «Настройках» (или сброшены) — применить к живому фону.</summary>
         void ApplyBackgroundSettings()
         {
+            _highway.Festive = _display.menuFestive;
             _background.Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2);
             _background.PaletteIndex = Mathf.Clamp(_display.menuPalette, 0, MenuBackground.PaletteNames.Length - 1);
             ApplyKeyArt();
@@ -891,7 +991,7 @@ namespace CityHighways.Presentation
             var saved = SaveSystem.Load();
             if (saved != null) list.Add((MenuIcon.Glyph.Gamepad, LocalizationService.Get("menu.main.legacy.053"), () => _app.ContinueGame(saved)));
             if (PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
-                list.Add((MenuIcon.Glyph.News, LocalizationService.Get("menu.main.legacy.054") + LocalizationService.Get(NewsKeys[0]), () =>
+                list.Add((MenuIcon.Glyph.News, LocalizationService.Get("menu.main.legacy.054") + LocalizationService.Get(News[0].Key), () =>
                 {
                     PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
                     PlayerPrefs.Save();
@@ -1061,8 +1161,10 @@ namespace CityHighways.Presentation
                 false, LocalizationService.Language == "en",
                 GamepadControlGuide.TextEntryFocused(Root));
             _background.Tick(dt);
+            if (_page == Page.Settings) _settings.PreviewNight(_background.IsNight);
             if (_page == Page.Home)
             {
+                _highway.Darkness = _background.Darkness;
                 _highway.Tick(dt, _display.PauseMenuTraffic);
                 if (_newGameTransition >= 0f)
                 {
@@ -1078,7 +1180,7 @@ namespace CityHighways.Presentation
             if (_page != Page.Home) return;
             foreach (var button in _menuButtons) button.Tick(dt);
             _profileCard?.Tick(dt);
-            TickNews(dt);
+
             _onlineTimer += dt;
             if (_onlineTimer > 30f)
             {

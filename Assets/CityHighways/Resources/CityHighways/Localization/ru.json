@@ -1,8 +1,84 @@
 {
   "entries": [
     {
+      "key": "menu.home.festive",
+      "value": "Праздничная подсветка"
+    },
+    {
+      "key": "menu.home.garland",
+      "value": "Включить гирлянду вдоль шоссе."
+    },
+    {
+      "key": "menu.home.moon",
+      "value": "Ночь. Повторное нажатие вернёт цикл."
+    },
+    {
+      "key": "menu.home.sun",
+      "value": "День. Повторное нажатие вернёт цикл."
+    },
+    {
+      "key": "menu.home.level",
+      "value": "Уровень {0}"
+    },
+    {
+      "key": "menu.home.record",
+      "value": "Побед {0}  ·  Партий {1}"
+    },
+    {
+      "key": "menu.news.more",
+      "value": "Подробнее"
+    },
+    {
+      "key": "menu.news.less",
+      "value": "Свернуть"
+    },
+    {
+      "key": "menu.news.prev",
+      "value": "Предыдущая новость"
+    },
+    {
+      "key": "menu.news.next",
+      "value": "Следующая новость"
+    },
+    {
+      "key": "menu.news.paths",
+      "value": "Пешеходные маршруты"
+    },
+    {
+      "key": "menu.news.paths.short",
+      "value": "Пешеходы быстрее находят дорогу."
+    },
+    {
+      "key": "menu.news.paths.body",
+      "value": "При поиске обхода закрытых улиц город повторно использует память для расчёта пути."
+    },
+    {
+      "key": "menu.news.traffic",
+      "value": "Движение в городе"
+    },
+    {
+      "key": "menu.news.traffic.short",
+      "value": "Обновили движение машин и освещение."
+    },
+    {
+      "key": "menu.news.traffic.body",
+      "value": "В 3D-городе упростили расчёт движения машин и фур, а также подсветки окон."
+    },
+    {
+      "key": "menu.news.districts",
+      "value": "Зелёные районы"
+    },
+    {
+      "key": "menu.news.districts.short",
+      "value": "Обновили отрисовку деревьев."
+    },
+    {
+      "key": "menu.news.districts.body",
+      "value": "При обновлении районов город распределяет подготовку деревьев по этапам."
+    },
+    {
       "key": "menu.home.subtitle",
-      "value": "Стройте дороги, выполняйте контракты мэрии и берите плату за проезд"
+      "value": "Строй дороги. Соединяй города. Управляй движением."
     },
     {
       "key": "menu.home.news",
@@ -630,11 +706,11 @@
     },
     {
       "key": "menu.settings.detail.013",
-      "value": "По часам компьютера, всегда день или всегда ночь."
+      "value": "Плавная смена освещения, постоянный день или ночь."
     },
     {
       "key": "menu.settings.detail.014",
-      "value": "По часам"
+      "value": "Цикл"
     },
     {
       "key": "menu.settings.detail.015",
@@ -646,7 +722,7 @@
     },
     {
       "key": "menu.settings.detail.017",
-      "value": "Свет по часам компьютера."
+      "value": "Освещение меняется по игровому циклу."
     },
     {
       "key": "menu.settings.detail.018",
@@ -4490,7 +4566,7 @@
     },
     {
       "key": "menu.main.legacy.045",
-      "value": "по часам"
+      "value": "цикл"
     },
     {
       "key": "menu.main.legacy.046",

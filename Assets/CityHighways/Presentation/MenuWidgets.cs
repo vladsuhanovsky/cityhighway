@@ -521,9 +521,9 @@ namespace CityHighways.Presentation
             var rect = new Rect(0f, 0f, size.x, size.y);
             // Основная — красный градиент действия, остальные — тёмно-синий.
             Color a = _primary ? (_style != null ? _style.newGameGradientStart :
-                new Color(0.75f, 0.22f, 0.17f)) : new Color(0.17f, 0.24f, 0.31f);
+                new Color(0.75f, 0.22f, 0.17f)) : new Color(.14f, .32f, .48f);
             Color b = _primary ? (_style != null ? _style.newGameGradientEnd :
-                new Color(0.91f, 0.30f, 0.24f)) : new Color(0.24f, 0.35f, 0.44f);
+                new Color(0.91f, 0.30f, 0.24f)) : new Color(.19f, .41f, .60f);
             float lift = 0.10f * _hover;
             a = new Color(a.r + lift, a.g + lift, a.b + lift, 0.94f);
             b = new Color(b.r + lift, b.g + lift, b.b + lift, 0.94f);
@@ -600,7 +600,9 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Звание по уровню — показывается, если титул в профиле не выбран.</summary>
-        public static string Rank(int level) =>
+        public static string Rank(int level) => LocalizationService.Language == "en"
+            ? level < 3 ? "Trainee" : level < 5 ? "Foreman" : level < 8 ? "Engineer" : level < 12 ? "Chief engineer" : "City planner"
+            :
             level < 3 ? "Стажёр" : level < 5 ? "Прораб" : level < 8 ? "Инженер" : level < 12 ? "Главный инженер" : "Градостроитель";
 
         /// <summary>Цвет звёзд: каждые 5 уровней — следующая ступень (бронза, серебро, золото, платина).</summary>
@@ -628,7 +630,7 @@ namespace CityHighways.Presentation
         readonly VisualElement _ring;
         readonly CharacterView _figure;
         readonly AvatarView _avatar;
-        readonly Label _name, _title, _level, _xp;
+        readonly Label _name, _title, _level, _xp, _score;
         readonly MenuIcon[] _stars = new MenuIcon[5];
         readonly ProgressBar _bar;
         Color _ringColor = Theme.Accent;
@@ -638,8 +640,9 @@ namespace CityHighways.Presentation
         {
             pickingMode = PickingMode.Position;
             focusable = true;
-            style.width = 150f;
-            style.height = 200f;
+            style.flexDirection = FlexDirection.Row;
+            style.width = 350f;
+            style.height = 124f;
             style.alignItems = Align.Center;
             style.backgroundColor = Theme.PanelGlass;
             Ui.Radius(this, 16f);
@@ -665,10 +668,10 @@ namespace CityHighways.Presentation
             portrait.style.overflow = Overflow.Hidden;
             portrait.style.backgroundColor = Theme.Panel;
             portrait.style.alignItems = Align.Center;
-            portrait.style.justifyContent = Justify.Center;
+            portrait.style.justifyContent = Justify.FlexStart;
             Ui.Radius(portrait, 35f);
             _ring.Add(portrait);
-            _figure = new CharacterView(70f, true);
+            _figure = new CharacterView(84f);
             _figure.pickingMode = PickingMode.Ignore;
             portrait.Add(_figure);
             _avatar = new AvatarView(70f);
@@ -676,21 +679,28 @@ namespace CityHighways.Presentation
             Ui.Radius(_avatar, 35f);
             portrait.Add(_avatar);
 
-            _name = Ui.Text("", 15f, Theme.Text, true);
-            _name.style.marginTop = 6f;
+            var info = Ui.Column();
+            info.style.marginLeft = 10f;
+            info.style.width = 226f;
+            Add(info);
+            _name = Ui.Text("", 18f, Theme.Text, true);
+            _name.style.marginTop = 0f;
             _name.style.unityTextAlign = TextAnchor.MiddleCenter;
             _name.style.whiteSpace = WhiteSpace.NoWrap;
             _name.style.overflow = Overflow.Hidden;
             _name.style.textOverflow = TextOverflow.Ellipsis;
-            _name.style.maxWidth = 134f;
-            Add(_name);
-            _title = Ui.Text("", 11f, Theme.Gold, true);
+            _name.style.maxWidth = 218f;
+            info.Add(_name);
+            _title = Ui.Text("", 14f, Theme.Gold, true);
             _title.style.unityTextAlign = TextAnchor.MiddleCenter;
             _title.style.whiteSpace = WhiteSpace.NoWrap;
-            Add(_title);
+            _title.style.overflow = Overflow.Hidden;
+            _title.style.textOverflow = TextOverflow.Ellipsis;
+            info.Add(_title);
 
             var stars = Ui.Row();
-            stars.style.marginTop = 6f;
+            stars.style.marginTop = 2f;
+            stars.style.justifyContent = Justify.Center;
             for (int i = 0; i < 5; i++)
             {
                 _stars[i] = new MenuIcon(MenuIcon.Glyph.Star, 13f, Theme.Gold);
@@ -700,14 +710,17 @@ namespace CityHighways.Presentation
             _level = Ui.Number("", 12f, Theme.Text, true);
             _level.style.marginLeft = 5f;
             stars.Add(_level);
-            Add(stars);
+            info.Add(stars);
 
-            _bar = new ProgressBar(118f, 5f, Theme.Success);
-            _bar.style.marginTop = 6f;
-            Add(_bar);
-            _xp = Ui.Number("", 10f, Theme.TextDim);
-            _xp.style.marginTop = 2f;
-            Add(_xp);
+            _bar = new ProgressBar(215f, 6f, Theme.Success);
+            _bar.style.marginTop = 3f;
+            info.Add(_bar);
+            _xp = Ui.Number("", 12f, Theme.TextDim);
+            _xp.style.unityTextAlign = TextAnchor.MiddleCenter;
+            info.Add(_xp);
+            _score = Ui.Text("", 14f, Theme.Text, true);
+            _score.style.unityTextAlign = TextAnchor.MiddleCenter;
+            info.Add(_score);
 
             RegisterCallback<PointerEnterEvent>(_ =>
             {
@@ -762,16 +775,24 @@ namespace CityHighways.Presentation
             var tier = ProfileLevel.TierColor(level);
             int lit = ProfileLevel.Stars(level);
             for (int i = 0; i < 5; i++) _stars[i].SetColor(i < lit ? tier : new Color(1f, 1f, 1f, 0.15f));
-            _level.text = $"Lvl {level}";
+            _level.text = string.Format(LocalizationService.Get("menu.home.level"), level);
             _bar.Set(into / (float)Mathf.Max(1, need));
-            _xp.text = $"{into}/{need} опыта";
+            _xp.text = $"{into}/{need} XP";
+            _score.text = string.Format(LocalizationService.Get("menu.home.record"), profile.wins, profile.games);
             var frame = Profiles.FrameColor(profile.frame);
             _ringColor = frame.a > 0f ? frame : tier;
         }
 
         public void Tick(float dt)
         {
+            if (Ui.ReducedMotion)
+            {
+                _figure.style.translate = new Translate(0, 0);
+                return;
+            }
             _time += dt * (1f + 1.5f * _hover);
+            float glance = Mathf.Max(0f, Mathf.Sin(_time * .94f) - .65f);
+            _figure.style.translate = new Translate(10f * glance, Mathf.Sin(_time * 2f));
             _hover = Mathf.MoveTowards(_hover, _hoverTarget, dt / 0.3f);
             _ring.MarkDirtyRepaint();
         }
