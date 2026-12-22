@@ -31,20 +31,39 @@ namespace CityHighways.Presentation
         public readonly struct Obstacle
         {
             readonly Vector2 a, b;
-            readonly float radius, yaw;
+            readonly Vector2 min, max;
+            readonly float reachSquared, cos, sin;
             readonly bool box;
             public readonly PedestrianConnectorIssue Issue;
             Obstacle(Vector2 a, Vector2 b, float radius, float yaw, bool box, PedestrianConnectorIssue issue)
-            { this.a = a; this.b = b; this.radius = radius; this.yaw = yaw; this.box = box; Issue = issue; }
+            {
+                this.a = a;
+                this.box = box;
+                Issue = issue;
+                IsValid = Finite(a.x) && Finite(a.y) && Finite(b.x) && Finite(b.y) &&
+                    Finite(radius) && Finite(yaw) && radius >= 0f &&
+                    (!box || (b.x > 0f && b.y > 0f)) && issue != PedestrianConnectorIssue.None;
+
+                // Снимок неизменяем. Для здания b хранит полуразмер с отступом,
+                // для дороги или реки — вторую точку осевой линии.
+                var extent = box ? b + Vector2.one * Clearance : b;
+                this.b = extent;
+                float reach = box ? extent.magnitude : radius + Clearance;
+                var margin = Vector2.one * reach;
+                min = (box ? a : Vector2.Min(a, b)) - margin;
+                max = (box ? a : Vector2.Max(a, b)) + margin;
+                reachSquared = reach * reach;
+                float angle = box && Finite(yaw) ? yaw * Mathf.Deg2Rad : 0f;
+                cos = box ? Mathf.Cos(angle) : 1f;
+                sin = box ? Mathf.Sin(angle) : 0f;
+            }
 
             public static Obstacle Corridor(Vector2 a, Vector2 b, float radius, PedestrianConnectorIssue issue) =>
                 new Obstacle(a, b, radius, 0f, false, issue);
             public static Obstacle Footprint(Vector2 center, Vector2 halfSize, float yaw, PedestrianConnectorIssue issue) =>
                 new Obstacle(center, halfSize, 0f, yaw, true, issue);
 
-            public bool IsValid => Finite(a.x) && Finite(a.y) && Finite(b.x) && Finite(b.y) &&
-                Finite(radius) && Finite(yaw) && radius >= 0f &&
-                (!box || (b.x > 0f && b.y > 0f)) && Issue != PedestrianConnectorIssue.None;
+            public bool IsValid { get; }
 
             public bool Blocks(Vector2 start, Vector2 end)
             {
@@ -54,17 +73,9 @@ namespace CityHighways.Presentation
             // Call only after validating this immutable obstacle value.
             internal bool BlocksValid(Vector2 start,Vector2 end)
             {
-                if (!box)
-                {
-                    float reach = radius + Clearance;
-                    if (!Overlaps(start, end, Vector2.Min(a,b) - Vector2.one * reach,
-                        Vector2.Max(a,b) + Vector2.one * reach)) return false;
-                    return SegmentDistanceSquared(start, end, a, b) <= reach * reach;
-                }
-                var half = b + Vector2.one * Clearance;
-                float bound = half.magnitude;
-                if (!Overlaps(start, end, a - Vector2.one * bound, a + Vector2.one * bound)) return false;
-                float angle = yaw * Mathf.Deg2Rad, cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
+                if (!Overlaps(start, end, min, max)) return false;
+                if (!box) return SegmentDistanceSquared(start, end, a, b) <= reachSquared;
+                var half = b;
                 // Pass the center explicitly; a struct's local function
                 // cannot capture instance members of this (CS1673).
                 static Vector2 Local(Vector2 point, Vector2 center, float cosine, float sine)
@@ -92,11 +103,13 @@ namespace CityHighways.Presentation
             if (roots == null || obstacles == null || roots.Count > MaxPrefabRoots ||
                 obstacles.Count > MaxObstacles) return false;
             var pending = new List<Obstacle>();
+            var renderers = new List<Renderer>();
             foreach (var root in roots)
             {
                 if (root == null) return false;
                 int before = pending.Count;
-                foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+                root.GetComponentsInChildren(true, renderers);
+                foreach (var renderer in renderers)
                 {
                     if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer)) continue;
                     if (pending.Count >= MaxPrefabRenderers ||
@@ -192,8 +205,9 @@ namespace CityHighways.Presentation
             if (!Finite(distance) || distance < CityPedestrianGraph.MinimumHorizontalLength || distance > MaxDistance)
                 return PedestrianConnectorIssue.InvalidGeometry;
             var issues = PedestrianConnectorIssue.None;
-            foreach (var obstacle in obstacles)
+            for (int index = 0; index < obstacles.Count; index++)
             {
+                var obstacle = obstacles[index];
                 if (!obstacle.IsValid) issues |= PedestrianConnectorIssue.InvalidGeometry;
                 else if (obstacle.BlocksValid(start,end)) issues |= obstacle.Issue;
             }
