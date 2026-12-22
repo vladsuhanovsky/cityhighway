@@ -285,7 +285,8 @@ namespace CityHighways.Presentation
             style.height = GameHudLayout.PreviewHeight(width, _viewport.x, _viewport.y);
         }
 
-        bool Night => Light == 2 || (Light == 0 && MenuBackground.IsNightNow());
+        internal bool CycleNight;
+        bool Night => Light == 2 || (Light == 0 && CycleNight);
 
         void Draw(MeshGenerationContext context)
         {

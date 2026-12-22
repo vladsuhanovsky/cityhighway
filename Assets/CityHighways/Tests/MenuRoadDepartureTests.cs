@@ -17,12 +17,48 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void MenuCycleRepeatsAndCanBeOverridden()
+        {
+            Assert.AreEqual(MenuBackground.CycleHour(0), MenuBackground.CycleHour(240), .001f);
+            Assert.AreEqual(23f, MenuBackground.CycleHour(54), .001f);
+            Assert.AreEqual(13f, MenuBackground.CycleHour(174), .001f);
+            var city = new MenuBackground { Mode = MenuBackground.LightMode.Night };
+            city.Tick(3);
+            Assert.IsTrue(city.IsNight);
+            city.Mode = MenuBackground.LightMode.Day;
+            city.Tick(3);
+            Assert.IsFalse(city.IsNight);
+        }
+
+        [TestCase(960f)]
+        [TestCase(1280f)]
+        [TestCase(1920f)]
+        [TestCase(3440f)]
+        public void EvenTheLongestVehiclesKeepTheirDistanceAcrossWrap(float width)
+        {
+            var road = new MenuHighwayOverlay();
+            for (int step = 0; step < 100; step++)
+            {
+                road.Tick(.75f, false);
+                for (int lane = 0; lane < 2; lane++)
+                {
+                    int count = MenuHighwayOverlay.Count(width, lane);
+                    for (int i = 0; i < count; i++)
+                    {
+                        float gap = road.CarX((i + 1) % count, lane, width) - road.CarX(i, lane, width);
+                        Assert.Greater(Mathf.Repeat(gap, width + 200f), 72f);
+                    }
+                }
+            }
+        }
+
+        [Test]
         public void CarStartsInVisibleRoadLane()
         {
             var p = MenuRoadDeparture.Position(0f, 1200f, 800f);
             Assert.AreEqual(1200f * 0.61f, p.x, 0.01f);
-            float top = 800f * 0.82f;
-            Assert.AreEqual(top + (800f - top) * 0.72f, p.y, 0.01f);
+            float top = 800f * 0.755f;
+            Assert.AreEqual(top + (800f * .115f) * 0.72f, p.y, 0.01f);
         }
 
         [Test]
@@ -32,7 +68,7 @@ namespace CityHighways.Tests
             var afterTurn = MenuRoadDeparture.Position(1f, 1200f, 800f);
             Assert.AreEqual(1200f * 0.74f, beforeTurn.x, 0.01f);
             Assert.AreEqual(1200f * 0.84f, afterTurn.x, 0.01f);
-            Assert.AreEqual(800f * 0.82f - 55f, afterTurn.y, 0.01f);
+            Assert.AreEqual(800f * 0.755f - 55f, afterTurn.y, 0.01f);
             Assert.Less(afterTurn.y, beforeTurn.y);
         }
 

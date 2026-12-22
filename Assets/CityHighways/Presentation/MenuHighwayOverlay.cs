@@ -15,6 +15,11 @@ namespace CityHighways.Presentation
         float _trafficTime;
         float _departureElapsed = MenuRoadDeparture.DurationSeconds;
         bool _departing;
+        internal bool Festive;
+        internal float Darkness;
+        internal Color FleetColor = Theme.Gold;
+        internal FleetLivery Paver;
+        enum Vehicle { Car, Bus, DumpTruck, Paver }
 
         internal float TrafficTime => _trafficTime;
         public bool Departing => _departing;
@@ -54,16 +59,56 @@ namespace CityHighways.Presentation
         }
 
         static void PixelCar(ColorMesh mesh, float x, float y, Color paint,
-            bool faceRight, float scale = 1f)
+            bool faceRight, float scale = 2.4f, Vehicle kind = Vehicle.Car, float night = 0f, FleetLivery livery = null)
         {
-            float w = 17f * scale, h = 8f * scale;
+            float w = (kind == Vehicle.Car ? 17f : kind == Vehicle.Bus ? 30f : 24f) * scale, h = 8f * scale;
+            float direction = faceRight ? 1f : -1f;
+            float front = x + direction * w * .5f;
+            if (night > 0f)
+            {
+                var beam = new Color(1f, .9f, .62f, .32f * night);
+                var fade = new Color(1f, .9f, .62f, 0f);
+                float left = faceRight ? front : front - h * 2;
+                var a = faceRight ? beam : fade;
+                var b = faceRight ? fade : beam;
+                mesh.Quad(new Vector2(left,y), new Vector2(left + h * 2,y),
+                    new Vector2(left + h * 2,y + h * (faceRight ? .65f : .2f)),
+                    new Vector2(left,y + h * (faceRight ? .2f : .65f)), a,b,b,a);
+            }
             mesh.Rect(new Rect(x - w * 0.5f, y - h * 0.25f, w, h * 0.72f), paint);
-            mesh.Rect(new Rect(x - w * 0.25f, y - h * 0.70f, w * 0.52f, h * 0.50f),
-                new Color(0.67f, 0.81f, 0.87f));
+            var glass = new Color(.56f, .76f, .86f);
+            if (kind == Vehicle.Bus)
+            {
+                mesh.Rect(new Rect(x - w / 2, y - h, w, h), paint);
+                for (int j = 0; j < 7; j++)
+                    mesh.Rect(new Rect(x - w / 2 + (1 + j * 4) * scale, y - h * .85f, scale * 3, h * .48f), glass);
+            }
+            else if (kind == Vehicle.Paver && livery != null)
+            {
+                // Compact asphalt paver, with a forward hopper and rear screed.
+                float left = x - w * .5f;
+                mesh.Rect(new Rect(left, y-h*.45f, w*.53f, h*.52f), livery.Primary);
+                mesh.Rect(new Rect(left+scale*3, y-h*1.1f, scale*2, h*.74f), livery.Secondary);
+                mesh.Rect(new Rect(left+scale, y-h*1.18f, scale*11, scale*1.5f), livery.Secondary);
+                mesh.Rect(new Rect(x+scale*2, y-h*.55f, scale*10, h*.68f), livery.Secondary);
+                mesh.Rect(new Rect(left-scale*3, y+h*.35f, scale*6, scale*2), livery.Secondary);
+                mesh.Rect(new Rect(left+scale, y+h*.34f, w*.65f, scale*3), new Color(.09f,.1f,.12f));
+            }
+            else if (kind == Vehicle.DumpTruck)
+            {
+                mesh.Rect(new Rect(x - direction * w * .16f - w * .32f, y - h * .78f, w * .64f, h * .75f), paint);
+                mesh.Rect(new Rect(x + direction * w * .34f - w * .14f, y - h, w * .28f, h), Theme.Gold);
+                mesh.Rect(new Rect(x + direction * w * .36f - scale * 2, y - h * .86f, scale * 4, h * .45f), glass);
+            }
+            else
+            {
+                mesh.Rect(new Rect(x - w * .3f, y - h * .7f, w * .6f, h * .5f), paint);
+                for (int j = -1; j <= 0; j++)
+                    mesh.Rect(new Rect(x + j * scale * 4, y - h * .6f, scale * 3.4f, h * .35f), glass);
+            }
             var black = new Color(0.055f, 0.065f, 0.09f);
             mesh.Rect(new Rect(x - w * 0.33f, y + h * 0.39f, 3f * scale, 2.7f * scale), black);
             mesh.Rect(new Rect(x + w * 0.23f, y + h * 0.39f, 3f * scale, 2.7f * scale), black);
-            float direction = faceRight ? 1f : -1f;
             float offset = w * 0.5f - scale;
             float lampY = y + h * 0.06f;
             Lamp(mesh, x + direction * offset, lampY, scale, new Color(1f, 0.94f, 0.68f));
@@ -78,35 +123,68 @@ namespace CityHighways.Presentation
             mesh.Rect(new Rect(x - scale, y - scale, 2f * scale, 2f * scale), color);
         }
 
-        static float Seed(int i, int lane)
-        {
-            // Cheap deterministic offsets so cars remain stable between frames.
-            return Mathf.Repeat((i * 0.618034f + lane * 0.317f), 1f);
-        }
+        internal static int Count(float width, int lane) =>
+            Mathf.Max(3, Mathf.FloorToInt((width + 200f) / (lane == 0 ? 205f : 170f)));
 
         internal float CarX(int index, int lane, float width)
         {
-            float span = width + 120f;
-            float speed = (lane == 1 ? 65f : -56f) * (0.8f + Seed(index, 3) * 0.4f);
-            return Mathf.Repeat(Seed(index, lane) * span + _trafficTime * speed, span) - 60f;
+            // Fixed headway plus bounded variation prevents cars overtaking in one lane.
+            float span = width + 200f;
+            float phase = index * span / Count(width, lane) + lane * 54f;
+            float travel = _trafficTime * (lane == 1 ? 92f : -76f);
+            float drift = 19f * Mathf.Sin(index * 2.1f + _trafficTime * .54f);
+            return Mathf.Repeat(phase + travel + drift, span) - 100f;
+        }
+
+        void DrawStreet(float width, float y, float height)
+        {
+            var steel = new Color(.64f,.71f,.76f);
+            var pole = new Color(.14f,.2f,.26f);
+            for (float x = 0; x < width; x += 54)
+                _mesh.Rect(new Rect(x, y - 16, 3, 16), steel);
+            _mesh.Rect(new Rect(0, y - 16, width, 3), steel);
+            _mesh.Rect(new Rect(0, y - 8, width, 2), steel);
+            for (float x = width * .09f; x < width; x += width * .25f)
+            {
+                _mesh.Rect(new Rect(x,y - 80,5,80),pole);
+                _mesh.Rect(new Rect(x,y - 80,32,5),pole);
+                _mesh.Rect(new Rect(x + 13,y - 75,19,4),Theme.Gold);
+                var glow = new Color(1,.82f,.42f,.08f + Darkness * .3f);
+                _mesh.Quad(new Vector2(x+13,y-71),new Vector2(x+32,y-71),
+                    new Vector2(x+70,y+8),new Vector2(x-16,y+8),glow,glow,Color.clear,Color.clear);
+            }
+            for (int i = 0; i < width / 4; i++)
+                _mesh.Rect(new Rect(i * 4, y + Mathf.Repeat(i * 37.7f, height), 3, 1),new Color(1,1,1,.08f));
+            float sign = width * .22f;
+            _mesh.Rect(new Rect(sign,y-46,4,46),pole);
+            _mesh.Rect(new Rect(sign-16,y-50,36,22),new Color(.06f,.43f,.34f));
+            _mesh.Rect(new Rect(sign-10,y-40,19,3),Color.white);
+            for (int i = 0; i < 4; i++)
+                _mesh.Rect(new Rect(sign+9-i*2,y-40-i*2,3,3+i*4),Color.white);
+            if (Festive)
+                for (int i = 0; i < width / 18; i++)
+                    Lamp(_mesh, i*18, y-14 + 5*Mathf.Abs(Mathf.Sin(i*.38f)), 1.8f,
+                        i % 3 == 0 ? Theme.Gold : i % 3 == 1 ? Color.cyan : Color.red);
         }
 
         void Draw(MeshGenerationContext context)
         {
             var r = contentRect;
             if (r.width < 100f || r.height < 100f) return;
-            float y = r.height * 0.82f;
-            float h = r.height - y;
+            float y = r.height * MenuRoadDeparture.RoadTop;
+            float h = r.height * MenuRoadDeparture.RoadHeight;
             // Mask the independently animated road on the city background.
             var asphaltTop = new Color(0.065f, 0.088f, 0.117f, 1f);
             var asphaltBottom = new Color(0.035f, 0.048f, 0.070f, 1f);
             _mesh.Clear();
-            _mesh.VerticalGradient(new Rect(0f, y, r.width, h), asphaltTop, asphaltBottom);
+            _mesh.VerticalGradient(new Rect(0f, y, r.width, r.height - y), asphaltTop, asphaltBottom);
             _mesh.Rect(new Rect(0f, y, r.width, 3f),
                 new Color(0.74f, 0.78f, 0.77f, 0.85f));
             _mesh.Rect(new Rect(0f, r.height - 3f, r.width, 3f),
                 new Color(0.45f, 0.48f, 0.47f, 0.82f));
 
+            _mesh.Rect(new Rect(0,y+h,r.width,r.height-y-h),new Color(.09f,.14f,.2f));
+            DrawStreet(r.width, y, h);
             // Clear central dashed divider, stronger than the old tiny lamps.
             for (float x = -14f; x < r.width; x += 62f)
                 _mesh.Rect(new Rect(x, y + h * 0.5f - 1.4f, 30f, 2.8f),
@@ -131,17 +209,25 @@ namespace CityHighways.Presentation
             for (int lane = 0; lane < 2; lane++)
             {
                 bool right = lane == 1;
-                int count = lane == 0 ? 10 : 12;
+                int count = Count(r.width, lane);
                 float cy = y + h * (right ? 0.72f : 0.29f);
                 for (int i = 0; i < count; i++)
                 {
                     float x = CarX(i, lane, r.width);
-                    if (x < -18f || x > r.width + 18f) continue;
+                    if (x < -90f || x > r.width + 90f) continue;
                     var paint = i % 4 == 0 ? new Color(0.94f, 0.38f, 0.31f) :
                         i % 4 == 1 ? new Color(0.22f, 0.69f, 0.76f) :
                         i % 4 == 2 ? new Color(0.93f, 0.70f, 0.28f) :
                         new Color(0.86f, 0.89f, 0.88f);
-                    PixelCar(_mesh, x, cy, paint, right);
+                    var kind = i == 1 && right ? Vehicle.DumpTruck : i == 2 && !right ? Vehicle.Bus : Vehicle.Car;
+                    if (kind == Vehicle.DumpTruck) paint = FleetColor;
+                    if (right && i == count - 1 && Paver != null)
+                    {
+                        kind = Vehicle.Paver;
+                        paint = Paver.Primary;
+                    }
+                    float scale = Mathf.Min(2.4f, h / 33f);
+                    PixelCar(_mesh, x, cy, paint, right, scale, kind, Darkness, Paver);
                 }
             }
 
@@ -158,7 +244,7 @@ namespace CityHighways.Presentation
             if (_departing)
             {
                 var p = MenuRoadDeparture.Position(DepartureProgress, r.width, r.height);
-                PixelCar(_mesh, p.x, p.y, new Color(1f, 0.79f, 0.31f), true, 1.25f);
+                PixelCar(_mesh, p.x, p.y, new Color(1f, 0.79f, 0.31f), true, Mathf.Min(2.6f, h / 32f), Vehicle.Car, Darkness);
             }
             _mesh.Flush(context);
         }

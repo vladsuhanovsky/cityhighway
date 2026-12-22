@@ -1,8 +1,84 @@
 {
   "entries": [
     {
+      "key": "menu.home.festive",
+      "value": "Festive lights"
+    },
+    {
+      "key": "menu.home.garland",
+      "value": "Light up the guardrail along the highway."
+    },
+    {
+      "key": "menu.home.moon",
+      "value": "Night. Press again to resume the cycle."
+    },
+    {
+      "key": "menu.home.sun",
+      "value": "Day. Press again to resume the cycle."
+    },
+    {
+      "key": "menu.home.level",
+      "value": "Level {0}"
+    },
+    {
+      "key": "menu.home.record",
+      "value": "Wins {0}  ·  Games {1}"
+    },
+    {
+      "key": "menu.news.more",
+      "value": "Read more"
+    },
+    {
+      "key": "menu.news.less",
+      "value": "Collapse"
+    },
+    {
+      "key": "menu.news.prev",
+      "value": "Previous story"
+    },
+    {
+      "key": "menu.news.next",
+      "value": "Next story"
+    },
+    {
+      "key": "menu.news.paths",
+      "value": "Walking routes"
+    },
+    {
+      "key": "menu.news.paths.short",
+      "value": "Pedestrians find routes faster."
+    },
+    {
+      "key": "menu.news.paths.body",
+      "value": "The city reuses memory when finding alternate routes around closed streets."
+    },
+    {
+      "key": "menu.news.traffic",
+      "value": "City traffic"
+    },
+    {
+      "key": "menu.news.traffic.short",
+      "value": "Updated traffic and city lighting."
+    },
+    {
+      "key": "menu.news.traffic.body",
+      "value": "The 3D city now uses fewer calculations for cars, trucks and lit windows."
+    },
+    {
+      "key": "menu.news.districts",
+      "value": "Green districts"
+    },
+    {
+      "key": "menu.news.districts.short",
+      "value": "Updated tree rendering."
+    },
+    {
+      "key": "menu.news.districts.body",
+      "value": "The city now prepares trees in stages when updating districts."
+    },
+    {
       "key": "menu.home.subtitle",
-      "value": "Build roads, complete city contracts, and collect tolls"
+      "value": "Build roads. Connect cities. Manage traffic."
     },
     {
       "key": "menu.home.news",
@@ -630,11 +706,11 @@
     },
     {
       "key": "menu.settings.detail.013",
-      "value": "Follow system time, always day or always night."
+      "value": "Cycle through daylight and night or keep either one fixed."
     },
     {
       "key": "menu.settings.detail.014",
-      "value": "System Time"
+      "value": "Cycle"
     },
     {
       "key": "menu.settings.detail.015",
@@ -646,7 +722,7 @@
     },
     {
       "key": "menu.settings.detail.017",
-      "value": "Lighting follows system time."
+      "value": "Lighting follows the menu cycle."
     },
     {
       "key": "menu.settings.detail.018",
@@ -4490,7 +4566,7 @@
     },
     {
       "key": "menu.main.legacy.045",
-      "value": "system time"
+      "value": "cycle"
     },
     {
       "key": "menu.main.legacy.046",

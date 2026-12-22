@@ -36,7 +36,7 @@ namespace CityHighways.Presentation
 
         public static readonly float[] TiltOptions = { 30f, 38f, 45f };
         public static string[] City3DQualityNames => LocalizationService.Language == "en" ? new[] { "Low", "Medium", "High" } : new[] { "Низкое", "Среднее", "Высокое" };
-        /// <summary>Свет фона главного меню: 0 — по часам компьютера, 1 — день, 2 — ночь.</summary>
+        /// <summary>Свет фона главного меню: 0 — игровой цикл, 1 — день, 2 — ночь.</summary>
         public int menuLight;
         /// <summary>Палитра фона главного меню (MenuBackground.PaletteNames).</summary>
         public int menuPalette;
@@ -45,7 +45,8 @@ namespace CityHighways.Presentation
         public bool PauseMenuTraffic => menuTrafficMode == 2 ||
             (menuTrafficMode != 1 && reducedMotion);
         /// <summary>Картина города (Resources/CityHighways/UI/key_art) вместо живого фона, если картинка есть.</summary>
-        public bool menuKeyArt = true;
+        public bool menuKeyArt;
+        public bool menuFestive;
         /// <summary>Звуки интерфейса: щелчки кнопок и тихие звуки наведения.</summary>
         public bool uiSounds = true;
         /// <summary>Доступность: меньше анимаций (переходы почти мгновенные).</summary>
@@ -147,10 +148,10 @@ namespace CityHighways.Presentation
         public static string PresetHint(Preset preset) =>
             LocalizationService.Language == "en"
                 ? (preset == Preset.LowEnd ? "Lower quality, flat map without a 3D city, fewer animations"
-                    : preset == Preset.Cinematic ? "Maximum quality, 3D city at 45°, all animations, time-based lighting"
+                    : preset == Preset.Cinematic ? "Maximum quality, 3D city at 45°, all animations, cycling light"
                     : "Top-down 3D city for clarity, minimap, fewer animations")
                 : (preset == Preset.LowEnd ? "Низкое качество, плоская карта без 3D-города, меньше анимаций"
-                    : preset == Preset.Cinematic ? "Максимум качества, 3D-город под углом 45°, все анимации, свет по часам"
+                    : preset == Preset.Cinematic ? "Максимум качества, 3D-город под углом 45°, все анимации, цикл освещения"
                     : "3D-город сверху для чёткости, мини-карта, без лишних анимаций");
 
         /// <summary>Пресет меняет графику и анимации; громкость, экран и разрешение не трогает.</summary>

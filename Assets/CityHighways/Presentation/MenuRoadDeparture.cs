@@ -8,6 +8,8 @@ namespace CityHighways.Presentation
     /// </summary>
     public static class MenuRoadDeparture
     {
+        public const float RoadTop = .755f;
+        public const float RoadHeight = .115f;
         public const float DurationSeconds = 0.85f;
 
         public static float Progress(float elapsed) =>
@@ -17,8 +19,8 @@ namespace CityHighways.Presentation
         public static Vector2 Position(float progress, float width, float height)
         {
             float t = Mathf.Clamp01(progress);
-            float roadTop = height * 0.82f;
-            float lane = roadTop + (height - roadTop) * 0.72f;
+            float roadTop = height * RoadTop;
+            float lane = roadTop + (height * RoadHeight) * 0.72f;
             if (t <= 0.55f)
                 return new Vector2(Mathf.Lerp(width * 0.61f, width * 0.74f, t / 0.55f), lane);
             float turn = (t - 0.55f) / 0.45f;
