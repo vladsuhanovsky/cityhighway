@@ -576,30 +576,103 @@ namespace CityHighways.Presentation
             ("menu.news.districts", "22.12.2026", MenuIcon.Glyph.Skyline)
         };
 
+        Action _openLatestBulletin;
+
+        internal static int BulletinIndex(int current, int delta) =>
+            (current + delta + News.Length) % News.Length;
+
+        static void DrawBulletin(MeshGenerationContext context, MenuIcon.Glyph scene)
+        {
+            // Пиксельная миниатюра на сетке 28 × 20. Перерисовка при смене новости.
+            var p = context.painter2D;
+            void Box(int x, int y, int w, int h, Color color)
+            {
+                p.fillColor = color;
+                p.BeginPath();
+                p.MoveTo(new Vector2(3*x, 3*y));
+                p.LineTo(new Vector2(3*(x+w), 3*y));
+                p.LineTo(new Vector2(3*(x+w), 3*(y+h)));
+                p.LineTo(new Vector2(3*x, 3*(y+h)));
+                p.ClosePath();
+                p.Fill();
+            }
+            Color ink = new Color32(23, 40, 65, 255);
+            Color blue = new Color32(55, 87, 118, 255);
+            Color light = new Color32(255, 230, 160, 255);
+            Box(0, 0, 28, 20, new Color32(240, 145, 105, 255));
+            Box(19, 3, 5, 5, light);
+            Box(18, 4, 7, 3, light);
+            for (int i = 0; i < 7; i++)
+            {
+                int top = 4 + (i * 5 + 2) % 7;
+                Box(i * 4, top, 4, 14 - top, i % 2 == 0 ? blue : ink);
+                for (int y = top + 1; y < 13; y += 3)
+                    Box(i * 4 + 1, y, 1, 1, light);
+            }
+            Box(0, 14, 28, 6, ink);
+            for (int x = 1; x < 27; x += 5) Box(x, 18, 3, 1, Theme.Gold);
+            if (scene == MenuIcon.Glyph.Road)
+            {
+                Box(8, 12, 9, 3, Theme.Gold);
+                Box(9, 13, 3, 2, ink);
+                Box(13, 13, 3, 2, ink);
+                Box(5, 15, 16, 2, Theme.Gold);
+                Box(19, 15, 2, 1, Color.white);
+                Box(7, 16, 3, 2, blue);
+                Box(16, 16, 3, 2, blue);
+            }
+            else if (scene == MenuIcon.Glyph.Person)
+            {
+                for (int x = 5; x < 24; x += 4) Box(x, 16, 2, 4, Color.white);
+                Box(12, 5, 4, 4, light);
+                Box(11, 6, 6, 1, Theme.Gold);
+                Box(12, 9, 4, 5, Theme.Gold);
+                Box(12, 11, 4, 1, Color.white);
+                Box(11, 14, 2, 2, blue);
+                Box(15, 14, 2, 2, blue);
+            }
+            else
+            {
+                for (int x = 4; x <= 24; x += 10)
+                {
+                    Box(x, 11, 1, 5, light);
+                    Box(x - 3, 9, 7, 4, new Color32(36, 149, 117, 255));
+                    Box(x - 2, 7, 5, 4, new Color32(114, 207, 123, 255));
+                }
+            }
+        }
+
         void BuildBulletins()
         {
-            var heading = Ui.Row();
-            heading.style.alignItems = Align.Center;
-            var art = new MenuIcon(News[0].Art, 32, Theme.Gold);
-            art.style.marginRight = 10;
-            heading.Add(art);
-            var title = Ui.Text("", 17, Theme.Gold, true);
-            title.style.flexGrow = 1;
-            heading.Add(title);
-            var date = Ui.Text("", 14, Theme.TextDim);
-            heading.Add(date);
-            var caption = Ui.Text(LocalizationService.Get("menu.home.news"), 14, Theme.Text, true);
-            caption.style.marginRight = 6;
-            heading.Insert(1, caption);
-            _newsBox.Add(heading);
-            _newsText = Ui.Text("", 14, Theme.Text);
-            _newsText.style.whiteSpace = WhiteSpace.Normal;
-            _newsText.style.height = 40;
-            _newsBox.Add(_newsText);
             int index = 0;
             bool expanded = false;
+            var story = Ui.Row();
+            story.style.alignItems = Align.Center;
+            var art = new VisualElement { pickingMode = PickingMode.Ignore };
+            art.style.width = 84;
+            art.style.height = 60;
+            art.style.flexShrink = 0;
+            art.style.marginRight = 10;
+            art.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art);
+            story.Add(art);
+            var copy = Ui.Column();
+            copy.style.flexGrow = 1;
+            copy.style.flexShrink = 1;
+            copy.style.minWidth = 0;
+            var title = Ui.Text("", 17, Theme.Gold, true);
+            copy.Add(title);
+            var description = Ui.Text("", 14, Theme.Text);
+            description.style.whiteSpace = WhiteSpace.Normal;
+            description.style.minHeight = 36;
+            copy.Add(description);
+            story.Add(copy);
+            _newsBox.Add(story);
             var nav = Ui.Row();
+            nav.style.marginTop = 4;
             nav.style.alignItems = Align.Center;
+            var date = Ui.Text("", 13, Theme.TextDim);
+            date.style.marginRight = 8;
+            nav.Add(date);
             var more = Ui.Button(LocalizationService.Get("menu.news.more"), null, ButtonKind.Secondary, 14);
             more.clicked += () =>
             {
@@ -610,15 +683,28 @@ namespace CityHighways.Presentation
             {
                 var item = News[index];
                 title.text = LocalizationService.Get(item.Key);
-                art.SetGlyph(item.Art);
-                date.text = item.Date;
-                _newsText.text = LocalizationService.Get(item.Key + (expanded ? ".body" : ".short"));
+                art.MarkDirtyRepaint();
+                date.text = $"{LocalizationService.Get("menu.home.news")} {item.Date}   {index + 1}/{News.Length}";
+                description.text = LocalizationService.Get(item.Key + (expanded ? ".body" : ".short"));
                 more.text = LocalizationService.Get(expanded ? "menu.news.less" : "menu.news.more");
+                if (expanded && index == 0 && PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
+                {
+                    PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
+                    PlayerPrefs.Save();
+                    RefreshNotifications();
+                }
             }
+            _openLatestBulletin = () =>
+            {
+                index = 0;
+                expanded = true;
+                Render();
+                more.Focus();
+            };
             void Step(int delta)
             {
                 expanded = false;
-                index = (index + delta + News.Length) % News.Length;
+                index = BulletinIndex(index, delta);
                 Render();
             }
             var prev = Ui.Button("‹", () => Step(-1), ButtonKind.Secondary, 18);
@@ -996,12 +1082,7 @@ namespace CityHighways.Presentation
             var saved = SaveSystem.Load();
             if (saved != null) list.Add((MenuIcon.Glyph.Gamepad, LocalizationService.Get("menu.main.legacy.053"), () => _app.ContinueGame(saved)));
             if (PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
-                list.Add((MenuIcon.Glyph.News, LocalizationService.Get("menu.main.legacy.054") + LocalizationService.Get(News[0].Key), () =>
-                {
-                    PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
-                    PlayerPrefs.Save();
-                    RefreshNotifications();
-                }));
+                list.Add((MenuIcon.Glyph.News, LocalizationService.Get("menu.main.legacy.054") + LocalizationService.Get(News[0].Key), _openLatestBulletin));
             if (!AnyTutorialDone) list.Add((MenuIcon.Glyph.Cap, LocalizationService.Get("menu.main.legacy.055"), () => ShowPage(Page.Tutorial)));
             // Итоги рейдов, рекорды и вклад в клуб после последних партий; клик — открыть «Клубы и друзья».
             foreach (var news in SocialCloud.News.ToList())
@@ -1048,12 +1129,16 @@ namespace CityHighways.Presentation
                 var act = action;
                 row.RegisterCallback<PointerEnterEvent>(_ => row.style.backgroundColor = Theme.PanelHover);
                 row.RegisterCallback<PointerLeaveEvent>(_ => row.style.backgroundColor = Theme.PanelLight);
-                row.RegisterCallback<ClickEvent>(_ =>
+                void Activate()
                 {
                     Ui.ButtonClicked?.Invoke();
                     if (_bellOpen) ToggleBell();
                     act?.Invoke();
-                });
+                }
+                row.RegisterCallback<ClickEvent>(_ => Activate());
+                GamepadSelectable.Attach(row, Activate,
+                    () => row.style.backgroundColor = Theme.PanelHover,
+                    () => row.style.backgroundColor = Theme.PanelLight);
                 _bellList.Add(row);
             }
         }
@@ -1112,7 +1197,6 @@ namespace CityHighways.Presentation
         MenuBackground _background;
         readonly List<MenuButton> _menuButtons = new List<MenuButton>();
         VisualElement _newsBox;
-        Label _newsText;
         Page _page = Page.Home;
 
         /// <summary>Анимация меню: фон, блики на кнопках, рамка профиля, лента новостей, плашка «онлайн».</summary>

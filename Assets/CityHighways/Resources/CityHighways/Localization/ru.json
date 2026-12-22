@@ -1885,6 +1885,14 @@
       "value": "Рекорд"
     },
     {
+      "key": "menu.stats.newer",
+      "value": "‹ Новее"
+    },
+    {
+      "key": "menu.stats.older",
+      "value": "Старее ›"
+    },
+    {
       "key": "menu.stats.062",
       "value": "История партий"
     },
