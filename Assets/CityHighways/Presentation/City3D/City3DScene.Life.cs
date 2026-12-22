@@ -439,9 +439,33 @@ namespace CityHighways.Presentation
             public Color? Cargo;
         }
 
+        // Сравниваем точно: даже короткие перемещения должны попасть в кадр.
+        internal struct TruckPose
+        {
+            bool _initialized;
+            Vector3 _position, _heading;
+            internal Quaternion Rotation { get; private set; }
+
+            internal bool Update(Vector3 position, Vector3 heading)
+            {
+                heading.y = 0f;
+                if (heading.sqrMagnitude < 1e-8f) heading = Vector3.forward;
+                if (!_initialized || !_heading.Equals(heading))
+                {
+                    _heading = heading;
+                    Rotation = Quaternion.LookRotation(heading.normalized, Vector3.up);
+                }
+                else if (_position.Equals(position)) return false;
+                _position = position;
+                _initialized = true;
+                return true;
+            }
+        }
+
         sealed class TruckObject
         {
             public GameObject Root, Cargo;
+            public TruckPose Pose;
             public Color Company;
             public Color? CargoColor;
             bool _cargoSet;
@@ -475,10 +499,9 @@ namespace CityHighways.Presentation
                     truck = MakeTruck(view.Company);
                     _truckViews[view.Id] = truck;
                 }
-                var heading = view.Heading;
-                heading.y = 0f;
-                if (heading.sqrMagnitude < 1e-8f) heading = Vector3.forward;
-                truck.Root.transform.SetPositionAndRotation(view.Position + Vector3.up * RoadTop, Quaternion.LookRotation(heading.normalized, Vector3.up));
+                if (truck.Pose.Update(view.Position, view.Heading))
+                    truck.Root.transform.SetPositionAndRotation(view.Position + Vector3.up * RoadTop, truck.Pose.Rotation);
+                // Погрузка и разгрузка возможны на стоянке.
                 if (truck.CargoChanged(view.Cargo))
                 {
                     if (truck.Cargo.activeSelf != view.Cargo.HasValue) truck.Cargo.SetActive(view.Cargo.HasValue);

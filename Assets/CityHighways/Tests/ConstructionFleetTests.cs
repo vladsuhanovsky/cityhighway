@@ -8,6 +8,33 @@ namespace CityHighways.Tests
 {
     public sealed class ConstructionFleetTests
     {
+        [Test]
+        public void ParkedTruckSkipsUnchangedPoseButTurnsInPlace()
+        {
+            var pose = new City3DScene.TruckPose();
+            Assert.IsTrue(pose.Update(Vector3.zero, Vector3.zero));
+            Assert.IsFalse(pose.Update(Vector3.zero, Vector3.up));
+            Assert.IsFalse(pose.Update(Vector3.zero, Vector3.forward));
+            Assert.IsTrue(pose.Update(Vector3.zero, Vector3.right));
+            Assert.Less(Vector3.Distance(pose.Rotation * Vector3.forward, Vector3.right), .00001f);
+            Assert.IsFalse(pose.Update(Vector3.zero, Vector3.right + Vector3.up));
+        }
+
+        [Test]
+        public void TruckKeepsRotationOnSmallMovesAndReinitializesAfterRespawn()
+        {
+            var pose = new City3DScene.TruckPose();
+            var heading = new Vector3(3f, 9f, -4f);
+            pose.Update(Vector3.zero, heading);
+            var rotation = pose.Rotation;
+            var step = new Vector3(.000001f, 0f, 0f);
+            Assert.IsTrue(pose.Update(step, heading));
+            Assert.AreEqual(rotation, pose.Rotation);
+            Assert.IsFalse(pose.Update(step, heading));
+            var replacement = new City3DScene.TruckPose();
+            Assert.IsTrue(replacement.Update(step, heading));
+        }
+
         [TestCase(3f, 4f, .6f, .8f)]
         [TestCase(-3f, -4f, -.6f, -.8f)]
         [TestCase(0f, 0f, 0f, 1f)]
