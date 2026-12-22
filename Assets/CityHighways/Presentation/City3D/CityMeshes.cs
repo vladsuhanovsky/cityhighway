@@ -162,7 +162,6 @@ namespace CityHighways.Presentation
                 {
                     _vertices.Add(other._vertices[i] + translation);
                     _normals.Add(SafeNormal(other._normals[i]));
-                    _uvs.Add(other._uvs[i]);
                 }
             }
             else
@@ -172,9 +171,10 @@ namespace CityHighways.Presentation
                 {
                     _vertices.Add(transform.MultiplyPoint3x4(other._vertices[i]));
                     _normals.Add(SafeNormal(normalMatrix.MultiplyVector(other._normals[i])));
-                    _uvs.Add(other._uvs[i]);
                 }
             }
+            // Преобразование не меняет UV. Копируем весь диапазон за один вызов.
+            _uvs.AddRange(other._uvs);
             foreach (var t in other._triangles) _triangles.Add(t + offset);
         }
 
