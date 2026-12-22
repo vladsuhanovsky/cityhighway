@@ -1008,11 +1008,11 @@ namespace CityHighways.Presentation
         /// Мелочи города одним мешем на район: фонари (столб, плечо над дорогой, плафон), кусты-шары и лодки
         /// (корпус, рубка) на воде. Закрытые районы прячут и их.
         /// </summary>
-        void BuildProps(CityPlanner.Plan plan)
+        static Dictionary<string, MeshBuilder> BuildPropBatches(CityPlanner.Plan plan)
         {
             var builders = new Dictionary<string, MeshBuilder>();
             var local = new MeshBuilder();
-            var metal = CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.BridgeSteel);
+            MeshBuilder lamp = null;
             var lampHead = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofLight);
             var white = CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.Railing);
             var red = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofRed);
@@ -1020,42 +1020,17 @@ namespace CityHighways.Presentation
             foreach (var prop in plan.Props)
             {
                 local.Clear();
-                var random = new System.Random(prop.Seed);
+                var source = local;
                 float y = 0f;
                 switch (prop.Kind)
                 {
-                    case CityPlanner.PropKind.Lamp when plan.Style == CityPlanner.CityStyle.Chinese:
-                    {
-                        // Чунцин: тёмно-красный столб с перекладиной и два красных фонаря-бочонка.
-                        var lacquer = CityAtlas.Solid(CityAtlas.Row.Style, CityAtlas.Lacquer);
-                        var dark = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofBlack);
-                        local.Prism(0f, 0f, 0.0011f, 0f, 0.028f, 5, dark, dark);
-                        local.Beam(new Vector3(-0.005f, 0.027f, 0f), new Vector3(0.008f, 0.027f, 0f), 0.001f, 0.001f, dark, dark);
-                        foreach (float x in LanternOffsets)
-                        {
-                            local.Prism(x, 0f, 0.0016f, 0.0205f, 0.0045f, 6, lacquer, lampHead, 0.0012f);
-                            local.Prism(x, 0f, 0.0004f, 0.025f, 0.002f, 4, dark, dark);
-                        }
-                        break;
-                    }
-                    case CityPlanner.PropKind.Lamp when plan.Style == CityPlanner.CityStyle.European:
-                    {
-                        // Амстердам: чугунный столб без плеча и фонарь-«домик» наверху.
-                        var iron = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofBlack);
-                        local.Prism(0f, 0f, 0.0013f, 0f, 0.003f, 6, iron, iron);
-                        local.Prism(0f, 0f, 0.0008f, 0.003f, 0.022f, 6, iron, iron);
-                        local.Prism(0f, 0f, 0.0018f, 0.025f, 0.0035f, 4, lampHead, iron, 0.0024f);
-                        local.Cone(0f, 0f, 0.0026f, 0.0285f, 0.002f, 4, iron);
-                        break;
-                    }
                     case CityPlanner.PropKind.Lamp:
-                        // Столб 3 см, плечо 6 мм к дороге, плафон на конце.
-                        local.Prism(0f, 0f, 0.0011f, 0f, 0.03f, 5, metal, metal);
-                        local.Beam(new Vector3(0f, 0.029f, 0f), new Vector3(0.007f, 0.03f, 0f), 0.0012f, 0.0012f, metal, metal);
-                        local.Box(0.0075f, 0f, 0.004f, 0.0022f, 0.0285f, 0.0012f, lampHead, lampHead);
+                        if (lamp == null) lamp = BuildLamp(plan.Style);
+                        source = lamp;
                         break;
                     case CityPlanner.PropKind.Bush:
                     {
+                        var random = new System.Random(prop.Seed);
                         var leaf = CityAtlas.Solid(CityAtlas.Row.Nature, random.Next(4));
                         float r = prop.Size;
                         local.Blob(new Vector3(0f, r * 0.7f, 0f), r, r * 0.75f, leaf);
@@ -1067,7 +1042,7 @@ namespace CityHighways.Presentation
                     {
                         // Корпус с заострённым носом (+X), рубка; цвет — белый или красный.
                         y = WaterLevel - 0.001f;
-                        var hull = random.NextDouble() < 0.6 ? white : red;
+                        var hull = new System.Random(prop.Seed).NextDouble() < 0.6 ? white : red;
                         local.Box(-0.004f, 0f, 0.022f, 0.009f, 0f, 0.004f, hull, wood);
                         local.Quad(new Vector3(0.007f, 0f, -0.0045f), new Vector3(0.007f, 0.004f, -0.0045f),
                             new Vector3(0.015f, 0.004f, 0f), new Vector3(0.015f, 0f, 0f), hull);
@@ -1080,8 +1055,56 @@ namespace CityHighways.Presentation
                 }
                 string key = prop.District ?? "_";
                 if (!builders.TryGetValue(key, out var b)) builders[key] = b = new MeshBuilder();
-                b.Append(local, Matrix4x4.TRS(CityPlanner.ToWorld(prop.At, y), Quaternion.Euler(0f, prop.Angle, 0f), Vector3.one));
+                b.Append(source, Matrix4x4.TRS(CityPlanner.ToWorld(prop.At, y), Quaternion.Euler(0f, prop.Angle, 0f), Vector3.one));
             }
+            return builders;
+        }
+
+        // В пределах одного плана меняются только положение и поворот фонаря.
+        static MeshBuilder BuildLamp(CityPlanner.CityStyle style)
+        {
+            var local = new MeshBuilder();
+            var metal = CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.BridgeSteel);
+            var lampHead = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofLight);
+            switch (style)
+            {
+                case CityPlanner.CityStyle.Chinese:
+                {
+                    // Чунцин: тёмно-красный столб с перекладиной и два красных фонаря-бочонка.
+                    var lacquer = CityAtlas.Solid(CityAtlas.Row.Style, CityAtlas.Lacquer);
+                    var dark = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofBlack);
+                    local.Prism(0f, 0f, 0.0011f, 0f, 0.028f, 5, dark, dark);
+                    local.Beam(new Vector3(-0.005f, 0.027f, 0f), new Vector3(0.008f, 0.027f, 0f), 0.001f, 0.001f, dark, dark);
+                    foreach (float x in LanternOffsets)
+                    {
+                        local.Prism(x, 0f, 0.0016f, 0.0205f, 0.0045f, 6, lacquer, lampHead, 0.0012f);
+                        local.Prism(x, 0f, 0.0004f, 0.025f, 0.002f, 4, dark, dark);
+                    }
+                    break;
+                }
+                case CityPlanner.CityStyle.European:
+                {
+                    // Амстердам: чугунный столб без плеча и фонарь-«домик» наверху.
+                    var iron = CityAtlas.Solid(CityAtlas.Row.Roof, CityAtlas.RoofBlack);
+                    local.Prism(0f, 0f, 0.0013f, 0f, 0.003f, 6, iron, iron);
+                    local.Prism(0f, 0f, 0.0008f, 0.003f, 0.022f, 6, iron, iron);
+                    local.Prism(0f, 0f, 0.0018f, 0.025f, 0.0035f, 4, lampHead, iron, 0.0024f);
+                    local.Cone(0f, 0f, 0.0026f, 0.0285f, 0.002f, 4, iron);
+                    break;
+                }
+                default:
+                    // Столб 3 см, плечо 6 мм к дороге, плафон на конце.
+                    local.Prism(0f, 0f, 0.0011f, 0f, 0.03f, 5, metal, metal);
+                    local.Beam(new Vector3(0f, 0.029f, 0f), new Vector3(0.007f, 0.03f, 0f), 0.0012f, 0.0012f, metal, metal);
+                    local.Box(0.0075f, 0f, 0.004f, 0.0022f, 0.0285f, 0.0012f, lampHead, lampHead);
+                    break;
+            }
+            return local;
+        }
+
+        void BuildProps(CityPlanner.Plan plan)
+        {
+            var builders = BuildPropBatches(plan);
             foreach (var pair in builders)
             {
                 if (pair.Value.VertexCount == 0) continue;
