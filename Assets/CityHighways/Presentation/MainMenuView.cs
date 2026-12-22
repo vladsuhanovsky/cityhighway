@@ -1213,6 +1213,86 @@ namespace CityHighways.Presentation
 
         // ================================================================== Новая игра
 
+        internal sealed class ModePicker : VisualElement
+        {
+            readonly GameSetup _setup;
+            readonly Action _changed;
+            readonly Dictionary<GameMode, (UnityEngine.UIElements.Button Button, VisualElement Marker)> _choices =
+                new Dictionary<GameMode, (UnityEngine.UIElements.Button, VisualElement)>();
+
+            internal ModePicker(GameSetup setup, Action changed)
+            {
+                _setup = setup;
+                _changed = changed;
+                name = "new-game-modes";
+                style.flexDirection = FlexDirection.Row;
+                style.flexWrap = Wrap.Wrap;
+                style.flexGrow = 1;
+                style.flexShrink = 1;
+                style.flexBasis = 660f;
+                Choice(GameMode.Magnate, "menu.new_game.mode_magnate");
+                Choice(GameMode.Classic, "menu.new_game.mode_competitive");
+                Choice(GameMode.Coop, "menu.new_game.mode_coop");
+                Sync();
+            }
+
+            internal GameMode Selected => _setup.magnate ? GameMode.Magnate :
+                _setup.cooperative ? GameMode.Coop : GameMode.Classic;
+            internal string SelectedTitle => _choices[Selected].Button.text;
+
+            void Choice(GameMode mode, string key)
+            {
+                var title = LocalizationService.Get(key);
+                var button = Ui.Button(title, () => Select(mode), ButtonKind.Secondary, 17f);
+                button.name = "new-game-mode-" + ModeTabs.Key(mode);
+                button.tooltip = ModeTabs.Tagline(mode);
+                button.style.flexBasis = 200f;
+                button.style.flexGrow = 1;
+                button.style.minHeight = 52f;
+                button.style.marginRight = 8f;
+                button.style.marginBottom = 6f;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.style.paddingLeft = 38f;
+                var icon = new MenuIcon(ModeTabs.Glyph(mode), 22f, Theme.Text);
+                icon.style.position = Position.Absolute;
+                icon.style.left = 12f;
+                icon.style.top = 14f;
+                button.Add(icon);
+                // The persistent underline remains visible after pointer and gamepad focus changes.
+                var marker = new VisualElement { pickingMode = PickingMode.Ignore };
+                marker.style.position = Position.Absolute;
+                marker.style.left = marker.style.right = 12f;
+                marker.style.bottom = 3f;
+                marker.style.height = 4f;
+                marker.style.backgroundColor = Theme.Gold;
+                Ui.Radius(marker, 2f);
+                button.Add(marker);
+                _choices.Add(mode, (button, marker));
+                Add(button);
+            }
+
+            internal void Select(GameMode mode)
+            {
+                if (Selected == mode || !_choices.ContainsKey(mode)) return;
+                _setup.SelectMode(mode);
+                Sync();
+                _changed();
+            }
+
+            internal void Sync()
+            {
+                foreach (var pair in _choices)
+                {
+                    bool selected = pair.Key == Selected;
+                    Ui.Show(pair.Value.Marker, selected);
+                    pair.Value.Button.style.color = selected ? Theme.Gold : Theme.Text;
+                }
+            }
+        }
+
+        ModePicker _modePicker;
+        Label _launchSummary;
+
         VisualElement BuildNewGame(SaveFile saved, out VisualElement playersList, out UnityEngine.UIElements.Button addPlayer,
             out Label characterHint, out Label piecesValue, out UnityEngine.UIElements.Button hideCards,
             out UnityEngine.UIElements.Button timer, out Label hint)
@@ -1220,10 +1300,24 @@ namespace CityHighways.Presentation
             var page = Ui.Column();
             page.Add(PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home)));
             var content = AddMenuViewport(page, "new-game-scroll");
-            var campaign = Ui.Button(CampaignText.Title, () => ShowPage(Page.Campaign), ButtonKind.Secondary, 15f);
-            campaign.style.alignSelf = Align.FlexEnd;
-            campaign.style.marginBottom = 8f;
-            content.Add(campaign);
+            var modes = Ui.Card(14f);
+            modes.style.backgroundColor = Theme.Panel;
+            modes.style.marginBottom = 12f;
+            modes.style.flexShrink = 0f;
+            modes.Add(Ui.SectionTitle(LocalizationService.Get("menu.new_game.mode")));
+            var modeRow = Ui.Row();
+            modeRow.style.flexWrap = Wrap.Wrap;
+            _modePicker = new ModePicker(_setup, Refresh);
+            modeRow.Add(_modePicker);
+            var campaign = Ui.Button(CampaignText.Title, () => ShowPage(Page.Campaign), ButtonKind.Ghost, 16f);
+            campaign.style.minHeight = 48f;
+            campaign.style.marginBottom = 6f;
+            modeRow.Add(campaign);
+            modes.Add(modeRow);
+            _modeHint = Ui.Text("", 15f, Theme.Text);
+            _modeHint.style.marginTop = 4f;
+            modes.Add(_modeHint);
+            content.Add(modes);
 
             var cards = Ui.Row();
             cards.style.alignItems = Align.Stretch;
@@ -1272,23 +1366,6 @@ namespace CityHighways.Presentation
             gameCard.style.minHeight = NewGameCardsHeight;
             gameCard.Add(Ui.SectionTitle(LocalizationService.Get("menu.new_game.options")));
 
-            var modeRow = SettingRow(LocalizationService.Get("menu.new_game.mode"));
-            // Режимы по кругу: Магнат → Соревнование → Кооператив.
-            _modeButton = Ui.Button("", () =>
-            {
-                if (_setup.magnate) { _setup.magnate = false; _setup.cooperative = false; }
-                else if (!_setup.cooperative) _setup.cooperative = true;
-                else { _setup.cooperative = false; _setup.magnate = true; }
-                Refresh();
-            }, ButtonKind.Secondary, 14f);
-            _modeButton.style.width = 170f;
-            modeRow.Add(_modeButton);
-            gameCard.Add(modeRow);
-            _modeHint = Hint();
-            gameCard.Add(_modeHint);
-
-            // Карта — под режимом: от режима зависит, есть ли выбор карты (в магнате город генерируется), и при
-            // переключении режимов строка «Режим» остаётся на месте.
             var mapRow = SettingRow(LocalizationService.Get("menu.new_game.map"));
             _mapRow = mapRow;
             _mapButton = Ui.Button("", NextMap, ButtonKind.Secondary, 14f);
@@ -1368,7 +1445,16 @@ namespace CityHighways.Presentation
 
             content.Add(BuildGhostBanner());
             var start = Ui.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);
-            start.style.marginTop = 20f;
+            _launchSummary = Ui.Text("", 15f, Theme.Gold, true);
+            _launchSummary.name = "new-game-summary";
+            _launchSummary.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _launchSummary.style.backgroundColor = Theme.PanelGlass;
+            _launchSummary.style.flexShrink = 0f;
+            _launchSummary.style.marginTop = 6f;
+            Ui.Padding(_launchSummary, 5f, 10f);
+            Ui.Radius(_launchSummary, 9f);
+            page.Add(_launchSummary);
+            start.style.marginTop = 6f;
             start.style.minHeight = 58f;
             start.style.flexShrink = 0f;
             start.style.whiteSpace = WhiteSpace.Normal;
@@ -1564,7 +1650,7 @@ namespace CityHighways.Presentation
                 var map = GameSetup.MapOf(_setup.mapResourcePath);
                 _mapButton.text = map.DisplayTitle;
                 _mapHint.text = map.DisplayHint;
-                _modeButton.text = LocalizationService.Get(_setup.magnate ? "menu.new_game.mode_magnate" : _setup.cooperative ? "menu.new_game.mode_coop" : "menu.new_game.mode_competitive");
+                _modePicker.Sync();
                 var rules = _setup.CreateConfig();
                 var magnateRules = new MagnateConfig();
                 if (_setup.magnate)
@@ -1572,6 +1658,8 @@ namespace CityHighways.Presentation
                     _mapButton.text = LocalizationService.Get("menu.new_game.generated_city");
                     _mapHint.text = LocalizationService.Get("menu.new_game.generated_city_hint");
                 }
+                _launchSummary.text = string.Join("   ·   ", _modePicker.SelectedTitle, _mapButton.text,
+                    LocalizationService.Get("menu.new_game.players") + " " + _setup.players.Count);
                 _modeHint.text = _setup.magnate
                     ? string.Format(LocalizationService.Get("menu.new_game.magnate_mode_help"), magnateRules.Rounds)
                     : _setup.cooperative
@@ -1760,7 +1848,7 @@ namespace CityHighways.Presentation
 
         UnityEngine.UIElements.Button _scenarioButton;
         Label _scenarioHint;
-        UnityEngine.UIElements.Button _mapButton, _modeButton;
+        UnityEngine.UIElements.Button _mapButton;
         Label _mapHint, _modeHint;
 
         static Label Hint()

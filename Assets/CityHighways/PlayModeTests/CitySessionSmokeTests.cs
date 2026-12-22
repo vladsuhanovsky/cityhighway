@@ -13,6 +13,64 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
+        public IEnumerator NewGameModesSupportDirectSubmitAndPreserveSetup()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("New game mode smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var setup = new GameSetup { magnate = false, cooperative = true, scenario = 1 };
+                var slot = new PlayerSlot { name = "Player" };
+                setup.players.Add(slot);
+                var map = setup.mapResourcePath;
+                int changes = 0;
+                var picker = new MainMenuView.ModePicker(setup, () => changes++);
+                document.rootVisualElement.Add(picker);
+                yield return null;
+                Assert.AreEqual(GameMode.Coop, picker.Selected);
+
+                void Submit(string key)
+                {
+                    var button = picker.Q<UnityEngine.UIElements.Button>("new-game-mode-" + key);
+                    Assert.IsNotNull(button);
+                    Assert.IsTrue(button.focusable);
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = button;
+                    button.SendEvent(submit);
+                    Assert.AreEqual(button.text, picker.SelectedTitle);
+                }
+
+                Submit("classic");
+                Assert.IsFalse(setup.magnate);
+                Assert.IsFalse(setup.cooperative);
+                Submit("classic");
+                Assert.AreEqual(1, changes);
+                Submit("magnate");
+                Assert.IsTrue(setup.magnate);
+                Assert.IsFalse(setup.cooperative);
+                Submit("coop");
+                Assert.IsFalse(setup.magnate);
+                Assert.IsTrue(setup.cooperative);
+                Assert.AreEqual(3, changes);
+                Assert.AreSame(slot, setup.players[0]);
+                Assert.AreEqual(map, setup.mapResourcePath);
+                Assert.AreEqual(1, setup.scenario);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PlayerBookPageFirstRunBlocksBackgroundAndReopensForAnotherProfile()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
