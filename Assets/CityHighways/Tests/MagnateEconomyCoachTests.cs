@@ -47,6 +47,23 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void JournalRetainsRoundAndUnreadBoundaryWhenFull()
+        {
+            var log = new System.Collections.Generic.List<(int round, string text)>();
+            int seen = 0;
+            for (int i = 0; i < MagnateView.JournalLimit; i++)
+                seen = MagnateView.AppendJournal(log, seen, i / 20 + 1, i.ToString());
+            Assert.AreEqual(0, seen);
+            seen = MagnateView.AppendJournal(log, log.Count, 21, "next");
+            Assert.AreEqual(MagnateView.JournalLimit, log.Count);
+            Assert.AreEqual(1, log.Count - seen);
+            Assert.AreEqual("1", log[0].text);
+            Assert.AreEqual(21, log[seen].round);
+            Assert.AreEqual("next", log[seen].text);
+            Assert.AreEqual(0, MagnateView.AppendJournal(log, 0, 21, "last"));
+        }
+
+        [Test]
         public void OrderCargoChecksKindAndAvailabilityForEachCompany()
         {
             var order = new LogisticsContract { Kind = CargoKind.Heavy };

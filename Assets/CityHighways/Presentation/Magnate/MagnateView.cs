@@ -48,7 +48,19 @@ namespace CityHighways.Presentation
         readonly VisualElement _eventIcon;
         readonly MapView _map;
         readonly MiniMapView _minimap;
-        readonly List<string> _log = new List<string>();
+        internal const int JournalLimit = 400;
+        readonly List<(int round, string text)> _log = new List<(int, string)>();
+        int _journalRound, _journalPage;
+
+        internal static int AppendJournal(List<(int round, string text)> entries, int seen, int round, string message)
+        {
+            entries.Add((round, message));
+            int excess = Math.Max(0, entries.Count - JournalLimit);
+            if (excess > 0) entries.RemoveRange(0, excess);
+            return Math.Max(0, seen - excess);
+        }
+
+        void RecordJournal(string text) => _logSeen = AppendJournal(_log, _logSeen, _game.Round, text);
         /// <summary>Кнопки «Журнал», «Меню», «Настройки» в правом углу верхней строки (к их правому краю прижимаются их окна).</summary>
         VisualElement _topActions;
         Button _journalButton;
@@ -95,12 +107,7 @@ namespace CityHighways.Presentation
             _game.StateChanged += () => _dirty = true;
             _game.Log += message =>
             {
-                _log.Add(message);
-                if (_log.Count > 60)
-                {
-                    _log.RemoveAt(0);
-                    _logSeen = Math.Max(0, _logSeen - 1);
-                }
+                RecordJournal(message);
                 _dirty = true;
                 RefreshJournalButton();
             };
@@ -253,6 +260,7 @@ namespace CityHighways.Presentation
             _topActions.style.alignItems = Align.Center;
             _journalButton = Ui.Button(LocalizationService.Get("magnate.ui.003"), () =>
             {
+                _journalRound = _journalPage = 0;
                 TogglePopup("log", TopSection);
                 _logSeen = _log.Count;
                 RefreshJournalButton();
@@ -320,15 +328,15 @@ namespace CityHighways.Presentation
             _map.SetGame(_game.Board);
             _minimap.SetGame(_game.Board);
             Ui.Show(_minimap, _app.Display == null || _app.Display.showMinimap);
-            _log.Add((En ? $"City {Place(_game.Map.Name)}, difficulty: {DifficultyName(_game.Config.Difficulty)}. " : $"Город {_game.Map.Name}, сложность «{MagnateConfig.Title(_game.Config.Difficulty)}». ") +
+            RecordJournal((En ? $"City {Place(_game.Map.Name)}, difficulty: {DifficultyName(_game.Config.Difficulty)}. " : $"Город {_game.Map.Name}, сложность «{MagnateConfig.Title(_game.Config.Difficulty)}». ") +
                      (En ? $"Hubs: {string.Join(", ", _game.Hubs.Select(h => Place(_game.Map.LocationName(h.LocationId))))}." : $"Хабы: {string.Join(", ", _game.Hubs.Select(h => _game.Map.LocationName(h.LocationId)))}."));
             ApplyLayers();
             if (_resumedPreview)
-                _log.Add(En ? "Saved preview restored." : "Тестовая партия восстановлена.");
+                RecordJournal(En ? "Saved preview restored." : "Тестовая партия восстановлена.");
             else if (_game.Config.RandomFirstPlayer)
             {
                 var first = _game.CurrentPlayer;
-                _log.Add((En ? $"First turn: {first.Name}." : $"Жребий: первым ходит {first.Name}."));
+                RecordJournal((En ? $"First turn: {first.Name}." : $"Жребий: первым ходит {first.Name}."));
                 Toast(first.IsBot ? (En ? $"First turn: {first.Name}." : $"Жребий: первым ходит {first.Name}.") : (En ? $"You go first, {first.Name}!" : $"Жребий: вы ходите первым, {first.Name}!"), 3.5f);
             }
             StartTurn();

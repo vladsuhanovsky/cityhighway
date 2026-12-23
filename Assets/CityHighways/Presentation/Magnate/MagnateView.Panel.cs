@@ -1364,13 +1364,76 @@ namespace CityHighways.Presentation
         void FillLog()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.052");
-            if (_log.Count == 0) _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.panel.053"))));
-            foreach (var line in _log.Skip(Math.Max(0, _log.Count - 40)).Reverse())
+            if (_log.Count == 0)
             {
-                var label = Hint(JournalText(line));
-                label.style.marginTop = 4f;
-                _popupBody.Add(Pad(label));
+                _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.panel.053"))));
+                return;
             }
+            var rounds = _log.Select(e => e.round).Distinct().OrderBy(r => r).ToList();
+            if (!rounds.Contains(_journalRound)) _journalRound = 0;
+            var controls = Ui.Row();
+            controls.style.alignItems = Align.Center;
+            var older = Ui.Button("‹", null, ButtonKind.Secondary, 18);
+            var newer = Ui.Button("›", null, ButtonKind.Secondary, 18);
+            older.tooltip = LocalizationService.Get("magnate.journal.earlier");
+            newer.tooltip = LocalizationService.Get("magnate.journal.later");
+            var scope = Ui.Button("", null, ButtonKind.Secondary, 13);
+            scope.style.flexGrow = 1;
+            scope.style.marginLeft = scope.style.marginRight = 6;
+            scope.name = "gamepad-journal-scope";
+            controls.Add(older);
+            controls.Add(scope);
+            controls.Add(newer);
+            _popupBody.Add(Pad(controls));
+            var rows = Ui.Column();
+            var records = new List<(int round, string text)>();
+            const int pageSize = 14;
+            var pager = new MenuPager("journal-pages", pageSize, (start, end) =>
+            {
+                _journalPage = start / pageSize;
+                rows.Clear();
+                int previous = -1;
+                for (int i = start; i < end; i++)
+                {
+                    var item = records[i];
+                    if (item.round != previous)
+                    {
+                        previous = item.round;
+                        var heading = Ui.Text(string.Format(LocalizationService.Get("magnate.journal.round"), previous), 14, Theme.Gold, true);
+                        heading.style.marginTop = 8;
+                        rows.Add(heading);
+                    }
+                    var line = Hint(JournalText(item.text));
+                    line.style.marginTop = 5;
+                    line.enableRichText = false;
+                    rows.Add(line);
+                }
+            });
+            _popupBody.Add(Pad(pager));
+            _popupBody.Add(Pad(rows));
+            void Render(int round, int page)
+            {
+                _journalRound = round;
+                records.Clear();
+                for (int i = _log.Count - 1; i >= 0; i--)
+                    if (round == 0 || _log[i].round == round) records.Add(_log[i]);
+                scope.text = round == 0 ? LocalizationService.Get("magnate.journal.all")
+                    : string.Format(LocalizationService.Get("magnate.journal.round"), round);
+                scope.tooltip = LocalizationService.Get(round == 0 ? "magnate.journal.latest" : "magnate.journal.all");
+                Ui.SetEnabled(older, round == 0 || round > rounds[0]);
+                Ui.SetEnabled(newer, round > 0 && round < rounds[rounds.Count - 1]);
+                pager.Show(records.Count, page);
+            }
+            void MoveRound(int step)
+            {
+                int index = _journalRound == 0 ? rounds.Count : rounds.IndexOf(_journalRound);
+                Render(rounds[Mathf.Clamp(index + step, 0, rounds.Count - 1)], 0);
+                if (!(step < 0 ? older : newer).enabledSelf) scope.Focus();
+            }
+            older.clicked += () => MoveRound(-1);
+            newer.clicked += () => MoveRound(1);
+            scope.clicked += () => Render(_journalRound == 0 ? rounds[rounds.Count - 1] : 0, 0);
+            Render(_journalRound, _journalPage);
         }
 
         // ================================================================== Верхняя строка, подсветка, 3D
