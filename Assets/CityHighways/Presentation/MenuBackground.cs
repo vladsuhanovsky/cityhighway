@@ -454,6 +454,13 @@ namespace CityHighways.Presentation
             for (int i = 0; i < 9; i++)
             {
                 float x = -40f + i * (r.width + 80f) / 8f + overpassOffset.x;
+                if (night > .15f)
+                {
+                    float glow = Mathf.InverseLerp(.15f, .8f, night);
+                    float deck = overpassY + overpassOffset.y;
+                    _mesh.Rect(new Rect(x - 8f, deck + 1f, 16f, 5f), new Color(1f, .64f, .21f, glow * .25f));
+                    _mesh.Rect(new Rect(x - 3f, deck + 2f, 6f, 2f), new Color(1f, .83f, .52f, glow));
+                }
                 _mesh.Rect(new Rect(x - 3f, overpassY + 6f + overpassOffset.y, 6f, horizon - overpassY - 6f), Color.Lerp(new Color(0.28f, 0.31f, 0.35f), new Color(0.07f, 0.08f, 0.11f), night));
             }
             _mesh.Flush(context);
@@ -506,6 +513,14 @@ namespace CityHighways.Presentation
         internal static float WindowPower(float hash, float night) =>
             hash > .55f || night <= hash ? 0f : Smooth(hash, hash + .32f, night);
 
+        internal static float BeaconIntensity(float seconds, float night, bool reduced)
+        {
+            float dusk = Mathf.InverseLerp(.25f, .85f, night);
+            if (reduced || dusk <= 0f) return dusk * .65f;
+            float wave = .5f + .5f * Mathf.Cos(seconds * 2f);
+            return dusk * (.35f + .65f * wave * wave);
+        }
+
         void AddBuilding(Building b, Rect r, float horizon, Vector2 offset, Color color, int layer, Palette3 pal, float night)
         {
             float x = b.X * r.width + offset.x;
@@ -525,6 +540,17 @@ namespace CityHighways.Presentation
                 var glassTop = Color.Lerp(Color.Lerp(pal.Glass, color, 0.35f), color, night * 0.7f);
                 _mesh.Quad(new Vector2(x, y + w * 0.25f), new Vector2(x + w, y), new Vector2(x + w, horizon + 4f), new Vector2(x, horizon + 4f),
                     glassTop, glassTop, color, color);
+                if (layer > 0 && h > r.height * .24f)
+                {
+                    float beacon = BeaconIntensity(_time + Hash(b.Seed, 0) * 3f, night, Ui.ReducedMotion);
+                    float mast = x + w - 3f;
+                    _mesh.Rect(new Rect(mast, y - 9f, 2f, 11f), shade);
+                    if (beacon > 0f)
+                    {
+                        _mesh.Rect(new Rect(mast - 4f, y - 14f, 10f, 10f), new Color(1f, .22f, .12f, .18f * beacon));
+                        _mesh.Rect(new Rect(mast - 1f, y - 11f, 4f, 4f), new Color(1f, .32f, .18f, beacon));
+                    }
+                }
             }
             else if (b.Kind == 1)
             {

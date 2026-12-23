@@ -7,6 +7,22 @@ namespace CityHighways.Tests
     public sealed class CityTrafficProgressTests
     {
         [Test]
+        public void PausedTrafficStillRespondsToJamCarsAndMovingRoads()
+        {
+            var frame = new City3DScene.TrafficFrame();
+            var a = Vector3.zero;
+            var b = Vector3.forward;
+            Assert.IsTrue(frame.Changed(0, a, b, 1, false));
+            Assert.IsFalse(frame.Changed(0, a, b, 1, false));
+            Assert.IsTrue(frame.Changed(0, a, b, 1, true));
+            Assert.IsTrue(frame.Changed(0, a, b, 2, true));
+            Assert.IsTrue(frame.Changed(0, a + b, b + b, 2, true));
+            Assert.IsTrue(frame.Changed(0, a + b, b, 2, true));
+            Assert.IsTrue(frame.Changed(1, a + b, b, 2, true));
+            Assert.IsTrue(frame.Changed(0, a + b, b, 2, true));
+        }
+
+        [Test]
         public void SegmentReusesOnlyUnchangedRoadGeometry()
         {
             var segment = new City3DScene.TrafficSegment();

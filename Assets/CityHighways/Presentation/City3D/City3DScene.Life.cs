@@ -292,10 +292,32 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal struct TrafficFrame
+        {
+            bool _initialized, _jammed;
+            int _count;
+            float _time;
+            Vector3 _start, _end;
+
+            internal bool Changed(float time, Vector3 start, Vector3 end, int count, bool jammed)
+            {
+                if (_initialized && _time == time && _count == count && _jammed == jammed &&
+                    _start.Equals(start) && _end.Equals(end)) return false;
+                _initialized = true;
+                _time = time;
+                _start = start;
+                _end = end;
+                _count = count;
+                _jammed = jammed;
+                return true;
+            }
+        }
+
         sealed class RoadTraffic
         {
             public readonly List<Car> Cars;
             public TrafficSegment Segment;
+            public TrafficFrame Frame;
             public RoadTraffic(int capacity) => Cars = new List<Car>(capacity);
         }
 
@@ -333,7 +355,7 @@ namespace CityHighways.Presentation
 
         public void SyncTraffic(Game game, float time)
         {
-            if (_root == null || game == null) return;
+            if (_root == null || game == null || float.IsNaN(time) || float.IsInfinity(time)) return;
             if (_carRoot == null)
             {
                 _carRoot = new GameObject("Traffic");
@@ -386,9 +408,10 @@ namespace CityHighways.Presentation
                 var end = BoardLayout.World(lb.X, lb.Y);
                 TrimForJunctions(ref start, ref end);
                 // Смещение дороги не меняет полосы и повороты. Проверяем вектор после обрезки.
+                bool jammed = game.IsJammed(road.Id);
+                if (!traffic.Frame.Changed(time, start, end, want, jammed)) continue;
                 ref var segment = ref traffic.Segment;
                 segment.Prepare(end - start);
-                bool jammed = game.IsJammed(road.Id);
                 foreach (var car in cars)
                 {
                     float speed = (jammed ? 0.02f : car.Speed) / segment.Length;

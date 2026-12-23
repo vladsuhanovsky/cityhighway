@@ -7,6 +7,16 @@ namespace CityHighways.Tests
     public sealed class MenuRoadDepartureTests
     {
         [Test]
+        public void BeaconFadesAtDawnAndStaysStableWithReducedMotion()
+        {
+            Assert.AreEqual(0f, MenuBackground.BeaconIntensity(0, .2f, false));
+            Assert.AreEqual(.65f, MenuBackground.BeaconIntensity(0, 1, true), .001f);
+            Assert.AreEqual(.65f, MenuBackground.BeaconIntensity(37, 1, true), .001f);
+            Assert.Greater(MenuBackground.BeaconIntensity(0, 1, false),
+                MenuBackground.BeaconIntensity(1.5f, 1, false));
+        }
+
+        [Test]
         public void PortraitReturnsToCenterAndRespectsReducedMotion()
         {
             Assert.AreEqual(2f, ProfileCard.PortraitOffset(5f, false).x, .001f);
