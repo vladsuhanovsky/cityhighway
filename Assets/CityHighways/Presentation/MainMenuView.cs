@@ -147,7 +147,7 @@ namespace CityHighways.Presentation
             _footer = Ui.Row();
             _footer.style.position = Position.Absolute;
             _footer.style.bottom = 0f;
-            _footer.style.height = 130f;
+            _footer.style.height = FooterHeight;
             _footer.style.alignItems = Align.Center;
             _footer.style.justifyContent = Justify.SpaceBetween;
             _footer.pickingMode = PickingMode.Ignore;
@@ -198,6 +198,7 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             if (_homeDialogOpen) CloseHomeDialog(false);
+            var previous = _page;
             _page = page;
             if (_gamepadGuide != null)
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
@@ -239,10 +240,22 @@ namespace CityHighways.Presentation
                 if (page == Page.Home) RefreshProfileCorner();
             }
             // Controller users must not remain focused on a hidden old page.
-            if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
+            if (_gamepadActive)
+            {
+                if (page == Page.Home && previous == Page.Profile) _profileCard.Focus();
+                else if (page == Page.Home && previous == Page.Stats) _statsButton.Focus();
+                else UiGamepadFocus.FocusFirst(Root);
+            }
         }
 
+        Button _statsButton;
         readonly VisualElement _footer;
+
+        const float FooterHeight = 106f;
+        const float ProfileWidth = 480f;
+        internal static float BulletinWidth => Mathf.Clamp(MenuHomeActionLayout.NewsWidth * .77f, 360f, 410f);
+        internal static float FooterScale(float w, float h) =>
+            Mathf.Min(1f, h * .13f / FooterHeight, w / (ProfileWidth + BulletinWidth + 64f));
 
         void FitHome()
         {
@@ -256,12 +269,12 @@ namespace CityHighways.Presentation
                 home.style.scale = new Scale(new Vector3(zoom, zoom, 1));
                 home.style.translate = new Translate(0f, -.112f * h);
             }
-            float scale = Mathf.Min(1f, h * .13f / 130f, w / (550f + MenuHomeActionLayout.NewsWidth));
+            float scale = FooterScale(w, h);
             float width = w / scale - 36f;
             _footer.style.width = width;
             _footer.style.left = (w - width) / 2;
             _footer.style.scale = new Scale(new Vector3(scale, scale, 1));
-            _footer.style.translate = new Translate(0f, (1f - scale) * 65f);
+            _footer.style.translate = new Translate(0f, (1f - scale) * FooterHeight / 2f);
         }
 
         VisualElement _profileCorner;
@@ -272,10 +285,11 @@ namespace CityHighways.Presentation
         {
             var corner = Ui.Column();
             corner.style.flexDirection = FlexDirection.Row;
-            corner.style.width = 500f;
-            corner.style.backgroundColor = Theme.PanelGlass;
-            Ui.Radius(corner, 16f);
-            Ui.Border(corner, 1f, Theme.Line);
+            corner.style.width = ProfileWidth;
+            corner.style.height = 84f;
+            corner.style.backgroundColor = new Color(.075f, .13f, .21f, .94f);
+            Ui.Radius(corner, 15f);
+            Ui.Border(corner, 2f, Theme.Line);
             corner.style.alignItems = Align.Center;
             _profileCard = new ProfileCard(() =>
             {
@@ -284,14 +298,20 @@ namespace CityHighways.Presentation
             });
             corner.Add(_profileCard);
 
-            // Personal statistics belong next to the active avatar, not to
-            // the global primary navigation. No hard-coded Steam nickname.
-            var stats = Ui.Button(LocalizationService.Get("menu.home.stats"),
-                () => OpenStats(Page.Home), ButtonKind.Secondary, 16f);
-            stats.style.width = 140f;
-            stats.style.minHeight = 32f;
-            stats.style.marginLeft = 4f;
-            stats.style.backgroundColor = new Color(0.085f, 0.13f, 0.20f, 0.94f);
+            corner.Add(FooterDivider());
+            var stats = Ui.Button("", () => OpenStats(Page.Home), Color.clear, Theme.PanelHover, Theme.Text, 16f);
+            _statsButton = stats;
+            stats.name = "home-stats";
+            stats.style.flexGrow = 1;
+            stats.style.height = 70;
+            stats.style.flexDirection = FlexDirection.Row;
+            stats.style.alignItems = Align.Center;
+            stats.style.justifyContent = Justify.Center;
+            Ui.Padding(stats, 0, 0);
+            var chart = new MenuIcon(MenuIcon.Glyph.Chart, 22f, Theme.Text);
+            chart.style.marginRight = 9;
+            stats.Add(chart);
+            stats.Add(Ui.Text(LocalizationService.Get("menu.home.stats"), 16f, Theme.Text, true));
             corner.Add(stats);
             _profileCard.schedule.Execute(RefreshProfileCorner).Every(1000);
             return corner;
@@ -421,28 +441,14 @@ namespace CityHighways.Presentation
             var rightCity = new MenuIcon(MenuIcon.Glyph.Skyline, 52f, new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.85f));
             rightCity.style.marginLeft = 18f;
             titleRow.Add(rightCity);
+            // The bridge extends 13 px below the logo.
+            titleRow.style.marginBottom = 30f;
             page.Add(titleRow);
-            var subtitle = Ui.Text(LocalizationService.Get("menu.home.subtitle"), MenuHomeActionLayout.SubtitleFontSize, Theme.Text);
-            subtitle.style.unityTextAlign = TextAnchor.MiddleCenter;
-            subtitle.style.marginTop = 19f;
-            subtitle.style.backgroundColor = Theme.PanelGlass;
-            Ui.Padding(subtitle, 3f, 12f);
-            Ui.Radius(subtitle, 9f);
-            subtitle.style.marginBottom = 18f;
-            page.Add(subtitle);
 
             _newsBox = Ui.Column();
-            _newsBox.style.width = MenuHomeActionLayout.NewsWidth;
-            _newsBox.style.alignSelf = Align.Center;
-            _newsBox.style.alignItems = Align.Stretch;
-            _newsBox.style.minHeight = MenuHomeActionLayout.NewsMinHeight;
-            _newsBox.style.flexShrink = 0f;
-            _newsBox.style.backgroundColor = Theme.PanelGlass;
-            Ui.Radius(_newsBox, 12f);
-            Ui.Border(_newsBox, 1f, Theme.Line);
-            Ui.Padding(_newsBox, 10f, 14f);
-            _newsBox.style.marginBottom = MenuHomeActionLayout.NewsBottomGap;
-            Ui.Shadow(_newsBox, 12f);
+            _newsBox.style.width = BulletinWidth;
+            _newsBox.style.marginBottom = Mathf.Min(8, MenuHomeActionLayout.NewsBottomGap);
+            _newsBox.style.flexShrink = 0;
             BuildBulletins();
 
             if (saved != null)
@@ -484,21 +490,47 @@ namespace CityHighways.Presentation
 
             UnityEngine.UIElements.Button AddSubAction(VisualElement group, string key, Action action)
             {
-                // Use the color-aware factory so hover and focus restore the
-                // same dark-blue surface rather than a different theme color.
-                var sub = Ui.Button(LocalizationService.Get(key), action,
-                    MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryNormal :
-                        new Color(0.16f, 0.23f, 0.31f, 0.98f),
-                    MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryHover :
-                        new Color(0.25f, 0.35f, 0.45f, 1f),
+                var normal = MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryNormal :
+                    new Color(0.16f, 0.23f, 0.31f, 0.98f);
+                var hover = MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryHover :
+                    new Color(0.25f, 0.35f, 0.45f, 1f);
+                var sub = Ui.Button("", action, Color.clear, Color.clear,
                     Theme.Text, MenuHomeActionLayout.SecondaryFontSize);
                 sub.style.width = MenuHomeActionLayout.Width;
                 sub.style.height = MenuHomeActionLayout.SecondaryHeight;
                 sub.style.minHeight = MenuHomeActionLayout.SecondaryHeight;
                 sub.style.marginBottom = 0f;
                 sub.style.alignSelf = Align.Stretch;
-                sub.style.unityTextAlign = TextAnchor.MiddleLeft;
-                sub.style.paddingLeft = 58f;
+                Ui.Radius(sub, 0);
+                Ui.Padding(sub, 0, 0);
+                var face = new VisualElement { pickingMode = PickingMode.Ignore };
+                Ui.Fill(face);
+                sub.Add(face);
+                var mesh = new ColorMesh();
+                bool inside = false, focused = false;
+                face.generateVisualContent += ctx =>
+                    MenuButton.DrawPixelFace(ctx, mesh, face.contentRect.size, null,
+                        inside || focused ? hover : normal, focused ? 1f : 0f);
+                sub.RegisterCallback<PointerEnterEvent>(_ => { inside = true; face.MarkDirtyRepaint(); });
+                sub.RegisterCallback<PointerLeaveEvent>(_ => { inside = false; face.MarkDirtyRepaint(); });
+                sub.RegisterCallback<FocusInEvent>(_ =>
+                {
+                    Ui.Border(sub, 0f, Color.clear);
+                    focused = true;
+                    face.MarkDirtyRepaint();
+                });
+                sub.RegisterCallback<FocusOutEvent>(_ => { focused = false; face.MarkDirtyRepaint(); });
+                var caption = Ui.Text(LocalizationService.Get(key), MenuHomeActionLayout.SecondaryFontSize, Theme.Text, true);
+                caption.style.marginLeft = 58f;
+                caption.style.marginRight = 16f;
+                caption.style.whiteSpace = WhiteSpace.NoWrap;
+                caption.style.textOverflow = TextOverflow.Ellipsis;
+                caption.style.overflow = Overflow.Hidden;
+                sub.style.alignItems = Align.Stretch;
+                sub.style.justifyContent = Justify.Center;
+                sub.style.flexDirection = FlexDirection.Column;
+                sub.Add(caption);
+                sub.tooltip = caption.text;
                 var icon = new MenuIcon(key == "menu.home.quick_start" ? MenuIcon.Glyph.Play :
                     key == "menu.home.rules" ? MenuIcon.Glyph.Book : MenuIcon.Glyph.Person, 26f, Theme.Text);
                 icon.style.position = Position.Absolute;
@@ -506,10 +538,6 @@ namespace CityHighways.Presentation
                 icon.style.top = (MenuHomeActionLayout.SecondaryHeight - 26f) * .5f;
                 icon.pickingMode = PickingMode.Ignore;
                 sub.Add(icon);
-                sub.style.whiteSpace = WhiteSpace.NoWrap;
-                sub.style.textOverflow = TextOverflow.Ellipsis;
-                sub.style.overflow = Overflow.Hidden;
-                sub.tooltip = sub.text;
                 var divider = new VisualElement { pickingMode = PickingMode.Ignore };
                 divider.style.position = Position.Absolute;
                 divider.style.left = 51f;
@@ -518,15 +546,6 @@ namespace CityHighways.Presentation
                 divider.style.width = 1f;
                 divider.style.backgroundColor = new Color(1f, 1f, 1f, .22f);
                 sub.Add(divider);
-                var outline = new VisualElement { pickingMode = PickingMode.Ignore };
-                Ui.Fill(outline);
-                Ui.Radius(outline, 12f);
-                Ui.Border(outline, 2f, Theme.Gold);
-                Ui.Show(outline, false);
-                sub.Add(outline);
-                sub.RegisterCallback<FocusInEvent>(_ => Ui.Show(outline, true));
-                sub.RegisterCallback<FocusOutEvent>(_ => Ui.Show(outline, false));
-                Ui.Radius(sub, 13f);
                 group.Add(sub);
                 return sub;
             }
@@ -659,86 +678,108 @@ namespace CityHighways.Presentation
             }
         }
 
+        static VisualElement FooterDivider()
+        {
+            var line = new VisualElement { pickingMode = PickingMode.Ignore };
+            line.style.width = 2;
+            line.style.height = 54;
+            line.style.backgroundColor = Theme.Line;
+            line.style.marginRight = 12;
+            return line;
+        }
+
         void BuildBulletins()
         {
             int index = 0;
-            bool expanded = false;
-            var story = Ui.Row();
-            story.style.alignItems = Align.Center;
+            var tile = Ui.Button("", null, new Color(.075f, .13f, .21f, .94f),
+                Theme.PanelHover, Theme.Text, 16f, true);
+            tile.name = "home-news";
+            tile.style.height = Mathf.Max(80f, MenuHomeActionLayout.NewsMinHeight);
+            tile.style.flexDirection = FlexDirection.Row;
+            tile.style.alignItems = Align.Center;
+            Ui.Padding(tile, 0, 12);
+            Ui.Radius(tile, 15);
+            _newsBox.Add(tile);
             var art = new VisualElement { pickingMode = PickingMode.Ignore };
             art.style.width = 84;
             art.style.height = 60;
             art.style.flexShrink = 0;
-            art.style.marginRight = 10;
+            art.style.marginRight = 12;
             art.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art);
-            story.Add(art);
+            tile.Add(art);
+            tile.Add(FooterDivider());
             var copy = Ui.Column();
             copy.style.flexGrow = 1;
             copy.style.flexShrink = 1;
             copy.style.minWidth = 0;
-            var title = Ui.Text("", 17, Theme.Gold, true);
-            copy.Add(title);
-            var description = Ui.Text("", 14, Theme.Text);
-            description.style.whiteSpace = WhiteSpace.Normal;
-            description.style.minHeight = 36;
-            copy.Add(description);
-            story.Add(copy);
-            _newsBox.Add(story);
-            var nav = Ui.Row();
-            nav.style.marginTop = 4;
-            nav.style.alignItems = Align.Center;
-            var date = Ui.Text("", 13, Theme.TextDim);
-            date.style.marginRight = 8;
-            nav.Add(date);
-            var more = Ui.Button(LocalizationService.Get("menu.news.more"), null, ButtonKind.Secondary, 14);
-            more.clicked += () =>
+            var heading = Ui.Text(LocalizationService.Get("menu.home.news").TrimEnd(':', '：'), 20, Theme.Gold, true);
+            heading.style.unityTextAlign = TextAnchor.MiddleLeft;
+            copy.Add(heading);
+            var headline = Ui.Text(LocalizationService.Get(News[index].Key), 16, Theme.Text, true);
+            headline.style.unityTextAlign = TextAnchor.MiddleLeft;
+            headline.style.whiteSpace = WhiteSpace.NoWrap;
+            headline.style.overflow = Overflow.Hidden;
+            headline.style.textOverflow = TextOverflow.Ellipsis;
+            copy.Add(headline);
+            tile.Add(copy);
+            tile.Add(Ui.Text("›", 30, Theme.Text, true));
+            tile.tooltip = LocalizationService.Get(News[index].Key + ".short");
+            tile.clicked += () => Open(index);
+            _openLatestBulletin = () => Open(0);
+
+            void Open(int selected)
             {
-                expanded = !expanded;
-                Render();
-            };
-            void Render()
-            {
-                var item = News[index];
-                title.text = LocalizationService.Get(item.Key);
-                art.MarkDirtyRepaint();
-                date.text = $"{LocalizationService.Get("menu.home.news")} {item.Date}   {index + 1}/{News.Length}";
-                description.text = LocalizationService.Get(item.Key + (expanded ? ".body" : ".short"));
-                more.text = LocalizationService.Get(expanded ? "menu.news.less" : "menu.news.more");
-                if (expanded && index == 0 && PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
+                if (_page != Page.Home) ShowPage(Page.Home);
+                if (!BeginHomeDialog(tile)) return;
+                index = selected;
+                var box = Ui.Card(22);
+                box.style.width = MenuHomeActionLayout.NewsWidth;
+                box.style.maxWidth = Length.Percent(94);
+                box.style.backgroundColor = Theme.Panel;
+                var date = Ui.Text("", 14, Theme.TextDim);
+                var title = Ui.Text("", 22, Theme.Gold, true);
+                title.style.whiteSpace = WhiteSpace.Normal;
+                var body = Ui.Text("", 16, Theme.Text);
+                body.style.whiteSpace = WhiteSpace.Normal;
+                body.style.marginTop = 10;
+                body.style.marginBottom = 18;
+                box.Add(date);
+                box.Add(title);
+                box.Add(body);
+                var nav = Ui.Row();
+                void Close() => CloseHomeDialog(true);
+                var close = Ui.Button(LocalizationService.Get("menu.rules.022"), Close, ButtonKind.Secondary, 16);
+                Ui.MarkBack(close, Close);
+                close.style.flexGrow = 1;
+                close.style.marginLeft = close.style.marginRight = 10;
+                var prev = Ui.Button("‹", () => Render(-1), ButtonKind.Secondary, 22);
+                var next = Ui.Button("›", () => Render(1), ButtonKind.Secondary, 22);
+                prev.tooltip = LocalizationService.Get("menu.news.prev");
+                next.tooltip = LocalizationService.Get("menu.news.next");
+                nav.Add(prev);
+                nav.Add(close);
+                nav.Add(next);
+                box.Add(nav);
+                _overlay.Add(box);
+                Ui.Show(_overlay, true);
+                Render(0);
+                close.Focus();
+
+                void Render(int delta)
                 {
+                    index = BulletinIndex(index, delta);
+                    var item = News[index];
+                    date.text = $"{heading.text} · {item.Date} · {index + 1}/{News.Length}";
+                    title.text = headline.text = LocalizationService.Get(item.Key);
+                    tile.tooltip = LocalizationService.Get(item.Key + ".short");
+                    body.text = LocalizationService.Get(item.Key + ".body");
+                    art.MarkDirtyRepaint();
+                    if (index != 0 || PlayerPrefs.GetInt(NewsSeenKey, 0) >= NewsVersion) return;
                     PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
                     PlayerPrefs.Save();
                     RefreshNotifications();
                 }
             }
-            _openLatestBulletin = () =>
-            {
-                index = 0;
-                expanded = true;
-                Render();
-                more.Focus();
-            };
-            void Step(int delta)
-            {
-                expanded = false;
-                index = BulletinIndex(index, delta);
-                Render();
-            }
-            var prev = Ui.Button("‹", () => Step(-1), ButtonKind.Secondary, 18);
-            var next = Ui.Button("›", () => Step(1), ButtonKind.Secondary, 18);
-            prev.tooltip = LocalizationService.Get("menu.news.prev");
-            next.tooltip = LocalizationService.Get("menu.news.next");
-            foreach (var button in new[] { prev, more, next })
-            {
-                Ui.Padding(button, 1, 15);
-                button.style.minHeight = 30;
-                button.style.height = 30;
-                button.style.marginBottom = 0;
-                nav.Add(button);
-            }
-            more.style.flexGrow = 1;
-            _newsBox.Add(nav);
-            Render();
         }
 
         // ------------------------------------------------------------------ Верхняя панель
@@ -1023,9 +1064,9 @@ namespace CityHighways.Presentation
 
         void ConfirmQuit() => ShowHomeDialog(_quitButton, null);
 
-        void ShowHomeDialog(VisualElement origin, SaveFile saved)
+        bool BeginHomeDialog(VisualElement origin)
         {
-            if (_homeDialogOpen || _page != Page.Home) return;
+            if (_homeDialogOpen || _page != Page.Home) return false;
             CancelDeparture();
             if (_bellOpen) ToggleBell();
             if (_settingsPopupOpen) ToggleSettingsPopup();
@@ -1035,6 +1076,12 @@ namespace CityHighways.Presentation
             _topBar.SetEnabled(false);
             _footer.SetEnabled(false);
             _overlay.Clear();
+            return true;
+        }
+
+        void ShowHomeDialog(VisualElement origin, SaveFile saved)
+        {
+            if (!BeginHomeDialog(origin)) return;
             bool discard = saved != null;
             var box = Ui.Card(22f);
             box.pickingMode = PickingMode.Position;

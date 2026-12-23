@@ -182,6 +182,9 @@ namespace CityHighways.Core
             expected.SpecializedProduction = cfg.SpecializedProduction;
             expected.DynamicCityDemand = cfg.DynamicCityDemand;
             expected.OpeningBuildRound = cfg.OpeningBuildRound;
+            // Keep the original duration when replaying saves made before the 20-round season.
+            if (cfg.Rounds == 15 || (!cfg.OpeningBuildRound && cfg.Rounds == MagnateConfig.StandardRounds))
+                expected.Rounds = cfg.Rounds;
             expected.RandomFirstPlayer = cfg.RandomFirstPlayer;
             if (ConfigFingerprint(cfg) != ConfigFingerprint(expected))
                 throw new InvalidDataException("Unsupported checkpoint configuration.");

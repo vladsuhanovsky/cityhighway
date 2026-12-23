@@ -6,6 +6,18 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(1280, 720)]
+        [TestCase(1280, 800)]
+        [TestCase(1920, 1080)]
+        [TestCase(3440, 1440)]
+        [TestCase(800, 600)]
+        public void FooterCardsFitBelowHighway(int width, int height)
+        {
+            float scale = MainMenuView.FooterScale(width, height);
+            Assert.LessOrEqual(106f * scale, height * .13f + .01f);
+            Assert.GreaterOrEqual(width / scale - 36f - 480f - MainMenuView.BulletinWidth, 27.99f);
+        }
+
         [TestCase(0, false, true)]
         [TestCase(0, true, false)]
         [TestCase(1, true, true)]

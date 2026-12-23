@@ -148,7 +148,9 @@ namespace CityHighways.Core
     public sealed class MagnateConfig
     {
         public MagnateDifficulty Difficulty = MagnateDifficulty.Normal;
-        public int Rounds = 15;
+        public const int StandardRounds = 20;
+        public const int PublicHighwayCost = 4;
+        public int Rounds = StandardRounds - 1; // Opening construction counts towards the total.
         public int TrucksPerPlayer = 3;
         /// <summary>За каждый доставленный опасный груз — ещё одна фура, но не больше стольких у компании.</summary>
         public int MaxTrucksPerPlayer = 5;
@@ -412,7 +414,10 @@ namespace CityHighways.Core
 
         public int BuildCost(Road road) => road.Length + (road.IsBridge ? Config.BridgeExtraCost : 0);
 
-        public int UpgradeCost(Road road) => (road.Length + 1) / 2 + 1;
+        public int UpgradeCost(Road road) => IsPublic(road.Id) ? MagnateConfig.PublicHighwayCost : (road.Length + 1) / 2 + 1;
+
+        public bool IsOwnedOrPublic(int player, Road road) =>
+            IsPublic(road.Id) || Board.GetRoadOwner(road.Id) == player;
 
         public Hub HubAt(string locationId) => City.Hubs.FirstOrDefault(h => h.LocationId == locationId);
 
@@ -426,28 +431,26 @@ namespace CityHighways.Core
             if (Phase != MagnatePhase.Build || player != CurrentPlayerIndex) return "Сейчас не ваша стройка.";
             if (IsBuilt(road.Id))
             {
-                if (Board.GetRoadOwner(road.Id) != player) return "Дорога уже построена.";
-                return IsOpeningRound ? "В раунде стройки магистрали не строятся." : null;
+                if (!IsOwnedOrPublic(player, road)) return "Дорога уже построена.";
+                if (IsHighway(road.Id)) return "Это уже магистраль.";
+                if (IsOpeningRound) return "В раунде стройки магистрали не строятся.";
+                int cost = UpgradeCost(road);
+                return _players[player].BuildPoints < cost ? $"Магистраль стоит {cost} очков стройки." : null;
             }
             if (OpeningRoadsLeft <= 0) return $"В раунде стройки — {RoadsWord(Config.OpeningRoads)} на компанию. Остальное — со второго раунда.";
             if (_players[player].BuildPoints < BuildCost(road)) return $"Нужно очков стройки: {BuildCost(road)}.";
             return null;
         }
 
-        /// <summary>Проверка покупки дороги или улучшения своей дороги без изменения партии.</summary>
+        /// <summary>Проверка покупки дороги или улучшения своей или городской дороги без изменения партии.</summary>
         public string GetRoadConstructionBlocker(Road road)
         {
             if (road == null) return "Нет такой дороги.";
             if (Phase != MagnatePhase.Build) return "Сейчас не стройка.";
-            int player = CurrentPlayerIndex;
-            if (Board.GetRoadOwner(road.Id) != player) return CanBuild(player, road);
-            if (IsHighway(road.Id)) return "Это уже магистраль.";
-            if (IsOpeningRound) return "В раунде стройки магистрали не строятся.";
-            int cost = UpgradeCost(road);
-            return _players[player].BuildPoints < cost ? $"Магистраль стоит {cost} очков стройки." : null;
+            return CanBuild(CurrentPlayerIndex, road);
         }
 
-        /// <summary>Купить дорогу; своя дорога — улучшить до магистрали.</summary>
+        /// <summary>Купить дорогу; свою или городскую дорогу — улучшить до магистрали.</summary>
         public string BuildOrUpgrade(string roadId)
         {
             var road = Map.GetRoad(roadId);
@@ -455,7 +458,7 @@ namespace CityHighways.Core
             if (error != null) return error;
             int p = CurrentPlayerIndex;
             var player = _players[p];
-            if (Board.GetRoadOwner(roadId) == p)
+            if (IsBuilt(roadId))
             {
                 int cost = UpgradeCost(road);
                 player.BuildPoints -= cost;

@@ -1144,7 +1144,7 @@ namespace CityHighways.Presentation
             if (_game.IsClosed(road.Id)) text += En ? $"\nClosed: {(closing != null ? EventTitle(closing) : "event")}" : $"\nЗакрыта: {closing?.Title ?? "событие"}";
             bool construction = HumanTurn && _game.Phase == MagnatePhase.Build;
             bool buy = construction && !owner.HasValue;
-            bool upgrade = construction && owner == _game.CurrentPlayerIndex && !_game.IsHighway(road.Id);
+            bool upgrade = construction && _game.IsOwnedOrPublic(_game.CurrentPlayerIndex, road) && !_game.IsHighway(road.Id);
             string blocker = buy || upgrade ? _game.GetRoadConstructionBlocker(road) : null;
             _map.SetConstructionPreview(buy ? road.Id : null, buy && blocker == null, false);
             if (blocker != null)
@@ -1152,7 +1152,10 @@ namespace CityHighways.Presentation
             else if (buy)
                 text += En ? $"\nBuy: {_game.BuildCost(road)} build points" : $"\nКупить: {_game.BuildCost(road)} очков стройки";
             else if (upgrade)
-                text += En ? $"\nUpgrade to highway: {_game.UpgradeCost(road)}" : $"\nУлучшить до магистрали: {_game.UpgradeCost(road)}";
+                text += En ? $"\nUpgrade to highway: {_game.UpgradeCost(road)} build points" : $"\nДо магистрали за {_game.UpgradeCost(road)} очк. стройки";
+            else if (_game.IsPublic(road.Id) && !_game.IsWide(road) && !_game.IsOpeningRound)
+                text += En ? $"\nConstruction phase: upgrade for {_game.UpgradeCost(road)} build points"
+                    : $"\nНа этапе стройки можно улучшить за {_game.UpgradeCost(road)} очк.";
             ShowTooltip(text, position);
         }
 

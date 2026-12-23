@@ -836,6 +836,16 @@ namespace CityHighways.Presentation
                     _popupBlocked = ideal;
                     _popupBlockedKind = cargo.Kind;
                     var roads = ideal.Select(id => _game.Map.GetRoad(id)).ToList();
+                    if (cargo.Kind == CargoKind.Heavy || cargo.Kind == CargoKind.Oversized)
+                    {
+                        var first = roads.FirstOrDefault(r => _game.IsPublic(r.Id) && !_game.IsWide(r) && !_game.IsClosed(r.Id));
+                        if (first != null)
+                        {
+                            string link = $"{Place(_game.Map.LocationName(first.A))} — {Place(_game.Map.LocationName(first.B))}";
+                            lines.Add(En ? $"In construction, upgrade the public road {link} for {_game.UpgradeCost(first)} build points. It stays toll-free."
+                                : $"На этапе стройки улучшите городскую дорогу {link} за {_game.UpgradeCost(first)} очк. стройки. Проезд останется бесплатным.");
+                        }
+                    }
                     int unbuilt = roads.Count(r => !_game.IsBuilt(r.Id));
                     int narrow = roads.Count(r => _game.IsBuilt(r.Id) && !_game.Allowed(r, cargo.Kind));
                     var why = new List<string>();

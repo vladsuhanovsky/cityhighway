@@ -68,7 +68,9 @@ test("profile statistics stays next to the current avatar", () => {
   assert.match(corner, /var corner = Ui\.Column\(\)/);
   assert.match(corner, /_profileCard = new ProfileCard/);
   assert.match(corner, /corner\.Add\(_profileCard\)/);
-  assert.match(corner, /Ui\.Button\(LocalizationService\.Get\("menu\.home\.stats"\)/);
+  assert.match(corner, /stats\.Add\(Ui\.Text\(LocalizationService\.Get\("menu\.home\.stats"\)/);
+  assert.match(corner, /MenuIcon\.Glyph\.Chart/);
+  assert.match(corner, /corner\.Add\(stats\)/);
   assert.match(corner, /OpenStats\(Page\.Home\)/);
   assert.match(view, /new MenuProfilePage\(setup, \(\) => ShowPage\(Page\.Home\), Refresh, \(\) => OpenStats\(Page\.Profile\)\)/);
   assert.match(view, /MenuStatsPage\.Build\(CloseStats,/);
@@ -304,10 +306,13 @@ test("home layout reads style asset and retains a backwards-compatible fallback"
 
 test("header and news sizes are editable without changing C# source", () => {
   assert.match(home, /Ui\.Text\("City Highways", MenuHomeActionLayout\.LogoFontSize/);
-  assert.match(home, /MenuHomeActionLayout\.SubtitleFontSize/);
-  assert.match(home, /_newsBox\.style\.width = MenuHomeActionLayout\.NewsWidth/);
-  assert.match(home, /_newsBox\.style\.minHeight = MenuHomeActionLayout\.NewsMinHeight/);
-  assert.match(home, /_newsBox\.style\.marginBottom = MenuHomeActionLayout\.NewsBottomGap/);
+  assert.doesNotMatch(home, /menu\.home\.subtitle|SubtitleFontSize/);
+  assert.match(home, /titleRow\.style\.marginBottom = 30f/);
+  assert.match(home, /_newsBox\.style\.width = BulletinWidth/);
+  assert.match(view, /BulletinWidth => Mathf\.Clamp\(MenuHomeActionLayout\.NewsWidth/);
+  assert.match(view, /tile\.style\.height = Mathf\.Max\(80f, MenuHomeActionLayout\.NewsMinHeight/);
+  assert.match(home, /_newsBox\.style\.marginBottom = Mathf\.Min\(8, MenuHomeActionLayout\.NewsBottomGap/);
+  assert.match(view, /box\.style\.width = MenuHomeActionLayout\.NewsWidth/);
 });
 
 test("each button reads editable primary/secondary colors", () => {
@@ -454,8 +459,12 @@ test("notification list can scroll, follows focus and restores the bell", () => 
 test("menu tiles keep a static focus outline when motion is reduced", () => {
   assert.match(widgets, /_shine = _reduced \? 0f/);
   assert.match(widgets, /HighlightTarget\(_inside, _focused\)/);
-  assert.match(home, /sub\.RegisterCallback<FocusInEvent>.*Ui\.Show\(outline, true\)/);
-  assert.match(home, /sub\.RegisterCallback<FocusOutEvent>.*Ui\.Show\(outline, false\)/);
+  assert.match(home, /sub\.RegisterCallback<FocusInEvent>[^}]*focused = true;[^}]*face\.MarkDirtyRepaint/);
+  assert.match(home, /sub\.RegisterCallback<FocusOutEvent>[^}]*focused = false;[^}]*face\.MarkDirtyRepaint/);
+  assert.match(home, /MenuButton\.DrawPixelFace[\s\S]*?focused \? 1f : 0f/);
+  assert.match(widgets, /DrawPixelFace\(context, _mesh, size, _sample, a, _hover\)/);
+  assert.match(widgets, /Strip\(0, step, 2 \* step\)/);
+  assert.match(widgets, /Strip\(w - step, w, 2 \* step\)/);
   assert.doesNotMatch(widgets, /UnityEngine\.Random\.value/);
 });
 
