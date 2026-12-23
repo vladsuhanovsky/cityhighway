@@ -656,6 +656,28 @@ namespace CityHighways.Presentation
         readonly List<(string location, Vector3 at, Quaternion turn)> _stopSpots = new List<(string, Vector3, Quaternion)>();
         readonly Dictionary<string, (Vector3 origin, Quaternion turn)> _hubSpots = new Dictionary<string, (Vector3, Quaternion)>();
 
+        // Состояние живёт только в пределах одного прохода. Соседние маршруты
+        // одного павильона или хаба используют один результат проверки.
+        internal struct WalkLocationBatch
+        {
+            string _location;
+            bool _initialized;
+            internal bool Changed(string location)
+            {
+                if (_initialized && _location == location) return false;
+                _location = location;
+                _initialized = true;
+                return true;
+            }
+        }
+
+        internal static float WalkProgress(float run, bool reversed, out bool towardB)
+        {
+            float cycle = Mathf.Repeat(run, 2f);
+            towardB = reversed ? cycle == 0f || cycle > 1f : cycle < 1f;
+            return 1f - Mathf.Abs(cycle - 1f);
+        }
+
         sealed class Walker
         {
             public GameObject Go;
@@ -675,6 +697,8 @@ namespace CityHighways.Presentation
 
             public float Phase, Speed;
             public bool OnPad;     // по площадке хаба (высота площадки), а не по земле
+            public Transform Body;
+            public float? LastAmbientTime;
         }
 
         readonly List<Walker> _walkers = new List<Walker>();
@@ -1558,20 +1582,36 @@ namespace CityHighways.Presentation
             }
             else RestoreProfileRoute();
             string firstLocation = null, afterLocation = null;
+            var batch = new WalkLocationBatch();
+            bool open = false;
             foreach (var walker in _walkers)
             {
                 if (walker.Go == null) continue;
-                bool open = game.IsLocationOpen(walker.Location);
+                bool changed = batch.Changed(walker.Location);
+                if (changed) open = game.IsLocationOpen(walker.Location);
                 if (walker.Go.activeSelf != open) walker.Go.SetActive(open);
-                if (!open) continue;
-                CityWalkLocations.Consider(WalkLocationId, walker.Location, ref firstLocation, ref afterLocation);
+                if (!open)
+                {
+                    walker.LastAmbientTime = null;
+                    continue;
+                }
+                if (changed) CityWalkLocations.Consider(WalkLocationId, walker.Location, ref firstLocation, ref afterLocation);
                 bool selected = walker == _profileRoute;
-                if (selected) _walkPlayback.Advance(time);
+                if (selected)
+                {
+                    walker.LastAmbientTime = null;
+                    _walkPlayback.Advance(time);
+                }
+                else
+                {
+                    if (walker.LastAmbientTime == time) continue;
+                    walker.LastAmbientTime = time;
+                }
                 SampleWalk(walker, selected, selected ? _walkPlayback.Elapsed : time,
                     selected && _walkPlayback.Reversed, out var position, out var rotation);
                 if (!selected || _profileWalker == null)
                 {
-                    walker.Go.transform.SetPositionAndRotation(position, rotation);
+                    walker.Body.SetPositionAndRotation(position, rotation);
                     continue;
                 }
 
@@ -1617,7 +1657,7 @@ namespace CityHighways.Presentation
                     (_walkPlayback.StartTime + _walkPlayback.MovingSeconds) * 1.1f;
                 if (!_profileWalker.SetPose(position, rotation, phase, _camera, closeup, mode))
                 {
-                    walker.Go.transform.SetPositionAndRotation(position, rotation);
+                    walker.Body.SetPositionAndRotation(position, rotation);
                     RestoreProfileRoute();
                     _profileWalker.Release();
                     _profileWalker = null;
@@ -1681,10 +1721,9 @@ namespace CityHighways.Presentation
             if (selected && _profileReturnRun.HasValue)
                 run = _profileReturnRun.Value + elapsedOrTime * walker.Speed;
 #endif
-            float cycle = Mathf.Repeat(run, 2f);
-            position = Vector3.Lerp(walker.A, walker.B, 1f - Mathf.Abs(cycle - 1f));
+            float progress = WalkProgress(run, reversed, out bool towardB);
+            position = Vector3.Lerp(walker.A, walker.B, progress);
             if (!walker.OnPad) position.y = Relief.At(position.x, position.z);
-            bool towardB = reversed ? cycle == 0f || cycle > 1f : cycle < 1f;
             rotation = towardB ? walker.TowardB : walker.TowardA;
         }
 
@@ -1827,7 +1866,7 @@ namespace CityHighways.Presentation
                 renderer.lightProbeUsage = LightProbeUsage.Off;
                 _walkers.Add(new Walker(a, b)
                 {
-                    Go = go, Location = location, OnPad = onPad,
+                    Go = go, Body = go.transform, Location = location, OnPad = onPad,
                     Phase = (float)random.NextDouble() * 2f,
                     Speed = 0.05f + (float)random.NextDouble() * 0.05f
                 });
