@@ -296,6 +296,48 @@ namespace CityHighways.Presentation
             foreach (var layer in _layers) layer.Sort((a, b) => b.Height.CompareTo(a.Height));
         }
 
+        // События используют время меню. Между пролётами сцена остаётся спокойной.
+        internal static float SkyEvent(float seconds, float period, float duration, bool reduced)
+        {
+            if (reduced || duration <= 0f || period < duration) return -1f;
+            float elapsed = Mathf.Repeat(seconds, period);
+            return elapsed < duration ? elapsed / duration : -1f;
+        }
+
+        void DrawSkyEvents(float width, float horizon, float night, Vector2 parallax)
+        {
+            float flock = SkyEvent(_time + 3f, 43f, 24f, Ui.ReducedMotion);
+            if (flock >= 0f && night < .8f)
+            {
+                var ink = new Color(.07f, .14f, .24f, .8f - night);
+                float lead = Mathf.Lerp(width + 20f, -100f, flock) - parallax.x * 9f;
+                for (int i = 0; i < 5; i++)
+                {
+                    int rank = (i + 1) / 2;
+                    float x = Mathf.Round(lead + rank * 30f + (i % 2) * 6f);
+                    float y = Mathf.Round(horizon * (.29f - .09f * flock)
+                        + (i % 2 == 0 ? 1 : -1) * rank * 10f + 3f * Mathf.Sin(_time + i) - parallax.y * 4f);
+                    float beat = Mathf.Round(2f * Mathf.Sin(_time * 4f + i * 1.7f));
+                    _mesh.Rect(new Rect(x - 2f, y, 4f, 2f), ink);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        _mesh.Rect(new Rect(x + side * 3f - 2f, y + beat, 4f, 2f), ink);
+                        _mesh.Rect(new Rect(x + side * 6f - 2f, y + beat * 2f, 4f, 2f), ink);
+                    }
+                }
+            }
+
+            float trail = SkyEvent(_time + 9f, 31f, 1.8f, Ui.ReducedMotion);
+            if (trail < 0f || night <= .65f) return;
+            float alpha = Smooth(.65f, 1f, night) * Mathf.Sin(trail * Mathf.PI);
+            var head = new Vector2(width * (.88f - .2f * trail), horizon * (.08f + .2f * trail));
+            var tail = head + new Vector2(width * .046f, -horizon * .046f);
+            var bright = new Color(.87f, .95f, 1f, alpha);
+            var fade = new Color(.65f, .84f, 1f, 0f);
+            _mesh.Quad(head, tail, tail + Vector2.up, head + Vector2.up * 2f, bright, fade, fade, bright);
+            _mesh.Rect(new Rect(head.x - 1f, head.y - 1f, 3f, 3f), bright);
+        }
+
         void Draw(MeshGenerationContext context)
         {
             var r = contentRect;
@@ -384,6 +426,7 @@ namespace CityHighways.Presentation
                 _mesh.Rect(new Rect(x + 24, y - 9, 104, 9), mist);
                 _mesh.Rect(new Rect(x + 47, y - 18, 40 + i * 4, 9), mist);
             }
+            DrawSkyEvents(r.width, horizon, night, parallax);
             for (int layer = 0; layer < 3; layer++)
             {
                 float k = layer / 2f;

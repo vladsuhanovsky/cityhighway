@@ -465,3 +465,21 @@ test("logo bridge and portrait decorations never take input", () => {
   assert.match(widgets, /_figure\.pickingMode = PickingMode\.Ignore/);
   assert.match(widgets, /HatLift\(_time, Ui\.ReducedMotion\)/);
 });
+
+test("home discard is explicitly confirmed and cancel receives focus first", () => {
+  const confirm = view.slice(view.indexOf("void ShowHomeDialog("), view.indexOf("static void Quit()"));
+  assert.match(confirm, /cancel\.Focus\(\)/);
+  assert.match(confirm, /SaveSystem\.TryDiscardDisplayed\(saved\)/);
+  assert.match(confirm, /Ui\.MarkBack\(cancel, Cancel\)/);
+  assert.match(view, /discard\.clicked \+= \(\) => ShowHomeDialog\(discard, saved\)/);
+  assert.doesNotMatch(view, /SaveSystem\.Delete\(/);
+  assert.equal((view.match(/else if \(_homeDialogOpen\) CloseHomeDialog\(true\);/g) || []).length, 2);
+  for (const key of ["discard_title", "discard_note", "discard_failed", "cancel"])
+    for (const lang of [ru, en]) assert.ok(translated(lang, "menu.home." + key));
+});
+
+test("living sky is driven by menu time and respects reduced motion", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  assert.equal((sky.match(/SkyEvent\(_time[^;]*Ui\.ReducedMotion\)/g) || []).length, 2);
+  assert.match(sky, /DrawSkyEvents\(r.width, horizon, night, parallax\)/);
+});

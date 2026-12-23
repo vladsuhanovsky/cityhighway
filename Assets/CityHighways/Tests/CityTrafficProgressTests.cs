@@ -76,6 +76,29 @@ namespace CityHighways.Tests
             }
         }
 
+        [Test]
+        public void WalkBatchChecksStopsAgainAfterMovingAwayOrStartingANewFrame()
+        {
+            var batch = new City3DScene.WalkLocationBatch();
+            Assert.IsTrue(batch.Changed("A"));
+            for (int i = 1; i < 6; i++) Assert.IsFalse(batch.Changed("A"));
+            Assert.IsTrue(batch.Changed("B"));
+            Assert.IsTrue(batch.Changed("A"));
+            Assert.IsTrue(new City3DScene.WalkLocationBatch().Changed("A"));
+        }
+
+        [TestCase(0f, true, 0f, true)]
+        [TestCase(.25f, true, .25f, false)]
+        [TestCase(1f, true, 1f, false)]
+        [TestCase(1.25f, true, .75f, true)]
+        [TestCase(-.25f, false, .25f, false)]
+        [TestCase(2f, false, 0f, true)]
+        public void PedestrianReversalKeepsPosition(float run, bool reverse, float expected, bool towardB)
+        {
+            Assert.AreEqual(expected, City3DScene.WalkProgress(run, reverse, out bool direction));
+            Assert.AreEqual(towardB, direction);
+        }
+
         [TestCase(0f, 0f, true)]
         [TestCase(0.25f, 0.25f, true)]
         [TestCase(1f, 1f, false)]

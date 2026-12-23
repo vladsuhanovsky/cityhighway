@@ -25,6 +25,17 @@ namespace CityHighways.Tests
             Assert.AreEqual(0f, ProfileCard.HatLift(3f, true));
         }
 
+        [TestCase(0, 0, 0)]
+        [TestCase(-1, 13, 0)]
+        [TestCase(5, 6, 0)]
+        [TestCase(6, 7, 6)]
+        [TestCase(8, 12, 6)]
+        [TestCase(99, 13, 12)]
+        public void PlayerChooserIncludesArchivedPlayersBeyondFirstEight(int index, int count, int start)
+        {
+            Assert.AreEqual(start, StatsView.PlayerPageStart(index, count));
+        }
+
         [Test]
         public void BulletinsWrapBothWays()
         {

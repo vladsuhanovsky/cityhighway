@@ -85,15 +85,9 @@ namespace CityHighways.Presentation
             Ui.Radius(Root, 16f);
             Ui.Padding(Root, 16f, 18f);
 
-            var header = Ui.Row();
-            header.style.alignItems = Align.Center;
-            header.style.flexWrap = Wrap.Wrap;
-            header.style.marginBottom = 12f;
             var backButton = Btn(LocalizationService.Get("menu.profile.001"), () => _back(), ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            header.Add(backButton);
-            _title = Ui.Text(LocalizationService.Get("menu.profile.002"), 32f, GameColors.Accent, true);
-            header.Add(_title);
+            _title = Ui.Text(LocalizationService.Get("menu.profile.002"), 29f, Theme.Gold, true);
+            var header = MenuSectionHeader.Build(backButton, _title, MenuIcon.Glyph.Person);
             // ID игрока — тот же, что у профиля в Steam (по нему профиль хранится на сервере).
             _idChip = Ui.Button("", () =>
             {
@@ -108,9 +102,7 @@ namespace CityHighways.Presentation
             Ui.Padding(_idChip, 3f, 10f);
             _idChip.tooltip = LocalizationService.Get("menu.profile.004");
             header.Add(_idChip);
-            var grow = Ui.Box();
-            grow.style.flexGrow = 1f;
-            header.Add(grow);
+            _idChip.style.marginRight = 10f;
             _walletButton = Btn("", () => Navigate(Tab.Wallet), ButtonKind.Secondary, 14f);
             _walletButton.name = "profile-wallet";
             header.Add(_walletButton);
@@ -225,6 +217,7 @@ namespace CityHighways.Presentation
             if (_tab != Tab.Collection) FinishSpin(false);
             _walletButton.text = string.Format(LocalizationService.Get("profile.containers.wallet"), profile.wallet);
             _title.text = LocalizationService.Get("menu.profile.012") + profile.name;
+            _title.tooltip = _title.text;
             _idChip.text = profile.IsSteam ? $"ID Steam: {profile.steamId}" : "";
             Ui.Show(_idChip, profile.IsSteam);
             _statusLabel.text = _status;

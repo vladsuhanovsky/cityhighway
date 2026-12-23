@@ -1,6 +1,30 @@
 {
   "entries": [
     {
+      "key": "menu.stats.players_prev",
+      "value": "Предыдущие игроки"
+    },
+    {
+      "key": "menu.stats.players_next",
+      "value": "Следующие игроки"
+    },
+    {
+      "key": "menu.home.discard_title",
+      "value": "Удалить незавершённую партию?"
+    },
+    {
+      "key": "menu.home.discard_note",
+      "value": "Будут удалены эта партия и её резервная копия. Отменить удаление нельзя."
+    },
+    {
+      "key": "menu.home.discard_failed",
+      "value": "Не удалось подтвердить удаление. Сохранение могло измениться. Откройте меню заново и проверьте партию."
+    },
+    {
+      "key": "menu.home.cancel",
+      "value": "Отмена"
+    },
+    {
       "key": "menu.home.festive",
       "value": "Праздничная подсветка"
     },

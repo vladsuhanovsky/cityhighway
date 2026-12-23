@@ -1,6 +1,30 @@
 {
   "entries": [
     {
+      "key": "menu.stats.players_prev",
+      "value": "Previous players"
+    },
+    {
+      "key": "menu.stats.players_next",
+      "value": "Next players"
+    },
+    {
+      "key": "menu.home.discard_title",
+      "value": "Delete the unfinished game?"
+    },
+    {
+      "key": "menu.home.discard_note",
+      "value": "This will delete the game and its backup. This cannot be undone."
+    },
+    {
+      "key": "menu.home.discard_failed",
+      "value": "Deletion could not be confirmed. The save may have changed. Reopen the menu and check the game."
+    },
+    {
+      "key": "menu.home.cancel",
+      "value": "Cancel"
+    },
+    {
       "key": "menu.home.festive",
       "value": "Festive lights"
     },

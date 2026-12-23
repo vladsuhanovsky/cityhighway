@@ -84,6 +84,28 @@ namespace CityHighways.Presentation
             }
         }
 
+        // Из меню можно удалить только тот обычный слот, который видел игрок.
+        internal static bool DeleteIfUnchanged(string path, SaveFile displayed)
+        {
+            if (displayed?.setup == null || displayed.setup.IsCampaign || !AllowsCheckpoint(displayed.setup))
+                return false;
+            var current = SaveFileStorage.Read(path, null);
+            if (current == null || !string.Equals(JsonUtility.ToJson(current),
+                JsonUtility.ToJson(displayed), StringComparison.Ordinal)) return false;
+            SaveFileStorage.Delete(path);
+            return true;
+        }
+
+        internal static bool TryDiscardDisplayed(SaveFile displayed)
+        {
+            try { return DeleteIfUnchanged(SavePath, displayed); }
+            catch (Exception e)
+            {
+                Debug.LogWarning("Не удалось удалить сохранение: " + e.Message);
+                return false;
+            }
+        }
+
         public static void Delete(GameSetup setup = null)
         {
             if (!AllowsCheckpoint(setup)) return;

@@ -4,6 +4,48 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    internal static class MenuSectionHeader
+    {
+        internal static VisualElement Build(VisualElement back, Label title, MenuIcon.Glyph glyph)
+        {
+            var header = Ui.Row();
+            header.name = "menu-section-header";
+            header.style.flexWrap = Wrap.Wrap;
+            header.style.alignItems = Align.Center;
+            header.style.flexShrink = 0f;
+            header.style.marginBottom = 12f;
+            header.style.backgroundColor = Theme.Panel;
+            Ui.Padding(header, 6f, 10f);
+            Ui.Radius(header, 14f);
+            Ui.Border(header, 1f, Theme.Line);
+            back.style.marginRight = 14f;
+            back.style.marginBottom = 0f;
+            header.Add(back);
+
+            var heading = Ui.Row();
+            heading.style.alignItems = Align.Center;
+            heading.style.flexGrow = 1f;
+            heading.style.flexShrink = 1f;
+            heading.style.minWidth = 160f;
+            heading.style.maxWidth = Length.Percent(100f);
+            heading.style.marginRight = 10f;
+            var icon = new MenuIcon(glyph, 26f, Theme.Gold);
+            icon.style.marginRight = 10f;
+            heading.Add(icon);
+            title.style.color = Theme.Gold;
+            title.style.fontSize = 29f;
+            title.style.flexShrink = 1f;
+            title.style.minWidth = 0f;
+            title.style.whiteSpace = WhiteSpace.NoWrap;
+            title.style.overflow = Overflow.Hidden;
+            title.style.textOverflow = TextOverflow.Ellipsis;
+            title.tooltip = title.text;
+            heading.Add(title);
+            header.Add(heading);
+            return header;
+        }
+    }
+
     /// <summary>
     /// Значки меню, нарисованные кодом (в шрифтах игры нет эмодзи): геймпад, шапочка выпускника, глобус,
     /// открытая книга, диаграмма, шестерёнка, луна, солнце, палитра, колокольчик, крестик, силуэт города,

@@ -197,6 +197,7 @@ namespace CityHighways.Presentation
             // External navigation (including Steam invites) must not be blocked or acknowledge the book.
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
+            if (_homeDialogOpen) CloseHomeDialog(false);
             _page = page;
             if (_gamepadGuide != null)
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
@@ -877,6 +878,7 @@ namespace CityHighways.Presentation
             if (Application.platform != RuntimePlatform.WebGLPlayer)
             {
                 var quit = TopIcon(MenuIcon.Glyph.Close, ConfirmQuit);
+                _quitButton = quit;
                 quit.style.marginRight = 0f;
                 quit.tooltip = LocalizationService.Get("menu.main.legacy.048");
                 right.Add(quit);
@@ -1003,27 +1005,86 @@ namespace CityHighways.Presentation
             _lightCaption.text = string.Format(LocalizationService.Get("menu.home.light_status"), light, LocalizationService.Get("menu.palette." + _background.PaletteIndex));
         }
 
-        void ConfirmQuit()
+        bool _homeDialogOpen;
+        VisualElement _dialogOrigin, _quitButton;
+
+        void CloseHomeDialog(bool restoreFocus)
         {
+            if (!_homeDialogOpen) return;
+            _homeDialogOpen = false;
+            Ui.Show(_overlay, false);
             _overlay.Clear();
-            var box = Ui.Card(24f);
+            _pageHost.SetEnabled(true);
+            _topBar.SetEnabled(true);
+            _footer.SetEnabled(true);
+            if (restoreFocus && _page == Page.Home) _dialogOrigin?.Focus();
+            _dialogOrigin = null;
+        }
+
+        void ConfirmQuit() => ShowHomeDialog(_quitButton, null);
+
+        void ShowHomeDialog(VisualElement origin, SaveFile saved)
+        {
+            if (_homeDialogOpen || _page != Page.Home) return;
+            CancelDeparture();
+            if (_bellOpen) ToggleBell();
+            if (_settingsPopupOpen) ToggleSettingsPopup();
+            _dialogOrigin = origin;
+            _homeDialogOpen = true;
+            _pageHost.SetEnabled(false);
+            _topBar.SetEnabled(false);
+            _footer.SetEnabled(false);
+            _overlay.Clear();
+            bool discard = saved != null;
+            var box = Ui.Card(22f);
             box.pickingMode = PickingMode.Position;
-            box.style.width = 420f;
+            box.style.width = 480f;
+            box.style.maxWidth = Length.Percent(94f);
             box.style.backgroundColor = Theme.Panel;
-            Ui.Shadow(box, 10f, 20f, 0.6f);
-            box.Add(Ui.Text(LocalizationService.Get("menu.main.legacy.046"), 22f, Theme.Text, true));
-            var note = Ui.Text(LocalizationService.Get("menu.main.legacy.047"), 14f, Theme.TextDim);
-            note.style.marginTop = 6f;
+            Ui.Border(box, 1f, Theme.Line);
+            Ui.Shadow(box, 10f, 20f, .6f);
+            var title = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_title" : "menu.main.legacy.046"),
+                21f, Theme.Gold, true);
+            title.style.whiteSpace = WhiteSpace.Normal;
+            box.Add(title);
+            var note = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_note" : "menu.main.legacy.047"),
+                15f, Theme.Text);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            note.style.marginTop = 8f;
             note.style.marginBottom = 16f;
             box.Add(note);
             var row = Ui.Row();
-            var quit = Ui.Button(LocalizationService.Get("menu.main.legacy.048"), Quit, ButtonKind.Primary, 15f);
-            quit.style.marginRight = 10f;
-            row.Add(quit);
-            row.Add(Ui.Button(LocalizationService.Get("menu.main.legacy.049"), () => Ui.Show(_overlay, false), ButtonKind.Secondary, 15f));
+            row.style.flexWrap = Wrap.Wrap;
+            void Cancel() => CloseHomeDialog(true);
+            var cancel = Ui.Button(LocalizationService.Get(discard ? "menu.home.cancel" : "menu.main.legacy.049"),
+                Cancel, ButtonKind.Secondary, 16f);
+            cancel.name = "home-confirm-cancel";
+            Ui.MarkBack(cancel, Cancel);
+            cancel.style.marginRight = 10f;
+            row.Add(cancel);
+            var confirm = Ui.Button(LocalizationService.Get(discard ? "menu.main.legacy.063" : "menu.main.legacy.048"),
+                null, ButtonKind.Primary, 16f);
+            confirm.name = discard ? "home-confirm-discard" : "home-confirm-quit";
+            confirm.clicked += () =>
+            {
+                if (!_homeDialogOpen || !_overlay.Contains(box)) return;
+                if (!discard) { Quit(); return; }
+                confirm.SetEnabled(false);
+                if (SaveSystem.TryDiscardDisplayed(saved))
+                {
+                    CloseHomeDialog(false);
+                    _app.ShowMenu();
+                    return;
+                }
+                note.text = LocalizationService.Get("menu.home.discard_failed");
+                cancel.Focus();
+            };
+            row.Add(confirm);
             box.Add(row);
             _overlay.Add(box);
             Ui.Show(_overlay, true);
+            cancel.Focus();
+            cancel.schedule.Execute(() => { if (_homeDialogOpen && _overlay.Contains(box)) cancel.Focus(); });
         }
 
         static void Quit()
@@ -1261,6 +1322,7 @@ namespace CityHighways.Presentation
                 !GamepadTextEntry.TryExit(Root))
             {
                 if (_playerBookScreen != null) ClosePlayerBook(true);
+                else if (_homeDialogOpen) CloseHomeDialog(true);
                 else if (_newGameTransition >= 0f) CancelDeparture();
                 else if (_bellOpen) ToggleBell();
                 else if (_settingsPopupOpen) ToggleSettingsPopup();
@@ -1290,6 +1352,7 @@ namespace CityHighways.Presentation
                     if (!GamepadTextEntry.TryExit(Root))
                     {
                         if (_playerBookScreen != null) ClosePlayerBook(true);
+                        else if (_homeDialogOpen) CloseHomeDialog(true);
                         else if (_newGameTransition >= 0f) CancelDeparture();
                         else if (_bellOpen) ToggleBell();
                         else if (_settingsPopupOpen) ToggleSettingsPopup();
@@ -1301,7 +1364,7 @@ namespace CityHighways.Presentation
             {
                 ClosePlayerBook(false);
             }
-            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_bellOpen ? _bellPanel : _settingsPopupOpen ? _settingsPopup : Root));
+            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_homeDialogOpen ? _overlay : _bellOpen ? _bellPanel : _settingsPopupOpen ? _settingsPopup : Root));
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",
@@ -1747,21 +1810,29 @@ namespace CityHighways.Presentation
             var texts = Ui.Column();
             texts.style.flexGrow = 1f;
             texts.Add(Ui.Text(LocalizationService.Get("menu.main.legacy.061"), 18f, Theme.Gold, true));
-            var names = string.Join(", ", saved.setup.PlayerNames());
+            texts.style.minWidth = 0f;
+            texts.style.flexShrink = 1f;
+            texts.style.marginRight = 12f;
+            var names = Ui.Text(string.Join(", ", saved.setup.PlayerNames()), 14f, Theme.Text);
+            names.style.whiteSpace = WhiteSpace.NoWrap;
+            names.style.overflow = Overflow.Hidden;
+            names.style.textOverflow = TextOverflow.Ellipsis;
+            names.tooltip = names.text;
+            texts.Add(names);
             int turn = saved.game != null ? saved.game.turnNumber : 0;
-            texts.Add(Ui.Text(LocalizationService.Language == "en"
-                ? $"{names} · turn {turn} · saved {saved.savedAt}"
-                : $"{names} · ход {turn} · сохранена {saved.savedAt}", 14f, Theme.Text));
+            var when = Ui.Text(LocalizationService.Language == "en"
+                ? $"Turn {turn} · {saved.savedAt}" : $"Ход {turn} · {saved.savedAt}", 13f, Theme.TextDim);
+            when.style.whiteSpace = WhiteSpace.Normal;
+            texts.Add(when);
             card.Add(texts);
 
             var resume = Ui.Button(LocalizationService.Get("menu.main.legacy.062"), () => _app.ContinueGame(saved), ButtonKind.Primary, 18f);
             resume.style.marginRight = 10f;
             card.Add(resume);
-            card.Add(Ui.Button(LocalizationService.Get("menu.main.legacy.063"), () =>
-            {
-                SaveSystem.Delete();
-                _app.ShowMenu();
-            }, ButtonKind.Ghost, 14f));
+            var discard = Ui.Button(LocalizationService.Get("menu.main.legacy.063"), null, ButtonKind.Ghost, 14f);
+            discard.name = "home-discard-save";
+            discard.clicked += () => ShowHomeDialog(discard, saved);
+            card.Add(discard);
             return card;
         }
 

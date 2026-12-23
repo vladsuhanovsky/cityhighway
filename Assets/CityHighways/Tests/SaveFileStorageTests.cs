@@ -31,6 +31,49 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void DiscardRejectsUpdatedSlotEvenWithSameMatchAndMinute()
+        {
+            var file = Fixture(10);
+            file.matchId = "test-match";
+            file.savedAt = "23.12.2026 10:30";
+            SaveFileStorage.Write(path, file);
+            var shown = SaveFileStorage.Read(path, null);
+            file.playSeconds = 12f;
+            SaveFileStorage.Write(path, file);
+            Assert.IsFalse(SaveSystem.DeleteIfUnchanged(path, shown));
+            Assert.AreEqual(12f, SaveFileStorage.Read(path, null).playSeconds);
+            Assert.AreEqual(10f, SaveFileStorage.Read(SaveFileStorage.BackupPath(path), null).playSeconds);
+        }
+
+        [Test]
+        public void DiscardOnlyRemovesConfirmedSlotAndItsBackup()
+        {
+            SaveFileStorage.Write(path, Fixture(10));
+            SaveFileStorage.Write(path, Fixture(12));
+            var shown = SaveFileStorage.Read(path, null);
+            Assert.IsFalse(SaveSystem.DeleteIfUnchanged(path, null));
+            Assert.IsTrue(SaveSystem.DeleteIfUnchanged(path, shown));
+            Assert.IsFalse(File.Exists(path));
+            Assert.IsFalse(File.Exists(SaveFileStorage.BackupPath(path)));
+            Assert.IsFalse(SaveSystem.DeleteIfUnchanged(path, shown));
+        }
+
+        [Test]
+        public void DiscardRefusesPracticeAndKeepsBackupWithoutPrimary()
+        {
+            SaveFileStorage.Write(path, Fixture(10));
+            SaveFileStorage.Write(path, Fixture(12));
+            var shown = SaveFileStorage.Read(path, null);
+            shown.setup.practice = true;
+            Assert.IsFalse(SaveSystem.DeleteIfUnchanged(path, shown));
+            Assert.IsTrue(File.Exists(path));
+            shown.setup.practice = false;
+            File.Delete(path);
+            Assert.IsFalse(SaveSystem.DeleteIfUnchanged(path, shown));
+            Assert.IsTrue(File.Exists(SaveFileStorage.BackupPath(path)));
+        }
+
+        [Test]
         public void ClassicBotStylesSurviveCheckpointAndSettingsRoundTrip()
         {
             var file = Fixture(10);
