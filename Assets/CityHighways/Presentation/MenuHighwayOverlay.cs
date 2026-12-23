@@ -24,6 +24,19 @@ namespace CityHighways.Presentation
                 MarkDirtyRepaint();
             }
         }
+        internal float NewsWidth = 360f;
+        bool _betweenCards;
+        internal bool BetweenCards
+        {
+            get => _betweenCards;
+            set
+            {
+                if (_betweenCards == value) return;
+                _betweenCards = value;
+                _walkTime = 0;
+                MarkDirtyRepaint();
+            }
+        }
         bool _still;
         float _departureElapsed = MenuRoadDeparture.DurationSeconds;
         bool _departing;
@@ -243,6 +256,30 @@ namespace CityHighways.Presentation
             return 24 + (reverse ? travel * 2 - phase : phase);
         }
 
+        // Card transforms scale around the footer centre. Keep both swinging arms visible.
+        internal static float HomeWalker(float width, float screenHeight, float news, float time, ref float unit,
+            ref bool still, out bool reverse)
+        {
+            float scale = MainMenuView.FooterScale(width, screenHeight, news);
+            float cards = MainMenuView.ProfileWidth + news;
+            float gap = (MainMenuView.FooterWidth(width / scale, news) - cards) * scale;
+            float middle = (width + (MainMenuView.ProfileWidth - news) * scale) / 2;
+            unit = Mathf.Min(unit, Mathf.Max(.25f, (gap - 4) / PixelCitizen.Width));
+            float radius = (gap - unit * PixelCitizen.Width - 4) / 2;
+            reverse = false;
+            if (still || radius < 3) { still = true; return middle; }
+
+            float crossing = Mathf.Max(1.15f, radius * 2 / 32);
+            const float pause = .55f;
+            float leg = crossing + pause;
+            float phase = (time + crossing / 2) % (2 * leg);
+            reverse = phase >= leg;
+            if (reverse) phase -= leg;
+            still = phase >= crossing;
+            float offset = radius * (2 * Mathf.Min(1, phase / crossing) - 1);
+            return middle + (reverse ? -offset : offset);
+        }
+
         void DrawSidewalk(float width, float top, float height)
         {
             float k = Mathf.Clamp(height / 90, .45f, 1.15f);
@@ -282,8 +319,11 @@ namespace CityHighways.Presentation
                 _mesh.Rect(new Rect(x, top + 2*k, 6, 4*k), Theme.Gold);
 
             bool still = Ui.ReducedMotion;
-            float center = Mathf.Round(WalkerCenter(width, _walkTime, still, out bool reverse));
             float unit = Mathf.Max(1f, Mathf.Floor(height * .76f / PixelCitizen.Height));
+            bool reverse;
+            float center = Mathf.Round(BetweenCards
+                ? HomeWalker(width, contentRect.height, NewsWidth, _walkTime, ref unit, ref still, out reverse)
+                : WalkerCenter(width, _walkTime, still, out reverse));
             float feet = Mathf.Round(top + height * .91f);
             _mesh.Rect(new Rect(center - unit*7, feet-2, unit*14, 4), new Color(.05f,.06f,.1f,.42f));
             Citizen.Draw(_mesh, center, feet - unit * PixelCitizen.Height, unit,

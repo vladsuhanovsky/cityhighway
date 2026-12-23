@@ -74,7 +74,7 @@ namespace CityHighways.Presentation
 
         sealed class PlayerRow
         {
-            public CharacterView Portrait;
+            public VisualElement Portrait;
             public VisualElement Root;
             public Label Name;
             public Label Stats;
@@ -88,7 +88,7 @@ namespace CityHighways.Presentation
         /// <summary>Игрок в нижней полосе: кружок его цвета с буквой и видимые очки.</summary>
         sealed class PlayerChip
         {
-            public CharacterView Portrait;
+            public VisualElement Portrait;
             public VisualElement Root;
             public VisualElement Dot;
             public Label Score;
@@ -1597,6 +1597,21 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Настоящий бот (в сетевой партии — и место отключившегося игрока).</summary>
+        VisualElement MatchPortrait(int index, float width, bool head)
+        {
+            var citizen = Online ? null : ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
+                _game.Players[index].Name, false, IsRealBot(index))?.Citizen;
+            if (citizen != null)
+            {
+                var portrait = new CitizenPortrait(width, head);
+                portrait.Set(citizen);
+                return portrait;
+            }
+            var fallback = new CharacterView(width, head);
+            fallback.Set(OutfitOf(index));
+            return fallback;
+        }
+
         bool IsRealBot(int index)
         {
             if (Online) return _net.IsBotSeat(index);
@@ -2778,8 +2793,7 @@ namespace CityHighways.Presentation
                 var line = Ui.Row();
                 line.style.alignItems = Align.Center;
                 // Только картинка из профиля — без кружка персонажа (персонаж назван в строке имени).
-                var portrait = new CharacterView(56f, true);
-                portrait.Set(OutfitOf(player.Index));
+                var portrait = MatchPortrait(player.Index, 56f, true);
                 portrait.style.marginRight = 10f;
                 portrait.style.backgroundColor = Theme.Panel;
                 Ui.Radius(portrait, 12f);
@@ -2841,8 +2855,7 @@ namespace CityHighways.Presentation
                 Ui.Radius(dot, 20f);
                 Ui.Border(dot, 2f, new Color(0f, 0f, 0f, 0f));
                 Ui.Transitions(dot, "scale", "border-top-color", "border-bottom-color", "border-left-color", "border-right-color");
-                var face = new CharacterView(32f, true);
-                face.Set(OutfitOf(player.Index));
+                var face = MatchPortrait(player.Index, 32f, true);
                 face.style.backgroundColor = Theme.Panel;
                 Ui.Radius(face, 16f);
                 dot.Add(face);
@@ -2874,8 +2887,8 @@ namespace CityHighways.Presentation
                 foreach (var player in _game.Players)
                 {
                     var outfit = OutfitOf(player.Index);
-                    _playerRows[player.Index].Portrait.Set(outfit);
-                    _playerChips[player.Index].Portrait.Set(outfit);
+                    (_playerRows[player.Index].Portrait as CharacterView)?.Set(outfit);
+                    (_playerChips[player.Index].Portrait as CharacterView)?.Set(outfit);
                 }
             }
             foreach (var player in _game.Players)
@@ -3556,8 +3569,7 @@ namespace CityHighways.Presentation
             hero.style.alignItems = Align.FlexEnd;
             foreach (var winner in result.Winners.Take(3))
             {
-                var figure = new CharacterView(result.Winners.Count > 1 ? 80f : 100f);
-                figure.Set(OutfitOf(winner.PlayerIndex));
+                var figure = MatchPortrait(winner.PlayerIndex, result.Winners.Count > 1 ? 80f : 100f, false);
                 figure.style.marginLeft = 6f;
                 figure.style.marginRight = 6f;
                 hero.Add(figure);

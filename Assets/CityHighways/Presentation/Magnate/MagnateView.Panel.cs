@@ -1462,6 +1462,18 @@ namespace CityHighways.Presentation
 
                 var head = Ui.Row();
                 head.style.alignItems = Align.Center;
+                if (_recordResults && !_setup.practice && !p.IsBot)
+                {
+                    var citizen = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, p.Index,
+                        p.Name, false, false)?.Citizen;
+                    if (citizen != null)
+                    {
+                        var portrait = new CitizenPortrait(38, true);
+                        portrait.Set(citizen);
+                        portrait.style.marginRight = 8;
+                        head.Add(portrait);
+                    }
+                }
                 int turn = _game.TurnOrder.ToList().IndexOf(p.Index) + 1;
                 var name = Ui.Text(p.Name + (p.IsBot ? LocalizationService.Get("magnate.panel.048") : "") + (current ? LocalizationService.Get("magnate.panel.049") : En ? $" · turn {turn}" : $" · ход {turn}-й"), 15f, color, true);
                 name.style.flexGrow = 1f;

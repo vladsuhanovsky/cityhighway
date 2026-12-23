@@ -250,7 +250,7 @@ test("the profile replaces wardrobe navigation with a searchable citizen gallery
     assert.doesNotMatch(profile, /new ProfileAvatarPreviewStage|new TurntableCharacter|CharacterTab\(/);
     assert.ok(profile.includes("CitizenStage(selected, 114)"));
     assert.ok(gallery.includes("CitizenSearch(Filter)") && gallery.includes("MenuSearchBar.Matches"));
-    assert.ok(gallery.includes("Profiles.ChooseCitizen(profile, look.Id, confirming)"));
+    assert.ok(gallery.includes("Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey)"));
     assert.ok(gallery.includes("if (buying && !confirming)") && gallery.includes("Profiles.Active == profile"));
     for (const match of gallery.matchAll(/CitizenText\("([a-z]+)"\)/g))
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + match[1]), match[1]);
@@ -275,6 +275,32 @@ test("sidewalk, profile and local city pedestrian share the same character", () 
     assert.ok(walker.includes("citizen.Pixels(i - 1)") && walker.includes("FilterMode.Point"));
     assert.ok(walker.includes("RenderPipelineManager.beginCameraRendering -= FaceCamera"));
     assert.ok(walker.includes("FreePixelResource(_atlas)"));
+});
+
+test("all six colors and preview controls have translations", () => {
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    const keys = [...catalog.matchAll(/\("([a-z]+)", (?:0x[A-F0-9]+|0), (?:0x[A-F0-9]+|0)\)/g)].map(m => m[1]);
+    assert.equal(new Set(keys).size, 6);
+    for (const key of [...keys.map(k => "color." + k), "recolor_note", "apply_color", "walk", "stand", "turn", "quick", "quick_note"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("setup only offers unlocked citizens and cannot authorize purchases", () => {
+    const dialog = view.slice(view.indexOf("void OpenSeatCitizen("), view.indexOf("static void AddSeatPortrait("));
+    assert.ok(dialog.includes("if (!item.Available(profile)) continue;"));
+    assert.ok(dialog.includes("Profiles.ChooseCitizen(profile, item.Id, false)"));
+    assert.ok(view.includes("if (owner && citizen != null"));
+    assert.ok(view.includes("_highway.BetweenCards = _page == Page.Home"));
+});
+
+test("classic and magnate portraits follow the local pedestrian policy", () => {
+    const game = get("Assets/CityHighways/Presentation/GameView.cs");
+    const magnate = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    for (const source of [game, magnate]) {
+        assert.ok(source.includes("ConstructionFleetPolicy.ResolveWalker("));
+        assert.ok(source.includes("portrait.Set(citizen)"));
+    }
+    assert.ok(game.includes("MatchPortrait(winner.PlayerIndex"));
 });
 
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");

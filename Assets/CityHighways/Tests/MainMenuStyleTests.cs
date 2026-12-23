@@ -7,6 +7,96 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void ColorsFollowEachCitizenAndNeverChargeTwice()
+        {
+            var p = new PlayerProfile { wallet = 25 };
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", true, () => true, "forest"));
+            Assert.AreEqual(0, p.wallet);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "ice"));
+            Assert.AreEqual("ice", PixelCitizen.Selected(p).ColorKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", false, () => true));
+            Assert.AreEqual("forest", PixelCitizen.Selected(p).ColorKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", false, () => true, "original"));
+            CollectionAssert.AreEqual(new[] { "builder/ice" }, p.citizenPaints);
+            Assert.AreEqual(0, p.wallet);
+            Assert.AreEqual(1, p.owned.Count);
+        }
+
+        [Test]
+        public void ProfileSnapshotRetainsColorAfterAnotherSelection()
+        {
+            var p = new PlayerProfile();
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "forest"));
+            var snapshot = ProfileAppearance.FromProfile(p);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "ice"));
+            Assert.AreEqual("forest", snapshot.Citizen.ColorKey);
+            Assert.AreEqual("ice", ProfileAppearance.FromProfile(p).Citizen.ColorKey);
+        }
+
+        [Test]
+        public void FailedRecolorOrPurchaseKeepsPreviousPaint()
+        {
+            var p = new PlayerProfile { wallet = 25, citizenPaints = null };
+            Assert.AreEqual("original", PixelCitizen.Selected(p).ColorKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "plum"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "builder", false, () => false, "ice"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", false, () => true, "lagoon"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", true, () => false, "lagoon"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", true, () => true, "unknown"));
+            Assert.AreEqual(25, p.wallet);
+            Assert.AreEqual(0, p.owned.Count);
+            Assert.AreEqual("builder", p.pixelCitizen);
+            Assert.AreEqual("plum", PixelCitizen.Selected(p).ColorKey);
+            CollectionAssert.AreEqual(new[] { "builder/plum" }, p.citizenPaints);
+        }
+
+        [Test]
+        public void PaintVariantsReuseFramesAndKeepUnlockRules()
+        {
+            foreach (var item in PixelCitizen.All)
+            foreach (var color in PixelCitizen.Colors)
+            {
+                var painted = item.Painted(color.key);
+                Assert.AreSame(painted, item.Painted(color.key));
+                Assert.AreSame(item, painted.Painted("missing"));
+                Assert.AreEqual(color.key, painted.ColorKey);
+                Assert.AreEqual(item.Price, painted.Price);
+                Assert.AreEqual(item.Level, painted.Level);
+                Assert.AreEqual(item.Ownership, painted.Ownership);
+                Assert.AreSame(painted.Pixels(0), painted.Pixels(0));
+            }
+        }
+
+        [Test]
+        public void WalkerStaysBetweenFooterCardsAtEveryTurn()
+        {
+            foreach (float news in new[] { 360f, 385f, 410f })
+            foreach (var (w, h) in new[] { (800, 600), (1280, 720), (1280, 800), (1920, 1080), (3440, 1440) })
+            {
+                float scale = MainMenuView.FooterScale(w, h, news);
+                float width = MainMenuView.FooterWidth(w / scale, news) * scale;
+                float left = (w - width) / 2 + MainMenuView.ProfileWidth * scale;
+                float right = (w + width) / 2 - news * scale;
+                bool turned = false, paused = false;
+                for (int i = 0; i < 300; i++)
+                {
+                    bool still = false;
+                    float unit = h >= 1000 ? 3 : 2;
+                    float x = MenuHighwayOverlay.HomeWalker(w, h, news, i * .04f, ref unit, ref still, out bool reverse);
+                    Assert.GreaterOrEqual(x - 8 * unit, left);
+                    Assert.LessOrEqual(x + 8 * unit, right);
+                    turned |= reverse;
+                    paused |= still;
+                }
+                if (w >= 1280) Assert.IsTrue(turned && paused);
+                bool reduced = true;
+                float size = 3;
+                float center = MenuHighwayOverlay.HomeWalker(w, h, news, 99, ref size, ref reduced, out _);
+                Assert.AreEqual((left + right) / 2, center, .01f);
+            }
+        }
+
+        [Test]
         public void CharactersUnlockAtExactLevelAndInvalidLookFallsBack()
         {
             var profile = new PlayerProfile { pixelCitizen = "unknown" };

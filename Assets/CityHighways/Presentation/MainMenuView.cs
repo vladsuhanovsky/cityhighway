@@ -291,13 +291,15 @@ namespace CityHighways.Presentation
         readonly VisualElement _footer;
 
         const float FooterHeight = MenuRoadDeparture.FooterHeight;
-        const float ProfileWidth = 480f;
+        internal const float ProfileWidth = 480f;
         internal static float BulletinWidth => Mathf.Clamp(MenuHomeActionLayout.NewsWidth * .77f, 360f, 410f);
-        internal static float FooterScale(float w, float h) =>
-            Mathf.Min(MenuRoadDeparture.FooterSpace(h) / FooterHeight, w / (ProfileWidth + BulletinWidth + 64f));
+        internal static float FooterScale(float w, float h) => FooterScale(w, h, BulletinWidth);
+        internal static float FooterScale(float w, float h, float news) =>
+            Mathf.Min(MenuRoadDeparture.FooterSpace(h) / FooterHeight, w / (ProfileWidth + news + 64f));
 
-        internal static float FooterWidth(float available) =>
-            Mathf.Min(available - 36f, ProfileWidth + BulletinWidth + Mathf.Clamp(available * .075f, 28f, 136f));
+        internal static float FooterWidth(float available) => FooterWidth(available, BulletinWidth);
+        internal static float FooterWidth(float available, float news) =>
+            Mathf.Min(available - 36f, ProfileWidth + news + Mathf.Clamp(available * .075f, 28f, 136f));
 
         void FitHome()
         {
@@ -314,6 +316,7 @@ namespace CityHighways.Presentation
             }
             float scale = FooterScale(w, h);
             float width = FooterWidth(w / scale);
+            _highway.NewsWidth = BulletinWidth;
             _footer.style.width = width;
             _footer.style.left = (w - width) / 2;
             _footer.style.scale = new Scale(new Vector3(scale, scale, 1));
@@ -1714,6 +1717,7 @@ namespace CityHighways.Presentation
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",
                 GamepadControlGuide.TextEntryFocused(Root));
+            _highway.BetweenCards = _page == Page.Home;
             TickScenery(_background, _highway, dt, _previewTrafficPaused ?? _display.PauseMenuTraffic);
             if (_page == Page.Settings) _settings.PreviewNight(_background.IsNight);
             if (_page == Page.Home)
@@ -2345,9 +2349,86 @@ namespace CityHighways.Presentation
             else CycleKind(_setup.players[index]);
             Refresh();
             FocusSeat(Mathf.Min(index, _setup.players.Count - 1), "kind");
-        });
+        }, PixelCitizen.Selected(Profiles.Active), OpenSeatCitizen);
 
-        internal static VisualElement PlayerCard(GameSetup setup, int index, Action<int> pick, Action<bool> change)
+        void OpenSeatCitizen(Button origin)
+        {
+            var profile = Profiles.Active;
+            if (profile == null || !BeginMenuDialog(origin, Page.NewGame)) return;
+            var panel = Ui.Card(18);
+            panel.name = "seat-citizens";
+            panel.style.width = 530;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.style.maxHeight = Length.Percent(88);
+            panel.style.backgroundColor = Theme.Panel;
+            panel.Add(Ui.SectionTitle(LocalizationService.Get("citizen.quick")));
+            var note = Ui.Text(LocalizationService.Get("citizen.quick_note"), 14, Theme.TextDim);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            note.style.marginBottom = 8;
+            panel.Add(note);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            panel.Add(scroll);
+            Button selected = null;
+            foreach (var item in PixelCitizen.All)
+            {
+                if (!item.Available(profile)) continue;
+                var look = item.Saved(profile);
+                bool active = look == PixelCitizen.Selected(profile);
+                var option = Ui.Button((active ? "✓ " : "") + look.Title, () =>
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(panel) || _page != Page.NewGame) return;
+                    string error = Profiles.ChooseCitizen(profile, item.Id, false);
+                    if (error != null)
+                    {
+                        note.text = error;
+                        note.style.color = Theme.Gold;
+                        return;
+                    }
+                    var chosen = PixelCitizen.Selected(profile);
+                    _highway.Citizen = chosen;
+                    origin.text = chosen.Title;
+                    origin.Q<CitizenPortrait>().Set(chosen);
+                    CloseHomeDialog(true);
+                }, active ? ButtonKind.Primary : ButtonKind.Secondary, 16);
+                option.name = "seat-look-" + item.Id;
+                option.style.flexShrink = 0;
+                option.style.height = 58;
+                option.style.marginBottom = 5;
+                option.style.paddingLeft = 54;
+                option.style.unityTextAlign = TextAnchor.MiddleLeft;
+                AddSeatPortrait(option, look, 32);
+                option.RegisterCallback<FocusInEvent>(_ => scroll.ScrollTo(option));
+                scroll.Add(option);
+                if (active) selected = option;
+            }
+            void Cancel() => CloseHomeDialog(true);
+            var back = Ui.Button(LocalizationService.Get("citizen.cancel"), Cancel, ButtonKind.Ghost, 15);
+            back.style.flexShrink = 0;
+            Ui.MarkBack(back, Cancel);
+            panel.Add(back);
+            _overlay.Add(panel);
+            Ui.Show(_overlay, true);
+            panel.schedule.Execute(() =>
+            {
+                if (_homeDialogOpen && _overlay.Contains(panel)) (selected ?? back).Focus();
+            });
+        }
+
+        static void AddSeatPortrait(Button button, PixelCitizen look, float width)
+        {
+            var figure = new CitizenPortrait(width);
+            figure.Set(look);
+            figure.style.position = Position.Absolute;
+            figure.style.left = 8;
+            figure.style.top = 3;
+            button.Add(figure);
+        }
+
+        internal static VisualElement PlayerCard(GameSetup setup, int index, Action<int> pick, Action<bool> change,
+            PixelCitizen citizen = null, Action<Button> changeCitizen = null)
         {
             var slot = setup.players[index];
             var card = Ui.Card(10f);
@@ -2411,7 +2492,25 @@ namespace CityHighways.Presentation
                     13f, owner ? Theme.Gold : Theme.Text, true);
                 role.name = owner ? "seat-owner" : "seat-guest";
                 role.style.marginBottom = 6f;
-                card.Add(role);
+                if (owner && citizen != null && changeCitizen != null)
+                {
+                    var identity = Ui.Row();
+                    identity.style.alignItems = Align.Center;
+                    identity.style.flexWrap = Wrap.Wrap;
+                    role.style.marginRight = 10;
+                    identity.Add(role);
+                    Button choose = null;
+                    choose = Ui.Button(citizen.Title, () => changeCitizen(choose), ButtonKind.Ghost, 14);
+                    choose.name = "seat-citizen-" + index;
+                    choose.tooltip = LocalizationService.Get("citizen.quick");
+                    choose.style.height = 42;
+                    choose.style.paddingLeft = 40;
+                    choose.style.marginBottom = 6;
+                    AddSeatPortrait(choose, citizen, 22);
+                    identity.Add(choose);
+                    card.Add(identity);
+                }
+                else card.Add(role);
             }
             var controls = Ui.Row();
             controls.style.flexWrap = Wrap.Wrap;
