@@ -524,6 +524,17 @@ namespace CityHighways.Presentation
                 case "log": FillLog(); break;
                 case "truck": FillTruck(_game.GetTruck(_selectedTruck)); break;
             }
+            if (_cargoFilterFocus != null)
+            {
+                string focusName = _cargoFilterFocus;
+                _cargoFilterFocus = null;
+                _popupScroll.schedule.Execute(() =>
+                {
+                    if (_popupKind == "cargo" && _modal == null && !_awaitingHandoff && !_resultsShown &&
+                        _gamepadFocusActive && !_map.IsGamepadTargeting)
+                        UiGamepadFocus.RestoreNamedFocus(_popup, focusName);
+                });
+            }
             if (changed && _popupKind != null)
             {
                 string opened = _popupKind;
@@ -604,6 +615,17 @@ namespace CityHighways.Presentation
 
         // ---------------------------------------------------------------- Грузы
 
+        internal enum RouteFilter { All, Open, Blocked }
+        string _cargoFilterFocus;
+        RouteFilter _routeFilter;
+        bool _urgentFirst;
+
+        internal static bool MatchesRoute(RouteFilter filter, bool open) =>
+            filter == RouteFilter.All || (filter == RouteFilter.Open) == open;
+
+        internal static int CargoPriority(Cargo cargo, int round) =>
+            cargo.Kind == CargoKind.Perishable ? cargo.SpawnRound + cargo.Norm - round : int.MaxValue;
+
         void FillCargoList()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.022");
@@ -627,6 +649,7 @@ namespace CityHighways.Presentation
                 chip.name = "gamepad-magnate-cargo-filter-" + kind;
                 void ToggleCargoFilter()
                 {
+                    if (_gamepadFocusActive) _cargoFilterFocus = chip.name;
                     if (!_hiddenKinds.Remove(kind)) _hiddenKinds.Add(kind);
                     _dirty = true;
                 }
@@ -635,12 +658,55 @@ namespace CityHighways.Presentation
                 filters.Add(chip);
             }
             _popupBody.Add(Pad(filters));
+            var routes = new Dictionary<(string from, string to, CargoKind kind), bool>();
+            bool OpenRoute(Cargo item)
+            {
+                var key = (item.From, item.To, item.Kind);
+                if (!routes.TryGetValue(key, out bool open))
+                    routes[key] = open = _game.FindRoute(_game.CurrentPlayerIndex, item.From, item.To, item.Kind) != null;
+                return open;
+            }
+            var candidates = _game.AllCargo.Where(c => c.Truck < 0 && !_hiddenKinds.Contains(c.Kind) &&
+                _game.HubAt(c.From) != null).ToList();
+            int ready = candidates.Count(OpenRoute);
+            var choices = Ui.Row();
+            choices.style.flexWrap = UnityEngine.UIElements.Wrap.Wrap;
+            void Choice(string key, string label, bool active, Action apply)
+            {
+                var button = Ui.Button(label, () =>
+                {
+                    if (_gamepadFocusActive) _cargoFilterFocus = "gamepad-cargo-" + (key == "reset" ? "All" : key);
+                    apply();
+                    _dirty = true;
+                },
+                    active ? ButtonKind.Primary : ButtonKind.Secondary, 12f);
+                button.name = "gamepad-cargo-" + key;
+                button.style.marginRight = button.style.marginBottom = 4;
+                choices.Add(button);
+            }
+            void Filter(RouteFilter filter, string label, int count) =>
+                Choice(filter.ToString(), (_routeFilter == filter ? "✓ " : "") + label + $" ({count})",
+                    _routeFilter == filter, () => _routeFilter = filter);
+            Filter(RouteFilter.All, En ? "All" : "Все", candidates.Count);
+            Filter(RouteFilter.Open, En ? "Route open" : "Есть путь", ready);
+            Filter(RouteFilter.Blocked, En ? "Blocked" : "Нет пути", candidates.Count - ready);
+            Choice("order", _urgentFirst ? (En ? "By deadline" : "По сроку") : (En ? "By points" : "По очкам"),
+                _urgentFirst, () => _urgentFirst = !_urgentFirst);
+            if (_hiddenKinds.Count > 0 || _routeFilter != RouteFilter.All || _urgentFirst)
+                Choice("reset", En ? "Reset" : "Сбросить", false, () =>
+                {
+                    _hiddenKinds.Clear();
+                    _routeFilter = RouteFilter.All;
+                    _urgentFirst = false;
+                });
+            _popupBody.Add(Pad(choices));
             bool any = false;
             foreach (var hub in _game.Hubs)
             {
-                var waiting = _game.WaitingAt(hub.LocationId).Where(x => !_hiddenKinds.Contains(x.Kind)).ToList();
+                var waiting = candidates.Where(c => c.From == hub.LocationId && MatchesRoute(_routeFilter, OpenRoute(c)))
+                    .OrderBy(c => _urgentFirst ? CargoPriority(c, _game.Round) : 0).ThenByDescending(c => c.Value).ToList();
                 int pending = _game.Config.ProductionBacklog ? _game.PendingProductionAt(hub.LocationId) : 0;
-                if (waiting.Count == 0 && pending == 0) continue;
+                if (waiting.Count == 0 && (pending == 0 || _routeFilter != RouteFilter.All)) continue;
                 any = true;
                 string kindName = hub.Kind == HubKind.Airport ? LocalizationService.Get("magnate.panel.025") : hub.Kind == HubKind.Port ? LocalizationService.Get("magnate.panel.026") : LocalizationService.Get("magnate.panel.027");
                 var title = Ui.Row();
@@ -656,13 +722,15 @@ namespace CityHighways.Presentation
                 _popupBody.Add(Pad(title));
                 if (_game.Config.SpecializedProduction)
                     _popupBody.Add(Pad(Hint(En ? $"Processing: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · awaiting release: {pending}" : $"Переработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · ожидают выпуска: {pending}")));
-                foreach (var cargo in waiting) _popupBody.Add(Pad(CargoRow(cargo, true)));
+                foreach (var cargo in waiting) _popupBody.Add(Pad(CargoRow(cargo, true, OpenRoute(cargo))));
             }
-            if (!any) _popupBody.Add(Pad(Hint(_hiddenKinds.Count > 0 ? LocalizationService.Get("magnate.panel.028") : LocalizationService.Get("magnate.panel.029"))));
+            if (!any) _popupBody.Add(Pad(Hint(_routeFilter != RouteFilter.All
+                ? (En ? "No matching routes. Reset filters to see all cargo." : "Нет подходящих маршрутов. Сбросьте фильтры, чтобы увидеть все грузы.")
+                : LocalizationService.Get(_hiddenKinds.Count > 0 ? "magnate.panel.028" : "magnate.panel.029"))));
         }
 
         /// <summary>Строка груза: клик — карточка груза; «Выбрать» — назначить ближайшую свободную фуру.</summary>
-        VisualElement CargoRow(Cargo cargo, bool withPick)
+        VisualElement CargoRow(Cargo cargo, bool withPick, bool? openRoute = null)
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
@@ -679,6 +747,8 @@ namespace CityHighways.Presentation
             var text = Ui.Text(En
                 ? $"{Place(_game.Map.LocationName(cargo.From))} → {Place(_game.Map.LocationName(cargo.To))} · {cargo.Value} pts" + (roundsLeft >= 0 ? $" · due in {roundsLeft} rounds" : "") + (ForContract(cargo) ? " · city order" : "")
                 : $"{_game.Map.LocationName(cargo.From)} → {_game.Map.LocationName(cargo.To)} · {cargo.Value} очк." + (roundsLeft >= 0 ? $" · норма {roundsLeft} р." : "") + (ForContract(cargo) ? " · заказ мэрии" : ""), 12f, Theme.Text);
+            if (openRoute.HasValue)
+                text.text += openRoute.Value ? (En ? " · route open" : " · есть путь") : (En ? " · blocked" : " · нет пути");
             if (cargo.ProductionLeg == 1) text.text += En ? " · input 1/2" : " · сырьё 1/2";
             else if (cargo.ProductionLeg == 2) text.text += En ? " · output 2/2" : " · продукция 2/2";
             text.style.whiteSpace = WhiteSpace.Normal;

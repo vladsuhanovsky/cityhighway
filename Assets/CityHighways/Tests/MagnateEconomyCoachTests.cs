@@ -46,6 +46,25 @@ namespace CityHighways.Tests
             return new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 197, c, true);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CargoFiltersPartitionTheList(bool open)
+        {
+            Assert.IsTrue(MagnateView.MatchesRoute(MagnateView.RouteFilter.All, open));
+            Assert.AreEqual(open, MagnateView.MatchesRoute(MagnateView.RouteFilter.Open, open));
+            Assert.AreEqual(!open, MagnateView.MatchesRoute(MagnateView.RouteFilter.Blocked, open));
+        }
+
+        [Test]
+        public void DeadlineSortKeepsOverdueCargoFirstAndOrdinaryCargoLast()
+        {
+            var cargo = new Cargo { Kind = CargoKind.Perishable, SpawnRound = 2, Norm = 3 };
+            Assert.AreEqual(-1, MagnateView.CargoPriority(cargo, 6));
+            Assert.AreEqual(2, MagnateView.CargoPriority(cargo, 3));
+            cargo.Kind = CargoKind.Regular;
+            Assert.AreEqual(int.MaxValue, MagnateView.CargoPriority(cargo, 6));
+        }
+
         [TestCase(CargoKind.Heavy)]
         [TestCase(CargoKind.Oversized)]
         public void PlannerPricesBothStepsAndSkipsRivalStreets(CargoKind cargo)
