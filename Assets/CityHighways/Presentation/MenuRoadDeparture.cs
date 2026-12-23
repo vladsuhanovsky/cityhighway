@@ -8,7 +8,10 @@ namespace CityHighways.Presentation
     /// </summary>
     public static class MenuRoadDeparture
     {
-        public const float RoadTop = .755f;
+        // The footer follows the cards instead of growing with ultrawide or tall displays.
+        public const float FooterHeight = 100f;
+        public static float FooterSpace(float height) => Mathf.Min(FooterHeight, height * .114f);
+        public static float RoadTopY(float height) => height * (1f - RoadHeight) - FooterSpace(height);
         public const float RoadHeight = .115f;
         public const float DurationSeconds = 0.85f;
 
@@ -19,7 +22,7 @@ namespace CityHighways.Presentation
         public static Vector2 Position(float progress, float width, float height)
         {
             float t = Mathf.Clamp01(progress);
-            float roadTop = height * RoadTop;
+            float roadTop = RoadTopY(height);
             float lane = roadTop + (height * RoadHeight) * 0.72f;
             if (t <= 0.55f)
                 return new Vector2(Mathf.Lerp(width * 0.61f, width * 0.74f, t / 0.55f), lane);

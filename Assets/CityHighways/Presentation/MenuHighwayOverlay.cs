@@ -210,7 +210,7 @@ namespace CityHighways.Presentation
         {
             var r = contentRect;
             if (r.width < 100f || r.height < 100f) return;
-            float y = r.height * MenuRoadDeparture.RoadTop;
+            float y = MenuRoadDeparture.RoadTopY(r.height);
             float h = r.height * MenuRoadDeparture.RoadHeight;
             // Mask the independently animated road on the city background.
             var asphaltTop = new Color(0.065f, 0.088f, 0.117f, 1f);

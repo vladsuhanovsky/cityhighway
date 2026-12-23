@@ -251,11 +251,14 @@ namespace CityHighways.Presentation
         Button _statsButton;
         readonly VisualElement _footer;
 
-        const float FooterHeight = 106f;
+        const float FooterHeight = MenuRoadDeparture.FooterHeight;
         const float ProfileWidth = 480f;
         internal static float BulletinWidth => Mathf.Clamp(MenuHomeActionLayout.NewsWidth * .77f, 360f, 410f);
         internal static float FooterScale(float w, float h) =>
-            Mathf.Min(1f, h * .13f / FooterHeight, w / (ProfileWidth + BulletinWidth + 64f));
+            Mathf.Min(MenuRoadDeparture.FooterSpace(h) / FooterHeight, w / (ProfileWidth + BulletinWidth + 64f));
+
+        internal static float FooterWidth(float available) =>
+            Mathf.Min(available - 36f, ProfileWidth + BulletinWidth + Mathf.Clamp(available * .075f, 28f, 136f));
 
         void FitHome()
         {
@@ -267,14 +270,15 @@ namespace CityHighways.Presentation
             {
                 float zoom = Mathf.Clamp(Mathf.Min((h * .69f - 32f) / home.layout.height, w / 930f), .1f, 1f);
                 home.style.scale = new Scale(new Vector3(zoom, zoom, 1));
-                home.style.translate = new Translate(0f, -.112f * h);
+                float shift = Mathf.Min(.03f * h, MenuRoadDeparture.RoadTopY(h) - .755f * h);
+                home.style.translate = new Translate(0f, -.112f * h + shift);
             }
             float scale = FooterScale(w, h);
-            float width = w / scale - 36f;
+            float width = FooterWidth(w / scale);
             _footer.style.width = width;
             _footer.style.left = (w - width) / 2;
             _footer.style.scale = new Scale(new Vector3(scale, scale, 1));
-            _footer.style.translate = new Translate(0f, (1f - scale) * FooterHeight / 2f);
+            _footer.style.translate = new Translate(0f, (FooterHeight - MenuRoadDeparture.FooterSpace(h)) / 2f);
         }
 
         VisualElement _profileCorner;

@@ -345,7 +345,7 @@ namespace CityHighways.Presentation
             var pal = Palettes[Mathf.Clamp(PaletteIndex, 0, Palettes.Length - 1)];
             float night = Night, dusk = Dusk;
             var parallax = (_smoothPointer - new Vector2(0.5f, 0.5f)) * 2f; // −1..1
-            float horizon = r.height * MenuRoadDeparture.RoadTop;
+            float horizon = HighwayCovered ? MenuRoadDeparture.RoadTopY(r.height) : r.height * .755f;
 
             _mesh.Clear();
             // Небо: день ↔ ночь, у горизонта к закату — тёплая полоса.

@@ -117,7 +117,7 @@ namespace CityHighways.Tests
         {
             var p = MenuRoadDeparture.Position(0f, 1200f, 800f);
             Assert.AreEqual(1200f * 0.61f, p.x, 0.01f);
-            float top = 800f * 0.755f;
+            float top = 800f * .771f;
             Assert.AreEqual(top + (800f * .115f) * 0.72f, p.y, 0.01f);
         }
 
@@ -128,7 +128,7 @@ namespace CityHighways.Tests
             var afterTurn = MenuRoadDeparture.Position(1f, 1200f, 800f);
             Assert.AreEqual(1200f * 0.74f, beforeTurn.x, 0.01f);
             Assert.AreEqual(1200f * 0.84f, afterTurn.x, 0.01f);
-            Assert.AreEqual(800f * 0.755f - 55f, afterTurn.y, 0.01f);
+            Assert.AreEqual(800f * .771f - 55f, afterTurn.y, 0.01f);
             Assert.Less(afterTurn.y, beforeTurn.y);
         }
 

@@ -14,8 +14,13 @@ namespace CityHighways.Tests
         public void FooterCardsFitBelowHighway(int width, int height)
         {
             float scale = MainMenuView.FooterScale(width, height);
-            Assert.LessOrEqual(106f * scale, height * .13f + .01f);
-            Assert.GreaterOrEqual(width / scale - 36f - 480f - MainMenuView.BulletinWidth, 27.99f);
+            float space = MenuRoadDeparture.FooterSpace(height);
+            Assert.LessOrEqual(MenuRoadDeparture.FooterHeight * scale, space + .01f);
+            Assert.LessOrEqual(space, 100f);
+            Assert.AreEqual(height, MenuRoadDeparture.RoadTopY(height) + height * MenuRoadDeparture.RoadHeight + space, .01f);
+            float row = MainMenuView.FooterWidth(width / scale);
+            Assert.LessOrEqual((row + 36f) * scale, width + .01f);
+            Assert.That(row - 480f - MainMenuView.BulletinWidth, Is.InRange(27.99f, 136.01f));
         }
 
         [TestCase(0, false, true)]
