@@ -7,6 +7,364 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void FavoritesNeverUnlockOrCharge()
+        {
+            var p = new PlayerProfile { wallet = 100, pixelCitizen = "builder" };
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "astronaut", true, () => true));
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "astronaut", true, () => false));
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "unknown", true, () => true));
+            Assert.AreEqual(100, p.wallet);
+            Assert.AreEqual("builder", p.pixelCitizen);
+            Assert.IsFalse(PixelCitizen.Find("astronaut").Available(p));
+            Assert.IsTrue(MenuProfilePage.MatchesFilter(PixelCitizen.Find("astronaut"), p, 4));
+            CollectionAssert.AreEqual(new[] { "astronaut" }, p.favoriteCitizens);
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "astronaut", false, () => true));
+            Assert.AreEqual(0, p.favoriteCitizens.Count);
+        }
+
+        [Test]
+        public void FailedFavoriteRestoresOldSave()
+        {
+            var p = new PlayerProfile { favoriteCitizens = null };
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "diver", true, () => false));
+            Assert.IsNull(p.favoriteCitizens);
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "diver", true, () => true));
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "diver", false, () => false));
+            CollectionAssert.AreEqual(new[] { "diver" }, p.favoriteCitizens);
+            p.cloudBanned = true;
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "diver", false, () => true));
+        }
+
+        [Test]
+        public void SetupListsUnlockedStarsFirstWithTheirColors()
+        {
+            var p = new PlayerProfile();
+            p.favoriteCitizens.AddRange(new[] { "robot", "gardener", "gardener", "lost", "mayor" });
+            Assert.IsNull(Profiles.ChooseCitizen(p, "gardener", false, () => true, "forest"));
+            var choices = new System.Collections.Generic.List<PixelCitizen>(PixelCitizen.QuickChoices(p));
+            Assert.AreEqual(4, choices.Count);
+            Assert.AreEqual("gardener", choices[0].Id);
+            Assert.AreEqual("forest", choices[0].ColorKey);
+            Assert.AreEqual("builder", choices[1].Id);
+            Assert.IsTrue(choices.TrueForAll(c => c.Available(p)));
+        }
+
+        [Test]
+        public void AffordableFilterExcludesOwnedAndLevelRewards()
+        {
+            var p = new PlayerProfile { wallet = 29 };
+            var musician = PixelCitizen.Find("musician");
+            Assert.IsFalse(MenuProfilePage.MatchesFilter(musician, p, 5));
+            p.wallet = 30;
+            Assert.IsTrue(MenuProfilePage.MatchesFilter(musician, p, 5));
+            Assert.IsFalse(MenuProfilePage.MatchesFilter(PixelCitizen.Find("captain"), p, 5));
+            Assert.IsNull(Profiles.ChooseCitizen(p, musician.Id, true, () => true));
+            p.wallet = 100;
+            Assert.IsFalse(MenuProfilePage.MatchesFilter(musician, p, 5));
+            Assert.IsTrue(MenuProfilePage.MatchesFilter(musician, p, 1));
+        }
+
+        [Test]
+        public void LevelGoalsUseActualXpThresholds()
+        {
+            var p = new PlayerProfile { games = 4 };
+            Assert.AreEqual(20, PixelCitizen.Find("driver").RemainingXp(p));
+            p.games++;
+            Assert.AreEqual(0, PixelCitizen.Find("driver").RemainingXp(p));
+            for (int level = 2; level <= 12; level++)
+            {
+                int xp = ProfileLevel.StartXp(level);
+                Assert.AreEqual(level - 1, ProfileLevel.Of(xp - 1, out _, out _));
+                Assert.AreEqual(level, ProfileLevel.Of(xp, out _, out _));
+            }
+        }
+
+        [Test]
+        public void AllCitizenVariantsHaveUniqueFrontSprites()
+        {
+            var seen = new System.Collections.Generic.HashSet<string>();
+            foreach (var item in PixelCitizen.All)
+            foreach (var color in PixelCitizen.Colors)
+            {
+                var painted = item.Painted(color.key);
+                var bytes = new System.Collections.Generic.List<byte>();
+                foreach (var pixel in painted.Pixels(-1))
+                {
+                    bytes.Add(pixel.r);
+                    bytes.Add(pixel.g);
+                    bytes.Add(pixel.b);
+                    bytes.Add(pixel.a);
+                }
+                Assert.IsTrue(seen.Add(System.Convert.ToBase64String(bytes.ToArray())), item.Id + "/" + color.key);
+            }
+            Assert.AreEqual(144, seen.Count);
+        }
+
+        [Test]
+        public void ColorsFollowEachCitizenAndNeverChargeTwice()
+        {
+            var p = new PlayerProfile { wallet = 25 };
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", true, () => true, "forest"));
+            Assert.AreEqual(0, p.wallet);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "ice"));
+            Assert.AreEqual("ice", PixelCitizen.Selected(p).ColorKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", false, () => true));
+            Assert.AreEqual("forest", PixelCitizen.Selected(p).ColorKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", false, () => true, "original"));
+            CollectionAssert.AreEqual(new[] { "builder/ice" }, p.citizenPaints);
+            Assert.AreEqual(0, p.wallet);
+            Assert.AreEqual(1, p.owned.Count);
+        }
+
+        [Test]
+        public void ProfileSnapshotRetainsColorAfterAnotherSelection()
+        {
+            var p = new PlayerProfile();
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "forest"));
+            var snapshot = ProfileAppearance.FromProfile(p);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "ice"));
+            Assert.AreEqual("forest", snapshot.Citizen.ColorKey);
+            Assert.AreEqual("ice", ProfileAppearance.FromProfile(p).Citizen.ColorKey);
+        }
+
+        [Test]
+        public void FailedRecolorOrPurchaseKeepsPreviousPaint()
+        {
+            var p = new PlayerProfile { wallet = 25, citizenPaints = null };
+            Assert.AreEqual("original", PixelCitizen.Selected(p).ColorKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "plum"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "builder", false, () => false, "ice"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", false, () => true, "lagoon"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", true, () => false, "lagoon"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", true, () => true, "unknown"));
+            Assert.AreEqual(25, p.wallet);
+            Assert.AreEqual(0, p.owned.Count);
+            Assert.AreEqual("builder", p.pixelCitizen);
+            Assert.AreEqual("plum", PixelCitizen.Selected(p).ColorKey);
+            CollectionAssert.AreEqual(new[] { "builder/plum" }, p.citizenPaints);
+        }
+
+        [Test]
+        public void PaintVariantsReuseFramesAndKeepUnlockRules()
+        {
+            foreach (var item in PixelCitizen.All)
+            foreach (var color in PixelCitizen.Colors)
+            {
+                var painted = item.Painted(color.key);
+                Assert.AreSame(painted, item.Painted(color.key));
+                Assert.AreSame(item, painted.Painted("missing"));
+                Assert.AreEqual(color.key, painted.ColorKey);
+                Assert.AreEqual(item.Price, painted.Price);
+                Assert.AreEqual(item.Level, painted.Level);
+                Assert.AreEqual(item.Ownership, painted.Ownership);
+                Assert.AreSame(painted.Pixels(0), painted.Pixels(0));
+            }
+        }
+
+        [Test]
+        public void WalkerStaysBetweenFooterCardsAtEveryTurn()
+        {
+            foreach (float news in new[] { 360f, 385f, 410f })
+            foreach (var (w, h) in new[] { (800, 600), (1280, 720), (1280, 800), (1920, 1080), (3440, 1440) })
+            {
+                float scale = MainMenuView.FooterScale(w, h, news);
+                float width = MainMenuView.FooterWidth(w / scale, news) * scale;
+                float left = (w - width) / 2 + MainMenuView.ProfileWidth * scale;
+                float right = (w + width) / 2 - news * scale;
+                bool turned = false, paused = false;
+                for (int i = 0; i < 300; i++)
+                {
+                    bool still = false;
+                    float unit = h >= 1000 ? 3 : 2;
+                    float x = MenuHighwayOverlay.HomeWalker(w, h, news, i * .04f, ref unit, ref still, out bool reverse);
+                    Assert.GreaterOrEqual(x - 8 * unit, left);
+                    Assert.LessOrEqual(x + 8 * unit, right);
+                    turned |= reverse;
+                    paused |= still;
+                }
+                if (w >= 1280) Assert.IsTrue(turned && paused);
+                bool reduced = true;
+                float size = 3;
+                float center = MenuHighwayOverlay.HomeWalker(w, h, news, 99, ref size, ref reduced, out _);
+                Assert.AreEqual((left + right) / 2, center, .01f);
+            }
+        }
+
+        [Test]
+        public void CharactersUnlockAtExactLevelAndInvalidLookFallsBack()
+        {
+            var profile = new PlayerProfile { pixelCitizen = "unknown" };
+            Assert.AreEqual("builder", PixelCitizen.Selected(profile).Id);
+            profile.pixelCitizen = "driver";
+            profile.games = 4;
+            Assert.AreEqual("builder", PixelCitizen.Selected(profile).Id);
+            Assert.IsNotNull(Profiles.ChooseCitizen(profile, "driver", true, () => true));
+            profile.games = 5;
+            Assert.AreEqual("driver", PixelCitizen.Selected(profile).Id);
+            Assert.IsNull(Profiles.ChooseCitizen(profile, "gardener", false, () => true));
+            Assert.AreEqual("gardener", PixelCitizen.Selected(profile).Id);
+            Assert.IsEmpty(profile.owned);
+            Assert.IsEmpty(profile.history);
+        }
+
+        [Test]
+        public void CharactersRequireConfirmationAndChargeOnlyOnce()
+        {
+            var profile = new PlayerProfile { wallet = 25 };
+            Assert.IsNotNull(Profiles.ChooseCitizen(profile, "skater", false, () => true));
+            Assert.IsNotNull(Profiles.ChooseCitizen(profile, "robot", true, () => true));
+            Assert.IsNotNull(Profiles.ChooseCitizen(profile, "unknown", true, () => true));
+            Assert.AreEqual(25, profile.wallet);
+            Assert.IsNull(Profiles.ChooseCitizen(profile, "skater", true, () => true));
+            Assert.AreEqual(0, profile.wallet);
+            Assert.AreEqual(-25, profile.history[0].amount);
+            Assert.IsNull(Profiles.ChooseCitizen(profile, "courier", false, () => true));
+            Assert.IsNull(Profiles.ChooseCitizen(profile, "skater", true, () => true));
+            Assert.AreEqual(1, profile.history.Count);
+            CollectionAssert.AreEqual(new[] { "citizen/skater" }, profile.owned);
+            Assert.AreEqual("skater", PixelCitizen.Selected(profile).Id);
+        }
+
+        [Test]
+        public void FailedCitizenPurchaseRestoresHistoryAndSelection()
+        {
+            var profile = new PlayerProfile { wallet = 100, pixelCitizen = "courier" };
+            profile.owned.Add("legacy");
+            var owned = profile.owned;
+            var history = profile.history;
+            Assert.IsNotNull(Profiles.ChooseCitizen(profile, "robot", true, () => false));
+            Assert.AreEqual(100, profile.wallet);
+            Assert.AreSame(owned, profile.owned);
+            Assert.AreSame(history, profile.history);
+            Assert.AreEqual("courier", profile.pixelCitizen);
+            Assert.IsNotNull(Profiles.ChooseCitizen(profile, "student", false, () => false));
+            Assert.AreEqual("courier", profile.pixelCitizen);
+        }
+
+        [Test]
+        public void CitizenSpritesHaveDistinctPortraitsAndWalkingFrames()
+        {
+            var names = new System.Collections.Generic.HashSet<string>();
+            var faces = new System.Collections.Generic.HashSet<string>();
+            int free = 0, levels = 0, paid = 0;
+            foreach (var citizen in PixelCitizen.All)
+            {
+                Assert.IsTrue(names.Add(citizen.Id));
+                if (citizen.Price > 0) paid++;
+                else if (citizen.Level > 1) levels++;
+                else free++;
+                var face = new System.Text.StringBuilder();
+                foreach (var c in citizen.Pixels(-1)) face.Append(c.r).Append(',').Append(c.g).Append(',').Append(c.b);
+                Assert.IsTrue(faces.Add(face.ToString()));
+                for (int i = 0; i < PixelCitizen.Frames; i++)
+                {
+                    var pixels = citizen.Pixels(i);
+                    Assert.AreEqual(16 * 24, pixels.Length);
+                    Assert.IsTrue(System.Array.Exists(pixels, p => p.a > 0));
+                    Assert.AreSame(pixels, citizen.Pixels(i + PixelCitizen.Frames));
+                }
+                CollectionAssert.AreNotEqual(citizen.Pixels(0), citizen.Pixels(2));
+            }
+            Assert.AreEqual(4, free);
+            Assert.AreEqual(10, levels);
+            Assert.AreEqual(10, paid);
+        }
+
+        [Test]
+        public void SceneryPreviewOnlyCommitsVisualOptionsOnApply()
+        {
+            var original = new DisplaySettings { menuPalette = 2, menuLight = 1, menuKeyArt = true,
+                menuTrafficMode = 0, reducedMotion = true };
+            var preview = new MainMenuView.SceneryOptions(original);
+            Assert.IsTrue(preview.Paused);
+            preview.Palette = 1;
+            preview.Light = 2;
+            preview.Artwork = false;
+            preview.Festive = true;
+            preview.Traffic = 1;
+            Assert.IsFalse(preview.Paused);
+            Assert.AreEqual(2, original.menuPalette);
+            Assert.AreEqual(1, original.menuLight);
+            Assert.IsTrue(original.menuKeyArt);
+            Assert.IsFalse(original.menuFestive);
+            Assert.IsTrue(original.PauseMenuTraffic);
+            preview.CopyTo(original);
+            Assert.AreEqual(1, original.menuPalette);
+            Assert.AreEqual(2, original.menuLight);
+            Assert.IsFalse(original.menuKeyArt);
+            Assert.IsTrue(original.menuFestive);
+            Assert.IsTrue(original.reducedMotion);
+            Assert.IsFalse(original.PauseMenuTraffic);
+        }
+
+        [Test]
+        public void PreviewTrafficMatchesEveryMotionSetting()
+        {
+            foreach (bool reduced in new[] { true, false })
+                for (int i = 0; i <= 2; i++)
+                {
+                    var value = new DisplaySettings { reducedMotion = reduced, menuTrafficMode = i };
+                    Assert.AreEqual(value.PauseMenuTraffic, new MainMenuView.SceneryOptions(value).Paused);
+                }
+        }
+
+        [Test]
+        public void MapDiagramKeepsAspectAndPadding()
+        {
+            foreach (float width in new[] { 70f, 160f, 205f, 440f })
+            {
+                var min = MainMenuView.CityDiagram.Project(0, 0, width, 106);
+                var max = MainMenuView.CityDiagram.Project(1, 1, width, 106);
+                Assert.GreaterOrEqual(min.x, 6.99f);
+                Assert.GreaterOrEqual(min.y, 6.99f);
+                Assert.AreEqual(width, min.x + max.x, 0.001f);
+                Assert.AreEqual(106, min.y + max.y, 0.001f);
+                Assert.AreEqual(BoardLayout.WorldWidth / BoardLayout.WorldDepth,
+                    (max.x - min.x) / (max.y - min.y), 0.001f);
+            }
+        }
+
+        [Test]
+        public void RoadSupplyHasStableLimitsAndAutoMode()
+        {
+            Assert.AreEqual(0, MainMenuView.StepPieces(0, -1));
+            Assert.AreEqual(0, MainMenuView.StepPieces(15, -1));
+            Assert.AreEqual(15, MainMenuView.StepPieces(0, 1));
+            Assert.AreEqual(40, MainMenuView.StepPieces(40, 1));
+            Assert.AreEqual(0, MainMenuView.StepPieces(-10, 1));
+            for (int n = 15; n <= 35; n += 5)
+                Assert.AreEqual(n, MainMenuView.StepPieces(MainMenuView.StepPieces(n, 1), -1));
+        }
+
+        [Test]
+        public void SetupListsDescribeTheRules()
+        {
+            Assert.AreEqual("1:30", MainMenuView.TimerTitle(90));
+            Assert.AreEqual(LocalizationService.Get("menu.new_game.no_timer"), MainMenuView.TimerTitle(0));
+            foreach (CityHighways.Core.MagnateDifficulty level in System.Enum.GetValues(typeof(CityHighways.Core.MagnateDifficulty)))
+            {
+                var rules = CityHighways.Core.MagnateConfig.For(level);
+                var text = MainMenuView.MagnateDetails(level);
+                StringAssert.Contains("+" + rules.BuildPointsPerRound, text);
+                StringAssert.Contains((int)System.Math.Round(rules.RewardMultiplier * 100) + "%", text);
+            }
+            Assert.AreNotEqual(MainMenuView.CoopDetails(0, 2), MainMenuView.CoopDetails(0, 5));
+            Assert.AreNotEqual(MainMenuView.CoopDetails(1, 3), MainMenuView.CoopDetails(2, 3));
+        }
+
+        [Test]
+        public void DisconnectRejectsReplacedOrMovedSeat()
+        {
+            var guest = new CityHighways.Net.NetSeat { name = "Guest" };
+            var roster = new[] { new CityHighways.Net.NetSeat(), guest };
+            Assert.IsFalse(MenuOnlinePage.CanRemoveSeat(roster, 0, roster[0]));
+            Assert.IsTrue(MenuOnlinePage.CanRemoveSeat(roster, 1, guest));
+            Assert.IsFalse(MenuOnlinePage.CanRemoveSeat(roster, 2, guest));
+            roster[1] = new CityHighways.Net.NetSeat { name = guest.name };
+            Assert.IsFalse(MenuOnlinePage.CanRemoveSeat(roster, 1, guest));
+        }
+
+        [Test]
         public void TutorialShortcutSkipsCompletedModes()
         {
             Assert.AreEqual(GameMode.Magnate, MainMenuView.NextLesson(false, true, true));

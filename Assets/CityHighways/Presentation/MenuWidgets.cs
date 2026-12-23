@@ -849,6 +849,15 @@ namespace CityHighways.Presentation
     {
         public const int XpPerGame = 20, XpPerWin = 30, XpPerAchievement = 25, XpPerDaily = 15;
 
+        static int Cost(int level) => 100 + 50 * (level - 1);
+
+        internal static int StartXp(int level)
+        {
+            int xp = 0;
+            for (int i = 1; i < level; i++) xp += Cost(i);
+            return xp;
+        }
+
         public static int Xp(PlayerProfile profile) => profile == null ? 0 :
             profile.games * XpPerGame + profile.wins * XpPerWin
             + (profile.achievements?.Count ?? 0) * XpPerAchievement + profile.dailyTotal * XpPerDaily;
@@ -857,12 +866,12 @@ namespace CityHighways.Presentation
         public static int Of(int xp, out int into, out int need)
         {
             int level = 1;
-            need = 100;
+            need = Cost(level);
             while (xp >= need)
             {
                 xp -= need;
                 level++;
-                need = 100 + 50 * (level - 1);
+                need = Cost(level);
             }
             into = xp;
             return level;
@@ -897,13 +906,12 @@ namespace CityHighways.Presentation
     public sealed class ProfileCard : VisualElement
     {
         readonly VisualElement _ring;
-        readonly CharacterView _figure;
-        readonly AvatarView _avatar;
+        readonly CitizenPortrait _figure;
         readonly Label _name, _level;
         readonly ProgressBar _bar;
         Color _ringColor = Theme.Accent;
         float _time, _hover, _hoverTarget, _progress;
-        bool _picture, _pointerOver, _hasFocus;
+        bool _pointerOver, _hasFocus;
         float _hatLift;
 
         public ProfileCard(Action onClick)
@@ -940,14 +948,9 @@ namespace CityHighways.Presentation
             portrait.style.justifyContent = Justify.FlexStart;
             Ui.Radius(portrait, 36f);
             _ring.Add(portrait);
-            _figure = new CharacterView(76f, portrait: true);
+            _figure = new CitizenPortrait(72f, true);
             _figure.pickingMode = PickingMode.Ignore;
             portrait.Add(_figure);
-            _avatar = new AvatarView(72f);
-            Ui.Border(_avatar, 0f, Color.clear);
-            Ui.Radius(_avatar, 36f);
-            portrait.Add(_avatar);
-
             var info = Ui.Column();
             info.style.marginLeft = 10f;
             info.style.width = 184f;
@@ -1018,15 +1021,10 @@ namespace CityHighways.Presentation
         public void Set(PlayerProfile profile)
         {
             if (profile == null) return;
-            bool picture = Profiles.AvatarOf(profile) != null;
-            _picture = picture;
-            Ui.Show(_avatar, picture);
-            Ui.Show(_figure, !picture);
-            if (picture) _avatar.Set(profile);
-            else _figure.Set(profile.Outfit);
-
+            _figure.Set(PixelCitizen.Selected(profile));
             int xp = ProfileLevel.Xp(profile);
             int level = ProfileLevel.Of(xp, out int into, out int need);
+            _name.enableRichText = false;
             _name.text = profile.name;
             string title = Profiles.TitleText(profile.title);
             if (string.IsNullOrEmpty(title)) title = ProfileLevel.Rank(level);
@@ -1060,7 +1058,6 @@ namespace CityHighways.Presentation
         public void Tick(float dt)
         {
             if (!Ui.ReducedMotion) _time += dt;
-            if (!_picture)
             {
                 var offset = PortraitOffset(_time, Ui.ReducedMotion);
                 _figure.style.translate = new Translate(offset.x, offset.y);

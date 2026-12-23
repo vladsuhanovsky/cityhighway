@@ -15,6 +15,9 @@ namespace CityHighways.Presentation
         public string name = "Игрок";
         /// <summary>Влияние в кошельке: остаток с конца партий минус покупки.</summary>
         public int wallet;
+        public string pixelCitizen = "";
+        public List<string> favoriteCitizens = new List<string>();
+        public List<string> citizenPaints = new List<string>();
         public int earnedTotal;
         public int games;
         public int wins;
@@ -560,7 +563,9 @@ namespace CityHighways.Presentation
             var history = profile.history;
             int wallet = profile.wallet, opened = profile.containersOpened;
             string emblem = profile.emblem, title = profile.title, frame = profile.frame, outfit = profile.outfit;
-            string alternate = profile.outfitAlt;
+            string alternate = profile.outfitAlt, citizen = profile.pixelCitizen;
+            var favorites = profile.favoriteCitizens;
+            var paints = profile.citizenPaints;
             bool committed = false;
             try
             {
@@ -585,6 +590,9 @@ namespace CityHighways.Presentation
                     profile.frame = frame;
                     profile.outfit = outfit;
                     profile.outfitAlt = alternate;
+                    profile.pixelCitizen = citizen;
+                    profile.favoriteCitizens = favorites;
+                    profile.citizenPaints = paints;
                 }
             }
             if (!committed && !purchase) return LocalizationService.Language == "en"
@@ -595,6 +603,64 @@ namespace CityHighways.Presentation
                 : "Не удалось сохранить покупку. Влияние не списано.";
             if (persist == null) CloudProfiles.MarkDirty();
             return null;
+        }
+
+        // A bookmark may also be a wishlist entry. It never grants ownership.
+        internal static string SetCitizenFavorite(PlayerProfile profile, string id, bool favorite,
+            Func<bool> persist = null)
+        {
+            var item = PixelCitizen.Find(id);
+            if (item == null || profile == null || profile.cloudBanned ||
+                (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null)))
+                return LocalizationService.Get("citizen.unavailable");
+            if (item.Favorite(profile) == favorite) return null;
+            return CommitChange(profile, () =>
+            {
+                var next = new List<string>();
+                foreach (var candidate in PixelCitizen.All)
+                    if (candidate == item ? favorite : candidate.Favorite(profile)) next.Add(candidate.Id);
+                profile.favoriteCitizens = next;
+            }, persist);
+        }
+
+        internal static string ChooseCitizen(PlayerProfile profile, string id, bool confirmPurchase,
+            Func<bool> persist = null, string paint = null)
+        {
+            var choice = PixelCitizen.Find(id);
+            if (choice == null || profile?.owned == null || profile.cloudBanned ||
+                (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null)))
+                return LocalizationService.Get("citizen.unavailable");
+            var saved = choice.Saved(profile);
+            var next = paint == null ? saved : choice.Painted(paint);
+            if (paint != null && paint != next.ColorKey) return LocalizationService.Get("citizen.unavailable");
+
+            void EquipCitizen()
+            {
+                profile.pixelCitizen = choice.Id;
+                if (saved == next) return;
+                // Replace, rather than mutate, so CommitChange can roll back the entire choice.
+                var paints = new List<string>();
+                foreach (var item in PixelCitizen.All)
+                {
+                    var color = item.Id == choice.Id ? next : item.Saved(profile);
+                    if (color.ColorKey != "original") paints.Add(item.Id + "/" + color.ColorKey);
+                }
+                profile.citizenPaints = paints;
+            }
+            if (choice.Available(profile))
+            {
+                if (profile.pixelCitizen == choice.Id && saved == next) return null;
+                return CommitChange(profile, EquipCitizen, persist);
+            }
+            if (choice.Price <= 0 || !confirmPurchase || profile.wallet < choice.Price)
+                return LocalizationService.Get("citizen.locked");
+            return Purchase(profile, () =>
+            {
+                profile.wallet -= choice.Price;
+                Record(profile, -choice.Price, "shop", choice.Title);
+                profile.owned.Add(choice.Ownership);
+                EquipCitizen();
+            }, persist);
         }
 
         public static string Buy(PlayerProfile profile, ShopItem item)

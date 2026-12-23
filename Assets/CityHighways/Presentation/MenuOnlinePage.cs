@@ -36,7 +36,10 @@ namespace CityHighways.Presentation
         readonly Label _lobbyHint;
         readonly VisualElement _seatsList;
         readonly VisualElement _hostControls;
-        readonly Label _waitLabel;
+        readonly MainMenuView.CityDiagram _diagram;
+        readonly System.Collections.Generic.Dictionary<string, CityMap> _maps =
+            new System.Collections.Generic.Dictionary<string, CityMap>();
+        readonly Label _waitLabel, _rosterSummary, _matchDetails, _startHint, _lobbyError;
         readonly UnityEngine.UIElements.Button _inviteButton;
         readonly UnityEngine.UIElements.Button _addBotButton;
         readonly UnityEngine.UIElements.Button _timerButton;
@@ -222,19 +225,23 @@ namespace CityHighways.Presentation
             _lobbyView.Add(lobbyHeader);
             var lobby = MainMenuView.AddMenuViewport(_lobbyView, "online-lobby-scroll");
             _lobbyHint = Note("");
+            _lobbyHint.enableRichText = false;
             _lobbyHint.style.marginBottom = 10f;
             lobby.Add(_lobbyHint);
 
             var seatsCard = Ui.Card(18f);
             seatsCard.Add(Ui.Text(LocalizationService.Get("menu.online.020"), 18f, Theme.Text, true));
+            _rosterSummary = Note("");
+            _rosterSummary.name = "online-roster-summary";
+            seatsCard.Add(_rosterSummary);
             _seatsList = Ui.Column();
             _seatsList.style.marginTop = 10f;
             seatsCard.Add(_seatsList);
             lobby.Add(seatsCard);
 
-            _hostControls = Ui.Row();
+            _hostControls = Ui.Column();
             _hostControls.style.marginTop = 14f;
-            _hostControls.style.flexWrap = Wrap.Wrap;
+
             _inviteButton = Ui.Button(LocalizationService.Get("menu.online.021"), () => _session?.Transport.Invite(), ButtonKind.Secondary, 15f);
             _addBotButton = Ui.Button(LocalizationService.Get("menu.online.022"), () => (_session as HostSession)?.AddBot(0), ButtonKind.Secondary, 15f);
             _timerButton = Ui.Button("", CycleTimer, ButtonKind.Secondary, 15f);
@@ -248,14 +255,43 @@ namespace CityHighways.Presentation
                 RefreshLobby();
             }, ButtonKind.Secondary, 15f);
             _startButton = Ui.Button(LocalizationService.Get("menu.online.023"), StartGame, ButtonKind.Primary, 17f);
-            foreach (var b in new[] { _inviteButton, _addBotButton, _timerButton, _scenarioButton, _mapButton, _modeButton, _coopDifficultyButton })
+            VisualElement ToolsRow(string id, params Button[] buttons)
             {
-                b.style.marginRight = 10f;
-                _hostControls.Add(b);
+                var row = Ui.Row();
+                row.name = id;
+                row.style.flexWrap = Wrap.Wrap;
+                foreach (var button in buttons)
+                {
+                    button.style.marginRight = 6;
+                    button.style.marginBottom = 6;
+                    button.style.flexGrow = 1;
+                    button.style.maxWidth = Length.Percent(98);
+                    button.style.whiteSpace = WhiteSpace.Normal;
+                    button.style.height = StyleKeyword.Auto;
+                    button.style.minHeight = 38;
+                    row.Add(button);
+                }
+                return row;
             }
-            var spacer = Ui.Box();
-            spacer.style.flexGrow = 1f;
-            _hostControls.Add(spacer);
+            _hostControls.Add(ToolsRow("online-invitations", _inviteButton, _addBotButton));
+            var settings = Ui.Card(14);
+            settings.style.marginTop = 6;
+            settings.Add(Ui.SectionTitle(LocalizationService.Get("menu.online.settings")));
+            settings.Add(ToolsRow("online-mode", _modeButton, _coopDifficultyButton, _timerButton));
+            settings.Add(ToolsRow("online-world", _mapButton, _scenarioButton));
+            _diagram = new MainMenuView.CityDiagram { name = "online-city-diagram" };
+            settings.Add(_diagram);
+            _matchDetails = Note("");
+            settings.Add(_matchDetails);
+            _hostControls.Add(settings);
+            _startHint = Note("");
+            _startHint.style.color = Theme.Gold;
+            _hostControls.Add(_startHint);
+            _lobbyError = Note("");
+            _lobbyError.enableRichText = false;
+            Ui.Show(_lobbyError, false);
+            _hostControls.Add(_lobbyError);
+            _startButton.style.marginTop = 10;
             _hostControls.Add(_startButton);
             lobby.Add(_hostControls);
 
@@ -393,7 +429,14 @@ namespace CityHighways.Presentation
                     row.style.alignItems = Align.Center;
                     row.style.marginBottom = 6f;
                     var name = Ui.Text($"{lobby.Name}  ({lobby.Players}/{lobby.MaxPlayers})", 14f, Theme.Text);
-                    name.style.flexGrow = 1f;
+                    name.enableRichText = false;
+                name.style.minWidth = 80;
+                name.style.flexShrink = 1;
+                name.style.overflow = Overflow.Hidden;
+                name.style.textOverflow = TextOverflow.Ellipsis;
+                name.style.whiteSpace = WhiteSpace.NoWrap;
+                name.style.flexGrow = 1f;
+                row.style.flexWrap = Wrap.Wrap;
                     name.style.whiteSpace = WhiteSpace.Normal;
                     row.Add(name);
                     string id = lobby.Id;
@@ -542,7 +585,14 @@ namespace CityHighways.Presentation
                 name.style.flexShrink = 1;
                 name.style.minWidth = 0;
                 name.style.whiteSpace = WhiteSpace.Normal;
+                name.enableRichText = false;
+                name.style.minWidth = 80;
+                name.style.flexShrink = 1;
+                name.style.overflow = Overflow.Hidden;
+                name.style.textOverflow = TextOverflow.Ellipsis;
+                name.style.whiteSpace = WhiteSpace.NoWrap;
                 name.style.flexGrow = 1f;
+                row.style.flexWrap = Wrap.Wrap;
                 row.Add(name);
                 ulong id = lobby.Lobby;
                 row.Add(Ui.Button(LocalizationService.Get("menu.online.035"), () => JoinSteam(id), ButtonKind.Secondary, 14f));
@@ -551,6 +601,42 @@ namespace CityHighways.Presentation
         }
 
         // ================================================================== Лобби
+
+        internal static bool CanRemoveSeat(System.Collections.Generic.IReadOnlyList<NetSeat> seats,
+            int index, NetSeat expected) => expected != null && index > 0 && index < seats.Count &&
+                ReferenceEquals(seats[index], expected);
+
+        VisualElement RemovalControls(HostSession host, int index, NetSeat seat)
+        {
+            var controls = Ui.Row();
+            void Remove()
+            {
+                if (ReferenceEquals(host, _session) && CanRemoveSeat(host.Seats, index, seat))
+                    host.RemoveSeat(index);
+            }
+            if (seat.isBot)
+            {
+                controls.Add(Ui.Button(LocalizationService.Get("menu.online.044"), Remove, ButtonKind.Ghost, 13));
+                return controls;
+            }
+            Button ask = null, confirm = null, cancel = null;
+            void Toggle(bool pending)
+            {
+                Ui.Show(ask, !pending);
+                Ui.Show(confirm, pending);
+                Ui.Show(cancel, pending);
+                (pending ? cancel : ask).Focus();
+            }
+            ask = Ui.Button(LocalizationService.Get("menu.online.045"), () => Toggle(true), ButtonKind.Ghost, 13);
+            confirm = Ui.Button(LocalizationService.Get("menu.online.confirm_disconnect"), Remove, ButtonKind.Secondary, 13);
+            cancel = Ui.Button(LocalizationService.Get("menu.online.keep"), () => Toggle(false), ButtonKind.Ghost, 13);
+            controls.Add(ask);
+            controls.Add(cancel);
+            controls.Add(confirm);
+            Ui.Show(confirm, false);
+            Ui.Show(cancel, false);
+            return controls;
+        }
 
         void RefreshLobby()
         {
@@ -565,6 +651,11 @@ namespace CityHighways.Presentation
             _lobbyTitle.tooltip = _lobbyTitle.text;
             _lobbyHint.text = host ? session.Transport.ConnectHint : string.Format(LocalizationService.Get("menu.online.dynamic.host"), session.Seats[0].name);
 
+            Ui.Show(_lobbyError, false);
+            int bots = session.Seats.Count(s => s.isBot);
+            _rosterSummary.text = string.Format(LocalizationService.Get("menu.new_game.seats_summary"),
+                session.Seats.Count - bots, bots) + "   ·   " +
+                string.Format(LocalizationService.Get("menu.online.dynamic.free_seats"), NetSession.MaxSeats - session.Seats.Count);
             _seatsList.Clear();
             for (int i = 0; i < session.Seats.Count; i++)
             {
@@ -589,22 +680,23 @@ namespace CityHighways.Presentation
                     row.Add(logo);
                 }
                 var name = Ui.Text(seat.name + (!seat.isBot && !string.IsNullOrEmpty(seat.clubTag) ? $"  [{seat.clubTag}]" : ""), 17f, Theme.Text, true);
+                name.enableRichText = false;
+                name.style.minWidth = 80;
+                name.style.flexShrink = 1;
+                name.style.overflow = Overflow.Hidden;
+                name.style.textOverflow = TextOverflow.Ellipsis;
+                name.style.whiteSpace = WhiteSpace.NoWrap;
                 name.style.flexGrow = 1f;
+                row.style.flexWrap = Wrap.Wrap;
                 row.Add(name);
                 string tag = i == 0 ? LocalizationService.Get("menu.online.040") : seat.isBot ? LocalizationService.Get("menu.online.041") : LocalizationService.Get("menu.online.042");
                 if (i == session.LocalSeat) tag += LocalizationService.Get("menu.online.043");
                 var tagLabel = Ui.Text(tag, 14f, Theme.TextDim);
                 tagLabel.style.marginRight = 12f;
                 row.Add(tagLabel);
-                if (host && i > 0)
-                {
-                    int index = i;
-                    row.Add(Ui.Button(seat.isBot ? LocalizationService.Get("menu.online.044") : LocalizationService.Get("menu.online.045"), () => (_session as HostSession)?.RemoveSeat(index), ButtonKind.Ghost, 13f));
-                }
+                if (host && i > 0) row.Add(RemovalControls((HostSession)session, i, seat));
                 _seatsList.Add(row);
             }
-            var empty = NetSession.MaxSeats - session.Seats.Count;
-            if (empty > 0) _seatsList.Add(Note(string.Format(LocalizationService.Get("menu.online.dynamic.free_seats"), empty)));
 
             Ui.Show(_hostControls, host);
             Ui.Show(_waitLabel, !host);
@@ -620,6 +712,15 @@ namespace CityHighways.Presentation
                 Ui.Show(_coopDifficultyButton, _setup.cooperative);
                 _coopDifficultyButton.text = CoopDifficultyText.Title(_setup.coopDifficulty);
                 _coopDifficultyButton.tooltip = CoopDifficultyText.Hint(_setup.coopDifficulty);
+                var scenario = (ScenarioKind)Mathf.Clamp(_setup.scenario, 0, Scenarios.All.Count - 1);
+                _diagram.ShowCity(GameSetup.MapOf(_setup.mapResourcePath).Path, _maps);
+                _matchDetails.text = GameSetup.MapOf(_setup.mapResourcePath).DisplayHint + "\n" +
+                    ScenarioMenuLocalization.Summary(scenario);
+                if (_setup.cooperative && session.Seats.Count >= 2)
+                    _matchDetails.text += "\n" + MainMenuView.CoopDetails(_setup.coopDifficulty, session.Seats.Count);
+                _startHint.text = LocalizationService.Get("menu.online.need_player");
+                Ui.Show(_startHint, session.Seats.Count < 2);
+                Ui.SetEnabled(_inviteButton, hostSession.CanAddSeat);
                 Ui.SetEnabled(_startButton, session.Seats.Count >= 2);
             }
         }
@@ -677,7 +778,8 @@ namespace CityHighways.Presentation
             catch (Exception e)
             {
                 Debug.LogException(e);
-                _status.text = LocalizationService.Get("menu.online.051") + e.Message;
+                _lobbyError.text = LocalizationService.Get("menu.online.051") + e.Message;
+                Ui.Show(_lobbyError, true);
             }
         }
 

@@ -567,6 +567,23 @@ namespace CityHighways.Core
 
         public int SpeedOf(Truck truck) => SpeedOf(KindOf(truck));
 
+        // До выдачи грузов и таможни это прогноз. После них тот же расчёт определяет движение.
+        public List<string> PlannedRoads(Truck truck)
+        {
+            var roads = new List<string>();
+            int budget = SpeedOf(truck);
+            foreach (var id in truck.Route)
+            {
+                var road = Map.GetRoad(id);
+                if (road == null || !IsBuilt(id) || IsClosed(id)) break;
+                int cost = StepCost(road, truck.Owner);
+                if (cost > budget) break;
+                budget -= cost;
+                roads.Add(id);
+            }
+            return roads;
+        }
+
         CargoKind? KindOf(Truck truck) =>
             truck.Cargo != null ? GetCargo(truck.Cargo)?.Kind : truck.PlannedCargo != null ? GetCargo(truck.PlannedCargo)?.Kind : (CargoKind?)null;
 
@@ -875,19 +892,7 @@ namespace CityHighways.Core
             var oversizedRoads = new Dictionary<string, int>();
             foreach (var truck in _trucks)
             {
-                var list = new List<string>();
-                if (!held.Contains(truck.Id))
-                {
-                    int budget = SpeedOf(truck);
-                    foreach (var id in truck.Route)
-                    {
-                        var road = Map.GetRoad(id);
-                        int stepCost = StepCost(road, truck.Owner);
-                        if (road == null || stepCost > budget || !IsBuilt(id) || IsClosed(id)) break;
-                        budget -= stepCost;
-                        list.Add(id);
-                    }
-                }
+                var list = held.Contains(truck.Id) ? new List<string>() : PlannedRoads(truck);
                 steps[truck.Id] = list;
                 foreach (var id in list) report.Traffic[id] = (report.Traffic.TryGetValue(id, out var n) ? n : 0) + 1;
                 if (GetCargo(truck.Cargo)?.Kind == CargoKind.Oversized)

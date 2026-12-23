@@ -1,6 +1,462 @@
 {
   "entries": [
     {
+      "key": "citizen.name.cyclist",
+      "value": "Велокурьер"
+    },
+    {
+      "key": "citizen.name.photographer",
+      "value": "Фотограф"
+    },
+    {
+      "key": "citizen.name.captain",
+      "value": "Капитан"
+    },
+    {
+      "key": "citizen.name.conductor",
+      "value": "Машинист"
+    },
+    {
+      "key": "citizen.name.musician",
+      "value": "Музыкант"
+    },
+    {
+      "key": "citizen.name.beekeeper",
+      "value": "Пчеловод"
+    },
+    {
+      "key": "citizen.name.diver",
+      "value": "Водолаз"
+    },
+    {
+      "key": "citizen.name.astronaut",
+      "value": "Космонавт"
+    },
+    {
+      "key": "citizen.favorites",
+      "value": "Избранное"
+    },
+    {
+      "key": "citizen.ready",
+      "value": "По карману"
+    },
+    {
+      "key": "citizen.star",
+      "value": "☆ В избранное"
+    },
+    {
+      "key": "citizen.unstar",
+      "value": "★ Убрать из избранного"
+    },
+    {
+      "key": "citizen.star_hint",
+      "value": "Открытые герои со звездой идут первыми при настройке партии."
+    },
+    {
+      "key": "citizen.no_stars",
+      "value": "Отметьте звёздочкой героя, которого хотите видеть здесь. Можно добавить и закрытого персонажа."
+    },
+    {
+      "key": "citizen.no_ready",
+      "value": "Сейчас нет новых героев, на которых хватает влияния."
+    },
+    {
+      "key": "citizen.previous",
+      "value": "Предыдущий персонаж"
+    },
+    {
+      "key": "citizen.next_look",
+      "value": "Следующий персонаж"
+    },
+    {
+      "key": "citizen.found",
+      "value": "Найдено героев — {0}"
+    },
+    {
+      "key": "citizen.xp_left",
+      "value": "Осталось набрать {0} XP."
+    },
+    {
+      "key": "menu.news.citizens",
+      "value": "Новые горожане"
+    },
+    {
+      "key": "menu.news.citizens.short",
+      "value": "Восемь новых героев и избранное"
+    },
+    {
+      "key": "menu.news.citizens.body",
+      "value": "Встречайте восемь новых горожан! Велокурьер, фотограф, капитан и машинист открываются с ростом уровня. Музыканта, пчеловода, водолаза и космонавта можно пригласить за влияние.\n\nДобавьте любимых героев в избранное. Открытые персонажи со звездой появятся первыми при настройке партии."
+    },
+    {
+      "key": "menu.news.collection",
+      "value": "Открыть галерею персонажей"
+    },
+    {
+      "key": "citizen.color.original",
+      "value": "Оригинал"
+    },
+    {
+      "key": "citizen.color.lagoon",
+      "value": "Лагуна"
+    },
+    {
+      "key": "citizen.color.sunset",
+      "value": "Закат"
+    },
+    {
+      "key": "citizen.color.plum",
+      "value": "Слива"
+    },
+    {
+      "key": "citizen.color.forest",
+      "value": "Лес"
+    },
+    {
+      "key": "citizen.color.ice",
+      "value": "Лёд"
+    },
+    {
+      "key": "citizen.recolor_note",
+      "value": "Новый цвет сохранится только для этого персонажа. Смена цвета бесплатна."
+    },
+    {
+      "key": "citizen.apply_color",
+      "value": "Сохранить цвет"
+    },
+    {
+      "key": "citizen.walk",
+      "value": "Идти"
+    },
+    {
+      "key": "citizen.stand",
+      "value": "Остановиться"
+    },
+    {
+      "key": "citizen.turn",
+      "value": "Развернуться"
+    },
+    {
+      "key": "citizen.quick",
+      "value": "Выберите персонажа для профиля"
+    },
+    {
+      "key": "citizen.quick_note",
+      "value": "Здесь доступны открытые персонажи. Новые образы и цвета можно выбрать в профиле."
+    },
+    {
+      "key": "citizen.gallery",
+      "value": "Персонажи"
+    },
+    {
+      "key": "citizen.count",
+      "value": "Открыто {0} из {1}"
+    },
+    {
+      "key": "citizen.active",
+      "value": "Ваш персонаж"
+    },
+    {
+      "key": "citizen.owned",
+      "value": "Открыто"
+    },
+    {
+      "key": "citizen.price",
+      "value": "{0} влияния"
+    },
+    {
+      "key": "citizen.level",
+      "value": "Уровень {0}"
+    },
+    {
+      "key": "citizen.scope",
+      "value": "Выбранный персонаж гуляет по тротуару в меню и в вашем городе."
+    },
+    {
+      "key": "citizen.balance",
+      "value": "После покупки останется {1} из {0} влияния."
+    },
+    {
+      "key": "citizen.short",
+      "value": "Не хватает {0} влияния. Зарабатывайте его в партиях и заданиях дня."
+    },
+    {
+      "key": "citizen.progress",
+      "value": "Ваш уровень — {0}. Персонаж откроется бесплатно на уровне {1}."
+    },
+    {
+      "key": "citizen.wear",
+      "value": "Выбрать"
+    },
+    {
+      "key": "citizen.buy",
+      "value": "Купить за {0}"
+    },
+    {
+      "key": "citizen.confirm",
+      "value": "Подтвердить за {0}"
+    },
+    {
+      "key": "citizen.chosen",
+      "value": "Выбран персонаж «{0}»"
+    },
+    {
+      "key": "citizen.cancel",
+      "value": "Отменить"
+    },
+    {
+      "key": "citizen.all",
+      "value": "Все"
+    },
+    {
+      "key": "citizen.levels",
+      "value": "За уровень"
+    },
+    {
+      "key": "citizen.shop",
+      "value": "За влияние"
+    },
+    {
+      "key": "citizen.empty",
+      "value": "Персонажи не найдены"
+    },
+    {
+      "key": "citizen.search",
+      "value": "Найти персонажа"
+    },
+    {
+      "key": "citizen.choose",
+      "value": "Сменить персонажа"
+    },
+    {
+      "key": "citizen.next",
+      "value": "На уровне {0} откроется «{1}»"
+    },
+    {
+      "key": "citizen.locked",
+      "value": "Проверьте уровень и баланс влияния."
+    },
+    {
+      "key": "citizen.unavailable",
+      "value": "Невозможно изменить персонажа. Проверьте активный профиль и синхронизацию."
+    },
+    {
+      "key": "citizen.name.builder",
+      "value": "Строитель"
+    },
+    {
+      "key": "citizen.name.courier",
+      "value": "Курьер"
+    },
+    {
+      "key": "citizen.name.student",
+      "value": "Студентка"
+    },
+    {
+      "key": "citizen.name.gardener",
+      "value": "Садовник"
+    },
+    {
+      "key": "citizen.name.driver",
+      "value": "Водитель"
+    },
+    {
+      "key": "citizen.name.surveyor",
+      "value": "Геодезист"
+    },
+    {
+      "key": "citizen.name.engineer",
+      "value": "Инженер"
+    },
+    {
+      "key": "citizen.name.pilot",
+      "value": "Пилот"
+    },
+    {
+      "key": "citizen.name.architect",
+      "value": "Архитектор"
+    },
+    {
+      "key": "citizen.name.mayor",
+      "value": "Мэр"
+    },
+    {
+      "key": "citizen.name.skater",
+      "value": "Скейтер"
+    },
+    {
+      "key": "citizen.name.chef",
+      "value": "Шеф-повар"
+    },
+    {
+      "key": "citizen.name.medic",
+      "value": "Врач"
+    },
+    {
+      "key": "citizen.name.fire",
+      "value": "Пожарный"
+    },
+    {
+      "key": "citizen.name.ranger",
+      "value": "Лесничий"
+    },
+    {
+      "key": "citizen.name.robot",
+      "value": "Робот Рэй"
+    },
+    {
+      "key": "menu.scenery.preview",
+      "value": "Посмотреть фон во весь экран"
+    },
+    {
+      "key": "menu.scenery.traffic",
+      "value": "Машины · {0}"
+    },
+    {
+      "key": "menu.scenery.lit",
+      "value": "Гирлянды включены"
+    },
+    {
+      "key": "menu.scenery.unlit",
+      "value": "Гирлянды выключены"
+    },
+    {
+      "key": "menu.scenery.art",
+      "value": "Иллюстрация"
+    },
+    {
+      "key": "menu.scenery.city",
+      "value": "Живой город"
+    },
+    {
+      "key": "menu.scenery.hint",
+      "value": "Предпросмотр для всех разделов меню"
+    },
+    {
+      "key": "menu.scenery.cancel",
+      "value": "Отменить"
+    },
+    {
+      "key": "menu.scenery.apply",
+      "value": "Применить"
+    },
+    {
+      "key": "magnate.arrival.summary",
+      "value": "Белый маршрут · Участков {0} · Плата {1} · Загружено в прошлом раунде {2}"
+    },
+    {
+      "key": "magnate.arrival.round",
+      "value": "Без задержек — прибытие в раунде {0} из {1}"
+    },
+    {
+      "key": "magnate.arrival.late",
+      "value": "При текущей скорости фура не успеет до конца партии. Прибытие в раунде {0}, последний раунд — {1}."
+    },
+    {
+      "key": "magnate.arrival.blocked",
+      "value": "Сейчас путь непроходим или не хватает скорости на целую дорогу."
+    },
+    {
+      "key": "magnate.arrival.reward",
+      "value": " · Награда ≈{0} очк."
+    },
+    {
+      "key": "menu.diagram.unavailable",
+      "value": "Схема недоступна"
+    },
+    {
+      "key": "menu.diagram.stats",
+      "value": "Станций {0} · Дорог {1}\nМостов {2} · Районов расширения {3}"
+    },
+    {
+      "key": "menu.diagram.auto",
+      "value": "Авто · {0}"
+    },
+    {
+      "key": "magnate.detour.metrics",
+      "value": "риски {0} · ≈{1} р. · плата {2}"
+    },
+    {
+      "key": "magnate.detour.compare",
+      "value": "Сейчас — {0}\nОбъезд — {1}\nРиски учитывают только ваши фуры в этом раунде."
+    },
+    {
+      "key": "magnate.detour.center",
+      "value": "Через Центр · взятка {0}"
+    },
+    {
+      "key": "magnate.detour.apply",
+      "value": "Выбрать объезд через {0}"
+    },
+    {
+      "key": "magnate.detour.saved",
+      "value": "Маршрут изменён. Пункт назначения сохранён."
+    },
+    {
+      "key": "magnate.detour.stale",
+      "value": "План изменился. Проверьте маршрут ещё раз."
+    },
+    {
+      "key": "menu.new_game.seconds",
+      "value": "На каждый ход отводится {0} сек."
+    },
+    {
+      "key": "menu.new_game.unlimited",
+      "value": "Игроки завершают ход без ограничения по времени."
+    },
+    {
+      "key": "menu.new_game.magnate_rules",
+      "value": "Стройка на старте {0}, +{1} за раунд, запас до {2}. Награды {3}%, шанс события {4}%, штраф за пробку −{5}."
+    },
+    {
+      "key": "menu.new_game.coop_rules",
+      "value": "Заказов для победы {0} · Кризис {1} из {2} · Срок заказа на 5 очков в кругах — {3}"
+    },
+    {
+      "key": "menu.online.settings",
+      "value": "Условия партии"
+    },
+    {
+      "key": "menu.online.confirm_disconnect",
+      "value": "Отключить?"
+    },
+    {
+      "key": "menu.online.keep",
+      "value": "Оставить"
+    },
+    {
+      "key": "menu.online.need_player",
+      "value": "Для старта пригласите ещё одного игрока или добавьте бота."
+    },
+    {
+      "key": "magnate.forecast.short",
+      "value": "Риски {0} · Свободно {1}"
+    },
+    {
+      "key": "magnate.forecast.title",
+      "value": "Прогноз на раунд"
+    },
+    {
+      "key": "magnate.forecast.scope",
+      "value": "Учтены только ваши маршруты на этот раунд. Погрузка, таможня и действия соперников могут изменить результат."
+    },
+    {
+      "key": "magnate.forecast.clear",
+      "value": "Ваши фуры не мешают друг другу."
+    },
+    {
+      "key": "magnate.forecast.load",
+      "value": "Проездов {0} · Пропускная способность {1}"
+    },
+    {
+      "key": "magnate.forecast.exclusive",
+      "value": "Негабарит занимает всю дорогу."
+    },
+    {
+      "key": "magnate.forecast.idle",
+      "value": "Свободные фуры"
+    },
+    {
       "key": "menu.tutorial.next_lesson",
       "value": "Следующий урок · {0}"
     },

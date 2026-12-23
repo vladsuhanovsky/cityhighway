@@ -195,7 +195,9 @@ namespace CityHighways.Presentation
         internal int SkylineLevel = 1;
         internal int Awards;
         internal float Darkness => Night;
-        internal bool HighwayCovered;
+        // The foreground highway owns the clock for both lanes and the overpass.
+        internal float OverpassTime { get; private set; }
+        internal bool InteractiveBuildings = true;
         internal static float CycleHour(float seconds) =>
             13f + 10f * Mathf.PingPong(0.55f + seconds / 120f, 1f);
 
@@ -239,10 +241,6 @@ namespace CityHighways.Presentation
 
         public LightMode Mode = LightMode.Auto;
         public int PaletteIndex;
-        /// <summary>Затемнение поверх фона (на страницах, где важнее читать, чем любоваться).</summary>
-        public float Dim;
-        float _dim;
-
         public MenuBackground() : this(LightMode.Auto) { }
 
         internal MenuBackground(LightMode initialMode)
@@ -316,7 +314,7 @@ namespace CityHighways.Presentation
             Vector2 previous = _pointer;
             _pointer = normalized;
             var size = contentRect.size;
-            if (Ui.ReducedMotion || !HighwayCovered || !(size.x > 0f && size.y > 0f))
+            if (Ui.ReducedMotion || !InteractiveBuildings || !(size.x > 0f && size.y > 0f))
             {
                 ResetHover();
                 return;
@@ -339,14 +337,17 @@ namespace CityHighways.Presentation
         /// <summary>Сейчас ночь (больше половины)? Для подписи режима.</summary>
         public bool IsNight => Night > 0.5f;
 
-        public void Tick(float dt)
+        public void Tick(float dt) => Tick(dt, OverpassTime +
+            (Ui.ReducedMotion || float.IsNaN(dt) || float.IsInfinity(dt) ? 0f : Mathf.Max(0f, dt)));
+
+        internal void Tick(float dt, float trafficTime)
         {
+            OverpassTime = trafficTime;
             if (float.IsNaN(dt) || float.IsInfinity(dt) || dt < 0f) dt = 0f;
             if (!Ui.ReducedMotion) _time += dt;
             _light.Advance(Mode, CycleHour(_time), dt, Ui.ReducedMotion);
             _smoothPointer = Ui.ReducedMotion ? new Vector2(.5f, .5f) :
                 Vector2.Lerp(_smoothPointer, _pointer, 1f - Mathf.Exp(-dt * 4f));
-            _dim = Mathf.MoveTowards(_dim, Dim, dt * 2f);
             MarkDirtyRepaint();
         }
 
@@ -472,7 +473,7 @@ namespace CityHighways.Presentation
             var pal = Palettes[Mathf.Clamp(PaletteIndex, 0, Palettes.Length - 1)];
             float night = Night, dusk = Dusk;
             var parallax = (_smoothPointer - new Vector2(0.5f, 0.5f)) * 2f; // −1..1
-            float horizon = HighwayCovered ? MenuRoadDeparture.RoadTopY(r.height) : r.height * .755f;
+            float horizon = MenuRoadDeparture.RoadTopY(r.height);
 
             _mesh.Clear();
             // Небо: день ↔ ночь, у горизонта к закату — тёплая полоса.
@@ -599,23 +600,7 @@ namespace CityHighways.Presentation
             _mesh.Flush(context);
             DrawTraffic(p, r, overpassY + overpassOffset.y - 1f, overpassOffset.x, 0.6f, 9, night);
 
-            // На главной весь участок ниже горизонта закрывает MenuHighwayOverlay.
-            if (!HighwayCovered)
-            {
-                // Шоссе у нижнего края: две полосы, огни бегут навстречу друг другу.
-                var roadOffset = new Vector2(-parallax.x * 40f, 0f);
-                float roadTop = horizon + 6f;
-                float roadHeight = r.height - roadTop;
-                _mesh.Rect(new Rect(0f, roadTop, r.width, roadHeight), Color.Lerp(new Color(0.22f, 0.24f, 0.27f), new Color(0.06f, 0.07f, 0.09f), night));
-                _mesh.Rect(new Rect(0f, roadTop, r.width, 3f), Color.Lerp(new Color(0.75f, 0.75f, 0.72f), new Color(0.30f, 0.30f, 0.32f), night));
-                float dashY = roadTop + roadHeight * 0.5f;
-                for (float x = Mathf.Repeat(roadOffset.x, 60f) - 60f; x < r.width; x += 60f)
-                    _mesh.Rect(new Rect(x, dashY - 1f, 30f, 2f), new Color(0.95f, 0.85f, 0.40f, 0.65f));
-                _mesh.Flush(context);
-                DrawTraffic(p, r, roadTop + roadHeight * 0.30f, roadOffset.x, 1f, 14, night, reverse: true);
-                DrawTraffic(p, r, roadTop + roadHeight * 0.72f, roadOffset.x, 1.2f, 16, night);
-            }
-
+            // The same highway covers the lower edge on every menu page.
             // Тёплый свет заката поверх и затемнение (если просили).
             var p2 = context.painter2D;
             if (dusk > 0.02f)
@@ -629,7 +614,7 @@ namespace CityHighways.Presentation
                 p2.ClosePath();
                 p2.Fill();
             }
-            float darken = 0.25f + 0.45f * _dim;
+            const float darken = 0.25f;
             p2.fillColor = new Color(0.02f, 0.03f, 0.05f, darken);
             p2.BeginPath();
             p2.MoveTo(Vector2.zero);
@@ -743,16 +728,16 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Огни машин по прямой: фары (белые) или стоп-сигналы (красные), с мягким ореолом ночью.</summary>
-        void DrawTraffic(Painter2D p, Rect r, float y, float offsetX, float speed, int cars, float night, bool reverse = false)
+        void DrawTraffic(Painter2D p, Rect r, float y, float offsetX, float speed, int cars, float night)
         {
             float span = r.width + 200f;
             for (int i = 0; i < cars; i++)
             {
-                float seed = Hash(i, reverse ? 7 : 5);
+                float seed = Hash(i, 5);
                 float v = (60f + seed * 70f) * speed;
-                float t = Mathf.Repeat(_time * v + seed * span, span);
-                float x = (reverse ? span - t : t) - 100f + offsetX;
-                var color = reverse ? new Color(1f, 0.25f, 0.20f) : new Color(1f, 0.95f, 0.78f);
+                float t = Mathf.Repeat(OverpassTime * v + seed * span, span);
+                float x = t - 100f + offsetX;
+                var color = new Color(1f, 0.95f, 0.78f);
                 float glow = 0.15f + 0.45f * night;
                 p.fillColor = new Color(color.r, color.g, color.b, glow * 0.5f);
                 p.BeginPath();

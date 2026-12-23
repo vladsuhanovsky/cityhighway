@@ -8,7 +8,7 @@ using Tab = CityHighways.Presentation.ProfileSection;
 namespace CityHighways.Presentation
 {
     /// <summary>
-    /// Profile overview, wardrobe, collection, achievements and mastery; wallet and style remain accessible from overview.
+    /// Profile overview, citizens, collection, achievements and mastery; wallet and style remain accessible from overview.
     /// Профиль привязан к имени игрока: игрок с таким именем в «Новой игре» получает его оформление и пополняет кошелёк.
     /// </summary>
     public sealed partial class MenuProfilePage
@@ -36,24 +36,7 @@ namespace CityHighways.Presentation
         Tab _tab = Tab.Overview;
         string _status = "";
 
-        // Персонаж
-        string _slot = "hat";
-        WardrobeFilter _wardrobeFilter;
-        WardrobeSort _wardrobeSort;
-        string _wardrobeSearch = "";
-        bool _wardrobePresetsOpen, _wardrobeChangesOpen;
-        bool _compareWorn;
-        Outfit _tryOn;
-        TurntableCharacter _turntable;
-        ProfileAvatarPreviewStage _avatarStage;
-        string _animateSlot;
-        VisualElement _itemInfo;
-        VisualElement _ghost;
-        CharacterItem _dragItem;
-        VisualElement _pressTile;
-        Vector2 _pressPosition;
-        int _pressPointer = -1;
-        bool _dragging, _justDragged;
+        string _citizenQuery = "";
 
         // Достижения
         string _achievementQuery = "";
@@ -125,7 +108,7 @@ namespace CityHighways.Presentation
             tabs.style.flexShrink = 0f;
             tabs.style.marginBottom = 8f;
             AddTab(tabs, Tab.Overview, MenuIcon.Glyph.Person, LocalizationService.Get("profile.v2.overview"));
-            AddTab(tabs, Tab.Wardrobe, MenuIcon.Glyph.Palette, LocalizationService.Get("profile.v2.wardrobe"));
+            AddTab(tabs, Tab.Wardrobe, MenuIcon.Glyph.Palette, LocalizationService.Get("citizen.gallery"));
             AddTab(tabs, Tab.Collection, MenuIcon.Glyph.Box, LocalizationService.Get("profile.v2.collection"));
             AddTab(tabs, Tab.Achievements, MenuIcon.Glyph.Trophy, LocalizationService.Get("menu.profile.006"));
             AddTab(tabs, Tab.Mastery, MenuIcon.Glyph.Cap, LocalizationService.Get("menu.profile.010"));
@@ -143,13 +126,17 @@ namespace CityHighways.Presentation
             _content = Ui.Column();
             _scroll.Add(_content);
 
-            _turntable = new TurntableCharacter(230f);
-            _avatarStage = new ProfileAvatarPreviewStage(_turntable);
             Rebuild();
         }
 
         void Navigate(Tab section)
         {
+            _confirmCitizen = null;
+            if (section == Tab.Wardrobe)
+            {
+                _previewCitizen = null;
+                if (section == _tab) Rebuild();
+            }
             if (section == _tab)
             {
                 ++_scrollRevision;
@@ -225,6 +212,9 @@ namespace CityHighways.Presentation
             if (_shownProfile != profile)
             {
                 _shownProfile = profile;
+                _previewCitizen = _confirmCitizen = null;
+                _citizenFilter = 0;
+                _portraitStill = _portraitLeft = false;
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();
@@ -234,17 +224,11 @@ namespace CityHighways.Presentation
                 _achievementFilter = AchievementFilter.All;
                 _sortByReward = false;
                 _scroll.scrollOffset = Vector2.zero;
-                _tryOn = null;
-                _compareWorn = false;
-                _wardrobeFilter = WardrobeFilter.All;
-                _wardrobeSort = WardrobeSort.Recommended;
-                _wardrobeSearch = "";
-                _wardrobePresetsOpen = _wardrobeChangesOpen = false;
+                _citizenQuery = "";
                 _stylePreview.Clear();
                 _styleFilter = StyleFilter.All;
                 _styleQuery = "";
                 _styleCompare = _stylePriceOrder = false;
-                _animateSlot = null;
                 _spinActive = false;
                 _spinItems = null;
                 _lastResult = null;
@@ -254,19 +238,25 @@ namespace CityHighways.Presentation
             _walletButton.text = string.Format(LocalizationService.Get("profile.containers.wallet"), profile.wallet);
             _title.text = LocalizationService.Get("menu.profile.012") + profile.name;
             _title.tooltip = _title.text;
+            _title.enableRichText = false;
+            _title.style.overflow = Overflow.Hidden;
+            _title.style.textOverflow = TextOverflow.Ellipsis;
+            _title.style.whiteSpace = WhiteSpace.NoWrap;
+            _title.style.minWidth = 0;
+            _title.style.flexShrink = 1;
             _idChip.text = profile.IsSteam ? $"ID Steam: {profile.steamId}" : "";
             Ui.Show(_idChip, profile.IsSteam);
             _statusLabel.text = _status;
             Ui.Show(_statusLabel, !string.IsNullOrEmpty(_status));
             StyleTabs();
-            CancelWardrobeDrag();
+            _walkingPreview = null;
             _content.Clear();
             _frames.Clear();
             _pulsing.Clear();
             switch (_tab)
             {
                 case Tab.Overview: OverviewTab(profile); break;
-                case Tab.Wardrobe: CharacterTab(profile); break;
+                case Tab.Wardrobe: CitizenGallery(profile); break;
                 case Tab.Achievements: AchievementsTab(profile); break;
                 case Tab.Wallet: AddOverviewReturn(); WalletTab(profile); break;
                 case Tab.Style: AddOverviewReturn(); StyleTab(profile); break;
@@ -279,24 +269,13 @@ namespace CityHighways.Presentation
             NoShrink(_content);
         }
 
-        /// <summary>Анимации вкладки: поворот персонажа, рамки, «пульс» новых достижений.</summary>
+        /// <summary>Анимации вкладки: прогулка персонажа, рамки, «пульс» новых достижений.</summary>
         public void Tick(float dt)
         {
             if (_tab == Tab.Overview && !ReferenceEquals(_visibleConflict, CloudProfiles.ConflictFor(_shownProfile)))
                 Rebuild();
             _time += dt;
-            if (_tab == Tab.Overview || _tab == Tab.Wardrobe)
-            {
-                _turntable.Tick(dt);
-                // F3 — отладка слоёв: сокеты (точки привязки) и рамки надетых вещей поверх персонажа.
-                var keyboard = UnityEngine.InputSystem.Keyboard.current;
-                if (_tab == Tab.Wardrobe && keyboard != null && keyboard.f3Key.wasPressedThisFrame)
-                {
-                    CharacterLayers.ShowDebug = !CharacterLayers.ShowDebug;
-                    _turntable.RefreshDebug();
-                    _avatarStage.SetDebugFallback(CharacterLayers.ShowDebug);
-                }
-            }
+            _walkingPreview?.Walk(_time);
             if (_tab == Tab.Collection) TickContainers(dt);
             foreach (var frame in _frames) frame.Tick(dt);
             float pulse = 1f + 0.03f * Mathf.Sin(_time * 5f);
@@ -305,784 +284,23 @@ namespace CityHighways.Presentation
 
         // ================================================================== Персонаж
 
-        void CharacterTab(PlayerProfile profile)
+        MenuSearchBar CitizenSearch(Action<string> update)
         {
-            var row = Ui.Row();
-            // Карточки персонажа и гардероба — на всю высоту вкладки (она у всех вкладок одна).
-            row.style.alignItems = Align.Stretch;
-            row.style.minHeight = ContentHeight - 4f;
-            row.style.width = Length.Percent(100f);
-            row.style.minWidth = 0f;
-            row.name = "profile-wardrobe-layout";
-            _content.Add(row);
-
-            var worn = profile.Outfit;
-            var shown = _tryOn ?? worn;
-            if (_tryOn == null) _compareWorn = false;
-            var previewLook = _compareWorn ? worn : shown;
-
-            var left = Card(14f);
-            left.style.alignItems = Align.Center;
-            left.style.marginRight = 14f;
-            left.style.width = InterfaceLayout.ProfileSidebarWidth;
-            left.style.minWidth = 258f;
-            left.style.flexShrink = 0f;
-            left.style.justifyContent = Justify.FlexStart;
-            left.name = "profile-wardrobe-preview";
-            left.Add(Ui.Text(LocalizationService.Get("menu.profile.005"), 18f, Theme.Text, true));
-            var hint = Ui.Text(LocalizationService.Get("menu.profile.013"), 12f, Theme.TextDim);
-            hint.style.unityTextAlign = TextAnchor.MiddleCenter;
-            hint.style.marginBottom = 8f;
-            left.Add(hint);
-            _avatarStage.RemoveFromHierarchy();
-            _turntable.Set(previewLook, _compareWorn ? null : _animateSlot);
-            _animateSlot = null;
-            _avatarStage.Show(ProfileAppearance.FromOutfit(previewLook), CharacterLayers.ShowDebug);
-            left.Add(_avatarStage);
-            var viewControls = Ui.Row();
-            viewControls.style.flexWrap = Wrap.Wrap;
-            viewControls.style.justifyContent = Justify.Center;
-            var viewButtons = new List<Button>();
-            void ViewButton(string label, string key, Action action)
-            {
-                var button = Btn(label, action, ButtonKind.Secondary, 13f);
-                button.tooltip = LocalizationService.Get("profile.wardrobe.view." + key);
-                button.style.marginRight = 4f; button.style.marginBottom = 4f;
-                viewButtons.Add(button); viewControls.Add(button);
-            }
-            ViewButton("↶", "left", () => _avatarStage.RotateView(-15f));
-            ViewButton("↷", "right", () => _avatarStage.RotateView(15f));
-            ViewButton("−", "out", () => _avatarStage.ZoomView(-.1f));
-            ViewButton("+", "in", () => _avatarStage.ZoomView(.1f));
-            ViewButton("⌂", "reset", _avatarStage.ResetView);
-            foreach (int angle in new[] { 0, 90, 180, 270 })
-            {
-                int fixedAngle = angle;
-                ViewButton(fixedAngle + "°", "angle", () => _avatarStage.SetViewAngle(fixedAngle));
-            }
-            var fallbackNote = Ui.Text(LocalizationService.Get("profile.wardrobe.view.2d"), 11f, Theme.TextDim);
-            left.Add(viewControls); left.Add(fallbackNote);
-#if UNITY_EDITOR
-            _avatarStage.ScenarioControls.RemoveFromHierarchy();
-            left.Add(_avatarStage.ScenarioControls);
-#endif
-            void UpdateViewControls()
-            {
-                bool threeD = _avatarStage.IsShowing3D;
-                foreach (var button in viewButtons) Ui.SetEnabled(button, threeD);
-                Ui.Show(fallbackNote, !threeD);
-            }
-            UpdateViewControls();
-            viewControls.schedule.Execute(UpdateViewControls).Every(250);
-
-            if (_tryOn != null)
-            {
-                var note = Ui.Text(LocalizationService.Get(_compareWorn ? "profile.wardrobe.state.worn" : "menu.profile.014"), 13f, GameColors.Warning, true);
-                note.style.marginTop = 8f;
-                left.Add(note);
-                var changes = ProfileWardrobePolicy.ChangedSlots(worn, shown);
-                var compare = Btn(LocalizationService.Get(_compareWorn ? "profile.wardrobe.compare.try" : "profile.wardrobe.compare.worn"),
-                    () => { _compareWorn = !_compareWorn; Rebuild(); }, ButtonKind.Secondary, 13f);
-                left.Add(compare);
-                var summary = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.changes"), changes.Length), 12f, Theme.TextDim);
-                summary.style.whiteSpace = WhiteSpace.Normal;
-                var changeDetails = Ui.Column();
-                changeDetails.name = "profile-wardrobe-change-details";
-                left.Add(CollapsibleWardrobePanel(summary.text, changeDetails, _wardrobeChangesOpen,
-                    open => _wardrobeChangesOpen = open));
-                // Review and undo each pending slot without buying, equipping or
-                // discarding the rest of the draft.
-                string ItemName(Outfit look, string slot) =>
-                    CharacterCatalog.Item(look.Get(slot))?.DisplayName ??
-                    LocalizationService.Get("profile.wardrobe.item.none");
-                foreach (string changed in changes)
-                {
-                    string slot = changed;
-                    var changeRow = Ui.Row();
-                    changeRow.style.alignItems = Align.Center;
-                    changeRow.style.marginTop = 4f;
-                    changeRow.style.flexWrap = Wrap.Wrap;
-                    var description = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.change.detail"),
-                        CharacterCatalog.SlotTitle(slot), ItemName(worn, slot), ItemName(shown, slot)), 12f, Theme.Text);
-                    description.style.whiteSpace = WhiteSpace.Normal;
-                    description.style.flexGrow = 1f;
-                    description.style.flexShrink = 1f;
-                    changeRow.Add(description);
-                    var restore = Btn(LocalizationService.Get("profile.wardrobe.change.restore"), () =>
-                    {
-                        if (!ProfileWardrobePolicy.TryRestoreSlot(profile.Outfit, _tryOn, slot, out var restored)) return;
-                        _tryOn = ProfileWardrobePolicy.ChangedSlots(profile.Outfit, restored).Length == 0 ? null : restored;
-                        _compareWorn = false;
-                        _animateSlot = slot;
-                        _status = "";
-                        Rebuild();
-                    }, ButtonKind.Secondary, 12f);
-                    restore.tooltip = CharacterCatalog.SlotTitle(slot);
-                    restore.style.flexShrink = 0f;
-                    changeRow.Add(restore);
-                    changeDetails.Add(changeRow);
-                }
-                bool allowed = ProfileWardrobePolicy.TryPlan(profile, shown, out var toBuy, out long total, out var planError);
-                var apply = Btn(toBuy.Length > 0
-                    ? string.Format(LocalizationService.Get("profile.wardrobe.buy.outfit"), total)
-                    : LocalizationService.Get("menu.profile.016"), () =>
-                {
-                    if (ProfileWardrobePolicy.TryApply(profile, _tryOn, true, out var error))
-                    {
-                        Profiles.Save();
-                        _tryOn = null; _compareWorn = false;
-                        _status = LocalizationService.Get("menu.profile.017");
-                    }
-                    else _status = LocalizationService.Get(error);
-                    Rebuild();
-                }, ButtonKind.Primary, 14f);
-                apply.style.marginTop = 6f;
-                Ui.SetEnabled(apply, allowed);
-                apply.style.width = Length.Percent(100f);
-                left.Add(apply);
-                if (!allowed)
-                {
-                    var errorLabel = Ui.Text(LocalizationService.Get(planError), 12f, GameColors.Warning);
-                    errorLabel.style.whiteSpace = WhiteSpace.Normal;
-                    errorLabel.style.width = Length.Percent(100f);
-                    left.Add(errorLabel);
-                }
-                var cancel = Btn(LocalizationService.Get("menu.profile.018"), () =>
-                {
-                    _tryOn = null;
-                    _compareWorn = false;
-                    _status = "";
-                    Rebuild();
-                }, ButtonKind.Ghost, 13f);
-                cancel.style.marginTop = 6f;
-                left.Add(cancel);
-            }
-            // Что надето, но не видно (под свитером не видно галстука и т. п.).
-            foreach (var slot in CharacterCatalog.Slots)
-            {
-                var cover = previewLook.HiddenBy(slot);
-                if (cover == null) continue;
-                var hidden = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.item.covered"),
-                    CharacterCatalog.Item(previewLook.Get(slot))?.DisplayName ?? CharacterCatalog.SlotTitle(slot),
-                    cover.DisplayName), 12f, Theme.TextDim);
-                hidden.style.unityTextAlign = TextAnchor.MiddleCenter;
-                hidden.style.marginTop = 6f;
-                hidden.style.whiteSpace = WhiteSpace.Normal;
-                left.Add(hidden);
-            }
-            row.Add(left);
-
-            var right = Card(14f);
-            right.style.flexGrow = 1f;
-            right.style.flexShrink = 1f;
-            right.style.minWidth = 0f;
-            right.name = "profile-wardrobe-catalog";
-            string gender = shown.Gender;
-            right.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.layout.catalog"), 18f, Theme.Text, true));
-            right.Add(GenderSwitch(profile, gender));
-            var availableSlots = CharacterCatalog.AvailableSlots(gender).ToArray();
-            _slot = ProfileWardrobePolicy.ResolveGroupSlot(availableSlots, null, _slot) ?? "body";
-            string selectedGroup = ProfileWardrobePolicy.Group(_slot);
-            var groups = Ui.Row();
-            groups.style.flexWrap = Wrap.Wrap;
-            groups.name = "profile-wardrobe-groups";
-            foreach (string group in ProfileWardrobePolicy.AvailableGroups(availableSlots))
-            {
-                string chosen = group;
-                var groupButton = Btn(LocalizationService.Get("profile.wardrobe.group." + chosen), () =>
-                {
-                    string next = ProfileWardrobePolicy.ResolveGroupSlot(availableSlots, chosen, _slot);
-                    if (next != null && next != _slot) { _slot = next; Rebuild(); }
-                }, chosen == selectedGroup ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
-                groupButton.style.marginRight = 6f;
-                groupButton.style.marginBottom = 6f;
-                groupButton.style.minHeight = 32f;
-                groups.Add(groupButton);
-            }
-            right.Add(groups);
-            var slots = Ui.Row();
-            slots.name = "profile-wardrobe-slots";
-            slots.style.flexWrap = Wrap.Wrap;
-            foreach (string slot in availableSlots.Where(s => ProfileWardrobePolicy.Group(s) == selectedGroup))
-            {
-                string chosen = slot;
-                var progress = ProfileWardrobePolicy.SlotProgress(profile, slot, gender);
-                var tab = Btn(string.Format(LocalizationService.Get("profile.wardrobe.slot.progress"),
-                    CharacterCatalog.SlotTitle(slot), progress.owned, progress.total), () => { _slot = chosen; Rebuild(); },
-                    slot == _slot ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
-                tab.style.marginRight = 6f;
-                tab.style.marginBottom = 6f;
-                tab.style.minHeight = 32f;
-                slots.Add(tab);
-            }
-            right.Add(slots);
-            var filters = Ui.Row();
-            filters.style.flexWrap = Wrap.Wrap;
-            foreach (WardrobeFilter filter in Enum.GetValues(typeof(WardrobeFilter)))
-            {
-                var chosen = filter;
-                var button = Btn(LocalizationService.Get("profile.wardrobe.filter." + filter.ToString().ToLowerInvariant()),
-                    () => { _wardrobeFilter = chosen; Rebuild(); }, filter == _wardrobeFilter ? ButtonKind.Primary : ButtonKind.Secondary, 12f);
-                button.style.marginRight = 5f; button.style.marginBottom = 5f;
-                filters.Add(button);
-            }
-            right.Add(filters);
-            var resetFilters = Btn(LocalizationService.Get("profile.wardrobe.filters.reset"), () =>
-            {
-                _wardrobeFilter = WardrobeFilter.All;
-                _wardrobeSort = WardrobeSort.Recommended;
-                _wardrobeSearch = "";
-                Rebuild();
-            }, ButtonKind.Secondary, 12f);
-            right.Add(resetFilters);
-
-            var searchRow = Ui.Row();
-            searchRow.style.alignItems = Align.Center;
-            searchRow.style.flexWrap = Wrap.Wrap;
-            var search = Field(_wardrobeSearch, ProfileWardrobePolicy.SearchLimit);
-            search.label = LocalizationService.Get("profile.wardrobe.search");
-            search.style.flexGrow = 1f;
-            search.style.flexBasis = 240f;
-            search.style.minWidth = 0f;
+            var search = new MenuSearchBar("citizen-search", CitizenText("search"), _citizenQuery, update);
             search.style.maxWidth = Length.Percent(100f);
-            searchRow.Add(search);
-            var clearSearch = Btn(LocalizationService.Get("profile.wardrobe.search.clear"), () => search.value = "",
-                ButtonKind.Secondary, 12f);
-            searchRow.Add(clearSearch);
-            right.Add(searchRow);
-            var sorts = (WardrobeSort[])Enum.GetValues(typeof(WardrobeSort));
-            var sortLabels = sorts.Select(s => LocalizationService.Get("profile.wardrobe.sort." + s.ToString().ToLowerInvariant())).ToList();
-            var sortField = new DropdownField(LocalizationService.Get("profile.wardrobe.sort"), sortLabels,
-                Mathf.Max(0, Array.IndexOf(sorts, _wardrobeSort)));
-            right.Add(sortField);
-            var countLabel = Ui.Text("", 12f, Theme.TextDim);
-            right.Add(countLabel);
-            var grid = Ui.Row();
-            grid.style.flexWrap = Wrap.Wrap;
-            grid.style.alignItems = Align.FlexStart;
-            grid.style.marginTop = 6f;
-            right.Add(grid);
-            // Refresh just the tiles, not the avatar stage or search field.
-            void RefreshItemGrid()
-            {
-                CancelWardrobeDrag();
-                grid.Clear();
-                var matching = ProfileWardrobePolicy.SortItems(
-                    CharacterCatalog.ItemsIn(_slot, gender).Where(i =>
-                        ProfileWardrobePolicy.Matches(i, profile, _wardrobeFilter) &&
-                        ProfileWardrobePolicy.MatchesSearch(i, _wardrobeSearch)),
-                    _wardrobeSort, shown.Get(_slot), worn.Get(_slot));
-                if (ProfileWardrobePolicy.NormalizeSearch(_wardrobeSearch).Length == 0 &&
-                    !CharacterCatalog.IsRequired(_slot) &&
-                    (_wardrobeFilter == WardrobeFilter.All || _wardrobeFilter == WardrobeFilter.Owned))
-                    grid.Add(ClothingTile(profile, null, worn, shown));
-                foreach (var item in matching) grid.Add(ClothingTile(profile, item, worn, shown));
-                countLabel.text = string.Format(LocalizationService.Get("profile.wardrobe.search.count"), matching.Length);
-                if (grid.childCount == 0)
-                    grid.Add(Ui.Text(LocalizationService.Get("profile.wardrobe.empty"), 13f, Theme.TextDim));
-                Ui.SetEnabled(clearSearch, !string.IsNullOrEmpty(_wardrobeSearch));
-            }
-            search.RegisterValueChangedCallback(change =>
-            {
-                _wardrobeSearch = change.newValue ?? "";
-                RefreshItemGrid();
-                ShowItemInfo(profile, CharacterCatalog.Item(shown.Get(_slot)), _slot, shown);
-            });
-            sortField.RegisterValueChangedCallback(change =>
-            {
-                int index = sortLabels.IndexOf(change.newValue);
-                if (index < 0) return;
-                _wardrobeSort = sorts[index];
-                RefreshItemGrid();
-                ShowItemInfo(profile, CharacterCatalog.Item(shown.Get(_slot)), _slot, shown);
-            });
-            RefreshItemGrid();
-            // Описание вещи: по умолчанию — надетой (или примеряемой) в этом слоте, при наведении — той, что под курсором.
-            _itemInfo = Ui.Column();
-            _itemInfo.style.marginTop = 6f;
-            _itemInfo.style.minHeight = 64f;
-            _itemInfo.style.backgroundColor = new Color(0f, 0f, 0f, 0.18f);
-            Ui.Radius(_itemInfo, 10f);
-            Ui.Padding(_itemInfo, 8f, 10f);
-            right.Add(_itemInfo);
-            ShowItemInfo(profile, CharacterCatalog.Item(shown.Get(_slot)), _slot, shown);
-            var legend = Ui.Row();
-            legend.style.marginTop = 8f;
-            legend.style.flexWrap = Wrap.Wrap;
-            foreach (Rarity.Level level in Enum.GetValues(typeof(Rarity.Level)))
-            {
-                var dot = Ui.Box();
-                dot.style.width = 10f;
-                dot.style.height = 10f;
-                dot.style.marginRight = 5f;
-                dot.style.backgroundColor = Rarity.ColorOf(level);
-                Ui.Radius(dot, 5f);
-                legend.Add(dot);
-                var label = Ui.Text(Rarity.Title(level), 12f, Theme.TextDim);
-                label.style.marginRight = 14f;
-                legend.Add(label);
-            }
-            right.Add(legend);
-            right.Add(CollapsibleWardrobePanel(LocalizationService.Get("profile.wardrobe.preset.title"),
-                WardrobePresets(profile, shown), _wardrobePresetsOpen, open => _wardrobePresetsOpen = open));
-            row.Add(right);
-
-            // A vertical page already owns scrolling; stack panels rather than
-            // introducing an inner scroll view or clipping the catalog.
-            bool stacked = false;
-            row.RegisterCallback<GeometryChangedEvent>(evt =>
-            {
-                if (evt.target != row) return;
-                float width = evt.newRect.width;
-                if (float.IsNaN(width) || float.IsInfinity(width) || width <= 0f) return;
-                bool next = ProfileWardrobePolicy.UseStackedLayout(width, InterfaceLayout.ProfileSidebarWidth);
-                if (next == stacked) return;
-                stacked = next;
-                row.style.flexDirection = stacked ? FlexDirection.Column : FlexDirection.Row;
-                left.style.marginRight = stacked ? 0f : 14f;
-                left.style.marginBottom = stacked ? 10f : 0f;
-                left.style.minWidth = stacked ? 0f : 258f;
-                if (stacked) left.style.width = Length.Percent(100f);
-                else left.style.width = InterfaceLayout.ProfileSidebarWidth;
-                right.style.flexGrow = stacked ? 0f : 1f;
-                right.style.flexShrink = stacked ? 0f : 1f;
-            });
-        }
-
-        static VisualElement CollapsibleWardrobePanel(string caption, VisualElement content, bool expanded, Action<bool> changed)
-        {
-            var panel = Ui.Column();
-            panel.style.width = Length.Percent(100f);
-            panel.style.marginTop = 8f;
-            Button header = null;
-            void Update()
-            {
-                header.text = (expanded ? "▾ " : "▸ ") + caption;
-                content.style.display = expanded ? DisplayStyle.Flex : DisplayStyle.None;
-            }
-            header = Btn("", () =>
-            {
-                expanded = !expanded;
-                changed?.Invoke(expanded);
-                Update();
-            }, ButtonKind.Secondary, 13f);
-            header.style.minHeight = 34f;
-            header.style.whiteSpace = WhiteSpace.Normal;
-            panel.Add(header);
-            panel.Add(content);
-            Update();
-            return panel;
-        }
-
-        /// <summary>
-        /// Переключатель «Мужчина / Женщина»: у каждого пола своя фигура и свой гардероб. Наряд другого пола
-        /// запоминается и возвращается при обратном переключении; купленные вещи остаются за профилем.
-        /// </summary>
-        VisualElement WardrobePresets(PlayerProfile profile, Outfit shown)
-        {
-            var box = Card(8f);
-            box.style.marginBottom = 8f;
-            var hint = Ui.Text(LocalizationService.Get("profile.wardrobe.preset.hint"), 11f, Theme.TextDim);
-            hint.style.whiteSpace = WhiteSpace.Normal;
-            box.Add(hint);
-            string owner = CampaignStorage.Owner(profile);
-            string gender = shown.Gender;
-            for (int i = 0; i < ProfileWardrobePolicy.PresetCount; i++)
-            {
-                int index = i;
-                bool available = ProfileWardrobePolicy.TryReadPreset(owner, gender, index, out var saved);
-                var row = Ui.Row();
-                row.style.flexWrap = Wrap.Wrap;
-                row.style.alignItems = Align.Center;
-                row.style.marginTop = 4f;
-                var label = Ui.Text(string.Format(LocalizationService.Get("profile.wardrobe.preset.slot"), index + 1,
-                    available ? LocalizationService.Get("profile.wardrobe.preset.saved") :
-                        LocalizationService.Get("profile.wardrobe.preset.empty")), 12f, Theme.TextDim);
-                label.style.flexGrow = 1f;
-                label.style.whiteSpace = WhiteSpace.Normal;
-                row.Add(label);
-                if (available)
-                {
-                    var top = CharacterCatalog.Item(saved.Get("top"))?.DisplayName;
-                    var bottom = CharacterCatalog.Item(saved.Get("bottom"))?.DisplayName;
-                    label.tooltip = string.Join(" / ", new[] { top, bottom }.Where(s => !string.IsNullOrEmpty(s)));
-                }
-                var preview = Btn(LocalizationService.Get("profile.wardrobe.preset.preview"), () =>
-                {
-                    if (!ProfileWardrobePolicy.TryReadPreset(CampaignStorage.Owner(profile), profile.Outfit.Gender, index, out var look))
-                    {
-                        _status = LocalizationService.Get("profile.wardrobe.preset.failed"); Rebuild(); return;
-                    }
-                    _tryOn = ProfileWardrobePolicy.ChangedSlots(profile.Outfit, look).Length == 0 ? null : look;
-                    _compareWorn = false;
-                    _animateSlot = null;
-                    _status = LocalizationService.Get("profile.wardrobe.preset.loaded");
-                    Rebuild();
-                }, ButtonKind.Secondary, 12f);
-                Ui.SetEnabled(preview, available);
-                preview.style.marginRight = 4f;
-                row.Add(preview);
-                var save = Btn(LocalizationService.Get(available ? "profile.wardrobe.preset.replace" : "profile.wardrobe.preset.save"), () =>
-                {
-                    var current = _tryOn ?? profile.Outfit;
-                    string identity = CampaignStorage.Owner(profile, true);
-                    bool ok = ProfileWardrobePolicy.TryStorePreset(identity, current.Gender, index, current);
-                    _status = LocalizationService.Get(ok ? "profile.wardrobe.preset.stored" : "profile.wardrobe.preset.failed");
-                    Rebuild();
-                }, ButtonKind.Secondary, 12f);
-                save.style.marginRight = 4f;
-                row.Add(save);
-                var clear = Btn(LocalizationService.Get("profile.wardrobe.preset.clear"), () =>
-                {
-                    bool ok = ProfileWardrobePolicy.TryClearPreset(CampaignStorage.Owner(profile), gender, index);
-                    _status = LocalizationService.Get(ok ? "profile.wardrobe.preset.cleared" : "profile.wardrobe.preset.failed");
-                    Rebuild();
-                }, ButtonKind.Ghost, 12f);
-                Ui.SetEnabled(clear, available);
-                row.Add(clear);
-                box.Add(row);
-            }
-            return box;
-        }
-
-        VisualElement GenderSwitch(PlayerProfile profile, string gender)
-        {
-            var row = Ui.Row();
-            row.style.alignItems = Align.Center;
-            row.style.marginBottom = 10f;
-            var caption = Ui.Text(IsEnglish ? "Character:" : "Персонаж:", 14f, Theme.TextDim, true);
-            caption.style.marginRight = 10f;
-            row.Add(caption);
-            foreach (var g in new[] { CharacterCatalog.Male, CharacterCatalog.Female })
-            {
-                string chosen = g;
-                bool active = g == gender;
-                var button = Btn((g == CharacterCatalog.Male ? "♂ " : "♀ ") + CharacterCatalog.GenderTitle(g), () =>
-                {
-                    if (active) return;
-                    if (!AppearanceSaved(Profiles.SetGender(profile, chosen))) return;
-                    _tryOn = null;
-                    _animateSlot = "body";
-                    _status = chosen == CharacterCatalog.Female ? LocalizationService.Get("menu.profile.019") : LocalizationService.Get("menu.profile.020");
-                    Rebuild();
-                }, active ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
-                button.style.marginRight = 6f;
-                button.style.minWidth = 130f;
-                row.Add(button);
-            }
-            return row;
+            search.style.marginTop = 8;
+            return search;
         }
 
         bool AppearanceSaved(string error)
         {
             if (error == null) return true;
-            _tryOn = null;
             _stylePreview.Clear();
             _styleCompare = false;
             _status = error;
             Rebuild();
             return false;
         }
-
-        /// <summary>
-        /// Вещь в гардеробе: изображение самого предмета, название, редкость, цена и кнопка.
-        /// Клик — примерить, перетащить на персонажа — надеть (или примерить, если ещё не куплено).
-        /// item == null — «ничего» для необязательного слота.
-        /// </summary>
-        VisualElement ClothingTile(PlayerProfile profile, CharacterItem item, Outfit worn, Outfit shown)
-        {
-            string id = item?.id ?? "";
-            string slot = _slot;
-            bool wearing = worn.Get(slot) == id;
-            bool trying = _tryOn != null && _tryOn.Get(slot) == id && !wearing;
-            bool has = item == null || profile.HasClothing(item);
-            var rarity = Rarity.ColorOf(item?.Level ?? Rarity.Level.Common);
-
-            var tile = Ui.Column();
-            tile.pickingMode = PickingMode.Position;
-            tile.style.width = 124f;
-            tile.style.marginRight = 8f;
-            tile.style.marginBottom = 8f;
-            tile.style.alignItems = Align.Center;
-            tile.style.backgroundColor = wearing ? GameColors.ButtonHover : GameColors.Button;
-            Ui.Radius(tile, 10f);
-            Ui.Padding(tile, 6f, 4f);
-            Ui.Border(tile, wearing || trying ? 2f : 1f, wearing ? GameColors.Accent : trying ? GameColors.Warning : new Color(rarity.r, rarity.g, rarity.b, 0.7f));
-            tile.style.borderTopWidth = 4f;
-            tile.style.borderTopColor = rarity;
-            Ui.Transitions(tile, "translate", "background-color");
-
-            tile.Add(new WardrobeItemPreview(item, shown.Tone));
-            var name = Ui.Text(item?.DisplayName ?? LocalizationService.Get("profile.wardrobe.item.none"), 12f, Theme.Text, true);
-            name.style.unityTextAlign = TextAnchor.MiddleCenter;
-            name.style.marginTop = 4f;
-            name.style.height = 34f;
-            name.style.width = Length.Percent(100f);
-            name.style.whiteSpace = WhiteSpace.Normal;
-            tile.Add(name);
-            var rarityRow = Ui.Row();
-            rarityRow.style.height = 24f;
-            rarityRow.style.alignItems = Align.Center;
-            rarityRow.style.justifyContent = Justify.Center;
-            if (item != null) rarityRow.Add(Rarity.Tag(item.Level));
-            tile.Add(rarityRow);
-            tile.Add(Ui.Text(LocalizationService.Get(trying ? "profile.wardrobe.state.try" : wearing ? "profile.wardrobe.state.worn" :
-                has ? "profile.wardrobe.state.owned" : "profile.wardrobe.state.unowned"), 11f, trying ? GameColors.Warning : Theme.TextDim));
-
-            UnityEngine.UIElements.Button button;
-            if (wearing)
-            {
-                button = Btn(LocalizationService.Get("menu.profile.024"), () => { }, ButtonKind.Ghost, 12f);
-                Ui.SetEnabled(button, false);
-            }
-            else if (has)
-                button = Btn(LocalizationService.Get("menu.profile.025"), () => Apply(profile, item, slot, true), ButtonKind.Secondary, 12f);
-            else
-            {
-                button = Btn(string.Format(LocalizationService.Get("profile.wardrobe.buy.item"), item.price), () =>
-                {
-                    var error = Profiles.BuyClothing(profile, item);
-                    _status = error ?? $"Куплено и надето: {item.DisplayName}.";
-                    if (error == null)
-                    {
-                        _tryOn = null;
-                        _animateSlot = slot;
-                    }
-                    Rebuild();
-                }, ButtonKind.Primary, 12f);
-                Ui.SetEnabled(button, profile.wallet >= item.price);
-            }
-            button.style.marginTop = 4f;
-            button.style.width = Length.Percent(100f);
-            tile.Add(button);
-            var tryButton = Btn(LocalizationService.Get("profile.wardrobe.item.preview"),
-                () => Apply(profile, item, slot, false), ButtonKind.Secondary, 12f);
-            tryButton.style.width = Length.Percent(100f);
-            tryButton.style.marginTop = 3f;
-            Ui.SetEnabled(tryButton, shown.Get(slot) != id);
-            tile.Add(tryButton);
-
-            tile.RegisterCallback<PointerEnterEvent>(_ =>
-            {
-                tile.style.translate = new Translate(new Length(0f), new Length(-3f));
-                ShowItemInfo(profile, item, slot, _tryOn ?? profile.Outfit);
-            });
-            tile.RegisterCallback<PointerLeaveEvent>(_ =>
-            {
-                tile.style.translate = new Translate(new Length(0f), new Length(0f));
-                var shownNow = _tryOn ?? profile.Outfit;
-                ShowItemInfo(profile, CharacterCatalog.Item(shownNow.Get(slot)), slot, shownNow);
-            });
-            // Клик — примерка; перетаскивание — на персонажа.
-            tile.RegisterCallback<ClickEvent>(e =>
-            {
-                if (_justDragged)
-                {
-                    _justDragged = false;
-                    return;
-                }
-                if (IsWardrobeButtonTarget(e.target as VisualElement, tile)) return;
-                Apply(profile, item, slot, false);
-            });
-            tile.RegisterCallback<PointerDownEvent>(e =>
-            {
-                if (e.button != 0 || IsWardrobeButtonTarget(e.target as VisualElement, tile)) return;
-                CancelWardrobeDrag();
-                _pressTile = tile;
-                _pressPosition = e.position;
-                _pressPointer = e.pointerId;
-                _dragItem = item;
-            });
-            tile.RegisterCallback<PointerMoveEvent>(e =>
-            {
-                if (_pressTile != tile || e.pointerId != _pressPointer) return;
-                if (!_dragging && ((Vector2)e.position - _pressPosition).magnitude > 8f) StartDrag(tile, item, e.pointerId);
-                if (_dragging) MoveGhost(e.position);
-            });
-            tile.RegisterCallback<PointerUpEvent>(e =>
-            {
-                if (_pressTile != tile || e.pointerId != _pressPointer) return;
-                _pressTile = null;
-                _pressPointer = -1;
-                if (!_dragging) { _dragItem = null; return; }
-                var droppedItem = _dragItem;
-                _dragItem = null;
-                _dragging = false;
-                _justDragged = true;
-                Root.schedule.Execute(() => _justDragged = false).StartingIn(120);
-                if (tile.HasPointerCapture(e.pointerId)) tile.ReleasePointer(e.pointerId);
-                _ghost?.RemoveFromHierarchy();
-                _ghost = null;
-                Ui.Border(_avatarStage, 0f, Color.clear);
-                if (_avatarStage.worldBound.Contains(e.position)) Apply(profile, droppedItem, slot, true);
-            });
-            tile.RegisterCallback<PointerCaptureOutEvent>(_ => { if (_pressTile == tile) CancelWardrobeDrag(); });
-            tile.RegisterCallback<PointerCancelEvent>(_ => { if (_pressTile == tile) CancelWardrobeDrag(); });
-            tile.RegisterCallback<DetachFromPanelEvent>(_ => { if (_pressTile == tile) CancelWardrobeDrag(); });
-            return tile;
-        }
-
-        /// <summary>
-        /// Описание вещи под гардеробом: название, редкость, цена или «есть», описание из catalog.json и конфликты —
-        /// что эта вещь скрывает и не скрыта ли она сама другой надетой вещью.
-        /// </summary>
-        void ShowItemInfo(PlayerProfile profile, CharacterItem item, string slot, Outfit shown)
-        {
-            if (_itemInfo == null) return;
-            _itemInfo.Clear();
-            var head = Ui.Row();
-            head.style.alignItems = Align.Center;
-            string title = item?.DisplayName ?? LocalizationService.Get("profile.wardrobe.item.none");
-            var name = Ui.Text(title, 14f, Theme.Text, true);
-            name.style.marginRight = 8f;
-            head.Add(name);
-            if (item != null)
-            {
-                var tag = Rarity.Tag(item.Level);
-                tag.style.marginRight = 8f;
-                head.Add(tag);
-                bool has = profile.HasClothing(item);
-                head.Add(Ui.Text(has ? (shown.Get(slot) == item.id ? LocalizationService.Get("menu.profile.026") : LocalizationService.Get("menu.profile.027")) :
-                    string.Format(LocalizationService.Get("profile.wardrobe.item.price"), item.price), 12f,
-                    has ? Theme.TextDim : GameColors.Accent, !has));
-            }
-            _itemInfo.Add(head);
-
-            string text = item == null
-                ? LocalizationService.Get("menu.profile.028")
-                : string.IsNullOrEmpty(item.DisplayDescription) ? CharacterCatalog.SlotTitle(slot) : item.DisplayDescription;
-            var description = Ui.Text(text, 12f, Theme.TextDim);
-            description.style.whiteSpace = WhiteSpace.Normal;
-            description.style.marginTop = 4f;
-            _itemInfo.Add(description);
-
-            if (item?.hides != null && item.hides.Length > 0)
-            {
-                var names = item.hides.Select(h => CharacterCatalog.Item(h)?.DisplayName ?? CharacterCatalog.SlotTitle(h).ToLowerInvariant());
-                var line = Ui.Text(LocalizationService.Get("menu.profile.029") + string.Join(", ", names) + LocalizationService.Get("menu.profile.030"), 12f, GameColors.Warning);
-                line.style.whiteSpace = WhiteSpace.Normal;
-                line.style.marginTop = 4f;
-                _itemInfo.Add(line);
-            }
-            if (ProfileWardrobePolicy.TryPreviewSlot(shown, slot, item?.id, out var candidate))
-            {
-                void AddCoverageLine(string key, string value, Color color)
-                {
-                    var line = Ui.Text(string.Format(LocalizationService.Get(key), value), 12f, color);
-                    line.style.marginTop = 4f;
-                    line.style.whiteSpace = WhiteSpace.Normal;
-                    _itemInfo.Add(line);
-                }
-                if (item != null && candidate.HiddenBy(slot) is CharacterItem cover)
-                    AddCoverageLine("profile.wardrobe.item.hiddenby", cover.DisplayName, GameColors.Warning);
-                foreach (bool hidden in new[] { true, false })
-                {
-                    var changed = ProfileWardrobePolicy.CoverageChangedSlots(shown, candidate, hidden);
-                    if (changed.Length == 0) continue;
-                    string names = string.Join(", ", changed.Select(s =>
-                        CharacterCatalog.Item(candidate.Get(s))?.DisplayName ?? CharacterCatalog.SlotTitle(s)));
-                    AddCoverageLine(hidden ? "profile.wardrobe.item.willhide" : "profile.wardrobe.item.willreveal",
-                        names, hidden ? GameColors.Warning : Theme.TextDim);
-                }
-            }
-        }
-
-        static bool IsWardrobeButtonTarget(VisualElement target, VisualElement tile)
-        {
-            for (var element = target; element != null && element != tile; element = element.parent)
-                if (element is Button) return true;
-            return false;
-        }
-
-        void CancelWardrobeDrag()
-        {
-            var pressed = _pressTile;
-            int pointer = _pressPointer;
-            bool hadGhost = _dragging || _ghost != null;
-            _pressTile = null;
-            _pressPointer = -1;
-            _dragItem = null;
-            _dragging = false;
-            if (pressed != null && pointer >= 0 && pressed.HasPointerCapture(pointer))
-                pressed.ReleasePointer(pointer);
-            _ghost?.RemoveFromHierarchy();
-            _ghost = null;
-            if (hadGhost && _avatarStage != null) Ui.Border(_avatarStage, 0f, Color.clear);
-        }
-
-        const float GhostSize = 96f;
-
-        void StartDrag(VisualElement tile, CharacterItem item, int pointer)
-        {
-            _dragging = true;
-            tile.CapturePointer(pointer);
-            _ghost = Ui.Box();
-            _ghost.style.position = Position.Absolute;
-            _ghost.pickingMode = PickingMode.Ignore;
-            _ghost.style.width = GhostSize;
-            _ghost.style.height = GhostSize;
-            _ghost.style.opacity = 0.9f;
-            _ghost.style.backgroundColor = new Color(0f, 0f, 0f, 0.25f);
-            _ghost.style.overflow = Overflow.Hidden;
-            Ui.Radius(_ghost, 10f);
-            var texture = CharacterCatalog.Texture(item, (_tryOn ?? Profiles.Active.Outfit).Tone);
-            if (texture != null)
-            {
-                // Вещь крупно — по её рамке на холсте, а не весь холст 512×768, где шляпа — точка наверху.
-                var bounds = CharacterLayers.Bounds(item);
-                float zoom = (GhostSize - 12f) / Mathf.Max(bounds.width * CharacterLayers.CanvasWidth, bounds.height * CharacterLayers.CanvasHeight);
-                float canvasW = CharacterLayers.CanvasWidth * zoom, canvasH = CharacterLayers.CanvasHeight * zoom;
-                var image = new VisualElement { pickingMode = PickingMode.Ignore };
-                image.style.position = Position.Absolute;
-                image.style.width = canvasW;
-                image.style.height = canvasH;
-                image.style.left = GhostSize / 2f - bounds.center.x * canvasW;
-                image.style.top = GhostSize / 2f - bounds.center.y * canvasH;
-                image.style.backgroundImage = new StyleBackground(texture);
-                image.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
-                _ghost.Add(image);
-            }
-            Root.Add(_ghost);
-            // Подсказка, куда бросать.
-            _avatarStage.style.borderTopWidth = 0f;
-            Ui.Border(_avatarStage, 2f, new Color(GameColors.Accent.r, GameColors.Accent.g, GameColors.Accent.b, 0.8f));
-            Ui.Radius(_avatarStage, 12f);
-        }
-
-        void MoveGhost(Vector2 position)
-        {
-            if (_ghost == null) return;
-            var local = Root.WorldToLocal(position);
-            _ghost.style.left = local.x - GhostSize / 2f;
-            _ghost.style.top = local.y - GhostSize / 2f;
-        }
-
-        /// <summary>Надеть (если вещь есть) или примерить (если ещё не куплена); wear=false — всегда примерка.</summary>
-        void Apply(PlayerProfile profile, CharacterItem item, string slot, bool wear)
-        {
-            string id = item?.id ?? "";
-            bool has = item == null || profile.HasClothing(item);
-            var worn = profile.Outfit;
-            if (wear && has)
-            {
-                if (!AppearanceSaved(Profiles.Wear(profile, slot, id))) return;
-                if (_tryOn != null) _tryOn = _tryOn.With(slot, id);
-                if (_tryOn != null && _tryOn.Serialize() == profile.Outfit.Serialize()) _tryOn = null;
-                _status = item == null ? LocalizationService.Get("menu.profile.031") : $"Надето: {item.DisplayName}.";
-            }
-            else
-            {
-                if (worn.Get(slot) == id && _tryOn == null) return;
-                if (!ProfileWardrobePolicy.TryPreviewSlot(_tryOn ?? worn, slot, id, out var preview)) return;
-                _tryOn = preview.Serialize() == worn.Serialize() ? null : preview;
-                _status = item == null ? "" : has ? $"Примерка: {item.DisplayName}" : $"Примерка: {item.DisplayName} — купить за {item.price}";
-            }
-            _compareWorn = false;
-            _animateSlot = slot;
-            Rebuild();
-        }
-
-        // ================================================================== Достижения
 
         void AchievementsTab(PlayerProfile profile)
         {
@@ -1705,8 +923,8 @@ namespace CityHighways.Presentation
             _frames.Add(frame);
             row.Add(frame);
             var line = Ui.Row();
-            var portrait = new CharacterView(44f, true);
-            portrait.Set(profile.Outfit);
+            var portrait = new CitizenPortrait(44f, true);
+            portrait.Set(PixelCitizen.Selected(profile));
             portrait.style.marginRight = 10f;
             portrait.style.backgroundColor = GameColors.Background;
             Ui.Radius(portrait, 10f);
@@ -1994,11 +1212,20 @@ namespace CityHighways.Presentation
             left.style.flexShrink = 0f;
             left.style.marginRight = 12f;
             left.style.alignItems = Align.Center;
-            _avatarStage.RemoveFromHierarchy();
-            _turntable.Set(profile.Outfit, null);
-            _avatarStage.Show(ProfileAppearance.FromOutfit(profile.Outfit), false);
-            left.Add(_avatarStage);
-            left.Add(Btn(LocalizationService.Get("profile.v2.edit_outfit"), () => Navigate(Tab.Wardrobe), ButtonKind.Primary, 14f));
+            var selected = PixelCitizen.Selected(profile);
+            left.Add(Ui.Text(LocalizationService.Get("citizen.active"), 13, Theme.TextDim, true));
+            left.Add(CitizenStage(selected, 114));
+            left.Add(Ui.Text(selected.Title, 23, Theme.Gold, true));
+            var summary = Caption(CollectionProgress(profile), 14, Theme.Text, 0, 6);
+            summary.style.marginBottom = 10;
+            left.Add(summary);
+            var choose = Btn(LocalizationService.Get("citizen.choose"), () => Navigate(Tab.Wardrobe), ButtonKind.Primary, 15);
+            choose.name = "gamepad-profile-citizens";
+            left.Add(choose);
+            var next = PixelCitizen.All.FirstOrDefault(c => c.Level > PixelCitizen.Rank(profile));
+            if (next != null)
+                left.Add(Caption(string.Format(LocalizationService.Get("citizen.next"), next.Level, next.Title),
+                    13, Theme.TextDim, 0, 10));
             row.Add(left);
 
             var right = Ui.Column();
@@ -2008,7 +1235,10 @@ namespace CityHighways.Presentation
             var identity = Card(16f);
             int level = ProfileLevel.Of(ProfileLevel.Xp(profile), out int into, out int need);
             identity.Add(Ui.Text(string.Format(LocalizationService.Get("profile.v2.level"), level), 16f, ProfileLevel.TierColor(level), true));
-            identity.Add(Ui.Text(profile.name, 28f, Theme.Text, true));
+            var nameLabel = Ui.Text(profile.name, 28f, Theme.Text, true);
+            nameLabel.enableRichText = false;
+            nameLabel.style.whiteSpace = WhiteSpace.Normal;
+            identity.Add(nameLabel);
             string rank = ProfileLevel.Rank(level);
             identity.Add(Ui.Text(IsEnglish && rank == "Инженер" ? "Engineer" : LocalizationService.TranslateLegacy(rank), 16f, GameColors.Accent, true));
             var progress = new ProgressBar(260f, 8f, GameColors.Accent);

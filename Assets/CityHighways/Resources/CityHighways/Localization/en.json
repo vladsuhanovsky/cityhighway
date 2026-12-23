@@ -1,6 +1,462 @@
 {
   "entries": [
     {
+      "key": "citizen.name.cyclist",
+      "value": "Bike courier"
+    },
+    {
+      "key": "citizen.name.photographer",
+      "value": "Photographer"
+    },
+    {
+      "key": "citizen.name.captain",
+      "value": "Captain"
+    },
+    {
+      "key": "citizen.name.conductor",
+      "value": "Train driver"
+    },
+    {
+      "key": "citizen.name.musician",
+      "value": "Musician"
+    },
+    {
+      "key": "citizen.name.beekeeper",
+      "value": "Beekeeper"
+    },
+    {
+      "key": "citizen.name.diver",
+      "value": "Diver"
+    },
+    {
+      "key": "citizen.name.astronaut",
+      "value": "Astronaut"
+    },
+    {
+      "key": "citizen.favorites",
+      "value": "Favorites"
+    },
+    {
+      "key": "citizen.ready",
+      "value": "Affordable"
+    },
+    {
+      "key": "citizen.star",
+      "value": "☆ Add to favorites"
+    },
+    {
+      "key": "citizen.unstar",
+      "value": "★ Remove favorite"
+    },
+    {
+      "key": "citizen.star_hint",
+      "value": "Unlocked favorites appear first in game setup."
+    },
+    {
+      "key": "citizen.no_stars",
+      "value": "Star a character to see them here. You can also bookmark locked characters."
+    },
+    {
+      "key": "citizen.no_ready",
+      "value": "There are no new characters within your current budget."
+    },
+    {
+      "key": "citizen.previous",
+      "value": "Previous character"
+    },
+    {
+      "key": "citizen.next_look",
+      "value": "Next character"
+    },
+    {
+      "key": "citizen.found",
+      "value": "{0} characters found"
+    },
+    {
+      "key": "citizen.xp_left",
+      "value": "{0} XP to go."
+    },
+    {
+      "key": "menu.news.citizens",
+      "value": "New citizens"
+    },
+    {
+      "key": "menu.news.citizens.short",
+      "value": "Eight new characters and favorites"
+    },
+    {
+      "key": "menu.news.citizens.body",
+      "value": "Meet eight new citizens! Unlock the bike courier, photographer, captain and train driver as you level up. Spend influence to invite the musician, beekeeper, diver or astronaut.\n\nStar your favorites to put unlocked characters at the top of the list in game setup."
+    },
+    {
+      "key": "menu.news.collection",
+      "value": "Open character gallery"
+    },
+    {
+      "key": "citizen.color.original",
+      "value": "Original"
+    },
+    {
+      "key": "citizen.color.lagoon",
+      "value": "Lagoon"
+    },
+    {
+      "key": "citizen.color.sunset",
+      "value": "Sunset"
+    },
+    {
+      "key": "citizen.color.plum",
+      "value": "Plum"
+    },
+    {
+      "key": "citizen.color.forest",
+      "value": "Forest"
+    },
+    {
+      "key": "citizen.color.ice",
+      "value": "Ice"
+    },
+    {
+      "key": "citizen.recolor_note",
+      "value": "This color is saved for this character. Recoloring is free."
+    },
+    {
+      "key": "citizen.apply_color",
+      "value": "Save color"
+    },
+    {
+      "key": "citizen.walk",
+      "value": "Walk"
+    },
+    {
+      "key": "citizen.stand",
+      "value": "Stand still"
+    },
+    {
+      "key": "citizen.turn",
+      "value": "Turn around"
+    },
+    {
+      "key": "citizen.quick",
+      "value": "Choose your profile character"
+    },
+    {
+      "key": "citizen.quick_note",
+      "value": "Only unlocked characters appear here. Visit your profile for more characters and colors."
+    },
+    {
+      "key": "citizen.gallery",
+      "value": "Characters"
+    },
+    {
+      "key": "citizen.count",
+      "value": "Unlocked {0} of {1}"
+    },
+    {
+      "key": "citizen.active",
+      "value": "Active character"
+    },
+    {
+      "key": "citizen.owned",
+      "value": "Unlocked"
+    },
+    {
+      "key": "citizen.price",
+      "value": "{0} influence"
+    },
+    {
+      "key": "citizen.level",
+      "value": "Level {0}"
+    },
+    {
+      "key": "citizen.scope",
+      "value": "Your character walks along the menu sidewalk and in your city."
+    },
+    {
+      "key": "citizen.balance",
+      "value": "After purchase you’ll have {1} of {0} influence left."
+    },
+    {
+      "key": "citizen.short",
+      "value": "You need {0} more influence. Earn it in matches and daily challenges."
+    },
+    {
+      "key": "citizen.progress",
+      "value": "You’re level {0}. This character unlocks free at level {1}."
+    },
+    {
+      "key": "citizen.wear",
+      "value": "Select"
+    },
+    {
+      "key": "citizen.buy",
+      "value": "Buy for {0}"
+    },
+    {
+      "key": "citizen.confirm",
+      "value": "Confirm for {0}"
+    },
+    {
+      "key": "citizen.chosen",
+      "value": "Selected {0}"
+    },
+    {
+      "key": "citizen.cancel",
+      "value": "Cancel"
+    },
+    {
+      "key": "citizen.all",
+      "value": "All"
+    },
+    {
+      "key": "citizen.levels",
+      "value": "Level rewards"
+    },
+    {
+      "key": "citizen.shop",
+      "value": "Influence"
+    },
+    {
+      "key": "citizen.empty",
+      "value": "No characters found"
+    },
+    {
+      "key": "citizen.search",
+      "value": "Find a character"
+    },
+    {
+      "key": "citizen.choose",
+      "value": "Change character"
+    },
+    {
+      "key": "citizen.next",
+      "value": "Level {0} unlocks {1}"
+    },
+    {
+      "key": "citizen.locked",
+      "value": "Check your level and influence balance."
+    },
+    {
+      "key": "citizen.unavailable",
+      "value": "Cannot change character. Check your active profile and sync status."
+    },
+    {
+      "key": "citizen.name.builder",
+      "value": "Builder"
+    },
+    {
+      "key": "citizen.name.courier",
+      "value": "Courier"
+    },
+    {
+      "key": "citizen.name.student",
+      "value": "Student"
+    },
+    {
+      "key": "citizen.name.gardener",
+      "value": "Gardener"
+    },
+    {
+      "key": "citizen.name.driver",
+      "value": "Driver"
+    },
+    {
+      "key": "citizen.name.surveyor",
+      "value": "Surveyor"
+    },
+    {
+      "key": "citizen.name.engineer",
+      "value": "Engineer"
+    },
+    {
+      "key": "citizen.name.pilot",
+      "value": "Pilot"
+    },
+    {
+      "key": "citizen.name.architect",
+      "value": "Architect"
+    },
+    {
+      "key": "citizen.name.mayor",
+      "value": "Mayor"
+    },
+    {
+      "key": "citizen.name.skater",
+      "value": "Skater"
+    },
+    {
+      "key": "citizen.name.chef",
+      "value": "Chef"
+    },
+    {
+      "key": "citizen.name.medic",
+      "value": "Doctor"
+    },
+    {
+      "key": "citizen.name.fire",
+      "value": "Firefighter"
+    },
+    {
+      "key": "citizen.name.ranger",
+      "value": "Ranger"
+    },
+    {
+      "key": "citizen.name.robot",
+      "value": "Ray the robot"
+    },
+    {
+      "key": "menu.scenery.preview",
+      "value": "Preview menu background in full screen"
+    },
+    {
+      "key": "menu.scenery.traffic",
+      "value": "Traffic · {0}"
+    },
+    {
+      "key": "menu.scenery.lit",
+      "value": "Garlands on"
+    },
+    {
+      "key": "menu.scenery.unlit",
+      "value": "Garlands off"
+    },
+    {
+      "key": "menu.scenery.art",
+      "value": "Artwork"
+    },
+    {
+      "key": "menu.scenery.city",
+      "value": "Live city"
+    },
+    {
+      "key": "menu.scenery.hint",
+      "value": "Preview for all menu pages"
+    },
+    {
+      "key": "menu.scenery.cancel",
+      "value": "Cancel"
+    },
+    {
+      "key": "menu.scenery.apply",
+      "value": "Apply"
+    },
+    {
+      "key": "magnate.arrival.summary",
+      "value": "White route · Segments {0} · Tolls {1} · Busy last round {2}"
+    },
+    {
+      "key": "magnate.arrival.round",
+      "value": "Without delays, arrival in round {0} of {1}"
+    },
+    {
+      "key": "magnate.arrival.late",
+      "value": "At current speed the truck will miss the end of the game. Arrival in round {0}, final round {1}."
+    },
+    {
+      "key": "magnate.arrival.blocked",
+      "value": "The route is blocked or a road takes more than one round of movement."
+    },
+    {
+      "key": "magnate.arrival.reward",
+      "value": " · Reward ~{0} pts"
+    },
+    {
+      "key": "menu.diagram.unavailable",
+      "value": "Map preview unavailable"
+    },
+    {
+      "key": "menu.diagram.stats",
+      "value": "Stations {0} · Roads {1}\nBridges {2} · Expansion districts {3}"
+    },
+    {
+      "key": "menu.diagram.auto",
+      "value": "Auto · {0}"
+    },
+    {
+      "key": "magnate.detour.metrics",
+      "value": "risks {0} · ~{1} rounds · tolls {2}"
+    },
+    {
+      "key": "magnate.detour.compare",
+      "value": "Current — {0}\nDetour — {1}\nRisks only include your trucks this round."
+    },
+    {
+      "key": "magnate.detour.center",
+      "value": "Via the centre · bribe {0}"
+    },
+    {
+      "key": "magnate.detour.apply",
+      "value": "Take detour via {0}"
+    },
+    {
+      "key": "magnate.detour.saved",
+      "value": "Route updated. Destination unchanged."
+    },
+    {
+      "key": "magnate.detour.stale",
+      "value": "Plans changed. Review the route again."
+    },
+    {
+      "key": "menu.new_game.seconds",
+      "value": "Each turn lasts up to {0} seconds."
+    },
+    {
+      "key": "menu.new_game.unlimited",
+      "value": "Players have unlimited time to finish a turn."
+    },
+    {
+      "key": "menu.new_game.magnate_rules",
+      "value": "Start with {0} build points, +{1} per round, cap {2}. Rewards {3}%, event chance {4}%, jam penalty −{5}."
+    },
+    {
+      "key": "menu.new_game.coop_rules",
+      "value": "Orders to win {0} · Crisis {1} of {2} · Deadline for a 5-point order in rounds — {3}"
+    },
+    {
+      "key": "menu.online.settings",
+      "value": "Match settings"
+    },
+    {
+      "key": "menu.online.confirm_disconnect",
+      "value": "Disconnect?"
+    },
+    {
+      "key": "menu.online.keep",
+      "value": "Keep"
+    },
+    {
+      "key": "menu.online.need_player",
+      "value": "Invite another player or add a bot to start."
+    },
+    {
+      "key": "magnate.forecast.short",
+      "value": "Risks {0} · Idle {1}"
+    },
+    {
+      "key": "magnate.forecast.title",
+      "value": "Round forecast"
+    },
+    {
+      "key": "magnate.forecast.scope",
+      "value": "Only your routes for this round are shown. Pickups, customs and other players may change the result."
+    },
+    {
+      "key": "magnate.forecast.clear",
+      "value": "Your trucks have no route conflicts."
+    },
+    {
+      "key": "magnate.forecast.load",
+      "value": "Passages {0} · Capacity {1}"
+    },
+    {
+      "key": "magnate.forecast.exclusive",
+      "value": "Oversized freight needs the whole road."
+    },
+    {
+      "key": "magnate.forecast.idle",
+      "value": "Idle trucks"
+    },
+    {
       "key": "menu.tutorial.next_lesson",
       "value": "Next lesson · {0}"
     },

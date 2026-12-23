@@ -12,6 +12,10 @@ namespace CityHighways.Presentation
         public const float Height = .014f;
         public const int MaxTransforms = 512, MaxVisibleRenderers = 48;
         public GameObject Root { get; }
+        SpriteRenderer _pixelBody;
+        Sprite[] _frames;
+        Texture2D _atlas;
+        Vector3 _heading;
         readonly ProfileAvatarMotion motion;
         readonly ProfileAvatarLod lod;
         bool lodFailed, released;
@@ -81,10 +85,64 @@ namespace CityHighways.Presentation
         CityProfileWalker(GameObject root, ProfileAvatarMotion motion, ProfileAvatarLod lod)
         { Root = root; this.motion = motion; this.lod = lod; hasMotion = motion != null; }
 
+        // Use the same point-sampled frames on the existing local pedestrian route.
+        // The root still owns the navigation heading and camera follow target.
+        static CityProfileWalker CreatePixel(PixelCitizen citizen, Transform parent)
+        {
+            var root = new GameObject("Local citizen " + citizen.Id) { layer = parent.gameObject.layer };
+            root.SetActive(false);
+            root.transform.SetParent(parent, false);
+            var walker = new CityProfileWalker(root, null, null);
+            try
+            {
+                const int w = PixelCitizen.Width, h = PixelCitizen.Height;
+                walker._frames = new Sprite[PixelCitizen.Frames + 1];
+                var atlas = walker._atlas = new Texture2D(w * walker._frames.Length, h,
+                    TextureFormat.RGBA32, false)
+                {
+                    name = "Citizen " + citizen.Id, filterMode = FilterMode.Point,
+                    wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave
+                };
+                for (int i = 0; i < walker._frames.Length; i++)
+                    atlas.SetPixels32(i * w, 0, w, h, citizen.Pixels(i - 1));
+                atlas.Apply(false, false);
+                for (int i = 0; i < walker._frames.Length; i++)
+                {
+                    var sprite = Sprite.Create(atlas, new Rect(i * w, 0, w, h),
+                        new Vector2(.5f, 0), h / Height, 0, SpriteMeshType.FullRect);
+                    walker._frames[i] = sprite;
+                    sprite.hideFlags = HideFlags.DontSave;
+                }
+                var body = new GameObject("Pixel pedestrian") { layer = root.layer };
+                body.transform.SetParent(root.transform, false);
+                walker._pixelBody = body.AddComponent<SpriteRenderer>();
+                walker._pixelBody.sprite = walker._frames[0];
+                walker._pixelBody.shadowCastingMode = ShadowCastingMode.Off;
+                walker._pixelBody.receiveShadows = false;
+                RenderPipelineManager.beginCameraRendering += walker.FaceCamera;
+                return walker;
+            }
+            catch (Exception ex)
+            {
+                walker.Release();
+                Debug.LogWarning("Cannot create pixel pedestrian: " + ex.Message);
+                return null;
+            }
+        }
+
+        void FaceCamera(ScriptableRenderContext context, Camera camera)
+        {
+            if (Root == null || _pixelBody == null) { Release(); return; }
+            if (camera == null || !Root.activeInHierarchy || (camera.cullingMask & (1 << Root.layer)) == 0) return;
+            _pixelBody.transform.rotation = camera.transform.rotation;
+            _pixelBody.flipX = Vector3.Dot(_heading, camera.transform.right) < 0;
+        }
+
         public static CityProfileWalker TryCreate(ProfileAppearance appearance, Transform parent,
             Func<string, ProfileAvatarRig> load = null)
         {
             if (appearance == null || parent == null) return null;
+            if (appearance.Citizen != null && load == null) return CreatePixel(appearance.Citizen, parent);
             if (load == null)
             {
 #if UNITY_EDITOR
@@ -299,6 +357,16 @@ namespace CityHighways.Presentation
             if (released || Root == null) return false;
             Root.transform.SetPositionAndRotation(position, rotation);
             if (!Root.activeSelf) Root.SetActive(true);
+            if (_frames != null)
+            {
+                if (_pixelBody == null) return false;
+                _heading = rotation * Vector3.forward;
+                int index = !Ui.ReducedMotion && mode == ProfileAvatarMotionMode.Walk && Finite(phase)
+                    ? 1 + PixelCitizen.Step(phase) : 0;
+                _pixelBody.sprite = _frames[index];
+                if (camera != null) FaceCamera(default, camera);
+                return true;
+            }
             bool behind = false;
             float height = !closeup && (hasMotion || (lod != null && !lodFailed))
                 ? ProfileAvatarLodPolicy.ScreenHeight(camera, position, Height, out behind) : -1f;
@@ -435,7 +503,21 @@ namespace CityHighways.Presentation
             scenarioMotion = null;
             scenarioLod = null;
 #endif
+            if (_frames != null)
+            {
+                RenderPipelineManager.beginCameraRendering -= FaceCamera;
+                if (_pixelBody != null) _pixelBody.sprite = null;
+                foreach (var sprite in _frames) FreePixelResource(sprite);
+                FreePixelResource(_atlas);
+                _frames = null;
+            }
             Remove(Root);
+        }
+
+        static void FreePixelResource(Object asset)
+        {
+            if (asset == null) return;
+            if (Application.isPlaying) Object.Destroy(asset); else Object.DestroyImmediate(asset);
         }
 
         static void Remove(GameObject go)

@@ -7,6 +7,41 @@ namespace CityHighways.Tests
     public sealed class MenuRoadDepartureTests
     {
         [Test]
+        public void InvalidFramesNeverPoisonTheSharedTrafficClock()
+        {
+            var city = new MenuBackground(MenuBackground.LightMode.Day);
+            var road = new MenuHighwayOverlay();
+            MainMenuView.TickScenery(city, road, .5f, false);
+            var initial = road.TrafficTime;
+            foreach (float dt in new[] { float.NaN, float.PositiveInfinity, -1f, 0f })
+            {
+                MainMenuView.TickScenery(city, road, dt, false);
+                Assert.AreEqual(initial, city.OverpassTime);
+                Assert.AreEqual(initial, road.TrafficTime);
+            }
+            MainMenuView.TickScenery(city, road, 1f, false);
+            Assert.AreEqual(road.TrafficTime, city.OverpassTime);
+            Assert.IsFalse(float.IsNaN(city.Darkness));
+        }
+
+        [Test]
+        public void SwitchingPageInteractionDoesNotResetTheScenery()
+        {
+            var city = new MenuBackground(MenuBackground.LightMode.Day);
+            var road = new MenuHighwayOverlay();
+            var reference = new MenuHighwayOverlay();
+            foreach (bool home in new[] { true, false, false, true })
+            {
+                city.InteractiveBuildings = home;
+                city.ResetHover();
+                MainMenuView.TickScenery(city, road, .25f, false);
+                reference.Tick(.25f, false);
+                Assert.AreEqual(reference.TrafficTime, city.OverpassTime);
+                Assert.AreEqual(reference.CarX(2, 0, 1280), road.CarX(2, 0, 1280));
+            }
+        }
+
+        [Test]
         public void BeaconFadesAtDawnAndStaysStableWithReducedMotion()
         {
             Assert.AreEqual(0f, MenuBackground.BeaconIntensity(0, .2f, false));

@@ -73,7 +73,7 @@ test("setup choices keep arrow navigation and return focus to the selected contr
     assert.ok(view.includes("BeginMenuDialog(origin, Page.NewGame)"));
     assert.ok(view.includes("group.Add(Arrow(-1))") && view.includes("group.Add(Arrow(1))"));
     assert.ok(view.includes("scroll.ScrollTo(option)"));
-    assert.match(view, /_page == Page.NewGame\)\) _dialogOrigin\?\.Focus\(\)/);
+    assert.match(view, /_page == Page.NewGame \|\| _page == Page.Settings\)\) _dialogOrigin\?\.Focus\(\)/);
 });
 
 test("history uses the filtered selection for replay, results and paging", () => {
@@ -149,6 +149,180 @@ test("tutorial, fleet and style translations have matching placeholders", () => 
         const args = labels.map(label => (label.match(/\{\d+\}/g) || []).sort());
         assert.deepEqual(args[0], args[1], key);
     }
+});
+
+test("timer and difficulty share the accessible setup list", () => {
+    for (const id of ["new-game-timers", "new-game-difficulties", "new-game-maps", "new-game-scenarios"])
+        assert.ok(view.includes('"' + id + '"'));
+    assert.ok(view.includes("OpenSetupList(_timerButton") && view.includes("OpenSetupList(_difficultyButton"));
+    assert.ok(view.includes("GameSetup.TurnTimerOptions") && view.includes("rules.CoopOrdersToWin(players)"));
+    assert.ok(view.includes("scroll.ScrollTo(option)") && view.includes("(selected ?? back).Focus()"));
+});
+
+test("lobby separates host settings and rejects stale disconnects", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    for (const id of ["online-roster-summary", "online-mode", "online-world", "online-invitations"])
+        assert.ok(online.includes(id));
+    assert.ok(online.includes("ReferenceEquals(host, _session) && CanRemoveSeat(host.Seats, index, seat)"));
+    assert.ok(online.includes("Ui.Show(_hostControls, host)") && online.includes("Ui.Show(_lobbyError, true)"));
+    assert.ok(online.includes("name.enableRichText = false"));
+});
+
+test("match controls and fleet forecast have matching translation slots", () => {
+    for (const key of [
+        "menu.new_game.seconds",
+        "menu.new_game.unlimited",
+        "menu.new_game.magnate_rules",
+        "menu.new_game.coop_rules",
+        "menu.online.settings",
+        "menu.online.confirm_disconnect",
+        "menu.online.keep",
+        "menu.online.need_player",
+        "magnate.forecast.short",
+        "magnate.forecast.title",
+        "magnate.forecast.scope",
+        "magnate.forecast.clear",
+        "magnate.forecast.load",
+        "magnate.forecast.exclusive",
+        "magnate.forecast.idle"
+    ]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const slots = text => (text.match(/\{\d+\}/g) || []).sort();
+        assert.deepEqual(slots(labels[0]), slots(labels[1]), key);
+    }
+});
+
+test("city previews read the same maps as the match and stay hidden for procedural games", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.ok(view.includes("CityHighwaysApp.LoadMap(path)"));
+    assert.ok(view.includes("Ui.Show(_cityDiagram, classic)"));
+    assert.ok(view.includes("diagram.ShowCity(GameSetup.Maps[i].Path, _previewMaps)"));
+    assert.ok(online.includes("_diagram.ShowCity(GameSetup.MapOf(_setup.mapResourcePath).Path, _maps)"));
+    assert.ok(online.includes("settings.Add(_diagram)") && online.includes("_hostControls.Add(settings)"));
+    assert.ok(view.includes("RoadPiecesFor(_setup.players.Count)"));
+});
+
+test("all built-in city diagrams have drawable locations and connected road endpoints", () => {
+    const setup = get("Assets/CityHighways/Presentation/GameSetup.cs");
+    const maps = [
+        ["moscow", get("Assets/CityHighways/Resources/CityHighways/Maps/moscow.json")],
+        ["amsterdam", get("Assets/CityHighways/Resources/CityHighways/Maps/amsterdam.json")],
+        ["chongqing", get("Assets/CityHighways/Resources/CityHighways/Maps/chongqing.json")],
+        ["paris", get("Assets/CityHighways/Resources/CityHighways/Maps/paris.json")],
+        ["berlin", get("Assets/CityHighways/Resources/CityHighways/Maps/berlin.json")],
+    ];
+    for (const [city, json] of maps) {
+        assert.ok(setup.includes("CityHighways/Maps/" + city), city);
+        const { locations, roads } = JSON.parse(json.replace(/^\uFEFF/, ""));
+        const ids = new Set(locations.map(p => p.id));
+        assert.ok(ids.size > 1 && roads.length > 0, city);
+        for (const p of locations) {
+            assert.ok(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1, city + "/" + p.id);
+        }
+        for (const r of roads) assert.ok(ids.has(r.from) && ids.has(r.to), city + "/" + r.id);
+    }
+});
+
+test("city and route comparisons keep localized numeric fields", () => {
+    for (const key of [
+        "menu.diagram.unavailable",
+        "menu.diagram.stats",
+        "menu.diagram.auto",
+        "magnate.detour.metrics",
+        "magnate.detour.compare",
+        "magnate.detour.center",
+        "magnate.detour.apply",
+        "magnate.detour.saved",
+        "magnate.detour.stale"
+    ]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const slots = text => (text.match(/\{\d+\}/g) || []).sort();
+        assert.deepEqual(slots(labels[0]), slots(labels[1]), key);
+    }
+});
+
+test("the profile replaces wardrobe navigation with a searchable citizen gallery", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    assert.ok(profile.includes("case Tab.Wardrobe: CitizenGallery(profile)"));
+    assert.doesNotMatch(profile, /new ProfileAvatarPreviewStage|new TurntableCharacter|CharacterTab\(/);
+    assert.ok(profile.includes("CitizenStage(selected, 114)"));
+    assert.ok(gallery.includes("CitizenSearch(Filter)") && gallery.includes("MenuSearchBar.Matches"));
+    assert.ok(gallery.includes("Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey)"));
+    assert.ok(gallery.includes("if (buying && !confirming)") && gallery.includes("Profiles.Active == profile"));
+    for (const match of gallery.matchAll(/CitizenText\("([a-z]+)"\)/g))
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + match[1]), match[1]);
+});
+
+test("citizen names and unlock conditions use stable localized catalog entries", () => {
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    const ids = [...catalog.matchAll(/new PixelCitizen\("([a-z]+)"/g)].map(m => m[1]);
+    assert.equal(ids.length, 24);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const id of ids)
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen.name." + id), id);
+});
+
+test("sidewalk, profile and local city pedestrian share the same character", () => {
+    const appearance = get("Assets/CityHighways/Presentation/ProfileAppearance.cs");
+    const walker = get("Assets/CityHighways/Presentation/City3D/CityProfileWalker.cs");
+    assert.ok(road.includes("DrawSidewalk(r.width") && road.includes("Citizen.Draw(_mesh"));
+    assert.ok(road.includes("still ? -1 : PixelCitizen.Step("));
+    assert.ok(view.includes("_highway.Citizen = PixelCitizen.Selected(player)"));
+    assert.ok(appearance.includes("snapshot.Citizen = PixelCitizen.Selected(profile)"));
+    assert.ok(walker.includes("citizen.Pixels(i - 1)") && walker.includes("FilterMode.Point"));
+    assert.ok(walker.includes("RenderPipelineManager.beginCameraRendering -= FaceCamera"));
+    assert.ok(walker.includes("FreePixelResource(_atlas)"));
+});
+
+test("all six colors and preview controls have translations", () => {
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    const keys = [...catalog.matchAll(/\("([a-z]+)", (?:0x[A-F0-9]+|0), (?:0x[A-F0-9]+|0)\)/g)].map(m => m[1]);
+    assert.equal(new Set(keys).size, 6);
+    for (const key of [...keys.map(k => "color." + k), "recolor_note", "apply_color", "walk", "stand", "turn", "quick", "quick_note"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("setup only offers unlocked citizens and cannot authorize purchases", () => {
+    const dialog = view.slice(view.indexOf("void OpenSeatCitizen("), view.indexOf("static void AddSeatPortrait("));
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    assert.ok(dialog.includes("PixelCitizen.QuickChoices(profile)"));
+    assert.ok(catalog.includes("&& item.Available(p)) yield return item.Saved(p)"));
+    assert.ok(dialog.includes("Profiles.ChooseCitizen(profile, item.Id, false)"));
+    assert.ok(view.includes("if (owner && citizen != null"));
+    assert.ok(view.includes("_highway.BetweenCards = _page == Page.Home"));
+});
+
+test("classic and magnate portraits follow the local pedestrian policy", () => {
+    const game = get("Assets/CityHighways/Presentation/GameView.cs");
+    const magnate = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    for (const source of [game, magnate]) {
+        assert.ok(source.includes("ConstructionFleetPolicy.ResolveWalker("));
+        assert.ok(source.includes("portrait.Set(citizen)"));
+    }
+    assert.ok(game.includes("MatchPortrait(winner.PlayerIndex"));
+});
+
+test("citizen filters and bookmarks have localized labels and empty states", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    for (const key of ["favorites", "ready", "star", "unstar", "star_hint", "xp_left", "no_ready", "no_stars", "next_look", "previous", "found"]) {
+        assert.ok(gallery.includes('"' + key + '"'));
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+    }
+    assert.ok(gallery.includes("Profiles.SetCitizenFavorite("));
+    assert.ok(gallery.includes("matches[target].Saved(profile)"));
+});
+
+test("citizen bulletin opens the profile gallery and only previews catalog IDs", () => {
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    const panel = view.slice(view.indexOf("var lineup = Ui.Row()"), view.indexOf("reader.Add(collection)"));
+    assert.ok(panel.includes("_profile.OpenCitizenGallery()"));
+    const ids = [...panel.matchAll(/"([a-z]+)"/g)].map(m => m[1]);
+    assert.ok(ids.length >= 5);
+    for (const id of ids) assert.ok(catalog.includes('new PixelCitizen("' + id + '"'));
+    for (const lang of [ru, en]) assert.ok(translated(lang, "menu.news.collection"));
 });
 
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
@@ -260,10 +434,43 @@ test("pixel highway and veil appear after background but behind all controls", (
   assert.ok(background > 0 && highway > background && veil > highway && host > veil);
 });
 
-test("the new scenic road is visible with both static key art and live city", () => {
-  assert.match(view, /Ui\.Show\(_highway, page == Page\.Home\)/);
-  assert.match(view, /Ui\.Show\(_legibility, page == Page\.Home\)/);
-  assert.doesNotMatch(view, /Ui\.Show\(_highway, !_display\.menuKeyArt\)/);
+test("all menu pages keep the same horizon, pixel highway and contrast", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  const navigation = view.slice(view.indexOf("void ShowPage(Page page)"), view.indexOf("void RestoreMenuFocus("));
+  assert.ok(navigation.includes("Ui.Show(pair.Value, pair.Key == page)"));
+  assert.doesNotMatch(navigation, /_highway|_legibility|HighwayCovered|\.Dim\b|_keyArt/);
+  assert.doesNotMatch(view, /Ui\.Show\(_(highway|legibility),/);
+  assert.ok(sky.includes("float horizon = MenuRoadDeparture.RoadTopY(r.height)"));
+  assert.doesNotMatch(sky, /HighwayCovered|_dim\b|roadTop \+ roadHeight/);
+  assert.equal((sky.match(/DrawTraffic\(p, r,/g) || []).length, 1);
+  assert.ok(view.includes("Ui.Show(_background, !on)") && view.includes("Ui.Show(_keyArt, on)"));
+});
+
+test("shared traffic clock advances outside the home-only controls", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  const tick = view.slice(view.indexOf("public void Tick(float dt)"), view.indexOf("void OpenNewGameWithDeparture()"));
+  const scene = tick.indexOf("TickScenery(_background, _highway");
+  assert.ok(scene > 0 && scene < tick.indexOf("if (_page == Page.Home)"));
+  assert.ok(view.includes("highway.Tick(dt, pauseTraffic)"));
+  assert.ok(view.includes("background.Tick(dt, highway.TrafficTime)"));
+  assert.ok(sky.includes("Mathf.Repeat(OverpassTime * v"));
+  assert.ok(road.includes("if (_festive == value) return;"));
+  assert.ok(road.includes("float.IsNaN(dt) || float.IsInfinity(dt)"));
+});
+
+test("settings preview restores the scene and commits only through Apply", () => {
+  const settings = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+  assert.equal((settings.match(/AddSceneryButton\(s\);/g) || []).length, 2);
+  const dialog = view.slice(view.indexOf("void ShowSceneryPreview("), view.indexOf("void ApplyBackgroundSettings()"));
+  assert.ok(dialog.includes("BeginMenuDialog(origin, Page.Settings)"));
+  assert.ok(dialog.includes("Ui.MarkBack(cancel, Cancel)"));
+  assert.match(dialog, /options\.CopyTo\(_display\);\s*_display\.Save\(\);\s*CloseHomeDialog\(false\)/);
+  assert.equal((dialog.match(/_display\.Save\(/g) || []).length, 1);
+  const close = view.slice(view.indexOf("void CloseHomeDialog("), view.indexOf("void ConfirmQuit()"));
+  for (const step of ["_pageHost.style.opacity = 1", "_overlay.style.backgroundColor = Theme.Shade",
+    "_previewTrafficPaused = null", "ApplyBackgroundSettings()"]) assert.ok(close.includes(step), step);
+  for (const key of dialog.matchAll(/"(menu\.scenery\.[a-z]+)"/g))
+    for (const lang of [ru, en]) assert.ok(translated(lang, key[1]), key[1]);
 });
 
 test("decorative overlays never intercept gameplay or menu input", () => {
@@ -307,7 +514,7 @@ test("New Game controls are gated against repeated activation", () => {
 
 test("reduced motion skips delays and avoids animating unrelated pages", () => {
   assert.match(view, /if \(_display\.reducedMotion\)\s*\{\s*ShowPage\(Page\.NewGame\);\s*return;/);
-  assert.match(view, /_highway\.Tick\(dt, _display\.PauseMenuTraffic\)/);
+  assert.match(view, /TickScenery\(_background, _highway, dt, _previewTrafficPaused \?\? _display\.PauseMenuTraffic\)/);
   assert.match(view, /if \(page != Page\.Home\) CancelDeparture\(\);/);
   assert.match(view, /void CancelDeparture\(\)\s*\{\s*_newGameTransition = -1f;\s*_highway\.CancelDeparture\(\);/);
   assert.match(road, /void CancelDeparture\(\)[^}]*_departing = false;[^}]*MarkDirtyRepaint\(\);/);
@@ -669,7 +876,7 @@ test("live sky uses a continuous light level and keeps the skyline anchored", ()
   assert.match(sky, /DiscPosition\(true, night, Ui\.ReducedMotion\)/);
   assert.match(sky, /Ui\.ReducedMotion \? 0f : Sway/);
   assert.match(sky, /_mesh\.SetLean\(horizon, lean\);[\s\S]*AddBuilding\(b,[\s\S]*_mesh\.SetLean\(0f, 0f\)/);
-  assert.match(view, /_highway\.Darkness = _background\.Darkness/);
+  assert.match(view, /highway\.Darkness = background\.Darkness/);
 });
 
 test("setup returns from mode rules, campaign and clubs use the same header", () => {

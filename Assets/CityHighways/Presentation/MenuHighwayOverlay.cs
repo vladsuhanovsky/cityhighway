@@ -12,10 +12,45 @@ namespace CityHighways.Presentation
     {
         readonly ColorMesh _mesh = new ColorMesh();
         readonly float _trafficSpeed;
-        float _trafficTime;
+        float _trafficTime, _walkTime;
+        PixelCitizen _citizen = PixelCitizen.All[0];
+        internal PixelCitizen Citizen
+        {
+            get => _citizen;
+            set
+            {
+                if (value == null || value == _citizen) return;
+                _citizen = value;
+                MarkDirtyRepaint();
+            }
+        }
+        internal float NewsWidth = 360f;
+        bool _betweenCards;
+        internal bool BetweenCards
+        {
+            get => _betweenCards;
+            set
+            {
+                if (_betweenCards == value) return;
+                _betweenCards = value;
+                _walkTime = 0;
+                MarkDirtyRepaint();
+            }
+        }
+        bool _still;
         float _departureElapsed = MenuRoadDeparture.DurationSeconds;
         bool _departing;
-        internal bool Festive;
+        bool _festive;
+        internal bool Festive
+        {
+            get => _festive;
+            set
+            {
+                if (_festive == value) return;
+                _festive = value;
+                MarkDirtyRepaint();
+            }
+        }
         float _darkness;
         internal float Darkness
         {
@@ -66,8 +101,12 @@ namespace CityHighways.Presentation
 
         public void Tick(float dt, bool reducedMotion)
         {
-            if (dt <= 0f) return;
+            if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             if (!reducedMotion) _trafficTime += dt * _trafficSpeed;
+            bool still = Ui.ReducedMotion;
+            if (!still) _walkTime += dt;
+            if (_still != still || !still) MarkDirtyRepaint();
+            _still = still;
             bool repaintDeparture = _departing;
             if (_departing)
             {
@@ -206,13 +245,98 @@ namespace CityHighways.Presentation
                         i % 3 == 0 ? Theme.Gold : i % 3 == 1 ? Color.cyan : Color.red);
         }
 
+        internal static float WalkerCenter(float width, float time, bool still, out bool reverse)
+        {
+            // The profile card is wider than the news card. Start in the gap between them.
+            float start = width * .5f + Mathf.Min(width * .035f, 50f);
+            float travel = Mathf.Max(0, width - 48);
+            if (still || travel < 1) { reverse = false; return start; }
+            float phase = Mathf.Repeat(start - 24 + time * 54, travel * 2);
+            reverse = phase > travel;
+            return 24 + (reverse ? travel * 2 - phase : phase);
+        }
+
+        // Card transforms scale around the footer centre. Keep both swinging arms visible.
+        internal static float HomeWalker(float width, float screenHeight, float news, float time, ref float unit,
+            ref bool still, out bool reverse)
+        {
+            float scale = MainMenuView.FooterScale(width, screenHeight, news);
+            float cards = MainMenuView.ProfileWidth + news;
+            float gap = (MainMenuView.FooterWidth(width / scale, news) - cards) * scale;
+            float middle = (width + (MainMenuView.ProfileWidth - news) * scale) / 2;
+            unit = Mathf.Min(unit, Mathf.Max(.25f, (gap - 4) / PixelCitizen.Width));
+            float radius = (gap - unit * PixelCitizen.Width - 4) / 2;
+            reverse = false;
+            if (still || radius < 3) { still = true; return middle; }
+
+            float crossing = Mathf.Max(1.15f, radius * 2 / 32);
+            const float pause = .55f;
+            float leg = crossing + pause;
+            float phase = (time + crossing / 2) % (2 * leg);
+            reverse = phase >= leg;
+            if (reverse) phase -= leg;
+            still = phase >= crossing;
+            float offset = radius * (2 * Mathf.Min(1, phase / crossing) - 1);
+            return middle + (reverse ? -offset : offset);
+        }
+
+        void DrawSidewalk(float width, float top, float height)
+        {
+            float k = Mathf.Clamp(height / 90, .45f, 1.15f);
+            Color stone = Color.Lerp(new Color(.65f,.64f,.59f), new Color(.30f,.32f,.36f), Darkness);
+            Color shade = Color.Lerp(stone, Color.black, .34f);
+            Color rim = Color.Lerp(stone, Color.white, .23f);
+            var steel = Color.Lerp(new Color(.74f,.79f,.81f), new Color(.49f,.55f,.62f), Darkness);
+            var iron = new Color(.12f,.15f,.19f);
+            float curb = top + k * 18;
+            _mesh.Rect(new Rect(0, top, width, height), stone);
+            for (int row = 0; row < 3; row++)
+            {
+                float y = curb + row * (height - k * 18) / 3;
+                _mesh.Rect(new Rect(0, y, width, 2), shade);
+                _mesh.Rect(new Rect(0, y+2, width, 1), rim);
+                for (float x = row % 2 * -36; x < width; x += 72)
+                {
+                    _mesh.Rect(new Rect(x, y, 2, (height - k * 18) / 3), shade);
+                    _mesh.Rect(new Rect(x+9, y+7*k, 6, 2), rim);
+                    _mesh.Rect(new Rect(x+48, y+12*k, 3, 2), shade);
+                }
+            }
+            _mesh.Rect(new Rect(0, top, width, 18*k), shade);
+            for (float x = 0; x < width; x += 54)
+            {
+                _mesh.Rect(new Rect(x-3, curb-1, 13, 4), shade);
+                _mesh.Rect(new Rect(x, top, 6, 19*k), iron);
+                _mesh.Rect(new Rect(x, top, 3, 17*k), steel);
+            }
+            for (int rail = 0; rail < 2; rail++)
+            {
+                float y = top + rail * 9*k;
+                _mesh.Rect(new Rect(0, y, width, 5*k), iron);
+                _mesh.Rect(new Rect(0, y, width, 3*k), steel);
+            }
+            for (float x = 0; x < width; x += 108)
+                _mesh.Rect(new Rect(x, top + 2*k, 6, 4*k), Theme.Gold);
+
+            bool still = Ui.ReducedMotion;
+            float unit = Mathf.Max(1f, Mathf.Floor(height * .76f / PixelCitizen.Height));
+            bool reverse;
+            float center = Mathf.Round(BetweenCards
+                ? HomeWalker(width, contentRect.height, NewsWidth, _walkTime, ref unit, ref still, out reverse)
+                : WalkerCenter(width, _walkTime, still, out reverse));
+            float feet = Mathf.Round(top + height * .91f);
+            _mesh.Rect(new Rect(center - unit*7, feet-2, unit*14, 4), new Color(.05f,.06f,.1f,.42f));
+            Citizen.Draw(_mesh, center, feet - unit * PixelCitizen.Height, unit,
+                still ? -1 : PixelCitizen.Step(_walkTime), reverse);
+        }
+
         void Draw(MeshGenerationContext context)
         {
             var r = contentRect;
             if (r.width < 100f || r.height < 100f) return;
             float y = MenuRoadDeparture.RoadTopY(r.height);
             float h = r.height * MenuRoadDeparture.RoadHeight;
-            // Mask the independently animated road on the city background.
+            // The same road and footer remain in place while pages change.
             var asphaltTop = new Color(0.065f, 0.088f, 0.117f, 1f);
             var asphaltBottom = new Color(0.035f, 0.048f, 0.070f, 1f);
             _mesh.Clear();
@@ -222,7 +346,7 @@ namespace CityHighways.Presentation
             _mesh.Rect(new Rect(0f, r.height - 3f, r.width, 3f),
                 new Color(0.45f, 0.48f, 0.47f, 0.82f));
 
-            _mesh.Rect(new Rect(0,y+h,r.width,r.height-y-h),new Color(.09f,.14f,.2f));
+            DrawSidewalk(r.width, y + h, r.height - y - h);
             DrawStreet(r.width, y, h);
             // Clear central dashed divider, stronger than the old tiny lamps.
             for (float x = -14f; x < r.width; x += 62f)

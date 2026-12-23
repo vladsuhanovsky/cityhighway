@@ -370,6 +370,44 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator PixelCitizenSurvivesReloadWalksAndReleasesAtlas()
+        {
+            var profile = new PlayerProfile { pixelCitizen = "robot" };
+            profile.owned.Add("citizen/robot");
+            var snapshot = ProfileAppearance.FromProfile(JsonUtility.FromJson<PlayerProfile>(JsonUtility.ToJson(profile)));
+            var host = new GameObject("Local citizen smoke");
+            CityProfileWalker walker = null;
+            Texture2D texture = null;
+            try
+            {
+                walker = CityProfileWalker.TryCreate(snapshot, host.transform);
+                Assert.IsNotNull(walker);
+                Assert.IsTrue(walker.SetPose(Vector3.zero, Quaternion.identity, 0));
+                var sprite = walker.Root.GetComponentInChildren<SpriteRenderer>();
+                Assert.IsNotNull(sprite);
+                texture = sprite.sprite.texture;
+                Assert.AreEqual("Citizen robot", texture.name);
+                Assert.AreEqual(FilterMode.Point, texture.filterMode);
+                Assert.AreEqual(CityProfileWalker.Height, sprite.sprite.bounds.size.y, .0001f);
+                var first = sprite.sprite;
+                Assert.IsTrue(walker.SetPose(Vector3.right, Quaternion.identity, .21f));
+                if (!Ui.ReducedMotion) Assert.AreNotSame(first, sprite.sprite);
+                Assert.AreEqual(Vector3.right, walker.Root.transform.position);
+                walker.Hide();
+                Assert.IsFalse(walker.Root.activeSelf);
+                Assert.IsTrue(walker.SetPose(Vector3.zero, Quaternion.identity, .21f, null, false, ProfileAvatarMotionMode.Idle));
+                Assert.AreEqual(0, sprite.sprite.rect.x);
+            }
+            finally
+            {
+                walker?.Release();
+                Object.Destroy(host);
+            }
+            yield return null;
+            Assert.IsTrue(texture == null);
+        }
+
+        [UnityTest]
         public IEnumerator MenuCarsMoveInOppositeDirectionsAndResumeWithoutJumping()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
@@ -386,8 +424,12 @@ namespace CityHighways.PlayModeTests
                 host.style.width = 1200f;
                 host.style.height = 700f;
                 document.rootVisualElement.Add(host);
+                var city = new MenuBackground(MenuBackground.LightMode.Day);
                 var highway = new MenuHighwayOverlay();
+                host.Add(city);
                 host.Add(highway);
+                var veil = new MenuLegibilityVeil();
+                host.Add(veil);
                 yield return null;
                 yield return null;
                 Assert.IsNotNull(highway.panel);
@@ -399,20 +441,28 @@ namespace CityHighways.PlayModeTests
                 float Upper() => highway.CarX(2, 0, width);
                 float Lower() => highway.CarX(1, 1, width);
                 float firstUpper = Upper(), firstLower = Lower();
-                highway.Tick(0.5f, display.PauseMenuTraffic);
+                MainMenuView.TickScenery(city, highway, 0.5f, display.PauseMenuTraffic);
+                Assert.AreEqual(highway.TrafficTime, city.OverpassTime);
                 yield return null;
                 float upper = Upper(), lower = Lower();
                 Assert.Less(upper, firstUpper);
                 Assert.Greater(lower, firstLower);
 
                 display.menuTrafficMode = 0;
-                highway.Tick(7f, display.PauseMenuTraffic);
+                city.InteractiveBuildings = false;
+                city.Mode = MenuBackground.LightMode.Night;
+                MainMenuView.TickScenery(city, highway, 7f, display.PauseMenuTraffic);
+                Assert.AreEqual(highway.TrafficTime, city.OverpassTime);
+                Assert.AreEqual(1f, highway.Darkness, .001f);
+                Assert.AreEqual(DisplayStyle.Flex, highway.resolvedStyle.display);
+                Assert.AreEqual(DisplayStyle.Flex, veil.resolvedStyle.display);
                 yield return null;
                 Assert.AreEqual(upper, Upper());
                 Assert.AreEqual(lower, Lower());
 
                 display.reducedMotion = false;
-                highway.Tick(0.5f, display.PauseMenuTraffic);
+                MainMenuView.TickScenery(city, highway, 0.5f, display.PauseMenuTraffic);
+                Assert.AreEqual(highway.TrafficTime, city.OverpassTime);
                 yield return null;
                 reference.Tick(1f, false);
                 Assert.Less(Upper(), upper);
@@ -447,12 +497,18 @@ namespace CityHighways.PlayModeTests
                 document.rootVisualElement.Add(host);
                 bool bookOpened = false;
                 var display = new DisplaySettings { cameraSpeed = 2, smoothCamera = false, leftDragRotates = false, invertTilt = true, zoomSpeed = 0 };
-                var menu = new MenuSettingsPage(null, new GameSetup(), display, () => { }, null, () => bookOpened = true);
+                VisualElement openedFrom = null;
+                var menu = new MenuSettingsPage(null, new GameSetup(), display, () => { }, null,
+                    () => bookOpened = true, origin => openedFrom = origin);
                 host.Add(menu.Root);
                 yield return null;
                 yield return null;
                 var scroll = menu.Root.Q<ScrollView>("settings-category-scroll");
                 Assert.IsNotNull(scroll);
+                var scenery = scroll.Q<Button>(MenuSettingsPage.SceneryButton);
+                Assert.IsNotNull(scenery);
+                Submit(scenery);
+                Assert.AreSame(scenery, openedFrom);
                 Assert.AreEqual(ScrollerVisibility.Auto, scroll.verticalScrollerVisibility);
                 Assert.Greater(scroll.contentContainer.layout.height, scroll.contentViewport.layout.height);
                 foreach (string key in new[] { "speed", "smooth", "left-drag", "invert-tilt", "zoom" })

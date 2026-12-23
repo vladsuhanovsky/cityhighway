@@ -1,0 +1,332 @@
+using System;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace CityHighways.Presentation
+{
+    // One stable ID and one pixel design across the profile, menu street and city.
+    internal sealed class PixelCitizen
+    {
+        // Saved by key, independent of gallery order. Original colours remain the default.
+        internal static readonly (string key, int coat, int trim)[] Colors =
+        {
+            ("original", 0, 0), ("lagoon", 0x057F92, 0x97FBDA),
+            ("sunset", 0xC94836, 0xFFCB51), ("plum", 0x6544A5, 0xFFA8DA),
+            ("forest", 0x256146, 0xB6EE74), ("ice", 0xDCEBFA, 0x4689D1)
+        };
+        internal readonly string Id;
+        internal readonly string ColorKey;
+        PixelCitizen[] _variants;
+        internal Color Coat => new Color32((byte)(_coat >> 16), (byte)(_coat >> 8), (byte)_coat, 255);
+        internal Color Trim => new Color32((byte)(_trim >> 16), (byte)(_trim >> 8), (byte)_trim, 255);
+        internal readonly int Level, Price;
+        readonly int _skin, _hair, _coat, _trim;
+        internal string Title => LocalizationService.Get("citizen.name." + Id);
+        internal string Ownership => "citizen/" + Id;
+        PixelCitizen(string id, int skin, int hair, int coat, int trim, int level = 1, int price = 0, string colorKey = "original")
+        {
+            Id = id; Level = level; Price = price; ColorKey = colorKey;
+            _skin = skin; _hair = hair; _coat = coat; _trim = trim;
+        }
+
+        internal static readonly PixelCitizen[] All =
+        {
+            new PixelCitizen("builder", 0xAD6748, 0x382334, 0xF77926, 0xFFE168),
+            new PixelCitizen("courier", 0xF7B783, 0x713C32, 0x17AFAA, 0xFFCE49),
+            new PixelCitizen("student", 0xF9BF93, 0x3B2742, 0x7763DC, 0xFF90AF),
+            new PixelCitizen("gardener", 0x874631, 0x291F2F, 0x539259, 0xFFDA76),
+            new PixelCitizen("driver", 0xF9BB8F, 0x69332F, 0x3F82CA, 0xF6DB85, level: 2),
+            new PixelCitizen("surveyor", 0xC77F52, 0x28213C, 0xE2B53A, 0xEDFAFA, level: 3),
+            new PixelCitizen("cyclist", 0xE6A073, 0x4A2A2D, 0x2074BC, 0xADFF50, level: 4),
+            new PixelCitizen("engineer", 0xF9BB8F, 0xB44C28, 0x348C9D, 0xEAF6FF, level: 5),
+            new PixelCitizen("photographer", 0x905330, 0x231F33, 0x964B43, 0xFFE599, level: 6),
+            new PixelCitizen("pilot", 0x945037, 0x231A32, 0x34507E, 0xFFD567, level: 7),
+            new PixelCitizen("captain", 0xFFD19E, 0xB1AF9A, 0x264878, 0xFFCE55, level: 8),
+            new PixelCitizen("architect", 0xDB9263, 0xF1E3D8, 0x8B3F69, 0xFFBD4F, level: 9),
+            new PixelCitizen("conductor", 0xB66D48, 0x4C2921, 0x235D64, 0xFBD978, level: 10),
+            new PixelCitizen("mayor", 0xEFA976, 0x574462, 0x2F425D, 0xE34557, level: 12),
+            new PixelCitizen("skater", 0xBD7547, 0x332744, 0xD84972, 0x75F2C2, price: 25),
+            new PixelCitizen("musician", 0x864F38, 0x282133, 0x8744AF, 0xFF92B6, price: 30),
+            new PixelCitizen("chef", 0x925438, 0x2C1B30, 0xF1E8D4, 0xF04D44, price: 35),
+            new PixelCitizen("beekeeper", 0xEAB48A, 0xA45424, 0xE7AC23, 0xFFF0C3, price: 40),
+            new PixelCitizen("medic", 0xFAC195, 0xCD613A, 0xE4FBFB, 0xE4394D, price: 45),
+            new PixelCitizen("fire", 0xCE885B, 0x462B32, 0xCB3B31, 0xFFDA43, price: 55),
+            new PixelCitizen("diver", 0xBD704D, 0x23293A, 0x168D9E, 0xFCA742, price: 60),
+            new PixelCitizen("ranger", 0xE2A06F, 0x523534, 0x37705B, 0xDBAD64, price: 70),
+            new PixelCitizen("robot", 0x92CEDE, 0x3C5A78, 0x5D79AC, 0x61FCE6, price: 90),
+            new PixelCitizen("astronaut", 0xCC8558, 0x372533, 0xDCE2ED, 0xE55642, price: 100)
+        };
+
+        internal static PixelCitizen Find(string id)
+        {
+            foreach (var citizen in All) if (citizen.Id == id) return citizen;
+            return null;
+        }
+        internal PixelCitizen Painted(string key)
+        {
+            var original = Find(Id);
+            if (string.IsNullOrEmpty(key) || key == "original") return original;
+            for (int i = 1; i < Colors.Length; i++)
+            {
+                var paint = Colors[i];
+                if (paint.key != key) continue;
+                if (original._variants == null) original._variants = new PixelCitizen[Colors.Length];
+                return original._variants[i] ?? (original._variants[i] =
+                    new PixelCitizen(Id, _skin, _hair, paint.coat, paint.trim, Level, Price, key));
+            }
+            return original;
+        }
+
+        internal PixelCitizen Saved(PlayerProfile profile)
+        {
+            if (profile?.citizenPaints != null)
+            {
+                string prefix = Id + "/";
+                foreach (string value in profile.citizenPaints)
+                    if (value != null && value.StartsWith(prefix, StringComparison.Ordinal))
+                        return Painted(value.Substring(prefix.Length));
+            }
+            return Find(Id);
+        }
+
+        internal bool Favorite(PlayerProfile p) => p?.favoriteCitizens?.Contains(Id) == true;
+
+        internal int RemainingXp(PlayerProfile p) =>
+            Math.Max(0, ProfileLevel.StartXp(Level) - ProfileLevel.Xp(p));
+
+        internal static System.Collections.Generic.IEnumerable<PixelCitizen> QuickChoices(PlayerProfile p)
+        {
+            // Stable order within each group, including for old saves and repeated IDs.
+            for (int group = 0; group < 2; group++)
+                foreach (var item in All)
+                    if (item.Favorite(p) == (group == 0) && item.Available(p)) yield return item.Saved(p);
+        }
+
+        internal static int Rank(PlayerProfile p) => ProfileLevel.Of(ProfileLevel.Xp(p), out _, out _);
+        internal bool Available(PlayerProfile p) => p != null && (Price > 0
+            ? p.owned?.Contains(Ownership) == true : Rank(p) >= Level);
+        internal static PixelCitizen Selected(PlayerProfile p)
+        {
+            var choice = Find(p?.pixelCitizen);
+            return (choice != null && choice.Available(p) ? choice : All[0]).Saved(p);
+        }
+
+        internal const int Width = 16, Height = 24, Frames = 8;
+        readonly Color32[][] _pixels = new Color32[Frames + 1][];
+        internal static int Step(float seconds) => Mathf.FloorToInt(Mathf.Repeat(seconds * 10, Frames));
+        internal Color32[] Pixels(int step)
+        {
+            int frame = step < 0 ? Frames : step % Frames;
+            return _pixels[frame] ?? (_pixels[frame] = Bake(frame));
+        }
+
+        // Coordinates start at the top left. The walk alternates planted feet and lifted heels.
+        Color32[] Bake(int frame)
+        {
+            const int ink = 0x172037, white = 0xFFFAE9, denim = 0x37476B;
+            var pixels = new Color32[Width * Height];
+            void Box(int x, int y, int w, int h, int color)
+            {
+                var rgb = new Color32((byte)(color >> 16), (byte)(color >> 8), (byte)color, 255);
+                for (int j = y; j < y + h; j++)
+                    for (int i = x; i < x + w; i++) pixels[(Height - 1 - j) * Width + i] = rgb;
+            }
+            bool front = frame == Frames;
+            int[] swing = { 0, 1, 2, 1, 0, -1, -2, -1, 0 };
+            int stride = swing[frame], bounce = !front && stride == 0 ? 1 : 0;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int x = (side < 0 ? 5 : 8) + side * stride;
+                int lift = !front && (side < 0 ? frame < 4 : frame >= 4) && Math.Abs(stride) < 2 ? 1 : 0;
+                Box(x, 17, 3, 6 - lift, ink);
+                Box(x + 1, 18, 2, 4 - lift, denim);
+                Box(x, 22 - lift, 4, 2, ink);
+                Box(x + 1, 22 - lift, 3, 1, Id == "skater" ? _trim : _hair);
+            }
+            void R(int x, int y, int w, int h, int color) => Box(x, y - bounce, w, h, color);
+            R(4, 11, 8, 8, ink);
+            R(5, 11, 6, 6, _coat);
+            R(5, 11, 6, 1, _trim);
+            R(7, 12, 1, 5, ink);
+            R(8, 17, 2, 1, _trim);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int x = (side < 0 ? 2 : 11) - side * stride;
+                R(x, 12, 3, 6, ink);
+                R(x + 1, 12, 1, 4, _coat);
+                R(x + 1, 16, 1, 1, _skin);
+            }
+            if (Id == "builder" || Id == "fire" || Id == "surveyor")
+            {
+                R(5, 15, 6, 1, _trim); R(6, 12, 1, 3, white); R(9, 12, 1, 3, white);
+            }
+            if (Id == "student" || Id == "courier")
+            {
+                R(1, 12, 3, 6, ink); R(1, 13, 2, 4, _trim);
+                R(2, 14, 1, 1, white); R(6, 12, 4, 1, _trim);
+            }
+            if (Id == "mayor" || Id == "pilot") { R(7, 12, 3, 1, white); R(8, 12, 1, 4, _trim); }
+            if (Id == "medic") { R(8, 13, 3, 1, _trim); R(9, 12, 1, 3, _trim); }
+            if (Id == "robot") { R(6, 13, 4, 3, ink); R(7, 14, 2, 1, _trim); }
+
+            R(3, 4, 10, 6, ink); R(4, 3, 8, 8, ink);
+            R(4, 4, 8, 6, _skin); R(4, 4, 8, 2, _hair);
+            R(4, 6, front ? 1 : 3, 2, _hair);
+            R(4, 8, 1, 1, _skin);
+            if (front) R(6, 7, 1, 2, ink);
+            R(10, 7, 1, 2, ink);
+            R(front ? 7 : 9, 9, 2, 1, 0x773D3F);
+            if (Id == "engineer" || Id == "student" || Id == "medic")
+            {
+                R(3, 6, 2, 6, _hair); R(2, 9, 2, 4, _hair);
+            }
+            if (Id == "architect" || Id == "surveyor")
+            {
+                R(5, 7, 8, 1, ink); R(6, 7, 1, 1, white); R(10, 7, 1, 1, white);
+                R(6, 9, 5, 1, _hair);
+            }
+            switch (Id)
+            {
+                case "cyclist":
+                    R(3, 3, 10, 3, _coat); R(5, 2, 6, 2, _coat);
+                    R(5, 3, 2, 1, ink); R(9, 3, 2, 1, ink);
+                    R(3, 5, 11, 1, _trim); R(4, 6, 1, 4, ink);
+                    R(1, 12, 4, 6, ink); R(1, 13, 3, 4, _trim);
+                    R(5, 14, 6, 1, _trim); break;
+                case "photographer":
+                    R(3, 3, 10, 2, _coat); R(5, 2, 7, 2, _coat);
+                    R(3, 5, 9, 1, ink); R(3, 6, 2, 5, _hair);
+                    R(5, 11, 1, 3, _trim); R(10, 11, 1, 3, _trim);
+                    R(5, 13, 7, 4, ink); R(6, 13, 1, 1, white);
+                    R(8, 14, 3, 2, 0x407595); R(9, 14, 1, 1, white); break;
+                case "captain":
+                    R(3, 2, 10, 3, white); R(5, 1, 6, 1, white);
+                    R(3, 5, 11, 1, ink); R(7, 3, 2, 2, _trim);
+                    R(4, 9, 2, 2, _hair); R(10, 9, 2, 2, _hair);
+                    R(5, 10, 6, 2, _hair); R(6, 12, 4, 1, white);
+                    for (int y = 13; y < 17; y += 2)
+                    { R(6, y, 1, 1, _trim); R(9, y, 1, 1, _trim); }
+                    break;
+                case "conductor":
+                    R(3, 3, 10, 3, _coat); R(4, 2, 8, 1, ink);
+                    R(3, 4, 10, 1, _trim); R(7, 3, 2, 2, white);
+                    R(4, 5, 10, 1, ink); R(3, 6, 2, 6, _hair);
+                    R(6, 11, 4, 2, white); R(7, 12, 2, 3, _trim);
+                    R(9, 14, 2, 1, white); break;
+                case "musician":
+                    R(3, 3, 10, 3, _hair); R(5, 2, 6, 2, _hair);
+                    R(4, 2, 8, 1, _trim); R(3, 3, 1, 4, _trim);
+                    R(12, 3, 1, 4, _trim); R(2, 6, 3, 4, ink);
+                    R(2, 7, 2, 2, _trim); R(12, 6, 2, 4, _trim);
+                    R(8, 12, 1, 4, white); R(8, 12, 2, 1, white);
+                    R(6, 15, 3, 2, white); break;
+                case "beekeeper":
+                    R(3, 3, 10, 2, _trim); R(5, 2, 6, 1, _trim);
+                    R(1, 5, 14, 1, _coat); R(2, 6, 2, 6, _trim);
+                    R(12, 6, 2, 6, _trim); R(3, 11, 10, 1, white);
+                    for (int x = 5; x < 12; x += 2) R(x, 8, 1, 1, white);
+                    R(5, 13, 6, 1, ink); R(5, 15, 6, 1, ink); break;
+                case "diver":
+                    R(4, 3, 8, 3, _coat); R(5, 2, 6, 1, _coat);
+                    R(4, 6, 9, 3, ink); R(5, 7, 7, 1, 0x80DFED);
+                    R(6, 7, 1, 1, white); R(8, 7, 1, 1, ink);
+                    R(2, 2, 1, 8, _trim); R(1, 2, 3, 1, ink);
+                    R(2, 9, 7, 1, _trim); R(7, 9, 3, 2, ink);
+                    R(1, 12, 2, 6, _trim); R(5, 15, 6, 1, ink); break;
+                case "astronaut":
+                    R(4, 2, 8, 10, white); R(2, 4, 12, 6, white);
+                    R(4, 4, 9, 6, ink); R(5, 5, 7, 4, 0x345487);
+                    R(6, 5, 4, 1, 0x85DBFF); R(5, 6, 2, 1, white);
+                    R(2, 6, 2, 3, _trim); R(7, 10, 3, 1, ink);
+                    R(1, 12, 2, 5, white); R(6, 13, 5, 3, ink);
+                    R(7, 14, 1, 1, _trim); R(9, 14, 1, 1, white); break;
+                case "robot":
+                    R(7, 2, 1, 3, ink); R(6, 1, 3, 2, _trim);
+                    R(4, 6, 9, 4, ink); R(6, 7, 2, 2, _trim); R(10, 7, 2, 2, _trim);
+                    R(2, 6, 2, 3, _coat); break;
+                case "chef":
+                    R(3, 2, 10, 3, white); R(5, 1, 6, 4, white); R(4, 5, 8, 1, _coat); break;
+                case "driver": case "pilot": case "courier":
+                    R(4, 3, 8, 2, _coat); R(3, 5, 11, 1, ink); R(8, 3, 2, 2, _trim); break;
+                case "gardener": case "ranger":
+                    R(4, 3, 8, 2, _trim); R(3, 4, 10, 1, _hair); R(1, 5, 14, 1, _trim); break;
+                case "builder": case "engineer": case "fire":
+                    R(4, 3, 8, 3, _trim); R(6, 2, 4, 2, _trim); R(2, 5, 12, 1, _trim);
+                    R(7, 2, 1, 3, white); R(3, 6, 10, 1, ink); break;
+                case "skater": case "student":
+                    R(4, 3, 8, 2, _coat); R(3, 5, 10, 1, _trim); R(7, 1, 3, 2, _trim); break;
+                default:
+                    R(5, 3, 6, 2, _hair); R(6, 2, 4, 1, _hair);
+                    if (Id == "medic") { R(5, 4, 7, 2, white); R(8, 4, 1, 2, _trim); }
+                    break;
+            }
+            return pixels;
+        }
+
+        internal void Draw(ColorMesh mesh, float center, float top, float unit, int frame, bool flip = false, int rows = Height)
+        {
+            var pixels = Pixels(frame);
+            for (int y = 0; y < rows; y++)
+            {
+                int start = (Height - 1 - y) * Width;
+                for (int x = 0; x < Width;)
+                {
+                    Color32 c = pixels[start + x];
+                    int end = x + 1;
+                    while (end < Width)
+                    {
+                        Color32 next = pixels[start + end];
+                        if (next.r != c.r || next.g != c.g || next.b != c.b || next.a != c.a) break;
+                        end++;
+                    }
+                    if (c.a > 0) mesh.Rect(new Rect(center + ((flip ? Width - end : x) - Width / 2) * unit,
+                        top + y * unit, (end - x) * unit, unit), c);
+                    x = end;
+                }
+            }
+        }
+    }
+
+    internal sealed class CitizenPortrait : VisualElement
+    {
+        readonly ColorMesh _mesh = new ColorMesh();
+        readonly bool _head;
+        PixelCitizen _look;
+        int _frame = -1;
+        float _lift;
+        internal CitizenPortrait(float width, bool head = false)
+        {
+            _head = head;
+            style.width = width;
+            style.height = head ? width : width * 1.5f;
+            style.flexShrink = 0;
+            pickingMode = PickingMode.Ignore;
+            generateVisualContent += Paint;
+        }
+
+        internal void Set(PixelCitizen look)
+        {
+            if (_look == look) return;
+            _look = look;
+            MarkDirtyRepaint();
+        }
+
+        internal void SetHatLift(float value) { _lift = value; MarkDirtyRepaint(); }
+        internal bool FaceLeft;
+        internal bool Standing;
+        internal void Walk(float time)
+        {
+            int frame = Standing || Ui.ReducedMotion ? -1 : PixelCitizen.Step(time);
+            if (_frame == frame) return;
+            _frame = frame;
+            MarkDirtyRepaint();
+        }
+        void Paint(MeshGenerationContext context)
+        {
+            if (_look == null || contentRect.width <= 0) return;
+            _mesh.Clear();
+            _look.Draw(_mesh, contentRect.width / 2, -_lift, contentRect.width / 16, _frame, FaceLeft, _head ? 16 : 24);
+            _mesh.Flush(context);
+        }
+    }
+}

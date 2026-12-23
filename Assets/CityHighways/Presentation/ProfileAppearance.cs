@@ -11,6 +11,7 @@ namespace CityHighways.Presentation
         readonly Dictionary<string, string> equipped = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly Dictionary<string, string> visible = new Dictionary<string, string>(StringComparer.Ordinal);
         public string Serialized { get; }
+        internal PixelCitizen Citizen { get; private set; }
         public string Gender { get; }
         public string Tone { get; }
 
@@ -51,7 +52,9 @@ namespace CityHighways.Presentation
                 var item = CharacterCatalog.Item(normalized.EquippedId(slot));
                 if (Allowed(item)) parts.Add(slot + "=" + item.id);
             }
-            return FromSerialized(string.Join(";", parts));
+            var snapshot = FromSerialized(string.Join(";", parts));
+            snapshot.Citizen = PixelCitizen.Selected(profile);
+            return snapshot;
         }
 
         public string EquippedId(string slot) =>
