@@ -634,7 +634,8 @@ namespace CityHighways.Presentation
         readonly MenuIcon[] _stars = new MenuIcon[5];
         readonly ProgressBar _bar;
         Color _ringColor = Theme.Accent;
-        float _time, _hover, _hoverTarget;
+        float _time, _hover, _hoverTarget, _progress;
+        bool _picture;
 
         public ProfileCard(Action onClick)
         {
@@ -651,11 +652,11 @@ namespace CityHighways.Presentation
             Ui.Shadow(this, 16f);
             Ui.Transitions(this, "translate", "background-color");
 
-            // Кольцо вокруг портрета рисуется кодом и вращается.
+            // Дуга показывает ту же долю уровня, что и шкала опыта.
             _ring = new VisualElement();
             _ring.pickingMode = PickingMode.Ignore;
-            _ring.style.width = 84f;
-            _ring.style.height = 84f;
+            _ring.style.width = 102f;
+            _ring.style.height = 102f;
             _ring.style.alignItems = Align.Center;
             _ring.style.justifyContent = Justify.Center;
             _ring.generateVisualContent += DrawRing;
@@ -663,25 +664,25 @@ namespace CityHighways.Presentation
 
             var portrait = new VisualElement();
             portrait.pickingMode = PickingMode.Ignore;
-            portrait.style.width = 70f;
-            portrait.style.height = 70f;
+            portrait.style.width = 88f;
+            portrait.style.height = 88f;
             portrait.style.overflow = Overflow.Hidden;
             portrait.style.backgroundColor = Theme.Panel;
             portrait.style.alignItems = Align.Center;
             portrait.style.justifyContent = Justify.FlexStart;
-            Ui.Radius(portrait, 35f);
+            Ui.Radius(portrait, 44f);
             _ring.Add(portrait);
-            _figure = new CharacterView(84f);
+            _figure = new CharacterView(92f, portrait: true);
             _figure.pickingMode = PickingMode.Ignore;
             portrait.Add(_figure);
-            _avatar = new AvatarView(70f);
+            _avatar = new AvatarView(88f);
             Ui.Border(_avatar, 0f, Color.clear);
-            Ui.Radius(_avatar, 35f);
+            Ui.Radius(_avatar, 44f);
             portrait.Add(_avatar);
 
             var info = Ui.Column();
             info.style.marginLeft = 10f;
-            info.style.width = 226f;
+            info.style.width = 216f;
             Add(info);
             _name = Ui.Text("", 18f, Theme.Text, true);
             _name.style.marginTop = 0f;
@@ -689,7 +690,7 @@ namespace CityHighways.Presentation
             _name.style.whiteSpace = WhiteSpace.NoWrap;
             _name.style.overflow = Overflow.Hidden;
             _name.style.textOverflow = TextOverflow.Ellipsis;
-            _name.style.maxWidth = 218f;
+            _name.style.maxWidth = 216f;
             info.Add(_name);
             _title = Ui.Text("", 14f, Theme.Gold, true);
             _title.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -712,7 +713,7 @@ namespace CityHighways.Presentation
             stars.Add(_level);
             info.Add(stars);
 
-            _bar = new ProgressBar(215f, 6f, Theme.Success);
+            _bar = new ProgressBar(210f, 6f, Theme.Success);
             _bar.style.marginTop = 3f;
             info.Add(_bar);
             _xp = Ui.Number("", 12f, Theme.TextDim);
@@ -762,6 +763,7 @@ namespace CityHighways.Presentation
         {
             if (profile == null) return;
             bool picture = Profiles.AvatarOf(profile) != null;
+            _picture = picture;
             Ui.Show(_avatar, picture);
             Ui.Show(_figure, !picture);
             if (picture) _avatar.Set(profile);
@@ -776,24 +778,37 @@ namespace CityHighways.Presentation
             int lit = ProfileLevel.Stars(level);
             for (int i = 0; i < 5; i++) _stars[i].SetColor(i < lit ? tier : new Color(1f, 1f, 1f, 0.15f));
             _level.text = string.Format(LocalizationService.Get("menu.home.level"), level);
-            _bar.Set(into / (float)Mathf.Max(1, need));
+            _progress = Mathf.Clamp01(into / (float)Mathf.Max(1, need));
+            _bar.Set(_progress);
             _xp.text = $"{into}/{need} XP";
             _score.text = string.Format(LocalizationService.Get("menu.home.record"), profile.wins, profile.games);
             var frame = Profiles.FrameColor(profile.frame);
             _ringColor = frame.a > 0f ? frame : tier;
+            _name.tooltip = _name.text;
+            _title.tooltip = _title.text;
+            _ring.MarkDirtyRepaint();
+        }
+
+        internal static Vector2 PortraitOffset(float time, bool reducedMotion)
+        {
+            if (reducedMotion) return Vector2.zero;
+            // Короткое смещение в сторону дороги, с плавным возвратом в центр.
+            float phase = Mathf.Repeat(time, 8f);
+            float glance = Mathf.Clamp01(1f - Mathf.Abs(phase - 5f) / 1.15f);
+            return new Vector2(2f * Mathf.SmoothStep(0f, 1f, glance), Mathf.Sin(time * 2f));
         }
 
         public void Tick(float dt)
         {
-            if (Ui.ReducedMotion)
+            if (!Ui.ReducedMotion) _time += dt;
+            if (!_picture)
             {
-                _figure.style.translate = new Translate(0, 0);
-                return;
+                var offset = PortraitOffset(_time, Ui.ReducedMotion);
+                _figure.style.translate = new Translate(offset.x, offset.y);
             }
-            _time += dt * (1f + 1.5f * _hover);
-            float glance = Mathf.Max(0f, Mathf.Sin(_time * .94f) - .65f);
-            _figure.style.translate = new Translate(10f * glance, Mathf.Sin(_time * 2f));
-            _hover = Mathf.MoveTowards(_hover, _hoverTarget, dt / 0.3f);
+            float next = Ui.ReducedMotion ? _hoverTarget : Mathf.MoveTowards(_hover, _hoverTarget, dt / .3f);
+            if (next == _hover) return;
+            _hover = next;
             _ring.MarkDirtyRepaint();
         }
 
@@ -804,26 +819,18 @@ namespace CityHighways.Presentation
             var p = context.painter2D;
             var c = r.center;
             float radius = r.width / 2f - 3f;
-            // Тусклое кольцо и две бегущие по нему яркие дуги-«кометы».
             p.lineWidth = 3f;
             p.lineCap = LineCap.Round;
             p.strokeColor = new Color(_ringColor.r, _ringColor.g, _ringColor.b, 0.25f);
             p.BeginPath();
             p.Arc(c, radius, Angle.Degrees(0f), Angle.Degrees(360f));
             p.Stroke();
-            for (int comet = 0; comet < 2; comet++)
-            {
-                float start = _time * 90f + comet * 180f;
-                const int pieces = 10;
-                for (int i = 0; i < pieces; i++)
-                {
-                    float a0 = start + i * 9f;
-                    p.strokeColor = new Color(_ringColor.r, _ringColor.g, _ringColor.b, (i + 1f) / pieces * (0.7f + 0.3f * _hover));
-                    p.BeginPath();
-                    p.Arc(c, radius, Angle.Degrees(a0), Angle.Degrees(a0 + 10f));
-                    p.Stroke();
-                }
-            }
+            if (_progress <= 0f) return;
+            p.lineWidth = 3f + _hover;
+            p.strokeColor = Color.Lerp(_ringColor, Color.white, .24f * _hover);
+            p.BeginPath();
+            p.Arc(c, radius, Angle.Degrees(-90f), Angle.Degrees(-90f + 360f * _progress));
+            p.Stroke();
         }
     }
 }

@@ -302,7 +302,12 @@ namespace CityHighways.Presentation
             var bottom = Color.Lerp(pal.SkyDayBottom, pal.SkyNightBottom, night);
             top = Color.Lerp(top, new Color(.93f, .39f, .29f), dusk * .91f);
             bottom = Color.Lerp(bottom, new Color(1f, .72f, .42f), dusk);
-            _mesh.VerticalGradient(new Rect(0f, 0f, r.width, horizon), top, bottom);
+            // Полоса персикового света ниже середины неба. В полдень и ночью
+            // сохраняем исходный градиент выбранной палитры.
+            float band = horizon * .62f;
+            var middle = Color.Lerp(Color.Lerp(top, bottom, .62f), new Color(1f, .52f, .36f), dusk * .85f);
+            _mesh.VerticalGradient(new Rect(0f, 0f, r.width, band), top, middle);
+            _mesh.VerticalGradient(new Rect(0f, band, r.width, horizon - band), middle, bottom);
             _mesh.Rect(new Rect(0f, horizon, r.width, r.height - horizon), Color.Lerp(new Color(0.18f, 0.22f, 0.26f), new Color(0.05f, 0.06f, 0.09f), night));
             _mesh.Flush(context);
 
@@ -357,12 +362,15 @@ namespace CityHighways.Presentation
                 p.Fill();
             }
 
-            // Три слоя домов: дальний бледнее и сдвигается меньше всего.
+            // Нижняя кромка облаков подхватывает цвет заката.
             for (int i = 0; i < 7; i++)
             {
                 float x = Mathf.Repeat(Hash(i, 91) * (r.width + 180f) + _time * (3 + i), r.width + 180f) - 170f;
                 float y = horizon * (.11f + .27f * Hash(i, 17));
-                var mist = new Color(1f, .94f, .81f, .42f - night * .34f);
+                var mist = Color.Lerp(new Color(1f, .94f, .81f, .42f - night * .34f),
+                    new Color(1f, .76f, .61f, .56f), dusk);
+                if (dusk > 0f)
+                    _mesh.Rect(new Rect(x + 8, y + 8, 126, 3), new Color(1f, .86f, .52f, dusk * .66f));
                 _mesh.Rect(new Rect(x, y, 150, 8), mist);
                 _mesh.Rect(new Rect(x + 24, y - 9, 104, 9), mist);
                 _mesh.Rect(new Rect(x + 47, y - 18, 40 + i * 4, 9), mist);
@@ -373,6 +381,7 @@ namespace CityHighways.Presentation
                 var dayColor = Color.Lerp(Color.Lerp(bottom, new Color(0.45f, 0.52f, 0.60f), 0.55f), new Color(0.32f, 0.38f, 0.45f), k);
                 var nightColor = Color.Lerp(new Color(0.10f, 0.14f, 0.21f), new Color(0.05f, 0.07f, 0.11f), k);
                 var color = Color.Lerp(dayColor, nightColor, night);
+                color = Color.Lerp(color, new Color(.86f, .53f, .49f), dusk * (1f - k) * .46f);
                 float shift = layer == 0 ? 8f : layer == 1 ? 18f : 32f;
                 var offset = new Vector2(-parallax.x * shift, -parallax.y * shift * .35f);
                 foreach (var b in _layers[layer]) if (b.Unlock <= SkylineLevel) AddBuilding(b, r, horizon, offset, color, layer, pal, night);
@@ -439,6 +448,12 @@ namespace CityHighways.Presentation
             p2.Fill();
         }
 
+        internal static float RoofDrop(float width, float localX) =>
+            Mathf.Max(0f, width - localX) * .25f;
+
+        internal static float WindowPower(float hash, float night) =>
+            hash > .55f || night <= hash ? 0f : Smooth(hash, hash + .32f, night);
+
         void AddBuilding(Building b, Rect r, float horizon, Vector2 offset, Color color, int layer, Palette3 pal, float night)
         {
             float x = b.X * r.width + offset.x;
@@ -475,13 +490,24 @@ namespace CityHighways.Presentation
             }
             // Боковая грань — светлая или тёмная полоска.
             float edge = Mathf.Max(2f, w * 0.12f);
-            var edgeRect = sunRight ? new Rect(x + w - edge, y, edge, horizon - y + 4f) : new Rect(x, y, edge, horizon - y + 4f);
-            if (b.Kind != 1) _mesh.Rect(edgeRect, layer == 0 ? color : lit);
-            var shadeRect = sunRight ? new Rect(x, y, edge * 0.6f, horizon - y + 4f) : new Rect(x + w - edge * 0.6f, y, edge * 0.6f, horizon - y + 4f);
-            if (b.Kind != 1 && layer > 0) _mesh.Rect(shadeRect, shade);
+            void Facet(float left, float span, Color tint)
+            {
+                float right = left + span;
+                float y0 = b.Kind == 2 ? y + RoofDrop(w, left) : y;
+                float y1 = b.Kind == 2 ? y + RoofDrop(w, right) : y;
+                _mesh.Quad(new Vector2(x + left, y0), new Vector2(x + right, y1),
+                    new Vector2(x + right, horizon + 4f), new Vector2(x + left, horizon + 4f),
+                    tint, tint, tint, tint);
+            }
+            if (b.Kind != 1 && layer > 0)
+            {
+                Facet(sunRight ? w - edge : 0f, edge, lit);
+                Facet(sunRight ? 0f : w - edge * .6f, edge * .6f, shade);
+            }
 
-            // Окна: ночью часть горит, некоторые иногда гаснут и загораются.
-            if (layer == 0 || (night < 0.05f && layer == 1)) return;
+            // Дневной отблеск постепенно уступает место свету квартир.
+            if (layer == 0 || (night <= 0f && layer == 1)) return;
+            float reflection = layer == 2 ? .10f * (1f - Smooth(0f, .28f, night)) : 0f;
             float cell = layer == 1 ? 7f : 9f;
             int cols = Mathf.Max(1, Mathf.FloorToInt((w - 6f) / cell));
             int rows = Mathf.Max(1, Mathf.FloorToInt((horizon - y - 12f) / (cell * 1.3f)));
@@ -494,16 +520,14 @@ namespace CityHighways.Presentation
                 {
                     float hash = Hash(b.Seed + col * 31, row);
                     float wx = x + 4f + col * cell;
-                    // Днём окна — блики стекла, ночью — тёплые огни.
-                    if (night > 0.05f)
-                    {
-                        if (hash > .55f) continue;
-                        float power = Smooth(hash, hash + .32f, night);
-                        var lamp = hash < 0.12f ? pal.WindowAlt : pal.Window;
-                        _mesh.Rect(new Rect(wx, wy, cell * 0.5f, cell * 0.7f), new Color(lamp.r, lamp.g, lamp.b, 0.85f * power));
-                    }
-                    else if (hash < 0.35f)
-                        _mesh.Rect(new Rect(wx, wy, cell * 0.5f, cell * 0.7f), new Color(1f, 1f, 1f, 0.10f));
+                    if (b.Kind == 2 && wy < y + RoofDrop(w, wx - x) + 2f) continue;
+                    float power = WindowPower(hash, night);
+                    float glint = hash < .35f ? reflection : 0f;
+                    if (power <= 0f && glint <= 0f) continue;
+                    var lamp = hash < .12f ? pal.WindowAlt : pal.Window;
+                    var pane = Color.Lerp(Color.white, lamp, power);
+                    pane.a = glint + (.85f - glint) * power;
+                    _mesh.Rect(new Rect(wx, wy, cell * .5f, cell * .7f), pane);
                 }
             }
         }
