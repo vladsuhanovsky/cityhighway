@@ -1830,7 +1830,7 @@ namespace CityHighways.Presentation
             _hideRow = hideRow;
 
             var timerRow = SettingRow(LocalizationService.Get("menu.new_game.turn_timer"));
-            timer = Ui.Button("", NextTimer, ButtonKind.Secondary, 14f);
+            timer = Ui.Button("", OpenTimerChoices, ButtonKind.Secondary, 14f);
             timer.style.width = 120f;
             timerRow.Add(timer);
             gameCard.Add(timerRow);
@@ -1838,7 +1838,7 @@ namespace CityHighways.Presentation
 
             // Сложность магната: частота грузов, награды, события, штрафы за пробки и стартовые очки стройки.
             var difficultyRow = SettingRow(LocalizationService.Get("menu.new_game.difficulty"));
-            _difficultyButton = Ui.Button("", NextDifficulty, ButtonKind.Secondary, 14f);
+            _difficultyButton = Ui.Button("", OpenDifficultyChoices, ButtonKind.Secondary, 14f);
             _difficultyButton.style.width = 150f;
             difficultyRow.Add(_difficultyButton);
             gameCard.Add(difficultyRow);
@@ -2137,7 +2137,7 @@ namespace CityHighways.Presentation
             }
             _trainsValue.text = _setup.roadPieces > 0 ? _setup.roadPieces.ToString() : LocalizationService.Get("menu.new_game.default_pieces");
             _hideCardsButton.text = LocalizationService.Get(_setup.hideCardsBetweenTurns ? "common.yes" : "common.no");
-            _timerButton.text = _setup.turnSeconds > 0 ? $"{_setup.turnSeconds / 60}:{_setup.turnSeconds % 60:00}" : LocalizationService.Get("menu.new_game.no_timer");
+            _timerButton.text = TimerTitle(_setup.turnSeconds);
 
             // В магнате нет сценариев, участков, карт на руке, персонажей и таймера хода — эти строки прячем.
             bool classic = !_setup.magnate;
@@ -2156,10 +2156,10 @@ namespace CityHighways.Presentation
             var difficulty = (MagnateDifficulty)Mathf.Clamp(_setup.magnateDifficulty, 0, 3);
             if (_difficultyButton != null) _difficultyButton.text = classic && _setup.cooperative
                 ? CoopDifficultyText.Title(_setup.coopDifficulty)
-                : LocalizationService.Language == "en"
-                ? (difficulty == MagnateDifficulty.Easy ? "Easy" : difficulty == MagnateDifficulty.Normal ? "Normal" : difficulty == MagnateDifficulty.Hard ? "Hard" : "Expert")
-                : MagnateConfig.Title(difficulty);
-            if (_difficultyHint != null) _difficultyHint.text = DifficultyHint(difficulty);
+                : MagnateTitle(difficulty);
+            if (_difficultyHint != null) _difficultyHint.text = MagnateDetails(difficulty);
+            if (!classic || _setup.cooperative) _launchSummary.text += "   ·   " + _difficultyButton.text;
+            if (classic) _launchSummary.text += "   ·   " + _timerButton.text;
             Ui.Show(_characterHint, classic);
 
             _hint.text = _setup.magnate
@@ -2422,36 +2422,55 @@ namespace CityHighways.Presentation
         void OpenSetupChoices(bool map)
         {
             var origin = map ? _mapButton : _scenarioButton;
-            if (_setup.magnate || !BeginMenuDialog(origin, Page.NewGame)) return;
-            var panel = Ui.Card(18);
-            panel.name = map ? "new-game-maps" : "new-game-scenarios";
-            panel.style.width = 660;
-            panel.style.maxWidth = Length.Percent(94);
-            panel.style.maxHeight = Length.Percent(88);
-            panel.style.backgroundColor = Theme.Panel;
-            panel.Add(Ui.SectionTitle(origin.tooltip));
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
-            scroll.style.minHeight = 0;
-            scroll.style.flexShrink = 1;
-            Ui.StyleScroller(scroll);
-            panel.Add(scroll);
+            if (_setup.magnate) return;
             int count = map ? GameSetup.Maps.Length : Scenarios.All.Count;
             int current = map ? Array.FindIndex(GameSetup.Maps, m => m.Path == GameSetup.MapOf(_setup.mapResourcePath).Path)
                 : Mathf.Clamp(_setup.scenario, 0, count - 1);
-            Button selected = null;
+            var items = new (string title, string description)[count];
             for (int i = 0; i < count; i++)
             {
-                int index = i;
-                bool active = current == i;
                 var kind = (ScenarioKind)i;
                 string title = map ? GameSetup.Maps[i].DisplayTitle : ScenarioMenuLocalization.Title(kind);
                 string description = map ? GameSetup.Maps[i].DisplayHint : kind == ScenarioKind.Standard
                     ? ScenarioMenuLocalization.Summary(kind)
                     : string.Join("\n", ScenarioMenuLocalization.Changes(kind).Select(line => "• " + line));
+                items[i] = (title, description);
+            }
+            OpenSetupList(origin, map ? "new-game-maps" : "new-game-scenarios", origin.tooltip, current, items,
+                index => SelectSetupChoice(_setup, map, index));
+        }
+
+        void OpenSetupList(Button origin, string panelName, string caption, int current,
+            IReadOnlyList<(string title, string description)> items, Action<int> apply)
+        {
+            if (!BeginMenuDialog(origin, Page.NewGame)) return;
+            int count = items.Count;
+            var panel = Ui.Card(18);
+            panel.name = panelName;
+            panel.style.width = 660;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.style.maxHeight = Length.Percent(88);
+            panel.style.backgroundColor = Theme.Panel;
+            panel.Add(Ui.SectionTitle(caption));
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            panel.Add(scroll);
+            Button selected = null;
+            for (int i = 0; i < count; i++)
+            {
+                int index = i;
+                bool active = current == i;
+                var (title, description) = items[i];
                 var option = Ui.Button("", () =>
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(panel) || _page != Page.NewGame) return;
-                    if (index != current && SelectSetupChoice(_setup, map, index)) Refresh();
+                    if (index != current)
+                    {
+                        apply(index);
+                        Refresh();
+                    }
                     CloseHomeDialog(true);
                 }, active ? ButtonKind.Primary : ButtonKind.Secondary, 15);
                 option.name = panel.name + "-" + i;
@@ -2510,35 +2529,58 @@ namespace CityHighways.Presentation
             Refresh();
         }
 
-        void NextDifficulty()
-        {
-            if (_setup.cooperative && !_setup.magnate)
-                _setup.coopDifficulty = (int)CooperativeDifficulty.Next(_setup.coopDifficulty);
-            else
-                _setup.magnateDifficulty = (Mathf.Clamp(_setup.magnateDifficulty, 0, 3) + 1) % 4;
-            _setup.Save();
-            Refresh();
-        }
+        internal static string TimerTitle(int seconds) => seconds > 0
+            ? $"{seconds / 60}:{seconds % 60:00}" : LocalizationService.Get("menu.new_game.no_timer");
 
-        static string DifficultyHint(MagnateDifficulty difficulty)
+        void OpenTimerChoices()
         {
-            switch (difficulty)
-            {
-                case MagnateDifficulty.Easy: return LocalizationService.Get("menu.new_game.difficulty_easy_help");
-                case MagnateDifficulty.Hard: return LocalizationService.Get("menu.new_game.difficulty_hard_help");
-                case MagnateDifficulty.Expert: return LocalizationService.Get("menu.new_game.difficulty_expert_help");
-                default:
-                    var normal = new MagnateConfig();
-                    return string.Format(LocalizationService.Get("menu.new_game.difficulty_normal_help"), normal.Rounds, normal.TrucksPerPlayer, normal.StartBuildPoints, normal.BuildPointsPerRound);
-            }
-        }
-
-        void NextTimer()
-        {
+            if (_setup.magnate) return;
             var options = GameSetup.TurnTimerOptions;
-            int index = System.Array.IndexOf(options, _setup.turnSeconds);
-            _setup.turnSeconds = options[(index + 1) % options.Length];
-            Refresh();
+            var items = options.Select(seconds => (TimerTitle(seconds), seconds == 0
+                ? LocalizationService.Get("menu.new_game.unlimited")
+                : string.Format(LocalizationService.Get("menu.new_game.seconds"), seconds))).ToArray();
+            OpenSetupList(_timerButton, "new-game-timers", LocalizationService.Get("menu.new_game.turn_timer"),
+                Array.IndexOf(options, _setup.turnSeconds), items, i => _setup.turnSeconds = options[i]);
+        }
+
+        static string MagnateTitle(MagnateDifficulty difficulty) => LocalizationService.Language == "en"
+            ? difficulty.ToString() : MagnateConfig.Title(difficulty);
+
+        internal static string MagnateDetails(MagnateDifficulty difficulty)
+        {
+            var rules = MagnateConfig.For(difficulty);
+            return string.Format(LocalizationService.Get("menu.new_game.magnate_rules"),
+                rules.StartBuildPoints, rules.BuildPointsPerRound, rules.MaxBuildPoints,
+                (int)Math.Round(rules.RewardMultiplier * 100), (int)Math.Round(rules.EventChance * 100), rules.JamPenalty);
+        }
+
+        internal static string CoopDetails(int difficulty, int players)
+        {
+            var rules = CooperativeDifficulty.Apply(new GameConfig(), CooperativeDifficulty.Normalize(difficulty));
+            return string.Format(LocalizationService.Get("menu.new_game.coop_rules"),
+                rules.CoopOrdersToWin(players), rules.CoopCrisisStart, rules.CoopCrisisMax,
+                rules.CoopOrderRoundsFor(5, players));
+        }
+
+        void OpenDifficultyChoices()
+        {
+            bool coop = _setup.cooperative && !_setup.magnate;
+            if (!coop && !_setup.magnate) return;
+            var levels = coop
+                ? new[] { (int)CoopDifficultyKind.Easy, (int)CoopDifficultyKind.Normal, (int)CoopDifficultyKind.Hard }
+                : new[] { 0, 1, 2, 3 };
+            int current = coop ? (int)CooperativeDifficulty.Normalize(_setup.coopDifficulty)
+                : Mathf.Clamp(_setup.magnateDifficulty, 0, 3);
+            var items = levels.Select(level => coop
+                ? (CoopDifficultyText.Title(level), CoopDetails(level, _setup.players.Count))
+                : (MagnateTitle((MagnateDifficulty)level), MagnateDetails((MagnateDifficulty)level))).ToArray();
+            OpenSetupList(_difficultyButton, "new-game-difficulties", LocalizationService.Get("menu.new_game.difficulty"),
+                Array.IndexOf(levels, current), items, i =>
+                {
+                    if (coop) _setup.coopDifficulty = levels[i];
+                    else _setup.magnateDifficulty = levels[i];
+                    _setup.Save();
+                });
         }
 
         void ToggleHideCards()

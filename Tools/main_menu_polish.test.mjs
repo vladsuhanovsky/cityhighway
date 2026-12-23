@@ -151,6 +151,48 @@ test("tutorial, fleet and style translations have matching placeholders", () => 
     }
 });
 
+test("timer and difficulty share the accessible setup list", () => {
+    for (const id of ["new-game-timers", "new-game-difficulties", "new-game-maps", "new-game-scenarios"])
+        assert.ok(view.includes('"' + id + '"'));
+    assert.ok(view.includes("OpenSetupList(_timerButton") && view.includes("OpenSetupList(_difficultyButton"));
+    assert.ok(view.includes("GameSetup.TurnTimerOptions") && view.includes("rules.CoopOrdersToWin(players)"));
+    assert.ok(view.includes("scroll.ScrollTo(option)") && view.includes("(selected ?? back).Focus()"));
+});
+
+test("lobby separates host settings and rejects stale disconnects", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    for (const id of ["online-roster-summary", "online-mode", "online-world", "online-invitations"])
+        assert.ok(online.includes(id));
+    assert.ok(online.includes("ReferenceEquals(host, _session) && CanRemoveSeat(host.Seats, index, seat)"));
+    assert.ok(online.includes("Ui.Show(_hostControls, host)") && online.includes("Ui.Show(_lobbyError, true)"));
+    assert.ok(online.includes("name.enableRichText = false"));
+});
+
+test("match controls and fleet forecast have matching translation slots", () => {
+    for (const key of [
+        "menu.new_game.seconds",
+        "menu.new_game.unlimited",
+        "menu.new_game.magnate_rules",
+        "menu.new_game.coop_rules",
+        "menu.online.settings",
+        "menu.online.confirm_disconnect",
+        "menu.online.keep",
+        "menu.online.need_player",
+        "magnate.forecast.short",
+        "magnate.forecast.title",
+        "magnate.forecast.scope",
+        "magnate.forecast.clear",
+        "magnate.forecast.load",
+        "magnate.forecast.exclusive",
+        "magnate.forecast.idle"
+    ]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const slots = text => (text.match(/\{\d+\}/g) || []).sort();
+        assert.deepEqual(slots(labels[0]), slots(labels[1]), key);
+    }
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

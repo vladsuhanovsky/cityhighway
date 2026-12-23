@@ -1,6 +1,66 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.seconds",
+      "value": "Each turn lasts up to {0} seconds."
+    },
+    {
+      "key": "menu.new_game.unlimited",
+      "value": "Players have unlimited time to finish a turn."
+    },
+    {
+      "key": "menu.new_game.magnate_rules",
+      "value": "Start with {0} build points, +{1} per round, cap {2}. Rewards {3}%, event chance {4}%, jam penalty −{5}."
+    },
+    {
+      "key": "menu.new_game.coop_rules",
+      "value": "Orders to win {0} · Crisis {1} of {2} · Deadline for a 5-point order in rounds — {3}"
+    },
+    {
+      "key": "menu.online.settings",
+      "value": "Match settings"
+    },
+    {
+      "key": "menu.online.confirm_disconnect",
+      "value": "Disconnect?"
+    },
+    {
+      "key": "menu.online.keep",
+      "value": "Keep"
+    },
+    {
+      "key": "menu.online.need_player",
+      "value": "Invite another player or add a bot to start."
+    },
+    {
+      "key": "magnate.forecast.short",
+      "value": "Risks {0} · Idle {1}"
+    },
+    {
+      "key": "magnate.forecast.title",
+      "value": "Round forecast"
+    },
+    {
+      "key": "magnate.forecast.scope",
+      "value": "Only your routes for this round are shown. Pickups, customs and other players may change the result."
+    },
+    {
+      "key": "magnate.forecast.clear",
+      "value": "Your trucks have no route conflicts."
+    },
+    {
+      "key": "magnate.forecast.load",
+      "value": "Passages {0} · Capacity {1}"
+    },
+    {
+      "key": "magnate.forecast.exclusive",
+      "value": "Oversized freight needs the whole road."
+    },
+    {
+      "key": "magnate.forecast.idle",
+      "value": "Idle trucks"
+    },
+    {
       "key": "menu.tutorial.next_lesson",
       "value": "Next lesson · {0}"
     },

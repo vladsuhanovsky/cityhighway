@@ -7,6 +7,34 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void SetupListsDescribeTheRules()
+        {
+            Assert.AreEqual("1:30", MainMenuView.TimerTitle(90));
+            Assert.AreEqual(LocalizationService.Get("menu.new_game.no_timer"), MainMenuView.TimerTitle(0));
+            foreach (CityHighways.Core.MagnateDifficulty level in System.Enum.GetValues(typeof(CityHighways.Core.MagnateDifficulty)))
+            {
+                var rules = CityHighways.Core.MagnateConfig.For(level);
+                var text = MainMenuView.MagnateDetails(level);
+                StringAssert.Contains("+" + rules.BuildPointsPerRound, text);
+                StringAssert.Contains((int)System.Math.Round(rules.RewardMultiplier * 100) + "%", text);
+            }
+            Assert.AreNotEqual(MainMenuView.CoopDetails(0, 2), MainMenuView.CoopDetails(0, 5));
+            Assert.AreNotEqual(MainMenuView.CoopDetails(1, 3), MainMenuView.CoopDetails(2, 3));
+        }
+
+        [Test]
+        public void DisconnectRejectsReplacedOrMovedSeat()
+        {
+            var guest = new CityHighways.Net.NetSeat { name = "Guest" };
+            var roster = new[] { new CityHighways.Net.NetSeat(), guest };
+            Assert.IsFalse(MenuOnlinePage.CanRemoveSeat(roster, 0, roster[0]));
+            Assert.IsTrue(MenuOnlinePage.CanRemoveSeat(roster, 1, guest));
+            Assert.IsFalse(MenuOnlinePage.CanRemoveSeat(roster, 2, guest));
+            roster[1] = new CityHighways.Net.NetSeat { name = guest.name };
+            Assert.IsFalse(MenuOnlinePage.CanRemoveSeat(roster, 1, guest));
+        }
+
+        [Test]
         public void TutorialShortcutSkipsCompletedModes()
         {
             Assert.AreEqual(GameMode.Magnate, MainMenuView.NextLesson(false, true, true));

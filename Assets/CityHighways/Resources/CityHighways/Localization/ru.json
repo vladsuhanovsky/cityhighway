@@ -1,6 +1,66 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.seconds",
+      "value": "На каждый ход отводится {0} сек."
+    },
+    {
+      "key": "menu.new_game.unlimited",
+      "value": "Игроки завершают ход без ограничения по времени."
+    },
+    {
+      "key": "menu.new_game.magnate_rules",
+      "value": "Стройка на старте {0}, +{1} за раунд, запас до {2}. Награды {3}%, шанс события {4}%, штраф за пробку −{5}."
+    },
+    {
+      "key": "menu.new_game.coop_rules",
+      "value": "Заказов для победы {0} · Кризис {1} из {2} · Срок заказа на 5 очков в кругах — {3}"
+    },
+    {
+      "key": "menu.online.settings",
+      "value": "Условия партии"
+    },
+    {
+      "key": "menu.online.confirm_disconnect",
+      "value": "Отключить?"
+    },
+    {
+      "key": "menu.online.keep",
+      "value": "Оставить"
+    },
+    {
+      "key": "menu.online.need_player",
+      "value": "Для старта пригласите ещё одного игрока или добавьте бота."
+    },
+    {
+      "key": "magnate.forecast.short",
+      "value": "Риски {0} · Свободно {1}"
+    },
+    {
+      "key": "magnate.forecast.title",
+      "value": "Прогноз на раунд"
+    },
+    {
+      "key": "magnate.forecast.scope",
+      "value": "Учтены только ваши маршруты на этот раунд. Погрузка, таможня и действия соперников могут изменить результат."
+    },
+    {
+      "key": "magnate.forecast.clear",
+      "value": "Ваши фуры не мешают друг другу."
+    },
+    {
+      "key": "magnate.forecast.load",
+      "value": "Проездов {0} · Пропускная способность {1}"
+    },
+    {
+      "key": "magnate.forecast.exclusive",
+      "value": "Негабарит занимает всю дорогу."
+    },
+    {
+      "key": "magnate.forecast.idle",
+      "value": "Свободные фуры"
+    },
+    {
       "key": "menu.tutorial.next_lesson",
       "value": "Следующий урок · {0}"
     },
