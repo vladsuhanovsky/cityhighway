@@ -1797,6 +1797,8 @@ namespace CityHighways.Presentation
             gameCard.Add(mapRow);
             _mapHint = Hint();
             gameCard.Add(_mapHint);
+            _cityDiagram = new CityDiagram { name = "new-game-city-diagram" };
+            gameCard.Add(_cityDiagram);
 
             var scenarioRow = SettingRow(LocalizationService.Get("menu.new_game.scenario"));
             _scenarioButton = AddChoice(scenarioRow, "scenario", ChangeScenario);
@@ -1810,6 +1812,7 @@ namespace CityHighways.Presentation
 
             var piecesRow = SettingRow(LocalizationService.Get("menu.new_game.road_pieces"));
             var minus = Ui.Button("–", () => ChangePieces(-1), ButtonKind.Secondary, 18f);
+            _lessPieces = minus;
             minus.style.width = 40f;
             piecesRow.Add(minus);
             piecesValue = Ui.Text("", 18f, null, true);
@@ -1817,6 +1820,7 @@ namespace CityHighways.Presentation
             piecesValue.style.unityTextAlign = TextAnchor.MiddleCenter;
             piecesRow.Add(piecesValue);
             var plus = Ui.Button("+", () => ChangePieces(1), ButtonKind.Secondary, 18f);
+            _morePieces = plus;
             plus.style.width = 40f;
             piecesRow.Add(plus);
             gameCard.Add(piecesRow);
@@ -2135,7 +2139,11 @@ namespace CityHighways.Presentation
                     ? ScenarioMenuLocalization.Summary(scenario)
                     : string.Join("\n", ScenarioMenuLocalization.Changes(scenario).Select(c => "• " + c));
             }
-            _trainsValue.text = _setup.roadPieces > 0 ? _setup.roadPieces.ToString() : LocalizationService.Get("menu.new_game.default_pieces");
+            int pieces = _setup.CreateConfig().RoadPiecesFor(_setup.players.Count);
+            _trainsValue.text = _setup.roadPieces > 0 ? pieces.ToString()
+                : string.Format(LocalizationService.Get("menu.diagram.auto"), pieces);
+            Ui.SetEnabled(_lessPieces, StepPieces(_setup.roadPieces, -1) != _setup.roadPieces);
+            Ui.SetEnabled(_morePieces, StepPieces(_setup.roadPieces, 1) != _setup.roadPieces);
             _hideCardsButton.text = LocalizationService.Get(_setup.hideCardsBetweenTurns ? "common.yes" : "common.no");
             _timerButton.text = TimerTitle(_setup.turnSeconds);
 
@@ -2144,6 +2152,8 @@ namespace CityHighways.Presentation
             // У магната город генерируется заново — выбирать карту не нужно.
             Ui.Show(_mapRow, classic);
             Ui.Show(_mapHint, classic);
+            Ui.Show(_cityDiagram, classic);
+            if (classic) _cityDiagram.ShowCity(GameSetup.MapOf(_setup.mapResourcePath).Path, _previewMaps);
             Ui.Show(_scenarioRow, classic);
             Ui.Show(_scenarioHint, classic);
             Ui.Show(_piecesRow, classic);
@@ -2360,6 +2370,128 @@ namespace CityHighways.Presentation
         Label _scenarioHint;
         UnityEngine.UIElements.Button _mapButton;
         Label _mapHint, _modeHint;
+        CityDiagram _cityDiagram;
+        Button _lessPieces, _morePieces;
+
+        // Only the five built-in maps are cached. Generated cities never share this data.
+        internal sealed class CityDiagram : VisualElement
+        {
+            readonly VisualElement _canvas;
+            readonly Label _caption;
+            CityMap _map;
+            string _path;
+
+            public CityDiagram()
+            {
+                pickingMode = PickingMode.Ignore;
+                style.flexDirection = FlexDirection.Row;
+                style.alignItems = Align.Center;
+                style.flexShrink = 0;
+                style.marginTop = 6;
+                style.marginBottom = 6;
+                style.backgroundColor = Theme.PanelGlass;
+                Ui.Radius(this, 8);
+                _canvas = new VisualElement { pickingMode = PickingMode.Ignore };
+                _canvas.style.width = Length.Percent(48);
+                _canvas.style.maxWidth = 205;
+                _canvas.style.height = 106;
+                _canvas.style.overflow = Overflow.Hidden;
+                _canvas.generateVisualContent += Draw;
+                Add(_canvas);
+                _caption = Ui.Text("", 13, Theme.Text);
+                _caption.pickingMode = PickingMode.Ignore;
+                _caption.style.flexGrow = 1;
+                _caption.style.flexShrink = 1;
+                _caption.style.flexBasis = 0;
+                _caption.style.whiteSpace = WhiteSpace.Normal;
+                Ui.Padding(_caption, 6, 8);
+                Add(_caption);
+            }
+
+            public void ShowCity(string path, IDictionary<string, CityMap> cache)
+            {
+                if (_path == path) return;
+                _path = path;
+                if (!cache.TryGetValue(path, out _map))
+                {
+                    try { _map = CityHighwaysApp.LoadMap(path); }
+                    catch (Exception error)
+                    {
+                        Debug.LogWarning($"Map preview unavailable ({path}): {error.Message}");
+                        _map = null;
+                    }
+                    cache[path] = _map;
+                }
+                Ui.Show(_canvas, _map != null);
+                _caption.text = _map == null ? LocalizationService.Get("menu.diagram.unavailable")
+                    : string.Format(LocalizationService.Get("menu.diagram.stats"), _map.Locations.Count,
+                        _map.Roads.Count, _map.Roads.Count(r => r.IsBridge), _map.Districts.Count(d => d.IsExpansion));
+                _canvas.MarkDirtyRepaint();
+            }
+
+            internal static Vector2 Project(float x, float y, float width, float height)
+            {
+                float scale = Math.Max(0, Math.Min((width - 14) / BoardLayout.WorldWidth,
+                    (height - 14) / BoardLayout.WorldDepth));
+                return new Vector2(width / 2 + (x - 0.5f) * BoardLayout.WorldWidth * scale,
+                    height / 2 + (y - 0.5f) * BoardLayout.WorldDepth * scale);
+            }
+
+            void Draw(MeshGenerationContext context)
+            {
+                var rect = _canvas.contentRect;
+                if (_map == null || rect.width <= 14 || rect.height <= 14) return;
+                var pen = context.painter2D;
+                Vector2 Point(float x, float y) => Project(x, y, rect.width, rect.height);
+                pen.lineWidth = 4;
+                pen.strokeColor = new Color(0.18f, 0.5f, 0.8f, 0.85f);
+                foreach (var river in _map.Rivers)
+                {
+                    if (river.Count < 2) continue;
+                    pen.BeginPath();
+                    pen.MoveTo(Point(river[0].X, river[0].Y));
+                    for (int i = 1; i < river.Count; i++) pen.LineTo(Point(river[i].X, river[i].Y));
+                    pen.Stroke();
+                }
+                foreach (var road in _map.Roads)
+                {
+                    var a = _map.GetLocation(road.A);
+                    var b = _map.GetLocation(road.B);
+                    if (a == null || b == null) continue;
+                    pen.strokeColor = road.IsBridge ? Theme.Gold : Theme.TextDim;
+                    pen.lineWidth = road.IsBridge ? 2 : 1;
+                    pen.BeginPath();
+                    pen.MoveTo(Point(a.X, a.Y));
+                    pen.LineTo(Point(b.X, b.Y));
+                    pen.Stroke();
+                }
+                foreach (var site in _map.Locations)
+                {
+                    var p = Point(site.X, site.Y);
+                    bool expansion = _map.GetDistrict(site.DistrictId)?.IsExpansion == true;
+                    pen.fillColor = expansion ? Theme.Gold : Theme.Text;
+                    pen.BeginPath();
+                    if (expansion)
+                    {
+                        pen.MoveTo(p + new Vector2(0, -3));
+                        pen.LineTo(p + new Vector2(3, 0));
+                        pen.LineTo(p + new Vector2(0, 3));
+                        pen.LineTo(p + new Vector2(-3, 0));
+                    }
+                    else
+                    {
+                        pen.MoveTo(p + new Vector2(-2, -2));
+                        pen.LineTo(p + new Vector2(2, -2));
+                        pen.LineTo(p + new Vector2(2, 2));
+                        pen.LineTo(p + new Vector2(-2, 2));
+                    }
+                    pen.ClosePath();
+                    pen.Fill();
+                }
+            }
+        }
+
+        readonly Dictionary<string, CityMap> _previewMaps = new Dictionary<string, CityMap>();
 
         static Label Hint()
         {
@@ -2437,11 +2569,11 @@ namespace CityHighways.Presentation
                 items[i] = (title, description);
             }
             OpenSetupList(origin, map ? "new-game-maps" : "new-game-scenarios", origin.tooltip, current, items,
-                index => SelectSetupChoice(_setup, map, index));
+                index => SelectSetupChoice(_setup, map, index), map);
         }
 
         void OpenSetupList(Button origin, string panelName, string caption, int current,
-            IReadOnlyList<(string title, string description)> items, Action<int> apply)
+            IReadOnlyList<(string title, string description)> items, Action<int> apply, bool showMaps = false)
         {
             if (!BeginMenuDialog(origin, Page.NewGame)) return;
             int count = items.Count;
@@ -2488,6 +2620,12 @@ namespace CityHighways.Presentation
                 detail.style.marginTop = 4;
                 option.Add(heading);
                 option.Add(detail);
+                if (showMaps)
+                {
+                    var diagram = new CityDiagram();
+                    diagram.ShowCity(GameSetup.Maps[i].Path, _previewMaps);
+                    option.Add(diagram);
+                }
                 option.RegisterCallback<FocusInEvent>(_ => scroll.ScrollTo(option));
                 scroll.Add(option);
                 if (active) selected = option;
@@ -2520,12 +2658,16 @@ namespace CityHighways.Presentation
             Refresh();
         }
 
+        internal static int StepPieces(int value, int step)
+        {
+            int index = Array.IndexOf(PieceOptions, value);
+            if (index < 0) return 0;
+            return PieceOptions[Math.Max(0, Math.Min(index + step, PieceOptions.Length - 1))];
+        }
+
         void ChangePieces(int step)
         {
-            int current = System.Array.IndexOf(PieceOptions, _setup.roadPieces);
-            if (current < 0) current = 0;
-            current = Mathf.Clamp(current + step, 0, PieceOptions.Length - 1);
-            _setup.roadPieces = PieceOptions[current];
+            _setup.roadPieces = StepPieces(_setup.roadPieces, step);
             Refresh();
         }
 

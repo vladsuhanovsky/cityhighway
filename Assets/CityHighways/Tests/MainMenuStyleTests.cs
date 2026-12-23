@@ -7,6 +7,34 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void MapDiagramKeepsAspectAndPadding()
+        {
+            foreach (float width in new[] { 70f, 160f, 205f, 440f })
+            {
+                var min = MainMenuView.CityDiagram.Project(0, 0, width, 106);
+                var max = MainMenuView.CityDiagram.Project(1, 1, width, 106);
+                Assert.GreaterOrEqual(min.x, 6.99f);
+                Assert.GreaterOrEqual(min.y, 6.99f);
+                Assert.AreEqual(width, min.x + max.x, 0.001f);
+                Assert.AreEqual(106, min.y + max.y, 0.001f);
+                Assert.AreEqual(BoardLayout.WorldWidth / BoardLayout.WorldDepth,
+                    (max.x - min.x) / (max.y - min.y), 0.001f);
+            }
+        }
+
+        [Test]
+        public void RoadSupplyHasStableLimitsAndAutoMode()
+        {
+            Assert.AreEqual(0, MainMenuView.StepPieces(0, -1));
+            Assert.AreEqual(0, MainMenuView.StepPieces(15, -1));
+            Assert.AreEqual(15, MainMenuView.StepPieces(0, 1));
+            Assert.AreEqual(40, MainMenuView.StepPieces(40, 1));
+            Assert.AreEqual(0, MainMenuView.StepPieces(-10, 1));
+            for (int n = 15; n <= 35; n += 5)
+                Assert.AreEqual(n, MainMenuView.StepPieces(MainMenuView.StepPieces(n, 1), -1));
+        }
+
+        [Test]
         public void SetupListsDescribeTheRules()
         {
             Assert.AreEqual("1:30", MainMenuView.TimerTitle(90));

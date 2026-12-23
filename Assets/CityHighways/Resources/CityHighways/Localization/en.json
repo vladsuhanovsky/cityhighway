@@ -1,6 +1,42 @@
 {
   "entries": [
     {
+      "key": "menu.diagram.unavailable",
+      "value": "Map preview unavailable"
+    },
+    {
+      "key": "menu.diagram.stats",
+      "value": "Stations {0} · Roads {1}\nBridges {2} · Expansion districts {3}"
+    },
+    {
+      "key": "menu.diagram.auto",
+      "value": "Auto · {0}"
+    },
+    {
+      "key": "magnate.detour.metrics",
+      "value": "risks {0} · ~{1} rounds · tolls {2}"
+    },
+    {
+      "key": "magnate.detour.compare",
+      "value": "Current — {0}\nDetour — {1}\nRisks only include your trucks this round."
+    },
+    {
+      "key": "magnate.detour.center",
+      "value": "Via the centre · bribe {0}"
+    },
+    {
+      "key": "magnate.detour.apply",
+      "value": "Take detour via {0}"
+    },
+    {
+      "key": "magnate.detour.saved",
+      "value": "Route updated. Destination unchanged."
+    },
+    {
+      "key": "magnate.detour.stale",
+      "value": "Plans changed. Review the route again."
+    },
+    {
       "key": "menu.new_game.seconds",
       "value": "Each turn lasts up to {0} seconds."
     },

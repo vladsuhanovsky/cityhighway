@@ -36,6 +36,9 @@ namespace CityHighways.Presentation
         readonly Label _lobbyHint;
         readonly VisualElement _seatsList;
         readonly VisualElement _hostControls;
+        readonly MainMenuView.CityDiagram _diagram;
+        readonly System.Collections.Generic.Dictionary<string, CityMap> _maps =
+            new System.Collections.Generic.Dictionary<string, CityMap>();
         readonly Label _waitLabel, _rosterSummary, _matchDetails, _startHint, _lobbyError;
         readonly UnityEngine.UIElements.Button _inviteButton;
         readonly UnityEngine.UIElements.Button _addBotButton;
@@ -276,6 +279,8 @@ namespace CityHighways.Presentation
             settings.Add(Ui.SectionTitle(LocalizationService.Get("menu.online.settings")));
             settings.Add(ToolsRow("online-mode", _modeButton, _coopDifficultyButton, _timerButton));
             settings.Add(ToolsRow("online-world", _mapButton, _scenarioButton));
+            _diagram = new MainMenuView.CityDiagram { name = "online-city-diagram" };
+            settings.Add(_diagram);
             _matchDetails = Note("");
             settings.Add(_matchDetails);
             _hostControls.Add(settings);
@@ -708,6 +713,7 @@ namespace CityHighways.Presentation
                 _coopDifficultyButton.text = CoopDifficultyText.Title(_setup.coopDifficulty);
                 _coopDifficultyButton.tooltip = CoopDifficultyText.Hint(_setup.coopDifficulty);
                 var scenario = (ScenarioKind)Mathf.Clamp(_setup.scenario, 0, Scenarios.All.Count - 1);
+                _diagram.ShowCity(GameSetup.MapOf(_setup.mapResourcePath).Path, _maps);
                 _matchDetails.text = GameSetup.MapOf(_setup.mapResourcePath).DisplayHint + "\n" +
                     ScenarioMenuLocalization.Summary(scenario);
                 if (_setup.cooperative && session.Seats.Count >= 2)

@@ -193,6 +193,56 @@ test("match controls and fleet forecast have matching translation slots", () => 
     }
 });
 
+test("city previews read the same maps as the match and stay hidden for procedural games", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.ok(view.includes("CityHighwaysApp.LoadMap(path)"));
+    assert.ok(view.includes("Ui.Show(_cityDiagram, classic)"));
+    assert.ok(view.includes("diagram.ShowCity(GameSetup.Maps[i].Path, _previewMaps)"));
+    assert.ok(online.includes("_diagram.ShowCity(GameSetup.MapOf(_setup.mapResourcePath).Path, _maps)"));
+    assert.ok(online.includes("settings.Add(_diagram)") && online.includes("_hostControls.Add(settings)"));
+    assert.ok(view.includes("RoadPiecesFor(_setup.players.Count)"));
+});
+
+test("all built-in city diagrams have drawable locations and connected road endpoints", () => {
+    const setup = get("Assets/CityHighways/Presentation/GameSetup.cs");
+    const maps = [
+        ["moscow", get("Assets/CityHighways/Resources/CityHighways/Maps/moscow.json")],
+        ["amsterdam", get("Assets/CityHighways/Resources/CityHighways/Maps/amsterdam.json")],
+        ["chongqing", get("Assets/CityHighways/Resources/CityHighways/Maps/chongqing.json")],
+        ["paris", get("Assets/CityHighways/Resources/CityHighways/Maps/paris.json")],
+        ["berlin", get("Assets/CityHighways/Resources/CityHighways/Maps/berlin.json")],
+    ];
+    for (const [city, json] of maps) {
+        assert.ok(setup.includes("CityHighways/Maps/" + city), city);
+        const { locations, roads } = JSON.parse(json.replace(/^\uFEFF/, ""));
+        const ids = new Set(locations.map(p => p.id));
+        assert.ok(ids.size > 1 && roads.length > 0, city);
+        for (const p of locations) {
+            assert.ok(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1, city + "/" + p.id);
+        }
+        for (const r of roads) assert.ok(ids.has(r.from) && ids.has(r.to), city + "/" + r.id);
+    }
+});
+
+test("city and route comparisons keep localized numeric fields", () => {
+    for (const key of [
+        "menu.diagram.unavailable",
+        "menu.diagram.stats",
+        "menu.diagram.auto",
+        "magnate.detour.metrics",
+        "magnate.detour.compare",
+        "magnate.detour.center",
+        "magnate.detour.apply",
+        "magnate.detour.saved",
+        "magnate.detour.stale"
+    ]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const slots = text => (text.match(/\{\d+\}/g) || []).sort();
+        assert.deepEqual(slots(labels[0]), slots(labels[1]), key);
+    }
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

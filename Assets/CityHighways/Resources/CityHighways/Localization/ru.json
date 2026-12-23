@@ -1,6 +1,42 @@
 {
   "entries": [
     {
+      "key": "menu.diagram.unavailable",
+      "value": "Схема недоступна"
+    },
+    {
+      "key": "menu.diagram.stats",
+      "value": "Станций {0} · Дорог {1}\nМостов {2} · Районов расширения {3}"
+    },
+    {
+      "key": "menu.diagram.auto",
+      "value": "Авто · {0}"
+    },
+    {
+      "key": "magnate.detour.metrics",
+      "value": "риски {0} · ≈{1} р. · плата {2}"
+    },
+    {
+      "key": "magnate.detour.compare",
+      "value": "Сейчас — {0}\nОбъезд — {1}\nРиски учитывают только ваши фуры в этом раунде."
+    },
+    {
+      "key": "magnate.detour.center",
+      "value": "Через Центр · взятка {0}"
+    },
+    {
+      "key": "magnate.detour.apply",
+      "value": "Выбрать объезд через {0}"
+    },
+    {
+      "key": "magnate.detour.saved",
+      "value": "Маршрут изменён. Пункт назначения сохранён."
+    },
+    {
+      "key": "magnate.detour.stale",
+      "value": "План изменился. Проверьте маршрут ещё раз."
+    },
+    {
       "key": "menu.new_game.seconds",
       "value": "На каждый ход отводится {0} сек."
     },
