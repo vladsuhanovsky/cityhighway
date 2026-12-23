@@ -506,3 +506,30 @@ test("recovery requires a preview, confirmation and localized feedback", () => {
       "online.address_required", "tutorial.progress", "rules.clear_search"])
     for (const lang of [ru, en]) assert.ok(translated(lang, "menu." + key));
 });
+
+test("live sky uses a continuous light level and keeps the skyline anchored", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  assert.match(sky, /_light\.Advance\(Mode, CycleHour\(_time\), dt, Ui\.ReducedMotion\)/);
+  assert.match(sky, /_from = Night;/);
+  assert.match(sky, /DiscPosition\(false, night, Ui\.ReducedMotion\)/);
+  assert.match(sky, /DiscPosition\(true, night, Ui\.ReducedMotion\)/);
+  assert.match(sky, /Ui\.ReducedMotion \? 0f : Sway/);
+  assert.match(sky, /_mesh\.SetLean\(horizon, lean\);[\s\S]*AddBuilding\(b,[\s\S]*_mesh\.SetLean\(0f, 0f\)/);
+  assert.match(view, /_highway\.Darkness = _background\.Darkness/);
+});
+
+test("setup returns from mode rules, campaign and clubs use the same header", () => {
+  const campaign = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+  const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+  assert.match(view, /OpenRules\(_modePicker.Selected, Page.NewGame\)/);
+  assert.match(campaign, /PageTitle\(CampaignText.Title, .*MenuIcon.Glyph.Flag\)/);
+  assert.match(campaign, /preview\.ApplyCampaign/);
+  assert.match(campaign, /campaign-medals/);
+  assert.match(clubs, /MenuSectionHeader.Build/);
+  assert.match(clubs, /GamepadSelectable.Attach\(cell, ChooseLogo/);
+  assert.match(clubs, /AddMenuViewport\(Root, "clubs-scroll"\)/);
+  for (const lang of [ru, en]) {
+    assert.ok(translated(lang, "menu.new_game.seats_summary"));
+    assert.ok(translated(lang, "menu.clubs.clear"));
+  }
+});
