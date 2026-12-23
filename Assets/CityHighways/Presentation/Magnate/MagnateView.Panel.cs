@@ -859,6 +859,107 @@ namespace CityHighways.Presentation
             return result;
         }
 
+        internal sealed class FleetDetour
+        {
+            public int truckId, owner, round, before, after;
+            public string target, cargo, pickup, origin;
+            public List<string> original, alternative;
+            public Dictionary<string, int> traffic;
+        }
+
+        // Match the existing planner's traffic weights. A truck cannot reserve against itself.
+        internal static Dictionary<string, int> OtherFleetTraffic(LogisticsGame game, Truck selected)
+        {
+            var traffic = new Dictionary<string, int>(StringComparer.Ordinal);
+            bool exclusive = game.GetCargo(selected.Cargo ?? selected.PlannedCargo)?.Kind == CargoKind.Oversized;
+            foreach (var other in game.Trucks)
+            {
+                if (other.Owner != selected.Owner || other.Id == selected.Id) continue;
+                bool wide = exclusive || game.GetCargo(other.Cargo ?? other.PlannedCargo)?.Kind == CargoKind.Oversized;
+                foreach (string id in game.PlannedRoads(other))
+                {
+                    traffic.TryGetValue(id, out int load);
+                    // Exclusive cargo needs the entire road even on a highway.
+                    int estimate = wide ? Math.Max(load + 1, game.Capacity(game.Map.GetRoad(id))) : load + 1;
+                    traffic[id] = Math.Min(25, estimate);
+                }
+            }
+            return traffic;
+        }
+
+        internal static FleetDetour SuggestDetour(LogisticsGame game, Truck truck)
+        {
+            if (truck == null || game.Phase != MagnatePhase.Plan || truck.Owner != game.CurrentPlayerIndex ||
+                game.GetTruck(truck.Id) != truck || truck.Route.Count == 0 || truck.Target == null) return null;
+            var traffic = OtherFleetTraffic(game, truck);
+            if (traffic.Count == 0 || traffic.Count > 256) return null;
+            int Risks(Truck candidate) => game.PlannedRoads(candidate).Count(id =>
+                traffic.TryGetValue(id, out int load) && load >= game.Capacity(game.Map.GetRoad(id)));
+            int before = Risks(truck);
+            if (before == 0) return null;
+            var cargo = game.GetCargo(truck.Cargo ?? truck.PlannedCargo);
+            var route = game.FindRoute(truck.Owner, truck.Location, truck.Target, cargo?.Kind, true, traffic);
+            if (route == null || route.Count == 0 || route.SequenceEqual(truck.Route)) return null;
+            var probe = new Truck { Id = truck.Id, Location = truck.Location, Owner = truck.Owner,
+                Cargo = truck.Cargo, PlannedCargo = truck.PlannedCargo, Target = truck.Target, Route = route };
+            if (game.PlannedRoads(probe).Count == 0) return null;
+            int after = Risks(probe);
+            if (after >= before) return null;
+            return new FleetDetour
+            {
+                truckId = truck.Id, owner = truck.Owner, round = game.Round, target = truck.Target,
+                origin = truck.Location, cargo = truck.Cargo, pickup = truck.PlannedCargo, traffic = traffic,
+                before = before, after = after, original = truck.Route.ToList(), alternative = route
+            };
+        }
+
+        internal static bool ApplyDetour(LogisticsGame game, FleetDetour offer)
+        {
+            if (offer == null || offer.round != game.Round || offer.owner != game.CurrentPlayerIndex) return false;
+            var truck = game.GetTruck(offer.truckId);
+            var current = SuggestDetour(game, truck);
+            if (current == null || current.origin != offer.origin || current.target != offer.target ||
+                current.cargo != offer.cargo || current.pickup != offer.pickup || current.before != offer.before ||
+                current.after != offer.after || !current.original.SequenceEqual(offer.original) ||
+                !current.alternative.SequenceEqual(offer.alternative)) return false;
+            return game.PlanTruck(truck.Id, current.pickup, current.target, current.traffic) == null;
+        }
+
+        void AddDetour(Truck truck)
+        {
+            var offer = SuggestDetour(_game, truck);
+            if (offer == null) return;
+            var kind = _game.GetCargo(offer.cargo ?? offer.pickup)?.Kind;
+            string Metrics(List<string> path, int risks) =>
+                string.Format(LocalizationService.Get("magnate.detour.metrics"), risks,
+                    _game.RouteRounds(path, kind, offer.owner), _game.RouteTolls(offer.owner, path));
+            var first = _game.Map.GetRoad(offer.alternative[0]);
+            string via = Place(_game.Map.LocationName(first.OtherEnd(offer.origin)));
+            var block = Ui.Card(10);
+            block.Add(Hint(string.Format(LocalizationService.Get("magnate.detour.compare"),
+                Metrics(offer.original, offer.before), Metrics(offer.alternative, offer.after))));
+            if (kind == CargoKind.Hazard && _game.RouteEntersBribeZone(offer.origin, offer.alternative))
+                block.Add(Hint(string.Format(LocalizationService.Get("magnate.detour.center"), _game.Config.HazardBribe)));
+            var apply = Ui.Button(string.Format(LocalizationService.Get("magnate.detour.apply"), via), () =>
+            {
+                if (!HumanTurn || _popupKind != "truck" || _selectedTruck != offer.truckId) return;
+                if (ApplyDetour(_game, offer))
+                {
+                    _preview = null;
+                    _app.Sound.Play(Sfx.Click, 0.6f);
+                    Toast(LocalizationService.Get("magnate.detour.saved"));
+                }
+                else Toast(LocalizationService.Get("magnate.detour.stale"));
+                _dirty = true;
+            }, ButtonKind.Secondary, 13);
+            apply.name = "gamepad-fleet-detour-" + truck.Id;
+            apply.style.whiteSpace = WhiteSpace.Normal;
+            apply.style.height = StyleKeyword.Auto;
+            apply.style.minHeight = 36;
+            block.Add(apply);
+            _popupBody.Add(Pad(block));
+        }
+
         void FillForecast()
         {
             _popupTitle.text = LocalizationService.Get("magnate.forecast.title");
@@ -1213,6 +1314,7 @@ namespace CityHighways.Presentation
                                         $"проезд −{_game.RouteTolls(truck.Owner, truck.Route)} · забитых дорог: {_game.RouteRisk(truck.Route)}" +
                                         (center ? $" · через Центр: взятка {_game.Config.HazardBribe}" : ""))));
             }
+            if (HumanTurn && truck.Route.Count > 0) AddDetour(truck);
             if (IdleTruck(truck, _game.CurrentPlayerIndex))
             {
                 var waiting = _game.WaitingAt(truck.Location).ToList();

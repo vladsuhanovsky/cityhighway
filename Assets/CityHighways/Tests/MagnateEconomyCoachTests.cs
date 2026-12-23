@@ -8,6 +8,85 @@ namespace CityHighways.Tests
 {
     public sealed class MagnateEconomyCoachTests
     {
+        static (LogisticsGame game, Truck truck, Truck other) DetourExample()
+        {
+            var city = CityGenerator.Generate(42);
+            foreach (var road in city.Map.Roads) city.PublicRoads.Add(road.Id);
+            var rules = MagnateEconomyLesson.PreviewConfig();
+            rules.OpeningBuildRound = rules.RandomFirstPlayer = false;
+            rules.CapacityStreet = rules.CapacityWide = 1;
+            var game = new LogisticsGame(city, new[] { "A", "B" }, new[] { false, false }, 197, rules, true);
+            game.FinishBuild();
+            var fleet = game.Trucks.Where(t => t.Owner == game.CurrentPlayerIndex).ToArray();
+            foreach (var road in game.Map.Roads)
+            {
+                if (!game.Allowed(road, null) || road.Length > rules.TruckSpeed) continue;
+                var traffic = new System.Collections.Generic.Dictionary<string, int> { [road.Id] = 1 };
+                var path = game.FindRoute(fleet[0].Owner, road.A, road.B, null);
+                var alternative = game.FindRoute(fleet[0].Owner, road.A, road.B, null, true, traffic);
+                if (path == null || path.Count != 1 || path[0] != road.Id || alternative == null ||
+                    alternative.Contains(road.Id)) continue;
+                foreach (var t in fleet.Take(2))
+                {
+                    t.Location = road.A;
+                    Assert.IsNull(game.PlanTruck(t.Id, null, road.B));
+                }
+                return (game, fleet[0], fleet[1]);
+            }
+            throw new System.InvalidOperationException("Missing detour fixture");
+        }
+
+        [Test]
+        public void DetourPreviewIsReadOnlyAndAcceptRecordsTraffic()
+        {
+            var (game, truck, other) = DetourExample();
+            int before = game.CaptureCommandCheckpoint().commands.Length;
+            var offer = MagnateView.SuggestDetour(game, truck);
+            Assert.IsNotNull(offer);
+            Assert.AreEqual(1, offer.before);
+            Assert.AreEqual(0, offer.after);
+            Assert.AreEqual(before, game.CaptureCommandCheckpoint().commands.Length);
+            CollectionAssert.AreEqual(offer.original, truck.Route);
+            Assert.IsTrue(MagnateView.ApplyDetour(game, offer));
+            CollectionAssert.AreEqual(offer.alternative, truck.Route);
+            CollectionAssert.AreEqual(offer.original, other.Route);
+            Assert.AreEqual(offer.target, truck.Target);
+            var commands = game.CaptureCommandCheckpoint().commands;
+            Assert.AreEqual(before + 1, commands.Length);
+            Assert.AreEqual(other.Route.Single(), commands.Last().planned.Single().road);
+            Assert.IsFalse(MagnateView.ApplyDetour(game, offer));
+        }
+
+        [Test]
+        public void DetourRejectsChangedFleetAndRivals()
+        {
+            var (game, truck, other) = DetourExample();
+            var offer = MagnateView.SuggestDetour(game, truck);
+            var rival = game.Trucks.First(t => t.Owner != truck.Owner);
+            rival.Route = truck.Route.ToList();
+            Assert.IsNull(MagnateView.SuggestDetour(game, rival));
+            Assert.AreEqual(1, MagnateView.OtherFleetTraffic(game, truck).Single().Value);
+            game.ClearTruck(other.Id);
+            Assert.IsEmpty(MagnateView.OtherFleetTraffic(game, truck));
+            Assert.IsFalse(MagnateView.ApplyDetour(game, offer));
+            CollectionAssert.AreEqual(offer.original, truck.Route);
+            Assert.IsNull(MagnateView.SuggestDetour(game, truck));
+        }
+
+        [Test]
+        public void ExclusiveLoadReservesTheWholeRoad()
+        {
+            var (game, truck, other) = DetourExample();
+            game.Config.CapacityStreet = game.Config.CapacityWide = 4;
+            var cargo = game.AllCargo.First();
+            cargo.Kind = CargoKind.Oversized;
+            other.PlannedCargo = cargo.Id;
+            Assert.AreEqual(4, MagnateView.OtherFleetTraffic(game, truck).Single().Value);
+            other.PlannedCargo = null;
+            truck.PlannedCargo = cargo.Id;
+            Assert.AreEqual(4, MagnateView.OtherFleetTraffic(game, truck).Single().Value);
+        }
+
         [Test]
         public void ForecastCountsOnlyOwnedTrafficAboveCapacity()
         {
