@@ -1,6 +1,62 @@
 {
   "entries": [
     {
+      "key": "menu.scenery.preview",
+      "value": "Preview menu background in full screen"
+    },
+    {
+      "key": "menu.scenery.traffic",
+      "value": "Traffic · {0}"
+    },
+    {
+      "key": "menu.scenery.lit",
+      "value": "Garlands on"
+    },
+    {
+      "key": "menu.scenery.unlit",
+      "value": "Garlands off"
+    },
+    {
+      "key": "menu.scenery.art",
+      "value": "Artwork"
+    },
+    {
+      "key": "menu.scenery.city",
+      "value": "Live city"
+    },
+    {
+      "key": "menu.scenery.hint",
+      "value": "Preview for all menu pages"
+    },
+    {
+      "key": "menu.scenery.cancel",
+      "value": "Cancel"
+    },
+    {
+      "key": "menu.scenery.apply",
+      "value": "Apply"
+    },
+    {
+      "key": "magnate.arrival.summary",
+      "value": "White route · Segments {0} · Tolls {1} · Busy last round {2}"
+    },
+    {
+      "key": "magnate.arrival.round",
+      "value": "Without delays, arrival in round {0} of {1}"
+    },
+    {
+      "key": "magnate.arrival.late",
+      "value": "At current speed the truck will miss the end of the game. Arrival in round {0}, final round {1}."
+    },
+    {
+      "key": "magnate.arrival.blocked",
+      "value": "The route is blocked or a road takes more than one round of movement."
+    },
+    {
+      "key": "magnate.arrival.reward",
+      "value": " · Reward ~{0} pts"
+    },
+    {
       "key": "menu.diagram.unavailable",
       "value": "Map preview unavailable"
     },

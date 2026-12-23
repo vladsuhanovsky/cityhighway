@@ -15,7 +15,17 @@ namespace CityHighways.Presentation
         float _trafficTime;
         float _departureElapsed = MenuRoadDeparture.DurationSeconds;
         bool _departing;
-        internal bool Festive;
+        bool _festive;
+        internal bool Festive
+        {
+            get => _festive;
+            set
+            {
+                if (_festive == value) return;
+                _festive = value;
+                MarkDirtyRepaint();
+            }
+        }
         float _darkness;
         internal float Darkness
         {
@@ -66,7 +76,7 @@ namespace CityHighways.Presentation
 
         public void Tick(float dt, bool reducedMotion)
         {
-            if (dt <= 0f) return;
+            if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             if (!reducedMotion) _trafficTime += dt * _trafficSpeed;
             bool repaintDeparture = _departing;
             if (_departing)
@@ -212,7 +222,7 @@ namespace CityHighways.Presentation
             if (r.width < 100f || r.height < 100f) return;
             float y = MenuRoadDeparture.RoadTopY(r.height);
             float h = r.height * MenuRoadDeparture.RoadHeight;
-            // Mask the independently animated road on the city background.
+            // The same road and footer remain in place while pages change.
             var asphaltTop = new Color(0.065f, 0.088f, 0.117f, 1f);
             var asphaltBottom = new Color(0.035f, 0.048f, 0.070f, 1f);
             _mesh.Clear();

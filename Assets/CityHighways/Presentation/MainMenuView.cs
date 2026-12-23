@@ -132,7 +132,7 @@ namespace CityHighways.Presentation
             _pages[Page.Tutorial] = BuildTutorial();
             _pages[Page.Campaign] = BuildCampaign();
             _pages[Page.Stats] = MenuStatsPage.Build(CloseStats, () => ShowPage(Page.Stats), RebuildStats);
-            _settings = new MenuSettingsPage(app, _setup, _display, () => ShowPage(Page.Home), ApplyBackgroundSettings, () => ShowPlayerBook(0));
+            _settings = new MenuSettingsPage(app, _setup, _display, () => ShowPage(Page.Home), ApplyBackgroundSettings, () => ShowPlayerBook(0), ShowSceneryPreview);
             _pages[Page.Settings] = _settings.Root;
             _club = new MenuClubPage(app, () => ShowPage(Page.Home));
             _pages[Page.Club] = _club.Root;
@@ -217,13 +217,9 @@ namespace CityHighways.Presentation
             if (page == Page.NewGame) { RefreshGhostBanner(); RefreshMagnatePreviewButton(); }
             if (page == Page.Tutorial) RefreshTutorial();
             if (page == Page.Campaign) RefreshCampaign();
-            // На страницах с текстом фон приглушается, верхние значки и уведомления — только на главной.
-            _background.Dim = page == Page.Home ? 0f : 1f;
+            // Navigation changes the controls, never the scene or traffic phase.
+            _background.InteractiveBuildings = page == Page.Home;
             _background.ResetHover();
-            _background.HighwayCovered = page == Page.Home;
-            _background.MarkDirtyRepaint();
-            Ui.Show(_highway, page == Page.Home);
-            Ui.Show(_legibility, page == Page.Home);
             if (page != Page.Home) CancelDeparture();
             if (_topBar != null) Ui.Show(_topBar, page == Page.Home);
             if (_settingsPopup != null)
@@ -1053,9 +1049,138 @@ namespace CityHighways.Presentation
             return bar;
         }
 
-        /// <summary>Свет и палитра фона поменялись в «Настройках» (или сброшены) — применить к живому фону.</summary>
+        // One clock keeps the overpass and highway in sync, even behind a dialog.
+        internal static void TickScenery(MenuBackground background, MenuHighwayOverlay highway,
+            float dt, bool pauseTraffic)
+        {
+            highway.Tick(dt, pauseTraffic);
+            background.Tick(dt, highway.TrafficTime);
+            highway.Darkness = background.Darkness;
+        }
+
+        internal sealed class SceneryOptions
+        {
+            internal int Light, Palette, Traffic;
+            internal bool Festive, Artwork;
+            readonly bool _lessMotion;
+
+            internal SceneryOptions(DisplaySettings source)
+            {
+                Light = Mathf.Clamp(source.menuLight, 0, 2);
+                Palette = Mathf.Clamp(source.menuPalette, 0, MenuBackground.PaletteNames.Length - 1);
+                Traffic = Mathf.Clamp(source.menuTrafficMode, 0, 2);
+                Festive = source.menuFestive;
+                Artwork = source.menuKeyArt;
+                _lessMotion = source.reducedMotion;
+            }
+
+            internal bool Paused => Traffic == 2 || (Traffic == 0 && _lessMotion);
+
+            internal void CopyTo(DisplaySettings target)
+            {
+                target.menuLight = Light;
+                target.menuPalette = Palette;
+                target.menuTrafficMode = Traffic;
+                target.menuFestive = Festive;
+                target.menuKeyArt = Artwork;
+            }
+        }
+
+        bool? _previewTrafficPaused;
+
+        void ShowSceneryPreview(VisualElement origin)
+        {
+            if (!BeginMenuDialog(origin, Page.Settings)) return;
+            var options = new SceneryOptions(_display);
+            _pageHost.style.opacity = 0;
+            _overlay.style.backgroundColor = Color.clear;
+            _background.InteractiveBuildings = true;
+            var panel = Ui.Card(10);
+            panel.name = "settings-city-preview";
+            panel.style.position = Position.Absolute;
+            panel.style.top = Length.Percent(3);
+            panel.style.width = 750;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.style.backgroundColor = Theme.Panel;
+            var controls = Ui.Row();
+            controls.style.flexWrap = Wrap.Wrap;
+            controls.style.justifyContent = Justify.Center;
+            panel.Add(controls);
+            Button light = null, palette = null, traffic = null, festive = null, artwork = null;
+            string[] lights = { "menu.settings.detail.014", "menu.settings.detail.015", "menu.settings.detail.016" };
+            string[] motion = { "menu.traffic.auto", "menu.traffic.on", "menu.traffic.off" };
+
+            void RefreshScene()
+            {
+                _background.Mode = (MenuBackground.LightMode)options.Light;
+                _background.PaletteIndex = options.Palette;
+                _highway.Festive = options.Festive;
+                _previewTrafficPaused = options.Paused;
+                bool art = _keyArt != null && options.Artwork;
+                if (_keyArt != null) SetArtwork(art);
+                light.text = LocalizationService.Get(lights[options.Light]);
+                palette.text = LocalizationService.Get("menu.palette." + options.Palette);
+                traffic.text = string.Format(LocalizationService.Get("menu.scenery.traffic"),
+                    LocalizationService.Get(motion[options.Traffic]));
+                festive.text = LocalizationService.Get(options.Festive ? "menu.scenery.lit" : "menu.scenery.unlit");
+                if (artwork != null) artwork.text = LocalizationService.Get(art ? "menu.scenery.art" : "menu.scenery.city");
+                Ui.SetEnabled(light, !art);
+                Ui.SetEnabled(palette, !art);
+            }
+
+            Button Choice(string id, Action change)
+            {
+                var button = Ui.Button("", () =>
+                {
+                    if (!_overlay.Contains(panel)) return;
+                    change();
+                    RefreshScene();
+                }, ButtonKind.Secondary, 14);
+                button.name = "gamepad-scenery-" + id;
+                button.style.marginRight = button.style.marginBottom = 4;
+                button.style.flexGrow = 1;
+                controls.Add(button);
+                return button;
+            }
+            if (_keyArt != null) artwork = Choice("source", () => options.Artwork = !options.Artwork);
+            light = Choice("light", () => options.Light = (options.Light + 1) % lights.Length);
+            palette = Choice("palette", () => options.Palette = (options.Palette + 1) % MenuBackground.PaletteNames.Length);
+            traffic = Choice("traffic", () => options.Traffic = (options.Traffic + 1) % motion.Length);
+            festive = Choice("festive", () => options.Festive = !options.Festive);
+            RefreshScene();
+
+            var actions = Ui.Row();
+            actions.style.alignItems = Align.Center;
+            actions.style.flexWrap = Wrap.Wrap;
+            var caption = Ui.Text(LocalizationService.Get("menu.scenery.hint"), 13, Theme.TextDim);
+            caption.style.flexGrow = 1;
+            caption.style.whiteSpace = WhiteSpace.Normal;
+            actions.Add(caption);
+            void Cancel() { if (_overlay.Contains(panel)) CloseHomeDialog(true); }
+            var cancel = Ui.Button(LocalizationService.Get("menu.scenery.cancel"), Cancel, ButtonKind.Ghost, 14);
+            cancel.name = "gamepad-scenery-cancel";
+            Ui.MarkBack(cancel, Cancel);
+            actions.Add(cancel);
+            var apply = Ui.Button(LocalizationService.Get("menu.scenery.apply"), () =>
+            {
+                if (!_overlay.Contains(panel) || _page != Page.Settings) return;
+                options.CopyTo(_display);
+                _display.Save();
+                CloseHomeDialog(false);
+                _settings.RefreshSceneryControls();
+            }, ButtonKind.Primary, 14);
+            apply.name = "gamepad-scenery-apply";
+            actions.Add(apply);
+            panel.Add(actions);
+            _overlay.Add(panel);
+            Ui.Show(_overlay, true);
+            panel.schedule.Execute(() => { if (_overlay.Contains(panel)) (artwork ?? light).Focus(); });
+        }
+
         void ApplyBackgroundSettings()
         {
+            if (_display.reducedMotion && _keyArtImage != null)
+                _keyArtImage.style.translate = new Translate(0, 0);
             _highway.Festive = _display.menuFestive;
             _background.Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2);
             _background.PaletteIndex = Mathf.Clamp(_display.menuPalette, 0, MenuBackground.PaletteNames.Length - 1);
@@ -1100,7 +1225,11 @@ namespace CityHighways.Presentation
         void ApplyKeyArt()
         {
             if (_keyArt == null) return;
-            bool on = _display.menuKeyArt;
+            SetArtwork(_display.menuKeyArt);
+        }
+
+        void SetArtwork(bool on)
+        {
             Ui.Show(_keyArt, on);
             Ui.Show(_background, !on);
         }
@@ -1137,12 +1266,21 @@ namespace CityHighways.Presentation
         {
             if (!_homeDialogOpen) return;
             _homeDialogOpen = false;
+            if (_previewTrafficPaused.HasValue)
+            {
+                _previewTrafficPaused = null;
+                _pageHost.style.opacity = 1;
+                _overlay.style.backgroundColor = Theme.Shade;
+                _background.InteractiveBuildings = false;
+                _background.ResetHover();
+                ApplyBackgroundSettings();
+            }
             Ui.Show(_overlay, false);
             _overlay.Clear();
             _pageHost.SetEnabled(true);
             _topBar.SetEnabled(true);
             _footer.SetEnabled(true);
-            if (restoreFocus && (_page == Page.Home || _page == Page.Tutorial || _page == Page.NewGame)) _dialogOrigin?.Focus();
+            if (restoreFocus && (_page == Page.Home || _page == Page.Tutorial || _page == Page.NewGame || _page == Page.Settings)) _dialogOrigin?.Focus();
             _dialogOrigin = null;
         }
 
@@ -1574,12 +1712,10 @@ namespace CityHighways.Presentation
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",
                 GamepadControlGuide.TextEntryFocused(Root));
-            _background.Tick(dt);
+            TickScenery(_background, _highway, dt, _previewTrafficPaused ?? _display.PauseMenuTraffic);
             if (_page == Page.Settings) _settings.PreviewNight(_background.IsNight);
             if (_page == Page.Home)
             {
-                _highway.Darkness = _background.Darkness;
-                _highway.Tick(dt, _display.PauseMenuTraffic);
                 if (_newGameTransition >= 0f)
                 {
                     _newGameTransition -= Mathf.Max(0f, dt);

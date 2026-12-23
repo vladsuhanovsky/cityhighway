@@ -73,7 +73,7 @@ test("setup choices keep arrow navigation and return focus to the selected contr
     assert.ok(view.includes("BeginMenuDialog(origin, Page.NewGame)"));
     assert.ok(view.includes("group.Add(Arrow(-1))") && view.includes("group.Add(Arrow(1))"));
     assert.ok(view.includes("scroll.ScrollTo(option)"));
-    assert.match(view, /_page == Page.NewGame\)\) _dialogOrigin\?\.Focus\(\)/);
+    assert.match(view, /_page == Page.NewGame \|\| _page == Page.Settings\)\) _dialogOrigin\?\.Focus\(\)/);
 });
 
 test("history uses the filtered selection for replay, results and paging", () => {
@@ -352,10 +352,43 @@ test("pixel highway and veil appear after background but behind all controls", (
   assert.ok(background > 0 && highway > background && veil > highway && host > veil);
 });
 
-test("the new scenic road is visible with both static key art and live city", () => {
-  assert.match(view, /Ui\.Show\(_highway, page == Page\.Home\)/);
-  assert.match(view, /Ui\.Show\(_legibility, page == Page\.Home\)/);
-  assert.doesNotMatch(view, /Ui\.Show\(_highway, !_display\.menuKeyArt\)/);
+test("all menu pages keep the same horizon, pixel highway and contrast", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  const navigation = view.slice(view.indexOf("void ShowPage(Page page)"), view.indexOf("void RestoreMenuFocus("));
+  assert.ok(navigation.includes("Ui.Show(pair.Value, pair.Key == page)"));
+  assert.doesNotMatch(navigation, /_highway|_legibility|HighwayCovered|\.Dim\b|_keyArt/);
+  assert.doesNotMatch(view, /Ui\.Show\(_(highway|legibility),/);
+  assert.ok(sky.includes("float horizon = MenuRoadDeparture.RoadTopY(r.height)"));
+  assert.doesNotMatch(sky, /HighwayCovered|_dim\b|roadTop \+ roadHeight/);
+  assert.equal((sky.match(/DrawTraffic\(p, r,/g) || []).length, 1);
+  assert.ok(view.includes("Ui.Show(_background, !on)") && view.includes("Ui.Show(_keyArt, on)"));
+});
+
+test("shared traffic clock advances outside the home-only controls", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  const tick = view.slice(view.indexOf("public void Tick(float dt)"), view.indexOf("void OpenNewGameWithDeparture()"));
+  const scene = tick.indexOf("TickScenery(_background, _highway");
+  assert.ok(scene > 0 && scene < tick.indexOf("if (_page == Page.Home)"));
+  assert.ok(view.includes("highway.Tick(dt, pauseTraffic)"));
+  assert.ok(view.includes("background.Tick(dt, highway.TrafficTime)"));
+  assert.ok(sky.includes("Mathf.Repeat(OverpassTime * v"));
+  assert.ok(road.includes("if (_festive == value) return;"));
+  assert.ok(road.includes("float.IsNaN(dt) || float.IsInfinity(dt)"));
+});
+
+test("settings preview restores the scene and commits only through Apply", () => {
+  const settings = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+  assert.equal((settings.match(/AddSceneryButton\(s\);/g) || []).length, 2);
+  const dialog = view.slice(view.indexOf("void ShowSceneryPreview("), view.indexOf("void ApplyBackgroundSettings()"));
+  assert.ok(dialog.includes("BeginMenuDialog(origin, Page.Settings)"));
+  assert.ok(dialog.includes("Ui.MarkBack(cancel, Cancel)"));
+  assert.match(dialog, /options\.CopyTo\(_display\);\s*_display\.Save\(\);\s*CloseHomeDialog\(false\)/);
+  assert.equal((dialog.match(/_display\.Save\(/g) || []).length, 1);
+  const close = view.slice(view.indexOf("void CloseHomeDialog("), view.indexOf("void ConfirmQuit()"));
+  for (const step of ["_pageHost.style.opacity = 1", "_overlay.style.backgroundColor = Theme.Shade",
+    "_previewTrafficPaused = null", "ApplyBackgroundSettings()"]) assert.ok(close.includes(step), step);
+  for (const key of dialog.matchAll(/"(menu\.scenery\.[a-z]+)"/g))
+    for (const lang of [ru, en]) assert.ok(translated(lang, key[1]), key[1]);
 });
 
 test("decorative overlays never intercept gameplay or menu input", () => {
@@ -399,7 +432,7 @@ test("New Game controls are gated against repeated activation", () => {
 
 test("reduced motion skips delays and avoids animating unrelated pages", () => {
   assert.match(view, /if \(_display\.reducedMotion\)\s*\{\s*ShowPage\(Page\.NewGame\);\s*return;/);
-  assert.match(view, /_highway\.Tick\(dt, _display\.PauseMenuTraffic\)/);
+  assert.match(view, /TickScenery\(_background, _highway, dt, _previewTrafficPaused \?\? _display\.PauseMenuTraffic\)/);
   assert.match(view, /if \(page != Page\.Home\) CancelDeparture\(\);/);
   assert.match(view, /void CancelDeparture\(\)\s*\{\s*_newGameTransition = -1f;\s*_highway\.CancelDeparture\(\);/);
   assert.match(road, /void CancelDeparture\(\)[^}]*_departing = false;[^}]*MarkDirtyRepaint\(\);/);
@@ -761,7 +794,7 @@ test("live sky uses a continuous light level and keeps the skyline anchored", ()
   assert.match(sky, /DiscPosition\(true, night, Ui\.ReducedMotion\)/);
   assert.match(sky, /Ui\.ReducedMotion \? 0f : Sway/);
   assert.match(sky, /_mesh\.SetLean\(horizon, lean\);[\s\S]*AddBuilding\(b,[\s\S]*_mesh\.SetLean\(0f, 0f\)/);
-  assert.match(view, /_highway\.Darkness = _background\.Darkness/);
+  assert.match(view, /highway\.Darkness = background\.Darkness/);
 });
 
 test("setup returns from mode rules, campaign and clubs use the same header", () => {

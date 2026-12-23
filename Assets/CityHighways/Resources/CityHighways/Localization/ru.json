@@ -1,6 +1,62 @@
 {
   "entries": [
     {
+      "key": "menu.scenery.preview",
+      "value": "Посмотреть фон во весь экран"
+    },
+    {
+      "key": "menu.scenery.traffic",
+      "value": "Машины · {0}"
+    },
+    {
+      "key": "menu.scenery.lit",
+      "value": "Гирлянды включены"
+    },
+    {
+      "key": "menu.scenery.unlit",
+      "value": "Гирлянды выключены"
+    },
+    {
+      "key": "menu.scenery.art",
+      "value": "Иллюстрация"
+    },
+    {
+      "key": "menu.scenery.city",
+      "value": "Живой город"
+    },
+    {
+      "key": "menu.scenery.hint",
+      "value": "Предпросмотр для всех разделов меню"
+    },
+    {
+      "key": "menu.scenery.cancel",
+      "value": "Отменить"
+    },
+    {
+      "key": "menu.scenery.apply",
+      "value": "Применить"
+    },
+    {
+      "key": "magnate.arrival.summary",
+      "value": "Белый маршрут · Участков {0} · Плата {1} · Загружено в прошлом раунде {2}"
+    },
+    {
+      "key": "magnate.arrival.round",
+      "value": "Без задержек — прибытие в раунде {0} из {1}"
+    },
+    {
+      "key": "magnate.arrival.late",
+      "value": "При текущей скорости фура не успеет до конца партии. Прибытие в раунде {0}, последний раунд — {1}."
+    },
+    {
+      "key": "magnate.arrival.blocked",
+      "value": "Сейчас путь непроходим или не хватает скорости на целую дорогу."
+    },
+    {
+      "key": "magnate.arrival.reward",
+      "value": " · Награда ≈{0} очк."
+    },
+    {
       "key": "menu.diagram.unavailable",
       "value": "Схема недоступна"
     },

@@ -21,6 +21,7 @@ namespace CityHighways.Presentation
         readonly GameSetup _setup;
         readonly DisplaySettings _display;
         readonly Action _backgroundChanged;
+        readonly Action<VisualElement> _showScenery;
         readonly List<Vector2Int> _resolutions;
         readonly Dictionary<Category, (VisualElement item, MenuIcon icon, Label label)> _items = new Dictionary<Category, (VisualElement, MenuIcon, Label)>();
         readonly VisualElement _nav;
@@ -44,12 +45,14 @@ namespace CityHighways.Presentation
 
         public VisualElement Root { get; }
 
-        public MenuSettingsPage(CityHighwaysApp app, GameSetup setup, DisplaySettings display, Action back, Action backgroundChanged, Action openBook = null)
+        public MenuSettingsPage(CityHighwaysApp app, GameSetup setup, DisplaySettings display, Action back, Action backgroundChanged, Action openBook = null,
+            Action<VisualElement> showScenery = null)
         {
             _app = app;
             _setup = setup;
             _display = display;
             _backgroundChanged = backgroundChanged;
+            _showScenery = showScenery;
             _openBook = openBook;
             _resolutions = DisplaySettings.AvailableResolutions();
             Root = Ui.Column();
@@ -407,6 +410,36 @@ namespace CityHighways.Presentation
 
         // ================================================================== Разделы
 
+        internal const string SceneryButton = "gamepad-settings-city-preview";
+
+        void AddSceneryButton(VisualElement section)
+        {
+            if (_showScenery == null) return;
+            Button open = null;
+            open = Ui.Button(LocalizationService.Get("menu.scenery.preview"), () => _showScenery(open),
+                ButtonKind.Secondary, 14);
+            open.name = SceneryButton;
+            open.style.marginTop = 6;
+            open.style.marginBottom = 6;
+            open.style.whiteSpace = WhiteSpace.Normal;
+            open.style.height = StyleKeyword.Auto;
+            open.style.minHeight = 38;
+            section.Add(open);
+        }
+
+        internal void RefreshSceneryControls()
+        {
+            var position = _content.scrollOffset;
+            Rebuild();
+            var origin = _content.Q<Button>(SceneryButton);
+            origin?.schedule.Execute(() =>
+            {
+                if (origin.panel == null || !origin.enabledInHierarchy || origin.resolvedStyle.display == DisplayStyle.None) return;
+                _content.scrollOffset = position;
+                origin.Focus();
+            });
+        }
+
         void ScreenSection(VisualElement s)
         {
             s.Add(SectionHead(MenuIcon.Glyph.Monitor, LocalizationService.Get("menu.settings.screen")));
@@ -449,6 +482,7 @@ namespace CityHighways.Presentation
             }
 
             s.Add(SubHead(LocalizationService.Get("menu.settings.detail.011")));
+            AddSceneryButton(s);
             s.Add(Row(LocalizationService.Get("menu.settings.detail.012"), LocalizationService.Get("menu.settings.detail.013"),
                 new Segmented(new[] { LocalizationService.Get("menu.settings.detail.014"), LocalizationService.Get("menu.settings.detail.015"), LocalizationService.Get("menu.settings.detail.016") }, _display.menuLight, i =>
                 {
@@ -782,6 +816,7 @@ namespace CityHighways.Presentation
             {
                 _display.reducedMotion = on;
                 Save();
+                _backgroundChanged?.Invoke();
                 UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.103") : LocalizationService.Get("menu.settings.detail.104"));
             })));
             s.Add(Row(LocalizationService.Get("menu.traffic.title"), LocalizationService.Get("menu.traffic.hint"),
@@ -792,6 +827,7 @@ namespace CityHighways.Presentation
                         _display.menuTrafficMode = i;
                         Save();
                     })));
+            AddSceneryButton(s);
             var scales = DisplaySettings.UiScales;
             int index = DisplaySettings.UiScaleIndex(_display.uiScale);
             s.Add(Row(LocalizationService.Get("menu.settings.detail.105"), LocalizationService.Get("menu.settings.detail.106"),

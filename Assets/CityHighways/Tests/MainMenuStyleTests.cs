@@ -7,6 +7,44 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void SceneryPreviewOnlyCommitsVisualOptionsOnApply()
+        {
+            var original = new DisplaySettings { menuPalette = 2, menuLight = 1, menuKeyArt = true,
+                menuTrafficMode = 0, reducedMotion = true };
+            var preview = new MainMenuView.SceneryOptions(original);
+            Assert.IsTrue(preview.Paused);
+            preview.Palette = 1;
+            preview.Light = 2;
+            preview.Artwork = false;
+            preview.Festive = true;
+            preview.Traffic = 1;
+            Assert.IsFalse(preview.Paused);
+            Assert.AreEqual(2, original.menuPalette);
+            Assert.AreEqual(1, original.menuLight);
+            Assert.IsTrue(original.menuKeyArt);
+            Assert.IsFalse(original.menuFestive);
+            Assert.IsTrue(original.PauseMenuTraffic);
+            preview.CopyTo(original);
+            Assert.AreEqual(1, original.menuPalette);
+            Assert.AreEqual(2, original.menuLight);
+            Assert.IsFalse(original.menuKeyArt);
+            Assert.IsTrue(original.menuFestive);
+            Assert.IsTrue(original.reducedMotion);
+            Assert.IsFalse(original.PauseMenuTraffic);
+        }
+
+        [Test]
+        public void PreviewTrafficMatchesEveryMotionSetting()
+        {
+            foreach (bool reduced in new[] { true, false })
+                for (int i = 0; i <= 2; i++)
+                {
+                    var value = new DisplaySettings { reducedMotion = reduced, menuTrafficMode = i };
+                    Assert.AreEqual(value.PauseMenuTraffic, new MainMenuView.SceneryOptions(value).Paused);
+                }
+        }
+
+        [Test]
         public void MapDiagramKeepsAspectAndPadding()
         {
             foreach (float width in new[] { 70f, 160f, 205f, 440f })
