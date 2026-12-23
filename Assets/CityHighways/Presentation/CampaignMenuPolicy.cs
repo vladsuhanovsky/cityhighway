@@ -9,6 +9,15 @@ namespace CityHighways.Presentation
     {
         public enum MissionState { Locked, Available, Completed }
 
+        internal static int MedalCount(int[] medals, int completed, int tier)
+        {
+            if (medals == null || tier < 1 || tier > 3) return 0;
+            int count = 0;
+            for (int i = 0; i < completed && i < medals.Length; i++)
+                if (medals[i] == tier) count++;
+            return count;
+        }
+
         public static MissionState State(string id, int completed)
         {
             if (!CampaignCatalog.Unlocked(id, completed)) return MissionState.Locked;

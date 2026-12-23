@@ -213,8 +213,14 @@ namespace CityHighways.Tests
             Assert.IsNull(SaveFileStorage.Read(path, null));
             Assert.Throws<InvalidDataException>(() => SaveFileStorage.RestoreBackup(path, other));
             Assert.AreEqual(35f, SaveFileStorage.Read(path, owner).playSeconds);
+            var stale = new SaveFileStorage.Recovery(path, owner);
+            Assert.Throws<InvalidDataException>(() => stale.Apply(_ => false));
+            Assert.Throws<InvalidDataException>(() => stale.ApplyCampaign(other, index));
             File.WriteAllText(path, "corrupt");
-            var archive = SaveFileStorage.RestoreBackup(path, owner);
+            Assert.Throws<InvalidDataException>(() => stale.ApplyCampaign(owner, index));
+            Assert.AreEqual("corrupt", File.ReadAllText(path));
+            var request = new SaveFileStorage.Recovery(path, owner);
+            var archive = request.ApplyCampaign(owner, index);
             Assert.AreEqual("corrupt", File.ReadAllText(archive));
             var restored = SaveFileStorage.Read(path, owner);
             Assert.AreEqual(12f, restored.playSeconds);

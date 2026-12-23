@@ -73,7 +73,7 @@ namespace CityHighways.Presentation
 
         internal sealed class Recovery
         {
-            readonly string _path, _backup, _primary;
+            readonly string _path, _backup, _primary, _owner;
             internal readonly SaveFile Preview;
 
             static string Stamp(string path)
@@ -87,12 +87,13 @@ namespace CityHighways.Presentation
                 }
             }
 
-            internal Recovery(string path)
+            internal Recovery(string path, string owner = null)
             {
+                _owner = owner;
                 _path = path;
                 _primary = Stamp(path);
                 _backup = ReplayStorageIO.ReadBoundedUtf8(BackupPath(path), MaxSaveBytes);
-                Preview = Parse(_backup, null);
+                Preview = Parse(_backup, owner);
                 if (Preview == null || !SaveSystem.AllowsCheckpoint(Preview.setup) ||
                     Preview.game.version < GameSaveData.OldestSupportedVersion ||
                     Preview.game.version > GameSaveData.CurrentVersion)
@@ -101,9 +102,22 @@ namespace CityHighways.Presentation
 
             internal string Apply(Func<string, bool> paid)
             {
-                return RestoreValidated(_path, null, _backup, file =>
+                if (_owner != null) throw new InvalidDataException("Expected an ordinary save.");
+                return ApplyChecked(file => !paid(file.MatchKey));
+            }
+
+            internal string ApplyCampaign(string activeOwner, int completed)
+            {
+                if (_owner == null || _owner != activeOwner)
+                    throw new InvalidDataException("Campaign profile changed.");
+                return ApplyChecked(file => CampaignMenuPolicy.CanResume(file, _owner, activeOwner, completed));
+            }
+
+            string ApplyChecked(Func<SaveFile, bool> allowed)
+            {
+                return RestoreValidated(_path, _owner, _backup, file =>
                 {
-                    if (paid(file.MatchKey) || Stamp(_path) != _primary ||
+                    if (!allowed(file) || Stamp(_path) != _primary ||
                         ReplayStorageIO.ReadBoundedUtf8(BackupPath(_path), MaxSaveBytes) != _backup)
                         throw new InvalidDataException("Save changed or already settled.");
                 });
