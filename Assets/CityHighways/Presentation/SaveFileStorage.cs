@@ -68,10 +68,55 @@ namespace CityHighways.Presentation
         public static string RestoreBackup(string path, string owner)
         {
             string raw = ReplayStorageIO.ReadBoundedUtf8(BackupPath(path), MaxSaveBytes);
+            return RestoreValidated(path, owner, raw, null);
+        }
+
+        internal sealed class Recovery
+        {
+            readonly string _path, _backup, _primary;
+            internal readonly SaveFile Preview;
+
+            static string Stamp(string path)
+            {
+                if (!File.Exists(path)) return null;
+                using (var stream = File.OpenRead(path))
+                using (var hash = System.Security.Cryptography.SHA256.Create())
+                {
+                    if (stream.Length > MaxSaveBytes) throw new InvalidDataException("Save too large.");
+                    return Convert.ToBase64String(hash.ComputeHash(stream));
+                }
+            }
+
+            internal Recovery(string path)
+            {
+                _path = path;
+                _primary = Stamp(path);
+                _backup = ReplayStorageIO.ReadBoundedUtf8(BackupPath(path), MaxSaveBytes);
+                Preview = Parse(_backup, null);
+                if (Preview == null || !SaveSystem.AllowsCheckpoint(Preview.setup) ||
+                    Preview.game.version < GameSaveData.OldestSupportedVersion ||
+                    Preview.game.version > GameSaveData.CurrentVersion)
+                    throw new InvalidDataException("Unsupported backup.");
+            }
+
+            internal string Apply(Func<string, bool> paid)
+            {
+                return RestoreValidated(_path, null, _backup, file =>
+                {
+                    if (paid(file.MatchKey) || Stamp(_path) != _primary ||
+                        ReplayStorageIO.ReadBoundedUtf8(BackupPath(_path), MaxSaveBytes) != _backup)
+                        throw new InvalidDataException("Save changed or already settled.");
+                });
+            }
+        }
+
+        static string RestoreValidated(string path, string owner, string raw, Action<SaveFile> guard)
+        {
             var file = Parse(raw, owner);
             if (file == null) throw new InvalidDataException("Backup has an invalid save scope or shape.");
             // Do not publish any replay results or touch profiles: this is a local model load.
             Game.Load(CityHighwaysApp.LoadMap(file.setup.mapResourcePath), file.game);
+            guard?.Invoke(file);
             string archive = null;
             if (File.Exists(path))
             {
