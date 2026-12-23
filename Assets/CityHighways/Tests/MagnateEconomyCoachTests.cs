@@ -110,6 +110,39 @@ namespace CityHighways.Tests
             if (route != null) CollectionAssert.DoesNotContain(route, road.Id);
         }
 
+        [TestCase(CargoKind.Heavy)]
+        [TestCase(CargoKind.Oversized)]
+        public void PlanItemizesBuildingThenWidening(CargoKind kind)
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => !game.IsBuilt(r.Id) && !game.IsWide(r) &&
+                game.GetRoadConstructionBlocker(r) == null && !game.IsClosed(r.Id));
+            var route = new[] { road.Id };
+            int points = game.CurrentPlayer.BuildPoints;
+            var work = MagnateView.ConstructionSteps(game, route, kind).Single();
+            Assert.AreEqual(game.BuildCost(road), work.build);
+            Assert.AreEqual(game.UpgradeCost(road), work.upgrade);
+            Assert.AreEqual(points, game.CurrentPlayer.BuildPoints);
+            Assert.AreEqual(0, MagnateView.ConstructionSteps(game, route, CargoKind.Regular).Single().upgrade);
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(0, MagnateView.ConstructionSteps(game, route, kind).Single().build);
+            Assert.IsEmpty(MagnateView.ConstructionSteps(game, route, CargoKind.Regular));
+        }
+
+        [Test]
+        public void PublicUpgradeLeavesThePlanAfterConstruction()
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            var route = new[] { road.Id };
+            var work = MagnateView.ConstructionSteps(game, route, CargoKind.Heavy).Single();
+            Assert.AreEqual(0, work.build);
+            Assert.AreEqual(4, work.upgrade);
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.IsEmpty(MagnateView.ConstructionSteps(game, route, CargoKind.Heavy));
+            Assert.IsTrue(game.IsPublic(road.Id));
+        }
+
         [Test]
         public void PlannerRepricesPublicLinkWithoutSpendingOrChangingOwnership()
         {

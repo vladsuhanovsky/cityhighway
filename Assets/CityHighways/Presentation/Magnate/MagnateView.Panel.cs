@@ -45,6 +45,7 @@ namespace CityHighways.Presentation
         List<string> _popupPreview;
         /// <summary>Путь груза, который сейчас не проехать (красным): дороги, которые мешают, — ярче.</summary>
         List<string> _popupBlocked;
+        string _inspectedLink, _planCargo;
         CargoKind? _popupBlockedKind;
 
         // ================================================================== Каркас
@@ -484,7 +485,10 @@ namespace CityHighways.Presentation
             _popupCargo = null;
             _popupPreview = null;
             _popupBlocked = null;
+            _inspectedLink = _planCargo = null;
             Ui.Show(_popup, false);
+            RefreshHighlights();
+            _map.Repaint();
             PlaceCoach(false);
             if (sound) _app.Sound.Play(Sfx.Close, 0.35f);
             _dirty = true;
@@ -503,6 +507,8 @@ namespace CityHighways.Presentation
         {
             _popupPreview = null;
             _popupBlocked = null;
+            if (_popupKind != "cargoDetail" || _planCargo != _popupCargo)
+                _inspectedLink = _planCargo = null;
             RefreshJournalButton();
             if (_popupKind == null) { Ui.Show(_popup, false); PlaceCoach(false); return; }
             if (_popupKind == "cargoDetail")
@@ -901,6 +907,7 @@ namespace CityHighways.Presentation
             if (cargo.Kind == CargoKind.Perishable)
                 lines.Add(En ? $"Deadline: {Mathf.Max(0, cargo.SpawnRound + cargo.Norm - _game.Round)} rounds left, then −{_game.Config.PerishableLatePenalty} per late round" : $"Норма: ещё {Mathf.Max(0, cargo.SpawnRound + cargo.Norm - _game.Round)} р., дальше −{_game.Config.PerishableLatePenalty} за каждый раунд опоздания");
             if (ForContract(cargo)) lines.Add(LocalizationService.Get("magnate.panel.036"));
+            List<(Road road, int build, int upgrade)> work = null;
             var delivery = _game.FindRoute(_game.CurrentPlayerIndex, cargo.From, cargo.To, cargo.Kind);
             if (delivery != null)
             {
@@ -923,21 +930,24 @@ namespace CityHighways.Presentation
                 {
                     _popupBlocked = ideal;
                     _popupBlockedKind = cargo.Kind;
-                    var roads = ideal.Select(id => _game.Map.GetRoad(id)).ToList();
                     if (feasible)
                     {
-                        var first = roads.FirstOrDefault(r => !_game.Allowed(r, cargo.Kind));
-                        if (first != null)
+                        work = ConstructionSteps(_game, ideal, cargo.Kind);
+                        if (work.Count > 0)
                         {
+                            var first = work[0].road;
+                            int cost = work[0].build > 0 ? work[0].build : work[0].upgrade;
                             string link = $"{Place(_game.Map.LocationName(first.A))} — {Place(_game.Map.LocationName(first.B))}";
-                            bool buy = !_game.IsBuilt(first.Id);
-                            int cost = buy ? _game.BuildCost(first) : _game.UpgradeCost(first);
-                            string action = buy ? (En ? "Build" : "Построить") : (En ? "Upgrade" : "Расширить");
+                            string action = work[0].build > 0 ? (En ? "Build" : "Построить") : (En ? "Upgrade" : "Расширить");
                             string free = _game.IsPublic(first.Id) ? (En ? " Travel stays free." : " Проезд останется бесплатным.") : "";
                             lines.Add(En ? $"First step: {action} {link} for {cost} build points.{free}"
                                 : $"Первый шаг: {action} {link} за {cost} очк. стройки.{free}");
-                            lines.Add(En ? $"Lowest construction cost: {budget} build points for the route. Red line: {_game.RouteLength(ideal)} segments."
-                                : $"Минимум на весь маршрут: {budget} очк. стройки. Красным отмечен путь из {_game.RouteLength(ideal)} участков.");
+                            int balance = _game.CurrentPlayer.BuildPoints;
+                            int missing = Math.Max(0, budget - balance);
+                            lines.Add(En ? $"Red route: {_game.RouteLength(ideal)} segments. Minimum cost: {budget} build points. Available: {balance}. Shortfall: {missing}."
+                                : $"Красный маршрут, участков: {_game.RouteLength(ideal)}. Минимум на стройку: {budget} очк. В запасе: {balance}. Не хватает: {missing}.");
+                            if (_game.IsOpeningRound && work.Any(w => w.upgrade > 0))
+                                lines.Add(En ? "Highway upgrades unlock after the opening round." : "Расширение до магистрали доступно после стартового раунда.");
                         }
                     }
                     else
@@ -955,6 +965,8 @@ namespace CityHighways.Presentation
                 _popupBody.Add(Pad(label));
             }
 
+            if (work != null && work.Count > 0) AddConstructionSteps(cargo.Id, work);
+            else _inspectedLink = _planCargo = null;
             var truck = BestTruckFor(cargo, out var toHub);
             if (truck != null && delivery == null)
             {
@@ -1128,6 +1140,78 @@ namespace CityHighways.Presentation
                 card.Add(stats);
                 _popupBody.Add(card);
             }
+        }
+
+        internal static List<(Road road, int build, int upgrade)> ConstructionSteps(
+            LogisticsGame game, IEnumerable<string> route, CargoKind kind)
+        {
+            var steps = new List<(Road, int, int)>();
+            foreach (string id in route)
+            {
+                var road = game.Map.GetRoad(id);
+                int? price = game.RoutePreparationCost(game.CurrentPlayerIndex, road, kind);
+                if (!price.HasValue || price.Value == 0) continue;
+                int build = game.IsBuilt(id) ? 0 : game.BuildCost(road);
+                steps.Add((road, build, price.Value - build));
+            }
+            return steps;
+        }
+
+        void AddConstructionSteps(string cargoId, List<(Road road, int build, int upgrade)> work)
+        {
+            if (_inspectedLink != null && !work.Any(w => w.road.Id == _inspectedLink)) _inspectedLink = null;
+            var group = Ui.Column();
+            var toggle = Ui.Button("", null, ButtonKind.Secondary, 13);
+            toggle.name = "gamepad-route-plan";
+            var details = Ui.Column();
+            details.Add(Hint(En ? "Select a road to highlight it on the map. Select it again to clear."
+                : "Выберите участок, чтобы подсветить его на карте. Повторное нажатие снимет выделение."));
+            var buttons = new List<(Button button, string id, string label)>();
+            void Update()
+            {
+                bool expanded = _planCargo == cargoId;
+                toggle.text = (expanded ? "− " : "+ ") + (En ? $"Construction plan ({work.Count})" : $"План стройки ({work.Count})");
+                Ui.Show(details, expanded);
+                foreach (var item in buttons)
+                    item.button.text = (item.id == _inspectedLink ? "✓ " : "") + item.label;
+            }
+            void Repaint()
+            {
+                Update();
+                RefreshHighlights();
+                _map.Repaint();
+            }
+            toggle.clicked += () =>
+            {
+                _planCargo = _planCargo == cargoId ? null : cargoId;
+                _inspectedLink = null;
+                Repaint();
+            };
+            foreach (var step in work)
+            {
+                var road = step.road;
+                string label = $"{buttons.Count + 1}. {Place(_game.Map.LocationName(road.A))} — {Place(_game.Map.LocationName(road.B))}";
+                var costs = new List<string>();
+                if (step.build > 0) costs.Add((En ? "Build " : "Постройка ") + step.build);
+                if (step.upgrade > 0) costs.Add((En ? "Upgrade " : "Расширение ") + step.upgrade);
+                label += "\n" + string.Join(" + ", costs);
+                if (_game.IsPublic(road.Id)) label += En ? " · toll-free" : " · без платы за проезд";
+                var button = Ui.Button("", () =>
+                {
+                    _inspectedLink = _inspectedLink == road.Id ? null : road.Id;
+                    Repaint();
+                }, ButtonKind.Secondary, 13);
+                button.name = "gamepad-route-link-" + road.Id;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.style.unityTextAlign = TextAnchor.MiddleLeft;
+                button.style.marginTop = 4;
+                buttons.Add((button, road.Id, label));
+                details.Add(button);
+            }
+            group.Add(toggle);
+            group.Add(details);
+            Update();
+            _popupBody.Add(Pad(group));
         }
 
         internal static bool MatchesOrder(LogisticsContract order, int player, Cargo item) =>
@@ -1371,6 +1455,8 @@ namespace CityHighways.Presentation
                     bool blocks = road != null && !_game.Allowed(road, _popupBlockedKind);
                     _map.PathRoads[id] = blocks ? new Color(1f, 0.18f, 0.16f, 0.95f) : new Color(0.95f, 0.42f, 0.38f, 0.7f);
                 }
+            if (_popupBlocked != null && _inspectedLink != null && _popupBlocked.Contains(_inspectedLink))
+                _map.PathRoads[_inspectedLink] = Color.white;
             if (!HumanTurn) return;
             var player = _game.CurrentPlayer;
             if (_game.Phase == MagnatePhase.Build)
@@ -1381,14 +1467,15 @@ namespace CityHighways.Presentation
                         _map.Affordable.Add(road.Id);
                 return;
             }
+            bool Reserved(string id) => _popupBlocked?.Contains(id) == true || _popupPreview?.Contains(id) == true;
             var color = Palette.PlayerColor(player.Index);
             foreach (var truck in _game.Trucks.Where(t => t.Owner == player.Index))
             {
                 var c = truck.Id == _selectedTruck ? Color.white : new Color(color.r, color.g, color.b, 0.75f);
-                foreach (var id in truck.Route) _map.PathRoads[id] = c;
+                foreach (var id in truck.Route) if (!Reserved(id)) _map.PathRoads[id] = c;
             }
             if (_preview != null)
-                foreach (var id in _preview) _map.PathRoads[id] = new Color(0.45f, 0.9f, 1f, 0.9f);
+                foreach (var id in _preview) if (!Reserved(id)) _map.PathRoads[id] = new Color(0.45f, 0.9f, 1f, 0.9f);
         }
 
         void SyncHubs()
