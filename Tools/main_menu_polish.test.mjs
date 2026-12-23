@@ -360,6 +360,39 @@ test("route work is separately confirmed and requoted before dispatch", () => {
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.link." + key), key);
 });
 
+test("sidewalk and game setup open the same purchase-free look picker", () => {
+    const picker = view.slice(view.indexOf("void OpenCitizenPicker("), view.indexOf("static void AddSeatPortrait("));
+    assert.ok(view.includes("OpenCitizenPicker(walker, Page.Home)"));
+    assert.ok(view.includes("OpenCitizenPicker(origin, Page.NewGame)"));
+    assert.ok(picker.includes("Profiles.WearCitizenPreset(profile, slot, item)"));
+    assert.ok(picker.includes("Profiles.ChooseCitizen(profile, item.Id, false)"));
+    assert.ok(picker.indexOf("AddChoice(preset, i)") < picker.indexOf("PixelCitizen.QuickChoices(profile)"));
+    assert.ok(picker.includes("if (!shown.Add(item)) return"));
+    assert.doesNotMatch(picker, /Purchase\(|ChooseCitizen\([^\n]*true/);
+});
+
+test("saved looks have a separate preview and explicit replacement and clearing controls", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const shelf = gallery.slice(gallery.indexOf("VisualElement PresetShelf("), gallery.indexOf("void CitizenGallery("));
+    assert.ok(shelf.includes("_previewCitizen = stored"));
+    assert.ok(shelf.includes("Profiles.SaveCitizenPreset(profile, slot, stored, value)"));
+    assert.ok(shelf.includes("cancel.Focus()"));
+    assert.doesNotMatch(shelf, /WearCitizenPreset|ChooseCitizen/);
+    for (const key of ["presets", "preset_hide", "preset_changed", "preset_hint", "preset_locked", "preset_empty",
+        "preset_cleared", "preset_saved", "preset_erase", "preset_replace", "preset_clear", "preset_save", "preset_swap", "quick_search", "quick_no_stars", "preset_none"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("cargo construction estimates are localized and do not spend points", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    const summary = panel.slice(panel.indexOf("internal readonly struct RouteBudget"), panel.indexOf("internal static int CargoPriority"));
+    assert.ok(summary.includes("game.RoutePreparationCost("));
+    assert.ok(summary.includes("game.OpeningRoadsLeft"));
+    assert.doesNotMatch(summary, /BuildOrUpgrade\(/);
+    for (const key of ["unavailable", "opening", "short", "ready", "filter", "sort", "hint"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.budget." + key), key);
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

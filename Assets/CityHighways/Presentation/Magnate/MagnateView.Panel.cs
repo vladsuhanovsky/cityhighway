@@ -647,13 +647,54 @@ namespace CityHighways.Presentation
 
         // ---------------------------------------------------------------- Грузы
 
-        internal enum RouteFilter { All, Open, Blocked }
+        internal enum RouteFilter { All, Open, Blocked, Buildable }
         string _cargoFilterFocus;
         RouteFilter _routeFilter;
         bool _urgentFirst;
 
-        internal static bool MatchesRoute(RouteFilter filter, bool open) =>
-            filter == RouteFilter.All || (filter == RouteFilter.Open) == open;
+        internal static bool MatchesRoute(RouteFilter filter, bool open, bool buildable = false) =>
+            filter == RouteFilter.All || (filter == RouteFilter.Open && open) ||
+            (filter == RouteFilter.Blocked && !open) || (filter == RouteFilter.Buildable && !open && buildable);
+
+        // A quote refers to the same minimum-cost plan as the cargo detail panel.
+        // Each candidate is considered on its own, without reserving any points.
+        internal readonly struct RouteBudget
+        {
+            internal readonly int Cost, Missing, Actions;
+            internal readonly bool Feasible, OpeningLimit, CanFinish;
+            internal RouteBudget(LogisticsGame game, List<string> route, CargoKind kind)
+            {
+                Cost = Missing = Actions = 0;
+                Feasible = OpeningLimit = CanFinish = false;
+                if (route == null || route.Count == 0) return;
+                int builds = 0, upgrades = 0, total = 0;
+                foreach (string id in route)
+                {
+                    var road = game.Map.GetRoad(id);
+                    int? cost = game.RoutePreparationCost(game.CurrentPlayerIndex, road, kind);
+                    if (!cost.HasValue) return;
+                    if (cost.Value == 0) continue;
+                    bool built = game.IsBuilt(id);
+                    if (!built) builds++;
+                    if (built || cost.Value > game.BuildCost(road)) upgrades++;
+                    total += cost.Value;
+                }
+                Feasible = true;
+                Cost = total;
+                Actions = builds + upgrades;
+                Missing = Math.Max(0, Cost - game.CurrentPlayer.BuildPoints);
+                OpeningLimit = game.IsOpeningRound && (upgrades > 0 || builds > game.OpeningRoadsLeft);
+                CanFinish = Actions > 0 && game.Phase == MagnatePhase.Build && !OpeningLimit && Missing == 0;
+            }
+
+            internal string Summary()
+            {
+                if (!Feasible) return LocalizationService.Get("magnate.budget.unavailable");
+                if (OpeningLimit) return string.Format(LocalizationService.Get("magnate.budget.opening"), Cost);
+                if (Missing > 0) return string.Format(LocalizationService.Get("magnate.budget.short"), Cost, Missing);
+                return string.Format(LocalizationService.Get("magnate.budget.ready"), Cost, Actions);
+            }
+        }
 
         internal static int CargoPriority(Cargo cargo, int round) =>
             cargo.Kind == CargoKind.Perishable ? cargo.SpawnRound + cargo.Norm - round : int.MaxValue;
@@ -701,6 +742,20 @@ namespace CityHighways.Presentation
             var candidates = _game.AllCargo.Where(c => c.Truck < 0 && !_hiddenKinds.Contains(c.Kind) &&
                 _game.HubAt(c.From) != null).ToList();
             int ready = candidates.Count(OpenRoute);
+            bool building = HumanTurn && _game.Phase == MagnatePhase.Build;
+            if (!building && _routeFilter == RouteFilter.Buildable) _routeFilter = RouteFilter.Blocked;
+            var estimates = new Dictionary<(string from, string to, CargoKind kind), RouteBudget>();
+            RouteBudget Budget(Cargo cargo)
+            {
+                if (!building || OpenRoute(cargo)) return default;
+                var key = (cargo.From, cargo.To, cargo.Kind);
+                if (!estimates.TryGetValue(key, out var quote))
+                {
+                    var plan = ConstructionRoute(_game, cargo.From, cargo.To, cargo.Kind, out _);
+                    estimates[key] = quote = new RouteBudget(_game, plan, cargo.Kind);
+                }
+                return quote;
+            }
             var choices = Ui.Row();
             choices.style.flexWrap = UnityEngine.UIElements.Wrap.Wrap;
             void Choice(string key, string label, bool active, Action apply)
@@ -722,7 +777,11 @@ namespace CityHighways.Presentation
             Filter(RouteFilter.All, En ? "All" : "Все", candidates.Count);
             Filter(RouteFilter.Open, En ? "Route open" : "Есть путь", ready);
             Filter(RouteFilter.Blocked, En ? "Blocked" : "Нет пути", candidates.Count - ready);
-            Choice("order", _urgentFirst ? (En ? "By deadline" : "По сроку") : (En ? "By points" : "По очкам"),
+            if (building)
+                Filter(RouteFilter.Buildable, LocalizationService.Get("magnate.budget.filter"),
+                    candidates.Count(c => Budget(c).CanFinish));
+            Choice("order", _urgentFirst ? (En ? "By deadline" : "По сроку") :
+                _routeFilter == RouteFilter.Buildable ? LocalizationService.Get("magnate.budget.sort") : (En ? "By points" : "По очкам"),
                 _urgentFirst, () => _urgentFirst = !_urgentFirst);
             if (_hiddenKinds.Count > 0 || _routeFilter != RouteFilter.All || _urgentFirst)
                 Choice("reset", En ? "Reset" : "Сбросить", false, () =>
@@ -732,11 +791,16 @@ namespace CityHighways.Presentation
                     _urgentFirst = false;
                 });
             _popupBody.Add(Pad(choices));
+            if (building && _routeFilter == RouteFilter.Buildable)
+                _popupBody.Add(Pad(Hint(string.Format(LocalizationService.Get("magnate.budget.hint"),
+                    _game.CurrentPlayer.BuildPoints))));
             bool any = false;
             foreach (var hub in _game.Hubs)
             {
-                var waiting = candidates.Where(c => c.From == hub.LocationId && MatchesRoute(_routeFilter, OpenRoute(c)))
-                    .OrderBy(c => _urgentFirst ? CargoPriority(c, _game.Round) : 0).ThenByDescending(c => c.Value).ToList();
+                var waiting = candidates.Where(c => c.From == hub.LocationId && MatchesRoute(_routeFilter, OpenRoute(c), Budget(c).CanFinish))
+                    .OrderBy(c => _urgentFirst ? CargoPriority(c, _game.Round) : 0)
+                    .ThenBy(c => !_urgentFirst && _routeFilter == RouteFilter.Buildable ? Budget(c).Cost : 0)
+                    .ThenByDescending(c => c.Value).ToList();
                 int pending = _game.Config.ProductionBacklog ? _game.PendingProductionAt(hub.LocationId) : 0;
                 if (waiting.Count == 0 && (pending == 0 || _routeFilter != RouteFilter.All)) continue;
                 any = true;
@@ -754,7 +818,12 @@ namespace CityHighways.Presentation
                 _popupBody.Add(Pad(title));
                 if (_game.Config.SpecializedProduction)
                     _popupBody.Add(Pad(Hint(En ? $"Processing: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · awaiting release: {pending}" : $"Переработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · ожидают выпуска: {pending}")));
-                foreach (var cargo in waiting) _popupBody.Add(Pad(CargoRow(cargo, true, OpenRoute(cargo))));
+                foreach (var cargo in waiting)
+                {
+                    bool open = OpenRoute(cargo);
+                    RouteBudget? quote = building && !open ? Budget(cargo) : (RouteBudget?)null;
+                    _popupBody.Add(Pad(CargoRow(cargo, true, open, quote)));
+                }
             }
             if (!any) _popupBody.Add(Pad(Hint(_routeFilter != RouteFilter.All
                 ? (En ? "No matching routes. Reset filters to see all cargo." : "Нет подходящих маршрутов. Сбросьте фильтры, чтобы увидеть все грузы.")
@@ -762,7 +831,7 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Строка груза: клик — карточка груза; «Выбрать» — назначить ближайшую свободную фуру.</summary>
-        VisualElement CargoRow(Cargo cargo, bool withPick, bool? openRoute = null)
+        VisualElement CargoRow(Cargo cargo, bool withPick, bool? openRoute = null, RouteBudget? budget = null)
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
@@ -781,6 +850,12 @@ namespace CityHighways.Presentation
                 : $"{_game.Map.LocationName(cargo.From)} → {_game.Map.LocationName(cargo.To)} · {cargo.Value} очк." + (roundsLeft >= 0 ? $" · норма {roundsLeft} р." : "") + (ForContract(cargo) ? " · заказ мэрии" : ""), 12f, Theme.Text);
             if (openRoute.HasValue)
                 text.text += openRoute.Value ? (En ? " · route open" : " · есть путь") : (En ? " · blocked" : " · нет пути");
+            if (budget.HasValue)
+            {
+                text.text += "\n" + budget.Value.Summary();
+                if (budget.Value.CanFinish && !Urgent(cargo))
+                    Ui.Border(row, 1, GameColors.Success);
+            }
             if (cargo.ProductionLeg == 1) text.text += En ? " · input 1/2" : " · сырьё 1/2";
             else if (cargo.ProductionLeg == 2) text.text += En ? " · output 2/2" : " · продукция 2/2";
             text.style.whiteSpace = WhiteSpace.Normal;
@@ -792,6 +867,11 @@ namespace CityHighways.Presentation
             {
                 _popupKind = "cargoDetail";
                 _popupCargo = cargo.Id;
+                if (budget.HasValue && budget.Value.CanFinish)
+                {
+                    _planCargo = cargo.Id;
+                    _inspectedLink = null;
+                }
                 _dirty = true;
             }
             row.RegisterCallback<ClickEvent>(_ => OpenDetails());

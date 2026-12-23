@@ -216,6 +216,7 @@ namespace CityHighways.Presentation
                 _citizenFilter = 0;
                 _portraitStill = _portraitLeft = _comparePortraits = false;
                 _stageLight = 0;
+                _showPresets = false;
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();

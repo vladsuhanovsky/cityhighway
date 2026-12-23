@@ -346,6 +346,60 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void BudgetPricesPublicHighwaysAtTheExactThreshold()
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            var route = new System.Collections.Generic.List<string> { road.Id };
+            game.CurrentPlayer.BuildPoints = 3;
+            var quote = new MagnateView.RouteBudget(game, route, CargoKind.Heavy);
+            Assert.AreEqual(4, quote.Cost);
+            Assert.AreEqual(1, quote.Missing);
+            Assert.AreEqual(1, quote.Actions);
+            Assert.IsFalse(quote.CanFinish);
+            game.CurrentPlayer.BuildPoints++;
+            Assert.IsTrue(new MagnateView.RouteBudget(game, route, CargoKind.Oversized).CanFinish);
+            Assert.IsFalse(new MagnateView.RouteBudget(game, route, CargoKind.Regular).CanFinish);
+            Assert.AreEqual(4, game.CurrentPlayer.BuildPoints);
+            Assert.IsFalse(game.IsHighway(road.Id));
+        }
+
+        [Test]
+        public void BudgetRejectsOpeningUpgradeEvenWithEnoughPoints()
+        {
+            var game = Match(true);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            var route = new System.Collections.Generic.List<string> { road.Id };
+            game.CurrentPlayer.BuildPoints = 20;
+            var quote = new MagnateView.RouteBudget(game, route, CargoKind.Oversized);
+            Assert.IsTrue(quote.OpeningLimit);
+            Assert.AreEqual(0, quote.Missing);
+            Assert.IsFalse(quote.CanFinish);
+            Assert.IsFalse(new MagnateView.RouteBudget(game, null, CargoKind.Heavy).Feasible);
+            Assert.IsFalse(MagnateView.MatchesRoute(MagnateView.RouteFilter.Buildable, false, false));
+            Assert.IsFalse(MagnateView.MatchesRoute(MagnateView.RouteFilter.Buildable, true, true));
+            Assert.IsTrue(MagnateView.MatchesRoute(MagnateView.RouteFilter.Buildable, false, true));
+        }
+
+        [Test]
+        public void BudgetCountsBuildingAndWideningSeparately()
+        {
+            var game = Match(false);
+            game.CurrentPlayer.BuildPoints = 30;
+            var road = game.Map.Roads.First(r => !game.IsBuilt(r.Id) && !game.IsWide(r)
+                && game.RoutePreparationCost(game.CurrentPlayerIndex, r, CargoKind.Heavy).HasValue);
+            var route = new System.Collections.Generic.List<string> { road.Id };
+            var quote = new MagnateView.RouteBudget(game, route, CargoKind.Heavy);
+            Assert.AreEqual(2, quote.Actions);
+            Assert.AreEqual(game.BuildCost(road) + game.UpgradeCost(road), quote.Cost);
+            Assert.IsTrue(quote.CanFinish);
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            var after = new MagnateView.RouteBudget(game, route, CargoKind.Heavy);
+            Assert.AreEqual(1, after.Actions);
+            Assert.AreEqual(game.UpgradeCost(road), after.Cost);
+        }
+
+        [Test]
         public void PublicLinkQuoteRequiresExactBalanceAndExpiresAfterUpgrade()
         {
             var game = Match(false);

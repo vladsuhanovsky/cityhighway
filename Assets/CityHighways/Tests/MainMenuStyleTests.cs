@@ -7,6 +7,97 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void QuickLookSearchCombinesColorWithUnlockedFavoritesAndSlots()
+        {
+            var p = new PlayerProfile();
+            var item = PixelCitizen.Find("student").Painted("ice");
+            var words = MenuSearchBar.Terms(item.OutfitLabel.ToUpperInvariant());
+            Assert.IsTrue(MainMenuView.QuickMatch(p, item, 0, 0, words));
+            Assert.IsFalse(MainMenuView.QuickMatch(p, item.Painted("forest"), 0, 0, words));
+            Assert.IsFalse(MainMenuView.QuickMatch(p, item, 0, 1, words));
+            p.favoriteCitizens.Add(item.Id);
+            Assert.IsTrue(MainMenuView.QuickMatch(p, item, 0, 1, words));
+            Assert.IsTrue(MainMenuView.QuickMatch(p, item, 0, 2, words));
+            Assert.IsFalse(MainMenuView.QuickMatch(p, item, -1, 2, words));
+            Assert.IsFalse(MainMenuView.QuickMatch(p, PixelCitizen.Find("robot"), 1, 0, new string[0]));
+        }
+
+        [Test]
+        public void PresetPreservesExactColorWithoutEquipping()
+        {
+            var p = new PlayerProfile { wallet = 25, pixelCitizen = "builder", citizenPresets = null };
+            var look = PixelCitizen.Find("student").Painted("ice");
+            Assert.IsNull(Profiles.SaveCitizenPreset(p, 2, null, look, () => true));
+            Assert.AreSame(look, PixelCitizen.Preset(p, 2));
+            Assert.IsNull(PixelCitizen.Preset(p, 1));
+            Assert.AreEqual("builder", p.pixelCitizen);
+            Assert.AreEqual("original", PixelCitizen.Find("student").Saved(p).ColorKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "student", false, () => true, "forest"));
+            Assert.AreSame(look, PixelCitizen.Preset(p, 2));
+            Assert.IsNull(Profiles.WearCitizenPreset(p, 2, look, () => true));
+            Assert.AreSame(look, PixelCitizen.Selected(p));
+            Assert.AreEqual(25, p.wallet);
+            Assert.IsEmpty(p.owned);
+        }
+
+        [Test]
+        public void PresetsRejectLockedCorruptAndStaleLooks()
+        {
+            var p = new PlayerProfile { wallet = 100 };
+            var paid = PixelCitizen.Find("robot");
+            var free = PixelCitizen.Find("builder");
+            p.citizenPresets.AddRange(new[] { "robot/ice", "builder/missing", "gone", "student/ice" });
+            for (int i = -1; i < 5; i++) Assert.IsNull(PixelCitizen.Preset(p, i));
+            Assert.IsNotNull(Profiles.SaveCitizenPreset(p, 0, null, paid, () => true));
+            Assert.IsNotNull(Profiles.SaveCitizenPreset(p, 3, null, free, () => true));
+            Assert.IsNotNull(Profiles.WearCitizenPreset(p, 0, paid.Painted("ice"), () => true));
+            Assert.IsNull(Profiles.SaveCitizenPreset(p, 1, null, free, () => true));
+            Assert.IsNotNull(Profiles.SaveCitizenPreset(p, 1, null, free.Painted("ice"), () => true));
+            Assert.IsNotNull(Profiles.WearCitizenPreset(p, 1, free.Painted("ice"), () => true));
+            Assert.AreSame(free, PixelCitizen.Preset(p, 1));
+            Assert.AreEqual(100, p.wallet);
+            Assert.IsEmpty(p.owned);
+        }
+
+        [Test]
+        public void PresetRollbackKeepsOtherSlotsAndActiveColor()
+        {
+            var p = new PlayerProfile();
+            var a = PixelCitizen.Find("courier").Painted("plum");
+            var b = a.Painted("forest");
+            Assert.IsNull(Profiles.SaveCitizenPreset(p, 0, null, a, () => true));
+            Assert.IsNull(Profiles.SaveCitizenPreset(p, 1, null, b, () => true));
+            Assert.IsNull(Profiles.WearCitizenPreset(p, 0, a, () => true));
+            Assert.IsNotNull(Profiles.WearCitizenPreset(p, 1, b, () => false));
+            Assert.AreSame(a, PixelCitizen.Selected(p));
+            Assert.IsNotNull(Profiles.SaveCitizenPreset(p, 0, a, b, () => false));
+            Assert.IsNotNull(Profiles.SaveCitizenPreset(p, 1, b, null, () => false));
+            Assert.AreSame(a, PixelCitizen.Preset(p, 0));
+            Assert.AreSame(b, PixelCitizen.Preset(p, 1));
+            Assert.IsNull(Profiles.SaveCitizenPreset(p, 0, a, null, () => true));
+            Assert.IsNull(PixelCitizen.Preset(p, 0));
+            Assert.AreSame(a, PixelCitizen.Selected(p));
+            Assert.AreSame(b, PixelCitizen.Preset(p, 1));
+            Assert.IsNull(PixelCitizen.Preset(new PlayerProfile(), 1));
+        }
+
+        [Test]
+        public void PresetCannotBypassLostOwnershipOrCloudBan()
+        {
+            var p = new PlayerProfile();
+            var paid = PixelCitizen.Find("robot");
+            p.owned.Add(paid.Ownership);
+            Assert.IsNull(Profiles.SaveCitizenPreset(p, 0, null, paid, () => true));
+            p.cloudBanned = true;
+            Assert.IsNotNull(Profiles.WearCitizenPreset(p, 0, paid, () => true));
+            Assert.IsNotNull(Profiles.SaveCitizenPreset(p, 0, paid, null, () => true));
+            p.cloudBanned = false;
+            p.owned.Clear();
+            Assert.IsNull(PixelCitizen.Preset(p, 0));
+            Assert.IsNotNull(Profiles.WearCitizenPreset(p, 0, paid, () => true));
+        }
+
+        [Test]
         public void GoalDoesNotPurchaseAndFollowsWallet()
         {
             var p = new PlayerProfile { wallet = 24, pixelCitizen = "builder" };

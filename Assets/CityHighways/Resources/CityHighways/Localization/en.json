@@ -1,6 +1,98 @@
 {
   "entries": [
     {
+      "key": "citizen.quick_search",
+      "value": "Character or color"
+    },
+    {
+      "key": "citizen.quick_no_stars",
+      "value": "No unlocked favorites yet. Star a character in your profile."
+    },
+    {
+      "key": "citizen.preset_none",
+      "value": "No saved looks yet. Open My looks in the character gallery."
+    },
+    {
+      "key": "citizen.presets",
+      "value": "My looks"
+    },
+    {
+      "key": "citizen.preset_hide",
+      "value": "Hide looks"
+    },
+    {
+      "key": "citizen.preset_changed",
+      "value": "This look changed. Reopen the list."
+    },
+    {
+      "key": "citizen.preset_hint",
+      "value": "Save a character and color to one of three slots. Select a look to preview it. Click the pedestrian on the main menu to switch looks."
+    },
+    {
+      "key": "citizen.preset_locked",
+      "value": "Unlock this character before saving. You can preview saved looks at any time."
+    },
+    {
+      "key": "citizen.preset_empty",
+      "value": "Empty slot"
+    },
+    {
+      "key": "citizen.preset_cleared",
+      "value": "Slot {0} cleared."
+    },
+    {
+      "key": "citizen.preset_saved",
+      "value": "Look saved to slot {0}."
+    },
+    {
+      "key": "citizen.preset_erase",
+      "value": "Remove {1} from slot {0}? The character stays in your collection."
+    },
+    {
+      "key": "citizen.preset_replace",
+      "value": "Replace {1} with {2} in slot {0}?"
+    },
+    {
+      "key": "citizen.preset_clear",
+      "value": "Clear"
+    },
+    {
+      "key": "citizen.preset_save",
+      "value": "Save"
+    },
+    {
+      "key": "citizen.preset_swap",
+      "value": "Replace"
+    },
+    {
+      "key": "magnate.budget.unavailable",
+      "value": "No viable construction plan right now"
+    },
+    {
+      "key": "magnate.budget.opening",
+      "value": "Cost {0} · exceeds opening round limits"
+    },
+    {
+      "key": "magnate.budget.short",
+      "value": "Cost {0} build points · short by {1}"
+    },
+    {
+      "key": "magnate.budget.ready",
+      "value": "Cost {0} build points · actions required — {1}"
+    },
+    {
+      "key": "magnate.budget.filter",
+      "value": "Buildable now"
+    },
+    {
+      "key": "magnate.budget.sort",
+      "value": "Lowest cost first"
+    },
+    {
+      "key": "magnate.budget.hint",
+      "value": "You have {0} build points. Each plan is priced separately. Select cargo to inspect the roads."
+    },
+    {
       "key": "citizen.pin",
       "value": "Set goal"
     },

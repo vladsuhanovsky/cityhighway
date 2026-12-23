@@ -8,6 +8,7 @@ namespace CityHighways.Presentation
     {
         internal System.Action<PixelCitizen> CitizenChanged;
         CitizenPortrait _walkingPreview, _comparisonPreview;
+        bool _showPresets;
         bool _comparePortraits;
         int _stageLight;
         PixelCitizen _previewCitizen, _confirmCitizen;
@@ -138,6 +139,110 @@ namespace CityHighways.Presentation
                 case 5: return item.Price > 0 && !item.Available(profile) && profile.wallet >= item.Price;
                 default: return true;
             }
+        }
+
+        VisualElement PresetShelf(PlayerProfile profile, PixelCitizen look, System.Func<bool> current,
+            System.Action<string> refresh)
+        {
+            var shelf = Card(10);
+            shelf.name = "citizen-presets";
+            shelf.style.marginBottom = 8;
+            var hint = Caption(CitizenText(look.Available(profile) ? "preset_hint" : "preset_locked"),
+                13, Theme.TextDim, 0, 6);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            shelf.Add(hint);
+            var prompt = Ui.Column();
+            var slots = Ui.Column();
+            shelf.Add(slots);
+            shelf.Add(prompt);
+            for (int i = 0; i < PixelCitizen.PresetCount; i++)
+            {
+                int slot = i;
+                var stored = PixelCitizen.Preset(profile, slot);
+                string key = "gamepad-citizen-slot-" + slot;
+                var row = Ui.Row();
+                row.style.alignItems = Align.Center;
+                row.style.flexWrap = Wrap.Wrap;
+                row.style.marginBottom = 4;
+                slots.Add(row);
+                string label = $"{i + 1}  " + (stored?.OutfitLabel ?? CitizenText("preset_empty"));
+                var preview = Btn(label, () =>
+                {
+                    if (!current() || stored == null || stored != PixelCitizen.Preset(profile, slot)) return;
+                    _previewCitizen = stored;
+                    _confirmCitizen = null;
+                    _status = "";
+                    refresh(stored == PixelCitizen.Selected(profile) ? key : "gamepad-citizen-choose");
+                }, stored != null && stored == look ? ButtonKind.Primary : ButtonKind.Secondary, 14);
+                preview.name = key;
+                preview.style.height = 54;
+                preview.style.paddingLeft = 44;
+                preview.style.flexGrow = 1;
+                preview.style.flexBasis = 240;
+                preview.style.unityTextAlign = TextAnchor.MiddleLeft;
+                preview.style.whiteSpace = WhiteSpace.Normal;
+                Ui.SetEnabled(preview, stored != null);
+                if (stored != null)
+                {
+                    var icon = new CitizenPortrait(30);
+                    icon.Set(stored);
+                    icon.style.position = Position.Absolute;
+                    icon.style.left = 7;
+                    icon.style.top = 2;
+                    preview.Add(icon);
+                }
+                row.Add(preview);
+                void Save(PixelCitizen value)
+                {
+                    if (!current()) return;
+                    _confirmCitizen = null;
+                    string error = Profiles.SaveCitizenPreset(profile, slot, stored, value);
+                    _status = error ?? string.Format(CitizenText(value == null ? "preset_cleared" : "preset_saved"), slot + 1);
+                    refresh(value == null ? "gamepad-citizen-presets" : key);
+                }
+                void Ask(PixelCitizen value, Button origin)
+                {
+                    if (!current()) return;
+                    if (stored == null) { Save(value); return; }
+                    prompt.Clear();
+                    Ui.Show(slots, false);
+                    string message = string.Format(CitizenText(value == null ? "preset_erase" : "preset_replace"),
+                        slot + 1, stored.OutfitLabel, value?.OutfitLabel);
+                    var question = Caption(message, 14, Theme.Gold, 4, 8);
+                    question.style.whiteSpace = WhiteSpace.Normal;
+                    prompt.Add(question);
+                    var actions = Ui.Row();
+                    prompt.Add(actions);
+                    var confirm = Btn(CitizenText(value == null ? "preset_clear" : "preset_save"), () =>
+                    {
+                        if (prompt.Contains(actions)) Save(value);
+                    }, ButtonKind.Primary, 14);
+                    confirm.name = key + "-confirm";
+                    actions.Add(confirm);
+                    var cancel = Btn(CitizenText("cancel"), () =>
+                    {
+                        if (!current()) return;
+                        prompt.Clear();
+                        Ui.Show(slots, true);
+                        origin.Focus();
+                    }, ButtonKind.Secondary, 14);
+                    cancel.name = key + "-cancel";
+                    actions.Add(cancel);
+                    cancel.Focus();
+                }
+                Button save = null;
+                save = Btn(CitizenText(stored == null ? "preset_save" : "preset_swap"), () => Ask(look, save),
+                    ButtonKind.Secondary, 13);
+                save.name = key + "-save";
+                Ui.SetEnabled(save, look.Available(profile) && stored != look);
+                row.Add(save);
+                if (stored == null) continue;
+                Button clear = null;
+                clear = Btn(CitizenText("preset_clear"), () => Ask(null, clear), ButtonKind.Ghost, 13);
+                clear.name = key + "-clear";
+                row.Add(clear);
+            }
+            return shelf;
         }
 
         void CitizenGallery(PlayerProfile profile)
@@ -323,6 +428,15 @@ namespace CityHighways.Presentation
             }
             if (!confirming)
             {
+                var presets = Btn(CitizenText(_showPresets ? "preset_hide" : "presets"), () =>
+                {
+                    if (!Current()) return;
+                    _showPresets = !_showPresets;
+                    _status = "";
+                    Update("gamepad-citizen-presets");
+                }, ButtonKind.Ghost, 13);
+                presets.name = "gamepad-citizen-presets";
+                actions.Add(presets);
                 var scene = Btn(CitizenText(_stageLight == 0 ? "day" : _stageLight == 1 ? "dusk" : "night"), () =>
                 {
                     if (!Current()) return;
@@ -367,6 +481,7 @@ namespace CityHighways.Presentation
                 }
             }
             page.Add(banner);
+            if (_showPresets && !confirming) page.Add(PresetShelf(profile, look, Current, Update));
 
             var browse = Ui.Row();
             browse.style.alignItems = Align.Center;

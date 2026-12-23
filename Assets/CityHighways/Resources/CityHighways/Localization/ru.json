@@ -1,6 +1,98 @@
 {
   "entries": [
     {
+      "key": "citizen.quick_search",
+      "value": "Имя или цвет образа"
+    },
+    {
+      "key": "citizen.quick_no_stars",
+      "value": "Среди открытых героев пока нет избранных. Добавьте звезду в профиле."
+    },
+    {
+      "key": "citizen.preset_none",
+      "value": "Нет сохранённых образов. Откройте «Мои образы» в галерее персонажей."
+    },
+    {
+      "key": "citizen.presets",
+      "value": "Мои образы"
+    },
+    {
+      "key": "citizen.preset_hide",
+      "value": "Скрыть образы"
+    },
+    {
+      "key": "citizen.preset_changed",
+      "value": "Образ изменился. Откройте список заново."
+    },
+    {
+      "key": "citizen.preset_hint",
+      "value": "Сохраните героя и цвет в одной из трёх ячеек. Нажмите на образ для примерки. В главном меню нажмите на пешехода для быстрого выбора."
+    },
+    {
+      "key": "citizen.preset_locked",
+      "value": "Сначала откройте этого героя. Сохранённые образы можно примерить в любое время."
+    },
+    {
+      "key": "citizen.preset_empty",
+      "value": "Свободная ячейка"
+    },
+    {
+      "key": "citizen.preset_cleared",
+      "value": "Ячейка {0} очищена."
+    },
+    {
+      "key": "citizen.preset_saved",
+      "value": "Образ сохранён в ячейке {0}."
+    },
+    {
+      "key": "citizen.preset_erase",
+      "value": "Убрать «{1}» из ячейки {0}? Герой останется в коллекции."
+    },
+    {
+      "key": "citizen.preset_replace",
+      "value": "Заменить «{1}» на «{2}» в ячейке {0}?"
+    },
+    {
+      "key": "citizen.preset_clear",
+      "value": "Очистить"
+    },
+    {
+      "key": "citizen.preset_save",
+      "value": "Сохранить"
+    },
+    {
+      "key": "citizen.preset_swap",
+      "value": "Заменить"
+    },
+    {
+      "key": "magnate.budget.unavailable",
+      "value": "Сейчас путь подготовить нельзя"
+    },
+    {
+      "key": "magnate.budget.opening",
+      "value": "Нужно {0} очк. · план выходит за лимит стартового раунда"
+    },
+    {
+      "key": "magnate.budget.short",
+      "value": "Стройка за {0} очк. · не хватает {1}"
+    },
+    {
+      "key": "magnate.budget.ready",
+      "value": "Стройка за {0} очк. · действий — {1}"
+    },
+    {
+      "key": "magnate.budget.filter",
+      "value": "Можно построить"
+    },
+    {
+      "key": "magnate.budget.sort",
+      "value": "Сначала дешевле"
+    },
+    {
+      "key": "magnate.budget.hint",
+      "value": "В запасе {0} очк. стройки. Каждый план рассчитан отдельно. Нажмите на груз, чтобы увидеть участки."
+    },
+    {
       "key": "citizen.pin",
       "value": "Сделать целью"
     },

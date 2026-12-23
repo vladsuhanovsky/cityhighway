@@ -89,6 +89,25 @@ namespace CityHighways.Presentation
             return Find(Id);
         }
 
+        internal const int PresetCount = 3;
+
+        internal static PixelCitizen Preset(PlayerProfile profile, int slot)
+        {
+            var slots = profile?.citizenPresets;
+            if (slots == null || slot < 0 || slot >= PresetCount || slot >= slots.Count) return null;
+            string token = slots[slot];
+            if (string.IsNullOrEmpty(token)) return null;
+            int slash = token.IndexOf('/');
+            if (slash < 1 || slash == token.Length - 1) return null;
+            var item = Find(token.Substring(0, slash));
+            if (item == null || !item.Available(profile)) return null;
+            string paint = token.Substring(slash + 1);
+            var result = item.Painted(paint);
+            return result.ColorKey == paint ? result : null;
+        }
+
+        internal string OutfitLabel => Title + " · " + LocalizationService.Get("citizen.color." + ColorKey);
+
         internal static PixelCitizen Goal(PlayerProfile profile) => Find(profile?.citizenGoal);
 
         internal int GoalCost => Price > 0 ? Price : ProfileLevel.StartXp(Level);

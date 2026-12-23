@@ -16,6 +16,7 @@ namespace CityHighways.Presentation
         /// <summary>Влияние в кошельке: остаток с конца партий минус покупки.</summary>
         public int wallet;
         public string pixelCitizen = "";
+        public List<string> citizenPresets = new List<string>();
         public string citizenGoal;
         public List<string> favoriteCitizens = new List<string>();
         public List<string> citizenPaints = new List<string>();
@@ -565,6 +566,7 @@ namespace CityHighways.Presentation
             int wallet = profile.wallet, opened = profile.containersOpened;
             string emblem = profile.emblem, title = profile.title, frame = profile.frame, outfit = profile.outfit;
             string alternate = profile.outfitAlt, citizen = profile.pixelCitizen;
+            var presets = profile.citizenPresets;
             string goal = profile.citizenGoal;
             var favorites = profile.favoriteCitizens;
             var paints = profile.citizenPaints;
@@ -593,6 +595,7 @@ namespace CityHighways.Presentation
                     profile.outfit = outfit;
                     profile.outfitAlt = alternate;
                     profile.pixelCitizen = citizen;
+                    profile.citizenPresets = presets;
                     profile.citizenGoal = goal;
                     profile.favoriteCitizens = favorites;
                     profile.citizenPaints = paints;
@@ -606,6 +609,39 @@ namespace CityHighways.Presentation
                 : "Не удалось сохранить покупку. Влияние не списано.";
             if (persist == null) CloudProfiles.MarkDirty();
             return null;
+        }
+
+        // Slots are independent of the last equipped palette. Check the previous value
+        // again after the overwrite dialog in case another save replaced it.
+        internal static string SaveCitizenPreset(PlayerProfile profile, int slot, PixelCitizen expected,
+            PixelCitizen next, Func<bool> persist = null)
+        {
+            if (profile == null || profile.cloudBanned || slot < 0 || slot >= PixelCitizen.PresetCount ||
+                (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null)))
+                return LocalizationService.Get("citizen.unavailable");
+            if (PixelCitizen.Preset(profile, slot) != expected)
+                return LocalizationService.Get("citizen.preset_changed");
+            if (next != null && !next.Available(profile)) return LocalizationService.Get("citizen.locked");
+            if (next == expected) return null;
+            return CommitChange(profile, () =>
+            {
+                var copy = new List<string>(PixelCitizen.PresetCount);
+                for (int i = 0; i < PixelCitizen.PresetCount; i++)
+                {
+                    if (i == slot) copy.Add(next == null ? "" : next.Id + "/" + next.ColorKey);
+                    else copy.Add(profile.citizenPresets != null && i < profile.citizenPresets.Count
+                        ? profile.citizenPresets[i] ?? "" : "");
+                }
+                profile.citizenPresets = copy;
+            }, persist);
+        }
+
+        internal static string WearCitizenPreset(PlayerProfile profile, int slot, PixelCitizen expected,
+            Func<bool> persist = null)
+        {
+            if (expected == null || PixelCitizen.Preset(profile, slot) != expected)
+                return LocalizationService.Get("citizen.preset_changed");
+            return ChooseCitizen(profile, expected.Id, false, persist, expected.ColorKey);
         }
 
         internal static string SetCitizenGoal(PlayerProfile profile, string id, Func<bool> persist = null)
