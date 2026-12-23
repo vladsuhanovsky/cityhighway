@@ -92,6 +92,37 @@ test("setup and history translations keep matching parameters", () => {
     }
 });
 
+test("rules search returns to the selected page without truncating matches", () => {
+    const rules = get("Assets/CityHighways/Presentation/MenuRulesPage.cs");
+    assert.ok(rules.includes("OnSearch(query, _returnIndex)"));
+    assert.ok(rules.includes("Math.Max(0, restore) / pageSize"));
+    assert.ok(rules.includes("Select(target, found)"));
+    assert.ok(!rules.includes(".Take(30)"));
+});
+
+test("wallet filters the entire ledger before paging", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    assert.match(profile, /MatchesWallet\(item.entry[\s\S]*?matches.Add\(item\)[\s\S]*?pager.Show\(matches.Count, page\)/);
+    assert.ok(profile.includes("_achievementQuery = _walletQuery ="));
+    assert.ok(profile.includes("note.enableRichText = false"));
+});
+
+test("destructive save dialogs identify primary and backup separately", () => {
+    assert.ok(view.includes("SavePreview(saved ?? SaveSystem.Load(), false)"));
+    assert.ok(view.includes("SavePreview(recovery?.Preview, true)"));
+    assert.ok(view.includes("home-save-comparison"));
+    assert.ok(view.includes("names.enableRichText = false"));
+});
+
+test("journal and wallet pages and save summaries have matching localization arguments", () => {
+    for (const key of ["menu.pager.previous","menu.pager.next","profile.wallet.find","profile.wallet.selection","menu.rules.results_back","menu.rules.found","magnate.journal.earlier","magnate.journal.later","magnate.journal.all","magnate.journal.latest","magnate.journal.round","menu.save.other_map","menu.save.current","menu.save.backup","menu.save.unavailable","menu.save.turn_time"]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const args = labels.map(label => (label.match(/\{\d+\}/g) || []).sort());
+        assert.deepEqual(args[0], args[1], key);
+    }
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");
@@ -594,7 +625,7 @@ test("training, rules and online share a header and keep scrollable content", ()
 
 test("recovery requires a preview, confirmation and localized feedback", () => {
   assert.match(home, /saved == null && SaveSystem\.HasBackup/);
-  assert.match(view, /recover \? SaveSystem\.PreviewRecovery\(\) : null/);
+  assert.ok(view.includes("recover || (discard && SaveSystem.HasBackup) ? SaveSystem.PreviewRecovery() : null"));
   assert.match(view, /confirm\.SetEnabled\(recovery != null\)/);
   assert.match(view, /confirm\.clicked[\s\S]*SaveSystem\.TryRecover\(recovery\)/);
   for (const key of ["home.restore", "home.restore_title", "home.restore_note", "home.restore_failed",

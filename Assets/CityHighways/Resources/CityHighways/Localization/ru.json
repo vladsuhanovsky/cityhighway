@@ -1,6 +1,70 @@
 {
   "entries": [
     {
+      "key": "menu.pager.previous",
+      "value": "Предыдущая страница"
+    },
+    {
+      "key": "menu.pager.next",
+      "value": "Следующая страница"
+    },
+    {
+      "key": "profile.wallet.find",
+      "value": "Дата, источник, описание или сумма"
+    },
+    {
+      "key": "profile.wallet.selection",
+      "value": "Доход +{0} · Расход −{1} · Итог {2}"
+    },
+    {
+      "key": "menu.rules.results_back",
+      "value": "К результатам"
+    },
+    {
+      "key": "menu.rules.found",
+      "value": "Поиск «{0}» · Найдено {1}"
+    },
+    {
+      "key": "magnate.journal.earlier",
+      "value": "Предыдущий раунд"
+    },
+    {
+      "key": "magnate.journal.later",
+      "value": "Следующий раунд"
+    },
+    {
+      "key": "magnate.journal.all",
+      "value": "Все раунды"
+    },
+    {
+      "key": "magnate.journal.latest",
+      "value": "Последний раунд с записями"
+    },
+    {
+      "key": "magnate.journal.round",
+      "value": "Раунд {0}"
+    },
+    {
+      "key": "menu.save.other_map",
+      "value": "Другая карта"
+    },
+    {
+      "key": "menu.save.current",
+      "value": "Основное сохранение"
+    },
+    {
+      "key": "menu.save.backup",
+      "value": "Резервная копия"
+    },
+    {
+      "key": "menu.save.unavailable",
+      "value": "Предпросмотр недоступен"
+    },
+    {
+      "key": "menu.save.turn_time",
+      "value": "Ход {0} · В игре {1} · {2}"
+    },
+    {
       "key": "menu.new_game.choose_map",
       "value": "Выбрать карту"
     },

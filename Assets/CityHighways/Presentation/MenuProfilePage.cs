@@ -62,7 +62,8 @@ namespace CityHighways.Presentation
         readonly HashSet<string> _celebrating = new HashSet<string>();
 
         // Кошелёк
-        string _historyFilter = "all";
+        string _historyFilter = "all", _walletQuery = "";
+        int _walletPage;
 
         // Стиль
         StyleFilter _styleFilter = StyleFilter.All;
@@ -224,7 +225,9 @@ namespace CityHighways.Presentation
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();
-                _achievementQuery = "";
+                _achievementQuery = _walletQuery = "";
+                _historyFilter = "all";
+                _walletPage = 0;
                 _achievementFilter = AchievementFilter.All;
                 _sortByReward = false;
                 _scroll.scrollOffset = Vector2.zero;
@@ -1297,6 +1300,14 @@ namespace CityHighways.Presentation
 
         // ================================================================== Кошелёк
 
+        internal static bool MatchesWallet(WalletEntry entry, string filter, string[] terms, string source, string note)
+        {
+            if (entry == null) return false;
+            bool included = filter == "all" || (filter == "income" && entry.amount > 0) ||
+                (filter == "spent" && entry.amount < 0) || entry.source == filter;
+            return included && MenuSearchBar.Matches($"{entry.time} {source} {note} {entry.amount}", terms);
+        }
+
         static string SourceTitle(string source)
         {
             switch (source)
@@ -1372,7 +1383,7 @@ namespace CityHighways.Presentation
 
         void WalletTab(PlayerProfile profile)
         {
-            var history = profile.history ?? new List<WalletEntry>();
+            var history = profile.history?.Where(h => h != null).ToList() ?? new List<WalletEntry>();
             int income = history.Where(h => h.amount > 0).Sum(h => h.amount);
             int spent = -history.Where(h => h.amount < 0).Sum(h => h.amount);
 
@@ -1442,15 +1453,19 @@ namespace CityHighways.Presentation
             var bottom = Ui.Row();
             bottom.style.alignItems = Align.FlexStart;
 
+            bottom.style.flexWrap = Wrap.Wrap;
             // Источники: откуда пришло и куда ушло.
             var sources = Card(16f);
             sources.style.width = 340f;
+            sources.style.maxWidth = Length.Percent(100);
             sources.style.marginRight = 12f;
             sources.Add(Ui.Text(LocalizationService.Get("menu.profile.055"), 16f, Theme.Text, true));
             int maxSource = 1;
             var groups = history.GroupBy(h => h.source).Select(g => (source: g.Key, sum: g.Sum(h => h.amount))).ToList();
             foreach (var g in groups) maxSource = Mathf.Max(maxSource, Mathf.Abs(g.sum));
-            foreach (var source in new[] { "game", "achievement", "daily", "shop", "clothing", "container", "mastery" })
+            var sourceKeys = new[] { "game", "achievement", "daily", "shop", "clothing", "container", "mastery" }
+                .Concat(groups.Select(g => g.source).Where(key => !string.IsNullOrEmpty(key))).Distinct().ToList();
+            foreach (var source in sourceKeys)
             {
                 int sum = groups.Where(g => g.source == source).Sum(g => g.sum);
                 var line = Ui.Row();
@@ -1472,45 +1487,100 @@ namespace CityHighways.Presentation
             var list = Card(16f);
             list.style.flexGrow = 1f;
             list.style.flexShrink = 1f;
-            var listHeader = Ui.Row();
-            var listTitle = Ui.Text(LocalizationService.Get("menu.profile.056"), 16f, Theme.Text, true);
-            listTitle.style.flexGrow = 1f;
-            listHeader.Add(listTitle);
-            foreach (var (key, caption) in new[] { ("all", LocalizationService.Get("menu.profile.034")), ("income", LocalizationService.Get("menu.profile.057")), ("spent", LocalizationService.Get("menu.profile.058")), ("game", LocalizationService.Get("menu.profile.042")), ("achievement", LocalizationService.Get("menu.profile.006")) })
+            list.style.flexBasis = 440;
+            list.style.minWidth = 0;
+            list.style.maxWidth = Length.Percent(100);
+            list.Add(Ui.SectionTitle(LocalizationService.Get("menu.profile.056")));
+            var controls = Ui.Row();
+            controls.style.flexWrap = Wrap.Wrap;
+            list.Add(controls);
+            var categories = new List<(string key, Button button, string caption)>();
+            var indexed = history.AsEnumerable().Reverse().Select(entry =>
+                (entry, title: SourceTitle(entry.source), note: WalletNote(entry))).ToList();
+            var matches = new List<(WalletEntry entry, string title, string note)>();
+            var totals = Caption("", 14, Theme.Text, 0, 6);
+            var rows = Ui.Column();
+            var pager = new MenuPager("wallet-pages", 12, (start, end) =>
             {
-                string chosen = key;
-                listHeader.Add(Chip(caption, _historyFilter == key, () => { _historyFilter = chosen; Rebuild(); }));
-            }
-            list.Add(listHeader);
-            var filtered = history.Where(h =>
-                _historyFilter == "all" ||
-                (_historyFilter == "income" && h.amount > 0) ||
-                (_historyFilter == "spent" && h.amount < 0) ||
-                h.source == _historyFilter).Reverse().Take(60).ToList();
-            if (filtered.Count == 0)
-                list.Add(Caption(history.Count == 0
-                    ? LocalizationService.Get("menu.profile.059")
-                    : LocalizationService.Get("menu.profile.060"), 13f, Theme.TextDim, 0f, 8f));
-            foreach (var entry in filtered)
+                _walletPage = start / 12;
+                rows.Clear();
+                for (int i = start; i < end; i++)
+                {
+                    var item = matches[i];
+                    var line = Ui.Row();
+                    line.style.alignItems = Align.Center;
+                    line.style.marginTop = 6;
+                    line.style.backgroundColor = GameColors.Background;
+                    Ui.Radius(line, 8);
+                    Ui.Padding(line, 6, 10);
+                    var details = Ui.Column();
+                    details.style.flexGrow = details.style.flexShrink = 1;
+                    details.style.minWidth = 0;
+                    var title = Ui.Text($"{item.entry.time} · {item.title}", 12, Theme.TextDim, true);
+                    title.style.whiteSpace = WhiteSpace.Normal;
+                    title.enableRichText = false;
+                    details.Add(title);
+                    if (!string.IsNullOrWhiteSpace(item.note))
+                    {
+                        var note = Ui.Text(item.note, 13, Theme.Text);
+                        note.style.whiteSpace = WhiteSpace.Normal;
+                        note.enableRichText = false;
+                        details.Add(note);
+                    }
+                    line.Add(details);
+                    int value = item.entry.amount;
+                    var amountLabel = Ui.Number(value > 0 ? $"+{value}" : value.ToString(), 15,
+                        value > 0 ? GameColors.Success : value < 0 ? GameColors.Danger : Theme.TextDim, true);
+                    amountLabel.style.flexShrink = 0;
+                    amountLabel.style.marginLeft = 8;
+                    line.Add(amountLabel);
+                    rows.Add(line);
+                }
+            });
+            MenuSearchBar search = null;
+            search = new MenuSearchBar("wallet-search", LocalizationService.Get("profile.wallet.find"), _walletQuery,
+                query => { _walletQuery = query; ApplyLedger(0); });
+            list.Add(search);
+            list.Add(totals);
+            list.Add(pager);
+            list.Add(rows);
+            void ApplyLedger(int page)
             {
-                var line = Ui.Row();
-                line.style.marginTop = 6f;
-                line.style.backgroundColor = GameColors.Background;
-                Ui.Radius(line, 8f);
-                Ui.Padding(line, 6f, 10f);
-                var when = Ui.Number(entry.time ?? "", 12f, Theme.TextDim);
-                when.style.width = 130f;
-                line.Add(when);
-                var kind = Ui.Text(SourceTitle(entry.source), 12f, Theme.TextDim, true);
-                kind.style.width = 100f;
-                line.Add(kind);
-                var note = Ui.Text(WalletNote(entry), 13f, Theme.Text);
-                note.style.flexGrow = 1f;
-                note.style.flexShrink = 1f;
-                line.Add(note);
-                line.Add(Ui.Number(entry.amount > 0 ? $"+{entry.amount}" : entry.amount.ToString(), 14f, entry.amount > 0 ? GameColors.Success : GameColors.Danger, true));
-                list.Add(line);
+                var terms = MenuSearchBar.Terms(_walletQuery);
+                matches.Clear();
+                long earned = 0, paid = 0;
+                foreach (var item in indexed)
+                {
+                    if (!MatchesWallet(item.entry, _historyFilter, terms, item.title, item.note)) continue;
+                    matches.Add(item);
+                    if (item.entry.amount > 0) earned += item.entry.amount;
+                    else paid -= item.entry.amount;
+                }
+                foreach (var chip in categories)
+                {
+                    bool active = chip.key == _historyFilter;
+                    chip.button.text = (active ? "✓ " : "") + chip.caption;
+                    chip.button.style.color = active ? Theme.Gold : Theme.Text;
+                }
+                totals.text = matches.Count == 0 ? LocalizationService.Get(history.Count == 0 ? "menu.profile.059" : "menu.profile.060")
+                    : string.Format(LocalizationService.Get("profile.wallet.selection"), earned, paid, earned - paid);
+                search.Count(matches.Count, indexed.Count);
+                pager.Show(matches.Count, page);
             }
+            void Category(string key, string caption)
+            {
+                var chip = Chip(caption, false, () => { _historyFilter = key; ApplyLedger(0); });
+                chip.style.marginBottom = 6;
+                categories.Add((key, chip, caption));
+                controls.Add(chip);
+            }
+            Category("all", LocalizationService.Get("menu.profile.034"));
+            Category("income", LocalizationService.Get("menu.profile.057"));
+            Category("spent", LocalizationService.Get("menu.profile.058"));
+            foreach (string key in sourceKeys)
+                if (groups.Any(g => g.source == key)) Category(key, SourceTitle(key));
+            if (!categories.Any(c => c.key == _historyFilter)) _historyFilter = "all";
+            ApplyLedger(_walletPage);
             bottom.Add(list);
             _content.Add(bottom);
         }

@@ -1,6 +1,70 @@
 {
   "entries": [
     {
+      "key": "menu.pager.previous",
+      "value": "Previous page"
+    },
+    {
+      "key": "menu.pager.next",
+      "value": "Next page"
+    },
+    {
+      "key": "profile.wallet.find",
+      "value": "Date, source, description or amount"
+    },
+    {
+      "key": "profile.wallet.selection",
+      "value": "Income +{0} · Spent −{1} · Net {2}"
+    },
+    {
+      "key": "menu.rules.results_back",
+      "value": "Back to results"
+    },
+    {
+      "key": "menu.rules.found",
+      "value": "Search “{0}” · {1} results"
+    },
+    {
+      "key": "magnate.journal.earlier",
+      "value": "Previous round"
+    },
+    {
+      "key": "magnate.journal.later",
+      "value": "Next round"
+    },
+    {
+      "key": "magnate.journal.all",
+      "value": "All rounds"
+    },
+    {
+      "key": "magnate.journal.latest",
+      "value": "Latest round with entries"
+    },
+    {
+      "key": "magnate.journal.round",
+      "value": "Round {0}"
+    },
+    {
+      "key": "menu.save.other_map",
+      "value": "Other map"
+    },
+    {
+      "key": "menu.save.current",
+      "value": "Current save"
+    },
+    {
+      "key": "menu.save.backup",
+      "value": "Backup"
+    },
+    {
+      "key": "menu.save.unavailable",
+      "value": "Preview unavailable"
+    },
+    {
+      "key": "menu.save.turn_time",
+      "value": "Turn {0} · Played {1} · {2}"
+    },
+    {
       "key": "menu.new_game.choose_map",
       "value": "Choose a map"
     },

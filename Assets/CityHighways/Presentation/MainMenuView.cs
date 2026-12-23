@@ -1165,11 +1165,58 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        internal static string SaveMapTitle(GameSetup setup)
+        {
+            var map = Array.Find(GameSetup.Maps, m => string.Equals(m.Path, setup?.mapResourcePath, StringComparison.OrdinalIgnoreCase));
+            return map?.DisplayTitle ?? LocalizationService.Get("menu.save.other_map");
+        }
+
+        internal static string SaveDuration(float seconds)
+        {
+            if (float.IsNaN(seconds) || float.IsInfinity(seconds) || seconds <= 0) return "—";
+            long total = (long)Math.Min(seconds, int.MaxValue);
+            return $"{total / 3600:00}:{total / 60 % 60:00}:{total % 60:00}";
+        }
+
+        static VisualElement SavePreview(SaveFile file, bool backup)
+        {
+            var block = Ui.Card(10);
+            block.style.backgroundColor = Theme.PanelLight;
+            block.style.marginBottom = 8;
+            block.style.flexShrink = 0;
+            var caption = LocalizationService.Get(backup ? "menu.save.backup" : "menu.save.current");
+            block.Add(Ui.Text(caption, 15, Theme.Gold, true));
+            void Detail(string value)
+            {
+                var text = Ui.Text(value, 14, Theme.Text);
+                text.enableRichText = false;
+                text.style.whiteSpace = WhiteSpace.Normal;
+                text.style.marginTop = 3;
+                block.Add(text);
+            }
+            if (file?.setup == null || file.game == null)
+            {
+                Detail(LocalizationService.Get("menu.save.unavailable"));
+                return block;
+            }
+            var setup = file.setup;
+            var game = file.game;
+            string mode = ModeTabs.Title(setup.cooperative ? GameMode.Coop : GameMode.Classic);
+            string scenario = setup.scenario >= 0 && setup.scenario < Scenarios.All.Count
+                ? ScenarioMenuLocalization.Title((ScenarioKind)setup.scenario) : "—";
+            Detail($"{SaveMapTitle(setup)} · {mode} · {scenario}");
+            Detail(string.Format(LocalizationService.Get("menu.save.turn_time"), game.turnNumber, SaveDuration(file.playSeconds), file.savedAt));
+            if (game.players != null)
+                Detail(string.Join(", ", game.players.Select((player, index) =>
+                    (index == game.currentPlayer ? "▶ " : "") + (player?.name ?? "—"))));
+            return block;
+        }
+
         void ShowHomeDialog(VisualElement origin, SaveFile saved, bool recover = false)
         {
             if (!BeginHomeDialog(origin)) return;
             bool discard = saved != null;
-            var recovery = recover ? SaveSystem.PreviewRecovery() : null;
+            var recovery = recover || (discard && SaveSystem.HasBackup) ? SaveSystem.PreviewRecovery() : null;
             var box = Ui.Card(22f);
             box.pickingMode = PickingMode.Position;
             box.style.width = 480f;
@@ -1187,7 +1234,21 @@ namespace CityHighways.Presentation
             note.style.marginTop = 8f;
             note.style.marginBottom = 16f;
             box.Add(note);
+            if (discard || recover)
+            {
+                box.style.width = 560;
+                box.style.maxHeight = Length.Percent(90);
+                var previews = new ScrollView(ScrollViewMode.Vertical);
+                previews.name = "home-save-comparison";
+                previews.style.flexShrink = 1;
+                previews.style.minHeight = 0;
+                Ui.StyleScroller(previews);
+                if (discard || SaveSystem.HasSave) previews.Add(SavePreview(saved ?? SaveSystem.Load(), false));
+                if (recover || SaveSystem.HasBackup) previews.Add(SavePreview(recovery?.Preview, true));
+                box.Add(previews);
+            }
             var row = Ui.Row();
+            row.style.flexShrink = 0;
             row.style.flexWrap = Wrap.Wrap;
             void Cancel() => CloseHomeDialog(true);
             var cancel = Ui.Button(LocalizationService.Get(discard || recover ? "menu.home.cancel" : "menu.main.legacy.049"),
@@ -1970,7 +2031,13 @@ namespace CityHighways.Presentation
 
             var texts = Ui.Column();
             texts.style.flexGrow = 1f;
-            texts.Add(Ui.Text(LocalizationService.Get("menu.main.legacy.061"), 18f, Theme.Gold, true));
+            var heading = Ui.Text(SaveMapTitle(saved.setup) + " · " +
+                ModeTabs.Title(saved.setup.cooperative ? GameMode.Coop : GameMode.Classic), 16f, Theme.Gold, true);
+            heading.tooltip = LocalizationService.Get("menu.main.legacy.061") + " · " + heading.text;
+            heading.style.whiteSpace = WhiteSpace.NoWrap;
+            heading.style.overflow = Overflow.Hidden;
+            heading.style.textOverflow = TextOverflow.Ellipsis;
+            texts.Add(heading);
             texts.style.minWidth = 0f;
             texts.style.flexShrink = 1f;
             texts.style.marginRight = 12f;
@@ -1978,11 +2045,13 @@ namespace CityHighways.Presentation
             names.style.whiteSpace = WhiteSpace.NoWrap;
             names.style.overflow = Overflow.Hidden;
             names.style.textOverflow = TextOverflow.Ellipsis;
+            names.enableRichText = false;
             names.tooltip = names.text;
             texts.Add(names);
             int turn = saved.game != null ? saved.game.turnNumber : 0;
             var when = Ui.Text(LocalizationService.Language == "en"
                 ? $"Turn {turn} · {saved.savedAt}" : $"Ход {turn} · {saved.savedAt}", 13f, Theme.TextDim);
+            when.enableRichText = false;
             when.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(when);
             card.Add(texts);

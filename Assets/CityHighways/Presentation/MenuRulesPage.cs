@@ -126,6 +126,9 @@ namespace CityHighways.Presentation
         readonly Label _popupText;
         readonly Label _popupSection;
         readonly TextField _search;
+        readonly Button _returnResults;
+        string _returnQuery;
+        int _returnIndex;
         readonly Dictionary<string, VisualElement> _termCards = new Dictionary<string, VisualElement>();
         HashSet<string> _used = new HashSet<string>();
         List<(int section, string text)> _index;
@@ -195,6 +198,16 @@ namespace CityHighways.Presentation
             clear.name = "rules-clear-search";
             clear.tooltip = LocalizationService.Get("menu.rules.clear_search");
             searchBox.Add(clear);
+            _returnResults = Ui.Button(LocalizationService.Get("menu.rules.results_back"), () =>
+            {
+                string query = _returnQuery;
+                if (string.IsNullOrEmpty(query)) return;
+                _search.SetValueWithoutNotify(query);
+                OnSearch(query, _returnIndex);
+            }, ButtonKind.Secondary, 14);
+            _returnResults.name = "gamepad-rules-results";
+            Ui.Show(_returnResults, false);
+            header.Add(_returnResults);
             header.Add(searchBox);
             Root.Add(header);
 
@@ -424,6 +437,8 @@ namespace CityHighways.Presentation
 
         void Select(int index, string highlight = null, string termId = null)
         {
+            Ui.Show(_returnResults, false);
+            _returnQuery = null;
             _current = index;
             var targetItem = _sections[index].NavItem;
             _navScroll.schedule.Execute(() =>
@@ -513,8 +528,19 @@ namespace CityHighways.Presentation
             _termCards.Clear();
         }
 
-        void OnSearch(string query)
+        internal static List<(int section, string text)> SearchRules(
+            IEnumerable<(int section, string text)> index, string query)
         {
+            var terms = MenuSearchBar.Terms(query);
+            return index.Where(item => MenuSearchBar.Matches(item.text, terms)).Distinct()
+                .OrderBy(item => item.text.Equals(query, StringComparison.OrdinalIgnoreCase) ? 0 :
+                    item.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 2).ToList();
+        }
+
+        void OnSearch(string query, int restore = -1)
+        {
+            Ui.Show(_returnResults, false);
+            _returnQuery = null;
             query = (query ?? "").Trim();
             if (query.Length < 2)
             {
@@ -523,63 +549,84 @@ namespace CityHighways.Presentation
             }
             if (_index == null) BuildIndex();
             HideTerm();
-            var results = _index.Where(x => x.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
-                .GroupBy(x => (x.section, x.text)).Select(g => g.First()).Take(30).ToList();
-
+            var results = SearchRules(_index, query);
+            var words = MenuSearchBar.Terms(query);
             var list = Ui.Column();
-            list.Add(Ui.Text((En ? $"Search: '{query}'" : $"Поиск: «{query}»"), 22f, Theme.Gold, true));
-            list.Add(Caption(results.Count == 0 ? LocalizationService.Get("menu.rules.detail.001")
-                : (En ? $"Found: {results.Count}{(results.Count == 30 ? "+" : "")}. Click a result to open that section." : $"Найдено: {results.Count}{(results.Count == 30 ? "+" : "")}. Нажмите на строку — откроется раздел."), 13f, Theme.TextDim, 4f));
-            foreach (var (section, text) in results)
+            var title = Ui.Text(string.Format(LocalizationService.Get("menu.rules.found"), query, results.Count), 19f, Theme.Gold, true);
+            title.enableRichText = false;
+            title.style.whiteSpace = WhiteSpace.Normal;
+            list.Add(title);
+            if (results.Count == 0) list.Add(Caption(LocalizationService.Get("menu.rules.detail.001"), 13f, Theme.TextDim, 4f));
+            var rows = Ui.Column();
+            const int pageSize = 12;
+            var pager = new MenuPager("rules-pages", pageSize, (start, end) =>
             {
-                var row = Ui.Column();
-                row.pickingMode = PickingMode.Position;
-                row.style.marginTop = 8f;
-                row.style.backgroundColor = Theme.PanelLight;
-                Ui.Radius(row, 10f);
-                Ui.Padding(row, 8f, 12f);
-                row.style.borderLeftWidth = 4f;
-                row.style.borderLeftColor = Theme.Gold;
-                Ui.Transitions(row, "background-color", "translate");
-                var head = Ui.Row();
-                head.pickingMode = PickingMode.Ignore;
-                var icon = new MenuIcon(_sections[section].Glyph, 14f, Theme.Gold);
-                icon.style.marginRight = 6f;
-                head.Add(icon);
-                head.Add(Ui.Text(_sections[section].Title, 12f, Theme.Gold, true));
-                row.Add(head);
-                var snippet = Ui.Text(Snippet(text, query), 13f, Theme.Text);
-                snippet.pickingMode = PickingMode.Ignore;
-                snippet.style.whiteSpace = WhiteSpace.Normal;
-                snippet.style.marginTop = 2f;
-                row.Add(snippet);
-                row.RegisterCallback<PointerEnterEvent>(_ =>
+                rows.Clear();
+                _content.scrollOffset = Vector2.zero;
+                for (int i = start; i < end; i++)
                 {
-                    row.style.backgroundColor = Theme.PanelHover;
-                    row.style.translate = new Translate(new Length(3f), new Length(0f));
-                    Ui.Hovered?.Invoke();
-                });
-                row.RegisterCallback<PointerLeaveEvent>(_ =>
-                {
+                    int resultIndex = i;
+                    var (section, text) = results[i];
+                    string term = text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ? query : words[0];
+                    var row = Ui.Column();
+                    row.pickingMode = PickingMode.Position;
+                    row.style.marginTop = 8f;
                     row.style.backgroundColor = Theme.PanelLight;
-                    row.style.translate = new Translate(new Length(0f), new Length(0f));
-                });
-                int target = section;
-                string found = text;
-                void OpenResult()
-                {
-                    Ui.ButtonClicked?.Invoke();
-                    _search.SetValueWithoutNotify("");
-                    Select(target, found.Length > 60 ? query : found);
-                    _sections[target].NavItem.Focus();
+                    Ui.Radius(row, 10f);
+                    Ui.Padding(row, 8f, 12f);
+                    row.style.borderLeftWidth = 4f;
+                    row.style.borderLeftColor = Theme.Gold;
+                    Ui.Transitions(row, "background-color", "translate");
+                    var head = Ui.Row();
+                    head.pickingMode = PickingMode.Ignore;
+                    var icon = new MenuIcon(_sections[section].Glyph, 14f, Theme.Gold);
+                    icon.style.marginRight = 6f;
+                    head.Add(icon);
+                    head.Add(Ui.Text(_sections[section].Title, 12f, Theme.Gold, true));
+                    row.Add(head);
+                    var snippet = Ui.Text(Snippet(text, term), 13f, Theme.Text);
+                    snippet.pickingMode = PickingMode.Ignore;
+                    snippet.style.whiteSpace = WhiteSpace.Normal;
+                    snippet.style.marginTop = 2f;
+                    row.Add(snippet);
+                    row.RegisterCallback<PointerEnterEvent>(_ =>
+                    {
+                        row.style.backgroundColor = Theme.PanelHover;
+                        row.style.translate = new Translate(new Length(Ui.ReducedMotion ? 0f : 3f), new Length(0f));
+                        Ui.Hovered?.Invoke();
+                    });
+                    row.RegisterCallback<PointerLeaveEvent>(_ =>
+                    {
+                        row.style.backgroundColor = Theme.PanelLight;
+                        row.style.translate = new Translate(new Length(0f), new Length(0f));
+                    });
+                    int target = section;
+                    string found = text;
+                    void OpenResult()
+                    {
+                        Ui.ButtonClicked?.Invoke();
+                        _search.SetValueWithoutNotify("");
+                        Select(target, found);
+                        _returnQuery = query;
+                        _returnIndex = resultIndex;
+                        Ui.Show(_returnResults, true);
+                        _returnResults.Focus();
+                    }
+                    row.RegisterCallback<ClickEvent>(_ => OpenResult());
+                    GamepadSelectable.Attach(row, OpenResult, () => _content.ScrollTo(row));
+                    rows.Add(row);
+                    if (resultIndex == restore)
+                    {
+                        row.schedule.Execute(() => { if (_content.Contains(row)) { row.Focus(); _content.ScrollTo(row); } });
+                        restore = -1;
+                    }
                 }
-                row.RegisterCallback<ClickEvent>(_ => OpenResult());
-                GamepadSelectable.Attach(row, OpenResult, () => _content.ScrollTo(row));
-                list.Add(row);
-            }
+            });
+            list.Add(pager);
+            list.Add(rows);
             _content.Clear();
             _content.Add(list);
-            _content.scrollOffset = Vector2.zero;
+            pager.Show(results.Count, Math.Max(0, restore) / pageSize);
         }
 
         /// <summary>Отрывок вокруг найденного слова; само слово — жирным золотым.</summary>

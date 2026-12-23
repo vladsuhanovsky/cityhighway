@@ -6,6 +6,63 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(0, 0, 0, 0)]
+        [TestCase(12, 1, 0, 12)]
+        [TestCase(13, 1, 12, 13)]
+        [TestCase(400, int.MaxValue, 396, 400)]
+        [TestCase(400, -1, 0, 12)]
+        public void MenuPageClampsBothEnds(int count, int page, int start, int end)
+        {
+            var window = MenuPager.Window(count, 12, page);
+            Assert.AreEqual(start, window.start);
+            Assert.AreEqual(end, window.end);
+        }
+
+        [Test]
+        public void RuleSearchKeepsAllMatchesAndPrefersExactTitles()
+        {
+            var index = new System.Collections.Generic.List<(int section, string text)>();
+            for (int i = 0; i < 45; i++) index.Add((i, "Route " + i + " through the city"));
+            index.Add((7, "City route"));
+            index.Add((7, "City route"));
+            index.Add((8, "City route"));
+            index.Add((9, "City only"));
+            var hits = RulesView.SearchRules(index, "city ROUTE");
+            Assert.AreEqual(47, hits.Count);
+            Assert.AreEqual(7, hits[0].section);
+            Assert.AreEqual(8, hits[1].section);
+            Assert.AreEqual(44, hits[46].section);
+        }
+
+        [TestCase("all", "2026 125", true)]
+        [TestCase("income", "shop", false)]
+        [TestCase("spent", "SHOP jacket", true)]
+        [TestCase("shop", "23.12", false)]
+        [TestCase("daily", "", false)]
+        public void WalletUsesSourceSignAndSearch(string filter, string query, bool expected)
+        {
+            var entry = new WalletEntry { time = "2026-12-23 09:00", amount = -125, source = "shop" };
+            Assert.AreEqual(expected, MenuProfilePage.MatchesWallet(entry, filter, MenuSearchBar.Terms(query), "Shop", "Jacket"));
+        }
+
+        [TestCase(0f, "—")]
+        [TestCase(-1f, "—")]
+        [TestCase(float.NaN, "—")]
+        [TestCase(float.PositiveInfinity, "—")]
+        [TestCase(3661.9f, "01:01:01")]
+        [TestCase(90000f, "25:00:00")]
+        public void SaveTimeDoesNotWrapAtMidnight(float seconds, string expected) =>
+            Assert.AreEqual(expected, MainMenuView.SaveDuration(seconds));
+
+        [Test]
+        public void UnknownSaveMapIsNotPresentedAsFirstCity()
+        {
+            var setup = new GameSetup { mapResourcePath = "unlisted-map" };
+            Assert.AreNotEqual(GameSetup.Maps[0].DisplayTitle, MainMenuView.SaveMapTitle(setup));
+            setup.mapResourcePath = GameSetup.Maps[1].Path;
+            Assert.AreEqual(GameSetup.Maps[1].DisplayTitle, MainMenuView.SaveMapTitle(setup));
+        }
+
         [TestCase("Камера и масштаб", " МАСШ кам ", true)]
         [TestCase("Camera rotation speed", "speed  CAM", true)]
         [TestCase("Camera rotation speed", "speed music", false)]

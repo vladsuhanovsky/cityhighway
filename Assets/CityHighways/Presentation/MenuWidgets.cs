@@ -4,6 +4,66 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    internal sealed class MenuPager : VisualElement
+    {
+        readonly Button _previous, _next;
+        readonly Label _range;
+        readonly int _size;
+        readonly Action<int, int> _render;
+        int _count;
+        internal int Page { get; private set; }
+
+        internal static (int start, int end) Window(int count, int size, int page)
+        {
+            if (size <= 0) throw new ArgumentOutOfRangeException(nameof(size));
+            count = Math.Max(0, count);
+            int start = Math.Max(0, Math.Min(page, (count - 1) / size)) * size;
+            return (start, start + Math.Min(size, count - start));
+        }
+
+        internal MenuPager(string id, int size, Action<int, int> render)
+        {
+            name = id;
+            _size = size;
+            _render = render;
+            style.flexDirection = FlexDirection.Row;
+            style.alignItems = Align.Center;
+            style.flexShrink = 0;
+            style.marginTop = style.marginBottom = 6;
+            _previous = Ui.Button("‹", () => Move(-1), ButtonKind.Secondary, 20);
+            _next = Ui.Button("›", () => Move(1), ButtonKind.Secondary, 20);
+            _previous.name = id + "-prev";
+            _next.name = id + "-next";
+            _previous.tooltip = LocalizationService.Get("menu.pager.previous");
+            _next.tooltip = LocalizationService.Get("menu.pager.next");
+            _range = Ui.Text("", 14, Theme.Text, true);
+            _range.style.flexGrow = 1;
+            _range.style.unityTextAlign = TextAnchor.MiddleCenter;
+            Add(_previous);
+            Add(_range);
+            Add(_next);
+        }
+
+        void Move(int delta)
+        {
+            Show(_count, Page + delta);
+            if (!_previous.enabledSelf) _next.Focus();
+            else if (!_next.enabledSelf) _previous.Focus();
+        }
+
+        internal void Show(int count, int page = 0)
+        {
+            _count = count;
+            var (start, end) = Window(count, _size, page);
+            Page = start / _size;
+            _range.text = count > 0 ? $"{start + 1}–{end} / {count}" : "";
+            Ui.Show(this, count > _size);
+            Ui.SetEnabled(_previous, start > 0);
+            Ui.SetEnabled(_next, end < count);
+            _render(start, end);
+        }
+    }
+
     internal sealed class MenuSearchBar : VisualElement
     {
         readonly TextField _input;
