@@ -450,9 +450,13 @@ namespace CityHighways.Presentation
 
         // ================================================================== Всплывающие окна
 
+        string _expandedOrder;
+        Vector2 _orderOffset;
+        string DetailParent => _popupSection == OrdersSection ? "contracts" : "cargo";
+
         void TogglePopup(string kind, int section)
         {
-            if (_popupKind == kind || (kind == "cargo" && _popupKind == "cargoDetail")) ClosePopup();
+            if (_popupKind == kind || (_popupKind == "cargoDetail" && kind == DetailParent)) ClosePopup();
             else OpenPopup(kind, section);
         }
 
@@ -474,6 +478,8 @@ namespace CityHighways.Presentation
             _displayedPopup = null;
             _returnToCargoRow = false;
             _cargoListOffset = Vector2.zero;
+            _orderOffset = Vector2.zero;
+            _expandedOrder = null;
             _confirmPreviewExit = false;
             _popupCargo = null;
             _popupPreview = null;
@@ -502,15 +508,17 @@ namespace CityHighways.Presentation
             if (_popupKind == "cargoDetail")
             {
                 var shown = _game.GetCargo(_popupCargo);
-                if (shown == null || shown.Truck >= 0) _popupKind = "cargo";   // груз забрали или он истёк
+                if (shown == null || shown.Truck >= 0) _popupKind = DetailParent;   // груз забрали или он истёк
             }
-            string returningCargo = _displayedPopup == "cargoDetail" && _popupKind == "cargo"
+            string returningCargo = _displayedPopup == "cargoDetail" && _popupKind == DetailParent
                 ? _popupCargo : null;
             bool restoreRow = _returnToCargoRow || _gamepadFocusActive;
             _returnToCargoRow = false;
             bool changed = _displayedPopup != _popupKind;
             if (changed && _displayedPopup == "cargo")
                 _cargoListOffset = _popupScroll.scrollOffset;
+            if (changed && _displayedPopup == "contracts")
+                _orderOffset = _popupScroll.scrollOffset;
             _displayedPopup = _popupKind;
             _popupBody.Clear();
             switch (_popupKind)
@@ -538,7 +546,8 @@ namespace CityHighways.Presentation
             if (changed && _popupKind != null)
             {
                 string opened = _popupKind;
-                Vector2 offset = opened == "cargo" ? _cargoListOffset : Vector2.zero;
+                Vector2 offset = opened == "cargo" ? _cargoListOffset :
+                    opened == "contracts" ? _orderOffset : Vector2.zero;
                 _popupScroll.schedule.Execute(() =>
                 {
                     if (_popupKind != opened) return;
@@ -812,8 +821,15 @@ namespace CityHighways.Presentation
             string error;
             if (truck.Location == cargo.From && _game.FindRoute(truck.Owner, cargo.From, cargo.To, cargo.Kind) == null)
             {
-                // Фура уже на хабе, а довезти нельзя — ехать никуда не нужно, нужен широкий путь.
-                Toast(En ? $"Truck {TruckNumber(truck)} is already at the hub, but this cargo needs wide roads (concrete, bridges or highways) to {Place(_game.Map.LocationName(cargo.To))}." : $"Фура {TruckNumber(truck)} уже на хабе, но довезти пока нельзя: этому грузу нужны широкие дороги (бетон, мост или магистраль) до «{_game.Map.LocationName(cargo.To)}».", 4f);
+                bool wide = cargo.Kind == CargoKind.Heavy || cargo.Kind == CargoKind.Oversized;
+                string destination = Place(_game.Map.LocationName(cargo.To));
+                string advice = wide
+                    ? (En ? "Check road width and closures." : "Проверьте ширину дорог и перекрытия.")
+                    : (En ? "Check missing roads and closures." : "Проверьте недостроенные и перекрытые дороги.");
+                Toast(En ? $"No route to {destination}. {advice}" : $"Нет пути до «{destination}». {advice}", 4f);
+                _popupCargo = cargo.Id;
+                _popupKind = "cargoDetail";
+                _dirty = true;
                 _app.Sound.Play(Sfx.Error, 0.5f);
                 return;
             }
@@ -843,10 +859,10 @@ namespace CityHighways.Presentation
             void BackToList()
             {
                 _returnToCargoRow = true;
-                _popupKind = "cargo";
+                _popupKind = DetailParent;
                 _dirty = true;
             }
-            var back = Ui.Button(LocalizationService.Get("magnate.panel.035"), BackToList, ButtonKind.Ghost, 12f);
+            var back = Ui.Button(LocalizationService.Get(DetailParent == "contracts" ? "magnate.panel.007" : "magnate.panel.035"), BackToList, ButtonKind.Ghost, 12f);
             Ui.MarkBack(back, BackToList);
             back.style.alignSelf = Align.FlexStart;
             _popupBody.Add(Pad(back));
@@ -1114,6 +1130,40 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal static bool MatchesOrder(LogisticsContract order, int player, Cargo item) =>
+            order.OpenFor(player) && item.Truck < 0 && (!order.Kind.HasValue || item.Kind == order.Kind);
+
+        void AddOrderCargo(VisualElement card, LogisticsContract order)
+        {
+            int player = _game.CurrentPlayerIndex;
+            if (!order.OpenFor(player)) return;
+            var waiting = _game.AllCargo.Where(c => MatchesOrder(order, player, c) && _game.HubAt(c.From) != null).ToList();
+            int left = Math.Max(0, order.Needed - order.Progress[player]);
+            int rounds = Math.Max(0, order.EndRound - _game.Round + 1);
+            card.Add(Hint(En ? $"Deliveries left: {left} · rounds including this one: {rounds}"
+                : $"Осталось доставок: {left} · раундов с учётом текущего: {rounds}"));
+            if (waiting.Count == 0)
+            {
+                card.Add(Hint(En ? "No matching cargo waiting at hubs." : "На хабах пока нет подходящих грузов."));
+                return;
+            }
+            bool expanded = _expandedOrder == order.Id;
+            var toggle = Ui.Button((expanded ? "− " : "+ ") +
+                (En ? $"Matching cargo ({waiting.Count})" : $"Подходящие грузы ({waiting.Count})"), () =>
+            {
+                _expandedOrder = expanded ? null : order.Id;
+                if (_gamepadFocusActive) _orderFocus = "gamepad-order-" + order.Id;
+                _dirty = true;
+            }, ButtonKind.Secondary, 13);
+            toggle.name = "gamepad-order-" + order.Id;
+            card.Add(toggle);
+            if (!expanded) return;
+            foreach (var item in waiting.Select(c => (cargo: c, open: _game.FindRoute(player, c.From, c.To, c.Kind) != null))
+                .OrderByDescending(x => x.open).ThenBy(x => CargoPriority(x.cargo, _game.Round)).ThenByDescending(x => x.cargo.Value))
+                card.Add(CargoRow(item.cargo, false, item.open));
+        }
+
+        string _orderFocus;
         void FillContracts()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.007");
@@ -1154,7 +1204,19 @@ namespace CityHighways.Presentation
                     row.Add(count);
                     card.Add(row);
                 }
+                AddOrderCargo(card, contract);
                 _popupBody.Add(card);
+            }
+            if (_orderFocus != null)
+            {
+                string focus = _orderFocus;
+                _orderFocus = null;
+                _popupScroll.schedule.Execute(() =>
+                {
+                    if (_popupKind == "contracts" && _gamepadFocusActive && _modal == null &&
+                        !_awaitingHandoff && !_resultsShown && !_map.IsGamepadTargeting)
+                        UiGamepadFocus.RestoreNamedFocus(_popup, focus);
+                });
             }
         }
 

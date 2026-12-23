@@ -46,6 +46,31 @@ namespace CityHighways.Tests
             return new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 197, c, true);
         }
 
+        [Test]
+        public void OrderCargoChecksKindAndAvailabilityForEachCompany()
+        {
+            var order = new LogisticsContract { Kind = CargoKind.Heavy };
+            var item = new Cargo { Kind = CargoKind.Regular };
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 0, item));
+            item.Kind = CargoKind.Heavy;
+            Assert.IsTrue(MagnateView.MatchesOrder(order, 0, item));
+            order.Winner = 0;
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 0, item));
+            Assert.IsTrue(MagnateView.MatchesOrder(order, 1, item));
+            order.Second = 1;
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 2, item));
+        }
+
+        [Test]
+        public void AnyKindOrderExcludesCargoAlreadyMoving()
+        {
+            var order = new LogisticsContract();
+            var item = new Cargo { Kind = CargoKind.Perishable, Truck = 0 };
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 1, item));
+            item.Truck = -1;
+            Assert.IsTrue(MagnateView.MatchesOrder(order, 1, item));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void CargoFiltersPartitionTheList(bool open)
