@@ -6,6 +6,29 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase("Победа в городе", " ПОБЕДА ", true)]
+        [TestCase("Build a bridge", "BRIDGE", true)]
+        [TestCase("Build a bridge", "tunnel", false)]
+        [TestCase("Build a bridge", "  ", true)]
+        public void GoalSearchIgnoresCaseAndOuterSpaces(string text, string query, bool expected) =>
+            Assert.AreEqual(expected, MenuProfilePage.MatchesGoal(text, query));
+
+        [Test]
+        public void GoalUsesRelativeProgressThenRewardAndSkipsUnlocked()
+        {
+            var profile = new PlayerProfile();
+            var a = new Achievement { Id = "a", Progress = _ => 40, Target = 100, Reward = 20 };
+            var b = new Achievement { Id = "b", Progress = _ => 1, Target = 2, Reward = 1 };
+            var c = new Achievement { Id = "c", Progress = _ => 2, Target = 4, Reward = 2 };
+            var goals = new[] { a, b, c, new Achievement { Id = "single", Reward = 100 } };
+            Assert.AreSame(c, MenuProfilePage.NextGoal(profile, goals));
+            profile.achievements.Add(c.Id);
+            Assert.AreSame(b, MenuProfilePage.NextGoal(profile, goals));
+            profile.achievements.Add(b.Id);
+            profile.achievements.Add(a.Id);
+            Assert.IsNull(MenuProfilePage.NextGoal(profile, goals));
+        }
+
         [TestCase(GameMode.Classic, 1)]
         [TestCase(GameMode.Coop, 2)]
         [TestCase(GameMode.Magnate, 3)]

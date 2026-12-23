@@ -21,6 +21,27 @@ test("tutorial links, history filters and room availability stay wired", () => {
     assert.ok(online.includes("menu.online.full"));
 });
 
+test("profile goals link to filtered achievements and expose localized search", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    assert.ok(page.includes("_achievementQuery = goal.Title"));
+    assert.ok(page.includes("MatchesGoal(item.text, _achievementQuery)"));
+    for (const lang of [ru, en])
+        for (const key of ["profile.goal.next", "profile.goal.search"]) assert.ok(translated(lang, key));
+});
+
+test("news reader supports short windows and keyboard paging", () => {
+    assert.ok(view.includes("reader.scrollOffset = Vector2.zero"));
+    assert.ok(view.includes("KeyCode.PageDown") && view.includes("KeyCode.PageUp"));
+    assert.ok(view.includes("illustration.MarkDirtyRepaint()"));
+});
+
+test("campaign offers a briefing shortcut without bypassing launch checks", () => {
+    const page = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+    assert.ok(page.includes("ShowCampaignBriefing(currentMission, owner)"));
+    assert.ok(page.includes("ChapterProgress(mission.Coop, completed, medals)"));
+    assert.ok(page.includes("Ui.SetEnabled(start, launch)"));
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

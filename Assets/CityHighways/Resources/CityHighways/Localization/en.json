@@ -1,6 +1,26 @@
 {
   "entries": [
     {
+      "key": "profile.goal.search",
+      "value": "Search achievements"
+    },
+    {
+      "key": "profile.goal.next",
+      "value": "Next goal"
+    },
+    {
+      "key": "menu.news.highways",
+      "value": "City highways"
+    },
+    {
+      "key": "menu.news.highways.short",
+      "value": "You can widen public roads in Magnate."
+    },
+    {
+      "key": "menu.news.highways.body",
+      "value": "After the opening construction round, spend 4 build points to upgrade a public road to a highway. Heavy and oversized cargo can then travel on it. It stays toll-free for everyone. Select Blocked in the cargo list and open an order to see where to start."
+    },
+    {
       "key": "menu.player_book.intro",
       "value": "Intro"
     },

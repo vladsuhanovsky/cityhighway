@@ -10,6 +10,20 @@ namespace CityHighways.Tests
     {
         const string OwnerA = "local:0123456789abcdef0123456789abcdef";
         [Test]
+        public void ChapterSummaryCountsOnlyFinishedMissionsInTheRightChapter()
+        {
+            var first = CampaignCatalog.All[0];
+            var own = CampaignMenuPolicy.ChapterProgress(first.Coop, 1, new[] { 3, 3 });
+            var other = CampaignMenuPolicy.ChapterProgress(!first.Coop, 1, new[] { 3, 3 });
+            Assert.AreEqual(CampaignCatalog.All.Count, own.total + other.total);
+            Assert.AreEqual(1, own.finished);
+            Assert.AreEqual(1, own.gold);
+            Assert.AreEqual(0, other.finished);
+            Assert.AreEqual(0, other.gold);
+            Assert.AreEqual(0, CampaignMenuPolicy.ChapterProgress(first.Coop, 1, null).gold);
+        }
+
+        [Test]
         public void MedalSummaryCountsOnlyCompletedMissions()
         {
             int[] medals = { 1, 2, 3, 3, 0, 3 };

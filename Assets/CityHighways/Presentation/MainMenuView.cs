@@ -650,10 +650,11 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 62;
+        const int NewsVersion = 63;
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            ("menu.news.highways", "23.12.2026", MenuIcon.Glyph.Road),
             ("menu.news.paths", "22.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.traffic", "22.12.2026", MenuIcon.Glyph.Road),
             ("menu.news.districts", "22.12.2026", MenuIcon.Glyph.Skyline)
@@ -761,6 +762,9 @@ namespace CityHighways.Presentation
             copy.style.minWidth = 0;
             var heading = Ui.Text(LocalizationService.Get("menu.home.news").TrimEnd(':', '：'), 20, Theme.Gold, true);
             heading.style.unityTextAlign = TextAnchor.MiddleLeft;
+            string newsLabel = heading.text;
+            if (PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
+                heading.text = newsLabel + " •";
             copy.Add(heading);
             var headline = Ui.Text(LocalizationService.Get(News[index].Key), 16, Theme.Text, true);
             headline.style.unityTextAlign = TextAnchor.MiddleLeft;
@@ -790,9 +794,36 @@ namespace CityHighways.Presentation
                 body.style.whiteSpace = WhiteSpace.Normal;
                 body.style.marginTop = 10;
                 body.style.marginBottom = 18;
-                box.Add(date);
-                box.Add(title);
-                box.Add(body);
+                box.style.maxHeight = Length.Percent(88);
+                var header = Ui.Row();
+                header.style.alignItems = Align.Center;
+                var illustration = new VisualElement { pickingMode = PickingMode.Ignore };
+                illustration.style.width = 84;
+                illustration.style.height = 60;
+                illustration.style.marginRight = 12;
+                illustration.style.flexShrink = 0;
+                illustration.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art);
+                header.Add(illustration);
+                var summary = Ui.Column();
+                summary.style.flexShrink = 1;
+                summary.style.minWidth = 0;
+                summary.Add(date);
+                summary.Add(title);
+                header.Add(summary);
+                box.Add(header);
+                var reader = new ScrollView(ScrollViewMode.Vertical);
+                reader.style.minHeight = 0;
+                reader.style.flexShrink = 1;
+                Ui.StyleScroller(reader);
+                reader.Add(body);
+                box.Add(reader);
+                box.RegisterCallback<KeyDownEvent>(e =>
+                {
+                    if (e.keyCode == KeyCode.PageDown) Render(1);
+                    else if (e.keyCode == KeyCode.PageUp) Render(-1);
+                    else return;
+                    e.StopPropagation();
+                }, TrickleDown.TrickleDown);
                 var nav = Ui.Row();
                 void Close() => CloseHomeDialog(true);
                 var close = Ui.Button(LocalizationService.Get("menu.rules.022"), Close, ButtonKind.Secondary, 16);
@@ -803,6 +834,9 @@ namespace CityHighways.Presentation
                 var next = Ui.Button("›", () => Render(1), ButtonKind.Secondary, 22);
                 prev.tooltip = LocalizationService.Get("menu.news.prev");
                 next.tooltip = LocalizationService.Get("menu.news.next");
+                nav.style.flexShrink = 0;
+                prev.name = "gamepad-news-prev";
+                next.name = "gamepad-news-next";
                 nav.Add(prev);
                 nav.Add(close);
                 nav.Add(next);
@@ -816,12 +850,15 @@ namespace CityHighways.Presentation
                 {
                     index = BulletinIndex(index, delta);
                     var item = News[index];
-                    date.text = $"{heading.text} · {item.Date} · {index + 1}/{News.Length}";
+                    date.text = $"{newsLabel} · {item.Date} · {index + 1}/{News.Length}";
                     title.text = headline.text = LocalizationService.Get(item.Key);
                     tile.tooltip = LocalizationService.Get(item.Key + ".short");
                     body.text = LocalizationService.Get(item.Key + ".body");
                     art.MarkDirtyRepaint();
+                    illustration.MarkDirtyRepaint();
+                    reader.scrollOffset = Vector2.zero;
                     if (index != 0 || PlayerPrefs.GetInt(NewsSeenKey, 0) >= NewsVersion) return;
+                    heading.text = newsLabel;
                     PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
                     PlayerPrefs.Save();
                     RefreshNotifications();

@@ -56,6 +56,7 @@ namespace CityHighways.Presentation
         bool _dragging, _justDragged;
 
         // Достижения
+        string _achievementQuery = "";
         AchievementFilter _achievementFilter = AchievementFilter.All;
         bool _sortByReward;
         readonly HashSet<string> _celebrating = new HashSet<string>();
@@ -223,6 +224,9 @@ namespace CityHighways.Presentation
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();
+                _achievementQuery = "";
+                _achievementFilter = AchievementFilter.All;
+                _sortByReward = false;
                 _scroll.scrollOffset = Vector2.zero;
                 _tryOn = null;
                 _compareWorn = false;
@@ -1115,6 +1119,24 @@ namespace CityHighways.Presentation
             controls.Add(Chip(LocalizationService.Get("menu.profile.039"), _sortByReward, () => { _sortByReward = true; Rebuild(); }));
             _content.Add(controls);
 
+            controls.style.flexWrap = Wrap.Wrap;
+            var tools = Ui.Row();
+            tools.style.alignItems = Align.Center;
+            tools.style.marginBottom = 8f;
+            var query = Field(_achievementQuery, 96);
+            query.name = "achievement-search";
+            query.label = LocalizationService.Get("profile.goal.search");
+            query.style.flexGrow = 1;
+            query.style.minWidth = 0;
+            tools.Add(query);
+            var count = Ui.Text("", 13, Theme.TextDim);
+            count.style.marginLeft = count.style.marginRight = 10;
+            tools.Add(count);
+            var clear = Btn(LocalizationService.Get("menu.stats.clear"), () => query.value = "", ButtonKind.Secondary, 13f);
+            tools.Add(clear);
+            _content.Add(tools);
+            var sections = new List<Action>();
+            int visible = 0, total = 0;
             bool anyNew = false;
             foreach (var category in Achievements.Categories)
             {
@@ -1133,13 +1155,50 @@ namespace CityHighways.Presentation
                 _content.Add(title);
                 var grid = Ui.Row();
                 grid.style.flexWrap = Wrap.Wrap;
+                var cards = new List<(VisualElement card, string text, bool earned)>();
+                string group = AchievementCategoryLabel(category);
                 foreach (var achievement in items)
                 {
-                    grid.Add(AchievementCard(profile, achievement, out bool fresh));
+                    var card = AchievementCard(profile, achievement, out bool fresh);
+                    grid.Add(card);
+                    cards.Add((card, $"{group} {achievement.Title} {achievement.Description}", Achievements.Unlocked(profile, achievement)));
                     anyNew |= fresh;
                 }
                 _content.Add(grid);
+                total += cards.Count;
+                sections.Add(() =>
+                {
+                    int matches = 0, earned = 0;
+                    foreach (var item in cards)
+                    {
+                        bool show = MatchesGoal(item.text, _achievementQuery);
+                        Ui.Show(item.card, show);
+                        if (!show) continue;
+                        matches++;
+                        if (item.earned) earned++;
+                    }
+                    visible += matches;
+                    Ui.Show(title, matches > 0);
+                    Ui.Show(grid, matches > 0);
+                    title.text = string.Format(LocalizationService.Get("profile.achievement.category_format"), group, earned, matches);
+                });
             }
+            var empty = Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, Theme.TextDim);
+            _content.Add(empty);
+            void FilterGoals()
+            {
+                visible = 0;
+                foreach (var update in sections) update();
+                count.text = $"{visible} / {total}";
+                Ui.Show(empty, visible == 0);
+                Ui.SetEnabled(clear, _achievementQuery.Length > 0);
+            }
+            query.RegisterValueChangedCallback(e =>
+            {
+                _achievementQuery = e.newValue ?? "";
+                FilterGoals();
+            });
+            FilterGoals();
             if (anyNew) Profiles.Save();
         }
 
@@ -1156,6 +1215,13 @@ namespace CityHighways.Presentation
                 default: return category;
             }
         }
+
+        internal static bool MatchesGoal(string text, string query) =>
+            (text ?? "").IndexOf((query ?? "").Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+
+        internal static Achievement NextGoal(PlayerProfile profile, IEnumerable<Achievement> goals) =>
+            goals.Where(a => a.Cumulative && a.Target > 0 && !Achievements.Unlocked(profile, a))
+                .OrderByDescending(a => Fraction(profile, a)).ThenByDescending(a => a.Reward).FirstOrDefault();
 
         static float Fraction(PlayerProfile profile, Achievement achievement)
         {
@@ -1778,6 +1844,31 @@ namespace CityHighways.Presentation
                     showcase.Add(Caption(achievement.Title, 14f, GameColors.Accent, 0f, 4f));
             showcase.Add(Btn(LocalizationService.Get("menu.profile.006"), () => Navigate(Tab.Achievements), ButtonKind.Secondary, 14f));
             right.Add(showcase);
+
+            var goal = NextGoal(profile, Achievements.All);
+            if (goal != null)
+            {
+                var target = Card(12f);
+                target.Add(Ui.Text(LocalizationService.Get("profile.goal.next"), 14, Theme.Gold, true));
+                var label = Ui.Text(goal.Title, 16, Theme.Text, true);
+                label.style.whiteSpace = WhiteSpace.Normal;
+                target.Add(label);
+                target.Add(Caption(goal.Description, 13f, Theme.TextDim, 0f, 4f));
+                var meter = new ProgressBar(180f, 6f, GameColors.Accent);
+                meter.Set(Mathf.Clamp01(Fraction(profile, goal)));
+                target.Add(meter);
+                var jump = Btn($"{Achievements.ProgressOf(profile, goal)} / {goal.Target}   ·   +{goal.Reward}   ›", () =>
+                {
+                    _achievementFilter = AchievementFilter.Active;
+                    _achievementQuery = goal.Title;
+                    _tabOffsets[Tab.Achievements] = 0;
+                    Navigate(Tab.Achievements);
+                }, ButtonKind.Secondary, 14f);
+                jump.name = "gamepad-profile-next-goal";
+                jump.tooltip = goal.Title;
+                target.Add(jump);
+                right.Add(target);
+            }
             row.Add(right);
             _content.Add(row);
 
