@@ -8,6 +8,31 @@ namespace CityHighways.Tests
 {
     public sealed class MagnateEconomyCoachTests
     {
+        [Test]
+        public void ArrivalEstimateDoesNotSplitRoadsAcrossRounds()
+        {
+            Assert.AreEqual(0, MagnateView.TravelRounds(new int[0], 6));
+            Assert.AreEqual(1, MagnateView.TravelRounds(new[] { 1, 2, 3 }, 6));
+            Assert.AreEqual(3, MagnateView.TravelRounds(new[] { 4, 4, 4 }, 6));
+            Assert.AreEqual(2, MagnateView.TravelRounds(new[] { 3, 3, 4, 2 }, 6));
+            Assert.IsNull(MagnateView.TravelRounds(new[] { 2, 7, 1 }, 6));
+            Assert.IsNull(MagnateView.TravelRounds(new[] { 0 }, 6));
+        }
+
+        [Test]
+        public void DetourWaypointSkipsSharedApproach()
+        {
+            var map = Match(false).Map;
+            var first = map.Roads.First(r => map.RoadsAt(r.B).Count >= 3);
+            var branches = map.RoadsAt(first.B).Where(r => r.Id != first.Id).Take(2).ToArray();
+            var original = new[] { first.Id, branches[0].Id };
+            var alternative = new[] { first.Id, branches[1].Id };
+            Assert.AreEqual(branches[1].OtherEnd(first.B),
+                MagnateView.DetourWaypoint(map, first.A, original, alternative));
+            Assert.IsNull(MagnateView.DetourWaypoint(map, first.A, original, original));
+            Assert.IsNull(MagnateView.DetourWaypoint(map, first.A, original, new[] { "missing" }));
+        }
+
         static (LogisticsGame game, Truck truck, Truck other) DetourExample()
         {
             var city = CityGenerator.Generate(42);
