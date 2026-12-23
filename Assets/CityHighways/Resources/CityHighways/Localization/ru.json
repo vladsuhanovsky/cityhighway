@@ -1,6 +1,26 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.choose_map",
+      "value": "Выбрать карту"
+    },
+    {
+      "key": "menu.new_game.choose_scenario",
+      "value": "Выбрать сценарий"
+    },
+    {
+      "key": "menu.stats.has_replay",
+      "value": "С повтором"
+    },
+    {
+      "key": "menu.stats.selection_summary",
+      "value": "Партий в выборке: {0} · Время: {1} · Победы выбранного игрока: {2} из {3}"
+    },
+    {
+      "key": "menu.stats.best_replay",
+      "value": "Лучший результат с повтором: {0} очк. · {1} · {2}"
+    },
+    {
       "key": "menu.settings.search",
       "value": "Поиск в этом разделе"
     },
@@ -62,7 +82,7 @@
     },
     {
       "key": "menu.stats.search",
-      "value": "Карта, игрок или дата"
+      "value": "Карта, игрок, сценарий или дата"
     },
     {
       "key": "menu.stats.clear",

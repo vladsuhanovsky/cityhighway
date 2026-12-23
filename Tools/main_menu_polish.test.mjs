@@ -68,6 +68,30 @@ test("search prompts and empty states have both translations", () => {
         for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
 });
 
+test("setup choices keep arrow navigation and return focus to the selected control", () => {
+    assert.ok(view.includes('OpenSetupChoices(key == "map")'));
+    assert.ok(view.includes("BeginMenuDialog(origin, Page.NewGame)"));
+    assert.ok(view.includes("group.Add(Arrow(-1))") && view.includes("group.Add(Arrow(1))"));
+    assert.ok(view.includes("scroll.ScrollTo(option)"));
+    assert.match(view, /_page == Page.NewGame\)\) _dialogOrigin\?\.Focus\(\)/);
+});
+
+test("history uses the filtered selection for replay, results and paging", () => {
+    const stats = get("Assets/CityHighways/Presentation/MenuStatsPage.cs");
+    assert.match(stats, /IncludesGame\(_filter[\s\S]*?MatchesQuery\(game, _historyQuery\)[\s\S]*?mine.total > high/);
+    assert.ok(stats.includes("HistoryFilter.Replay"));
+    assert.ok(stats.includes("ShowPage(0)"));
+});
+
+test("setup and history translations keep matching parameters", () => {
+    for (const key of ["menu.new_game.choose_map","menu.new_game.choose_scenario","menu.stats.has_replay","menu.stats.selection_summary","menu.stats.best_replay"]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const args = labels.map(label => (label.match(/\{\d+\}/g) || []).sort());
+        assert.deepEqual(args[0], args[1], key);
+    }
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

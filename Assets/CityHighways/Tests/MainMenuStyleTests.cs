@@ -65,6 +65,53 @@ namespace CityHighways.Tests
         public void LobbySeatAvailability(int players, int capacity, bool available) =>
             Assert.AreEqual(available, MenuOnlinePage.HasFreeSeat(players, capacity));
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MapAndScenarioChoiceChangeOnlyTheirOwnField(bool cooperative)
+        {
+            var setup = new GameSetup { magnate = false, cooperative = cooperative, scenario = 0 };
+            int last = GameSetup.Maps.Length - 1;
+            Assert.IsTrue(MainMenuView.SelectSetupChoice(setup, true, last));
+            Assert.AreEqual(GameSetup.Maps[last].Path, setup.mapResourcePath);
+            Assert.AreEqual(0, setup.scenario);
+            Assert.IsTrue(MainMenuView.SelectSetupChoice(setup, false, 1));
+            Assert.AreEqual(1, setup.scenario);
+            Assert.AreEqual(GameSetup.Maps[last].Path, setup.mapResourcePath);
+            Assert.AreEqual(cooperative, setup.cooperative);
+        }
+
+        [Test]
+        public void SetupPickerRejectsInvalidAndGeneratedCitySelections()
+        {
+            var setup = new GameSetup { magnate = true, scenario = 2, mapResourcePath = "saved" };
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, true, 0));
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, false, 0));
+            setup.magnate = false;
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, true, GameSetup.Maps.Length));
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, false, -1));
+            Assert.AreEqual(2, setup.scenario);
+            Assert.AreEqual("saved", setup.mapResourcePath);
+        }
+
+        [TestCase(true, true, true, "2026-12-16 12:00", true)]
+        [TestCase(false, true, true, "2026-12-20 12:00", false)]
+        [TestCase(true, false, true, "2026-12-20 12:00", false)]
+        [TestCase(true, true, false, "2026-12-20 12:00", false)]
+        [TestCase(true, true, true, "2026-12-16 11:59", false)]
+        [TestCase(true, true, true, "2026-12-23 12:01", false)]
+        [TestCase(true, true, true, "", false)]
+        public void HistoryIntersectsFilters(bool won, bool online, bool replay, string date, bool expected)
+        {
+            var game = new GameStat { online = online, date = date };
+            var filter = StatsView.HistoryFilter.Wins | StatsView.HistoryFilter.Online |
+                StatsView.HistoryFilter.Week | StatsView.HistoryFilter.Replay;
+            var now = new System.DateTime(2026, 12, 23, 12, 0, 0);
+            Assert.AreEqual(expected, StatsView.IncludesGame(filter, game, won, replay, now));
+            Assert.IsTrue(StatsView.IncludesGame(StatsView.HistoryFilter.All, game, won, replay, now));
+        }
+
+        [TestCase("marina 2026 париж", true)]
+        [TestCase("marina 2025", false)]
         [TestCase("  пАриЖ ", true)]
         [TestCase("ari", true)]
         [TestCase("23.12", true)]

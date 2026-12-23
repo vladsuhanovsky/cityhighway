@@ -1,6 +1,26 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.choose_map",
+      "value": "Choose a map"
+    },
+    {
+      "key": "menu.new_game.choose_scenario",
+      "value": "Choose a scenario"
+    },
+    {
+      "key": "menu.stats.has_replay",
+      "value": "With replay"
+    },
+    {
+      "key": "menu.stats.selection_summary",
+      "value": "Matches: {0} · Time: {1} · Selected player wins: {2} of {3}"
+    },
+    {
+      "key": "menu.stats.best_replay",
+      "value": "Best score with replay: {0} pts · {1} · {2}"
+    },
+    {
       "key": "menu.settings.search",
       "value": "Search this section"
     },
@@ -62,7 +82,7 @@
     },
     {
       "key": "menu.stats.search",
-      "value": "Map, player or date"
+      "value": "Map, player, scenario or date"
     },
     {
       "key": "menu.stats.clear",

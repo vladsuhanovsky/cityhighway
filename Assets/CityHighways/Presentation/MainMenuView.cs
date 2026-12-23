@@ -1142,15 +1142,17 @@ namespace CityHighways.Presentation
             _pageHost.SetEnabled(true);
             _topBar.SetEnabled(true);
             _footer.SetEnabled(true);
-            if (restoreFocus && _page == Page.Home) _dialogOrigin?.Focus();
+            if (restoreFocus && (_page == Page.Home || _page == Page.NewGame)) _dialogOrigin?.Focus();
             _dialogOrigin = null;
         }
 
         void ConfirmQuit() => ShowHomeDialog(_quitButton, null);
 
-        bool BeginHomeDialog(VisualElement origin)
+        bool BeginHomeDialog(VisualElement origin) => BeginMenuDialog(origin, Page.Home);
+
+        bool BeginMenuDialog(VisualElement origin, Page expected)
         {
-            if (_homeDialogOpen || _page != Page.Home) return false;
+            if (_homeDialogOpen || _page != expected) return false;
             CancelDeparture();
             if (_bellOpen) ToggleBell();
             if (_settingsPopupOpen) ToggleSettingsPopup();
@@ -2059,6 +2061,7 @@ namespace CityHighways.Presentation
             {
                 var scenario = (ScenarioKind)Mathf.Clamp(_setup.scenario, 0, Scenarios.All.Count - 1);
                 _scenarioButton.text = ScenarioMenuLocalization.Title(scenario);
+                if (!_setup.magnate) _launchSummary.text += "   ·   " + _scenarioButton.text;
                 _scenarioHint.text = scenario == ScenarioKind.Standard
                     ? ScenarioMenuLocalization.Summary(scenario)
                     : string.Join("\n", ScenarioMenuLocalization.Changes(scenario).Select(c => "• " + c));
@@ -2304,7 +2307,7 @@ namespace CityHighways.Presentation
             return (Mathf.Clamp(current, 0, count - 1) + count + step % count) % count;
         }
 
-        static Button AddChoice(VisualElement row, string key, Action<int> move)
+        Button AddChoice(VisualElement row, string key, Action<int> move)
         {
             var group = Ui.Row();
             group.style.flexGrow = 1f;
@@ -2325,7 +2328,8 @@ namespace CityHighways.Presentation
                 return arrow;
             }
             group.Add(Arrow(-1));
-            var value = Ui.Button("", () => move(1), ButtonKind.Secondary, 14f);
+            var value = Ui.Button("", () => OpenSetupChoices(key == "map"), ButtonKind.Secondary, 14f);
+            value.tooltip = LocalizationService.Get(key == "map" ? "menu.new_game.choose_map" : "menu.new_game.choose_scenario");
             value.name = key + "-value";
             value.style.flexBasis = 0f;
             value.style.flexGrow = 1f;
@@ -2337,18 +2341,94 @@ namespace CityHighways.Presentation
             return value;
         }
 
+        internal static bool SelectSetupChoice(GameSetup setup, bool map, int index)
+        {
+            if (setup == null || setup.magnate || index < 0 ||
+                index >= (map ? GameSetup.Maps.Length : Scenarios.All.Count)) return false;
+            if (map) setup.mapResourcePath = GameSetup.Maps[index].Path;
+            else setup.scenario = index;
+            return true;
+        }
+
+        void OpenSetupChoices(bool map)
+        {
+            var origin = map ? _mapButton : _scenarioButton;
+            if (_setup.magnate || !BeginMenuDialog(origin, Page.NewGame)) return;
+            var panel = Ui.Card(18);
+            panel.name = map ? "new-game-maps" : "new-game-scenarios";
+            panel.style.width = 660;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.style.maxHeight = Length.Percent(88);
+            panel.style.backgroundColor = Theme.Panel;
+            panel.Add(Ui.SectionTitle(origin.tooltip));
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            panel.Add(scroll);
+            int count = map ? GameSetup.Maps.Length : Scenarios.All.Count;
+            int current = map ? Array.FindIndex(GameSetup.Maps, m => m.Path == GameSetup.MapOf(_setup.mapResourcePath).Path)
+                : Mathf.Clamp(_setup.scenario, 0, count - 1);
+            Button selected = null;
+            for (int i = 0; i < count; i++)
+            {
+                int index = i;
+                bool active = current == i;
+                var kind = (ScenarioKind)i;
+                string title = map ? GameSetup.Maps[i].DisplayTitle : ScenarioMenuLocalization.Title(kind);
+                string description = map ? GameSetup.Maps[i].DisplayHint : kind == ScenarioKind.Standard
+                    ? ScenarioMenuLocalization.Summary(kind)
+                    : string.Join("\n", ScenarioMenuLocalization.Changes(kind).Select(line => "• " + line));
+                var option = Ui.Button("", () =>
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(panel) || _page != Page.NewGame) return;
+                    if (index != current && SelectSetupChoice(_setup, map, index)) Refresh();
+                    CloseHomeDialog(true);
+                }, active ? ButtonKind.Primary : ButtonKind.Secondary, 15);
+                option.name = panel.name + "-" + i;
+                option.style.flexDirection = FlexDirection.Column;
+                option.style.alignItems = Align.Stretch;
+                option.style.flexShrink = 0;
+                option.style.height = StyleKeyword.Auto;
+                option.style.marginBottom = 6;
+                Ui.Padding(option, 10, 12);
+                var heading = Ui.Text((active ? "✓ " : "") + title, 17, Theme.Text, true);
+                var detail = Ui.Text(description, 14, active ? Theme.Text : Theme.TextDim);
+                heading.style.whiteSpace = detail.style.whiteSpace = WhiteSpace.Normal;
+                heading.style.unityTextAlign = detail.style.unityTextAlign = TextAnchor.MiddleLeft;
+                heading.pickingMode = detail.pickingMode = PickingMode.Ignore;
+                detail.style.marginTop = 4;
+                option.Add(heading);
+                option.Add(detail);
+                option.RegisterCallback<FocusInEvent>(_ => scroll.ScrollTo(option));
+                scroll.Add(option);
+                if (active) selected = option;
+            }
+            void Cancel() => CloseHomeDialog(true);
+            var back = Ui.Button(LocalizationService.Get("menu.main.legacy.001"), Cancel, ButtonKind.Ghost, 15);
+            back.style.flexShrink = 0;
+            Ui.MarkBack(back, Cancel);
+            panel.Add(back);
+            _overlay.Add(panel);
+            Ui.Show(_overlay, true);
+            panel.schedule.Execute(() =>
+            {
+                if (_homeDialogOpen && _overlay.Contains(panel)) (selected ?? back).Focus();
+            });
+        }
+
         void ChangeMap(int step)
         {
             if (_setup.magnate) return; // в магнате город генерируется сам
             int index = System.Array.FindIndex(GameSetup.Maps, m => m.Path == GameSetup.MapOf(_setup.mapResourcePath).Path);
-            _setup.mapResourcePath = GameSetup.Maps[StepChoice(index, GameSetup.Maps.Length, step)].Path;
+            SelectSetupChoice(_setup, true, StepChoice(index, GameSetup.Maps.Length, step));
             Refresh();
         }
 
         void ChangeScenario(int step)
         {
             if (_setup.magnate) return;
-            _setup.scenario = StepChoice(_setup.scenario, Scenarios.All.Count, step);
+            SelectSetupChoice(_setup, false, StepChoice(_setup.scenario, Scenarios.All.Count, step));
             Refresh();
         }
 
