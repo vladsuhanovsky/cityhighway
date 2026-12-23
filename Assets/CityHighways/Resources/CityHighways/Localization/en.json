@@ -1,6 +1,42 @@
 {
   "entries": [
     {
+      "key": "menu.player_book.intro",
+      "value": "Intro"
+    },
+    {
+      "key": "menu.player_book.practice",
+      "value": "Practice"
+    },
+    {
+      "key": "menu.player_book.example",
+      "value": "Example in book"
+    },
+    {
+      "key": "menu.stats.search",
+      "value": "Map, player or date"
+    },
+    {
+      "key": "menu.stats.clear",
+      "value": "Clear"
+    },
+    {
+      "key": "menu.stats.no_results",
+      "value": "No matches. Try a different search or filter."
+    },
+    {
+      "key": "menu.online.full",
+      "value": "Full"
+    },
+    {
+      "key": "menu.online.code_hint",
+      "value": "Lobby code"
+    },
+    {
+      "key": "menu.online.address_hint",
+      "value": "LAN address"
+    },
+    {
       "key": "menu.new_game.total_rounds",
       "value": "Rounds: {0}"
     },

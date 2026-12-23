@@ -6,6 +6,40 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(GameMode.Classic, 1)]
+        [TestCase(GameMode.Coop, 2)]
+        [TestCase(GameMode.Magnate, 3)]
+        public void TutorialOpensMatchingBookLesson(GameMode mode, int expected)
+        {
+            Assert.AreEqual(expected, PlayerBookView.LessonPage(mode));
+            var page = new PlayerBookPage(new UnityEngine.UIElements.VisualElement(), () => { }, _ => { });
+            page.Open(new PlayerProfile(), expected);
+            Assert.AreEqual(expected, page.CurrentPage);
+            page.Close();
+        }
+
+        [TestCase(0, 4, true)]
+        [TestCase(3, 4, true)]
+        [TestCase(4, 4, false)]
+        [TestCase(5, 4, false)]
+        [TestCase(-1, 4, false)]
+        [TestCase(0, 0, false)]
+        public void LobbySeatAvailability(int players, int capacity, bool available) =>
+            Assert.AreEqual(available, MenuOnlinePage.HasFreeSeat(players, capacity));
+
+        [TestCase("  пАриЖ ", true)]
+        [TestCase("ari", true)]
+        [TestCase("23.12", true)]
+        [TestCase("2026-12", true)]
+        [TestCase("   ", true)]
+        [TestCase("Moscow", false)]
+        public void SearchHistoryByMapPlayerAndDate(string term, bool found)
+        {
+            var game = new GameStat { map = "Париж", date = "2026-12-23 09:15",
+                results = new[] { new PlayerStat { name = "Marina" } } };
+            Assert.AreEqual(found, StatsView.MatchesQuery(game, term));
+        }
+
         [TestCase(1280, 720, false)]
         [TestCase(960, 600, false)]
         [TestCase(959, 720, true)]

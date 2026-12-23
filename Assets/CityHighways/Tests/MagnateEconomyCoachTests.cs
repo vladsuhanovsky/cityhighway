@@ -46,6 +46,45 @@ namespace CityHighways.Tests
             return new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 197, c, true);
         }
 
+        [TestCase(CargoKind.Heavy)]
+        [TestCase(CargoKind.Oversized)]
+        public void PlannerPricesBothStepsAndSkipsRivalStreets(CargoKind cargo)
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => !game.IsBuilt(r.Id) && !game.IsWide(r) &&
+                game.GetRoadConstructionBlocker(r) == null && !game.IsClosed(r.Id));
+            int player = game.CurrentPlayerIndex;
+            Assert.AreEqual(game.BuildCost(road) + game.UpgradeCost(road), game.RoutePreparationCost(player, road, cargo));
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(game.UpgradeCost(road), game.RoutePreparationCost(player, road, cargo));
+            Assert.IsNull(game.RoutePreparationCost(1 - player, road, cargo));
+            Assert.AreEqual(0, game.RoutePreparationCost(1 - player, road, CargoKind.Regular));
+            game.FinishBuild();
+            game.FinishPlanning();
+            Assert.AreNotEqual(player, game.CurrentPlayerIndex);
+            var route = MagnateView.ConstructionRoute(game, road.A, road.B, cargo, out _);
+            if (route != null) CollectionAssert.DoesNotContain(route, road.Id);
+        }
+
+        [Test]
+        public void PlannerRepricesPublicLinkWithoutSpendingOrChangingOwnership()
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            int player = game.CurrentPlayerIndex, points = game.CurrentPlayer.BuildPoints;
+            Assert.AreEqual(4, game.RoutePreparationCost(player, road, CargoKind.Heavy));
+            var route = MagnateView.ConstructionRoute(game, road.A, road.B, CargoKind.Heavy, out int cost);
+            Assert.IsNotEmpty(route);
+            Assert.That(cost, Is.InRange(1, 4));
+            Assert.AreEqual(cost, route.Sum(id => game.RoutePreparationCost(player, game.Map.GetRoad(id), CargoKind.Heavy).Value));
+            Assert.AreEqual(points, game.CurrentPlayer.BuildPoints);
+            Assert.IsFalse(game.IsHighway(road.Id));
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            MagnateView.ConstructionRoute(game, road.A, road.B, CargoKind.Heavy, out int after);
+            Assert.AreEqual(0, after);
+            Assert.IsTrue(game.IsPublic(road.Id));
+        }
+
         [Test]
         public void PublicHighwayIsSharedFreeAndSurvivesReplay()
         {

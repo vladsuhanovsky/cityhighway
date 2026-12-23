@@ -543,6 +543,21 @@ namespace CityHighways.Core
             return !(road.IsBridge && HasEvent(LogisticsEventKind.Storm));
         }
 
+        /// <summary>Стоимость подготовки участка для груза. null, если сейчас нет доступного решения.
+        /// Оценка допускает несколько раундов стройки и не расходует очки.</summary>
+        public int? RoutePreparationCost(int player, Road road, CargoKind kind)
+        {
+            if (road == null || player < 0 || player >= _players.Count ||
+                !Board.IsRoadOpen(road.Id) || IsClosed(road.Id)) return null;
+            bool built = IsBuilt(road.Id);
+            int cost = built ? 0 : BuildCost(road);
+            if (!NeedsWide(kind)) return cost;
+            if (road.IsBridge && HasEvent(LogisticsEventKind.Storm)) return null;
+            if (IsWide(road)) return cost;
+            if (built && !IsOwnedOrPublic(player, road)) return null;
+            return cost + UpgradeCost(road);
+        }
+
         public int SpeedOf(CargoKind? kind)
         {
             int speed = Config.TruckSpeed + (kind == CargoKind.Perishable ? 1 : NeedsWide(kind) ? -1 : 0);

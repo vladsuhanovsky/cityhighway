@@ -25,6 +25,7 @@ namespace CityHighways.Presentation
         readonly VisualElement _friends;
         readonly TextField _codeField;
         readonly VisualElement _openLobbies;
+        int _lobbyRequest;
 
         readonly Label _lobbyTitle;
         readonly Label _lobbyHint;
@@ -98,9 +99,12 @@ namespace CityHighways.Presentation
                 codeRow.style.marginTop = 14f;
                 _codeField = Field("", 12);
                 _codeField.style.flexGrow = 1f;
+                _codeField.name = "online-code";
+                _codeField.textEdition.placeholder = LocalizationService.Get("menu.online.code_hint");
                 codeRow.Add(_codeField);
                 var byCode = Ui.Button(LocalizationService.Get("menu.online.007"), () => JoinUgs(_codeField.value, true), ButtonKind.Secondary, 15f);
                 byCode.style.marginLeft = 10f;
+                BindJoin(_codeField, byCode, () => JoinUgs(_codeField.value, true));
                 codeRow.Add(byCode);
                 ugsCard.Add(codeRow);
                 var listHeader = Ui.Row();
@@ -171,9 +175,12 @@ namespace CityHighways.Presentation
             joinRow.style.marginTop = 16f;
             _addressField = Field(PlayerPrefs.GetString(AddressKey, "127.0.0.1"), 64);
             _addressField.style.flexGrow = 1f;
+            _addressField.name = "online-address";
+            _addressField.textEdition.placeholder = LocalizationService.Get("menu.online.address_hint");
             joinRow.Add(_addressField);
             var join = Ui.Button(LocalizationService.Get("menu.online.017"), JoinLan, ButtonKind.Secondary, 15f);
             join.style.marginLeft = 10f;
+            BindJoin(_addressField, join, JoinLan);
             joinRow.Add(join);
             lanCard.Add(joinRow);
             lanCard.Add(Note(LocalizationService.Get("menu.online.018")));
@@ -265,6 +272,23 @@ namespace CityHighways.Presentation
             return client;
         }
 
+        static void BindJoin(TextField field, Button button, Action submit)
+        {
+            field.style.minWidth = 0;
+            void Update(string value) => Ui.SetEnabled(button, !string.IsNullOrWhiteSpace(value));
+            field.RegisterValueChangedCallback(evt => Update(evt.newValue));
+            Update(field.value);
+            field.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Return && evt.keyCode != KeyCode.KeypadEnter) return;
+                evt.StopPropagation();
+                if (button.enabledInHierarchy) submit();
+            }, TrickleDown.TrickleDown);
+        }
+
+        internal static bool HasFreeSeat(int players, int capacity) =>
+            players >= 0 && capacity > 0 && players < capacity;
+
         void JoinLan()
         {
             string address = (_addressField.value ?? "").Trim();
@@ -309,22 +333,24 @@ namespace CityHighways.Presentation
         void RefreshOpenLobbies()
         {
             if (_openLobbies == null || NetPlatforms.Ugs == null) return;
+            int request = ++_lobbyRequest;
             _openLobbies.Clear();
             _openLobbies.Add(Note(LocalizationService.Get("menu.online.032")));
             NetPlatforms.Ugs.QueryLobbies((lobbies, error) =>
             {
+                if (request != _lobbyRequest) return;
                 _openLobbies.Clear();
                 if (error != null)
                 {
                     _openLobbies.Add(Note(LocalizationService.Get("menu.online.033") + error));
                     return;
                 }
-                if (lobbies.Count == 0)
+                if (lobbies == null || lobbies.Count == 0)
                 {
                     _openLobbies.Add(Note(LocalizationService.Get("menu.online.034")));
                     return;
                 }
-                foreach (var lobby in lobbies)
+                foreach (var lobby in lobbies.OrderByDescending(l => HasFreeSeat(l.Players, l.MaxPlayers)))
                 {
                     var row = Ui.Row();
                     row.style.alignItems = Align.Center;
@@ -334,7 +360,15 @@ namespace CityHighways.Presentation
                     name.style.whiteSpace = WhiteSpace.Normal;
                     row.Add(name);
                     string id = lobby.Id;
-                    row.Add(Ui.Button(LocalizationService.Get("menu.online.035"), () => JoinUgs(id, false), ButtonKind.Secondary, 14f));
+                    bool available = HasFreeSeat(lobby.Players, lobby.MaxPlayers);
+                    var enter = Ui.Button(LocalizationService.Get(available ? "menu.online.035" : "menu.online.full"),
+                        () => JoinUgs(id, false), ButtonKind.Secondary, 14f);
+                    enter.style.flexShrink = 0;
+                    Ui.SetEnabled(enter, available && !string.IsNullOrWhiteSpace(id));
+                    name.style.flexShrink = 1;
+                    name.style.minWidth = 0;
+                    name.enableRichText = false;
+                    row.Add(enter);
                     _openLobbies.Add(row);
                 }
             });

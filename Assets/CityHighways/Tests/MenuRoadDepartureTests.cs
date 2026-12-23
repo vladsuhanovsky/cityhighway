@@ -223,13 +223,30 @@ namespace CityHighways.Tests
             }
         }
 
-        [Test]
-        public void DepartureIsResolutionIndependent()
+        [TestCase(800, 600)]
+        [TestCase(1280, 720)]
+        [TestCase(1280, 800)]
+        [TestCase(1440, 877)]
+        [TestCase(1440, 878)]
+        [TestCase(1920, 1080)]
+        [TestCase(3440, 1440)]
+        public void DepartureTracksLaneAndRampAcrossFooterHeightCap(int width, int height)
         {
-            var small = MenuRoadDeparture.Position(0.55f, 1280f, 720f);
-            var wide = MenuRoadDeparture.Position(0.55f, 1920f, 1080f);
-            Assert.AreEqual(small.x / 1280f, wide.x / 1920f, 0.0001f);
-            Assert.AreEqual(small.y / 720f, wide.y / 1080f, 0.0001f);
+            // The footer stops growing at 100. Only coordinates relative to the road
+            // stay proportional on both sides of that breakpoint.
+            float top = height - Mathf.Min(height * .114f, 100f) - height * .115f;
+            float lane = top + height * .115f * .72f;
+            var start = MenuRoadDeparture.Position(0, width, height);
+            var turn = MenuRoadDeparture.Position(.55f, width, height);
+            var exit = MenuRoadDeparture.Position(1, width, height);
+            Assert.AreEqual(.61f, start.x / width, .0001f);
+            Assert.AreEqual(.74f, turn.x / width, .0001f);
+            Assert.AreEqual(.84f, exit.x / width, .0001f);
+            Assert.AreEqual(lane, start.y, .001f);
+            Assert.AreEqual(lane, turn.y, .001f);
+            Assert.AreEqual(top - 55f, exit.y, .001f);
+            Assert.Less(MenuRoadDeparture.LaneY(height, false), top + height * .115f / 2);
+            Assert.Greater(turn.y, top + height * .115f / 2);
         }
 
         [Test]

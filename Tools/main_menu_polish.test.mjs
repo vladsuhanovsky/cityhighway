@@ -6,6 +6,21 @@ const get = path => readFileSync(new URL("../" + path, import.meta.url), "utf8")
 const view = get("Assets/CityHighways/Presentation/MainMenuView.cs");
 const road = get("Assets/CityHighways/Presentation/MenuHighwayOverlay.cs");
 const route = get("Assets/CityHighways/Presentation/MenuRoadDeparture.cs");
+test("departure follows the painted lanes and exit ramp", () => {
+    assert.match(road, /MenuRoadDeparture\.LaneY\(r.height, right\)/);
+    for (const key of ["ExitStart", "ExitEnd", "ExitRise"]) assert.ok(road.includes("MenuRoadDeparture." + key));
+});
+
+test("tutorial links, history filters and room availability stay wired", () => {
+    const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    const stats = get("Assets/CityHighways/Presentation/MenuStatsPage.cs");
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.ok(tutorial.includes("ShowPlayerBook(PlayerBookView.LessonPage(mode))"));
+    assert.ok(stats.includes("MatchesQuery(game, _historyQuery)"));
+    assert.ok(online.includes("Ui.SetEnabled(enter, available &&"));
+    assert.ok(online.includes("menu.online.full"));
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");
@@ -344,7 +359,7 @@ test("player book uses explicit RU/EN keys for all pages and training actions", 
     const source = get("Assets/CityHighways/Presentation/PlayerBookView.cs") +
         get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
     const keys = [...new Set([...source.matchAll(/LocalizationService\.Get\(\s*"(menu\.player_book\.[^"]+)"/g)].map(match => match[1]))].sort();
-    const expected = ["heading", "open", "back", "next", "later", "close", "start_classic", "start_coop", "start_magnate",
+    const expected = ["intro", "practice", "example", "heading", "open", "back", "next", "later", "close", "start_classic", "start_coop", "start_magnate",
         ...["welcome", "classic", "coop", "magnate", "training"].flatMap(page => [page + ".title", page + ".body"])]
         .map(key => "menu.player_book." + key).sort();
     assert.deepEqual(keys, expected);

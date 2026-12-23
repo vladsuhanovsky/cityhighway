@@ -49,6 +49,21 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal static int LessonPage(GameMode mode) =>
+            mode == GameMode.Classic ? 1 : mode == GameMode.Coop ? 2 : 3;
+
+        static string ChapterLabel(int page)
+        {
+            switch (page)
+            {
+                case 0: return LocalizationService.Get("menu.player_book.intro");
+                case 1: return LocalizationService.Get("menu.new_game.mode_competitive");
+                case 2: return LocalizationService.Get("menu.new_game.mode_coop");
+                case 3: return LocalizationService.Get("menu.new_game.mode_magnate");
+                default: return LocalizationService.Get("menu.player_book.practice");
+            }
+        }
+
         public static VisualElement Build(int index, Action<int> navigate, Action dismiss, Action<GameMode> start)
         {
             index = ClampPage(index);
@@ -70,6 +85,33 @@ namespace CityHighways.Presentation
             header.Add(Ui.Text(LocalizationService.Get("menu.player_book.heading"), 15f, Theme.Gold, true));
             header.Add(Ui.Text($"{index + 1} / {PageCount}", 13f, Theme.TextDim));
             card.Add(header);
+            var chapters = Ui.Row();
+            chapters.name = "player-book-chapters";
+            chapters.style.flexShrink = 0;
+            chapters.style.marginTop = 10;
+            chapters.style.flexWrap = Wrap.Wrap;
+            for (int i = 0; i < PageCount; i++)
+            {
+                int chapter = i;
+                bool active = chapter == index;
+                string caption = $"{chapter + 1}  {ChapterLabel(chapter)}";
+                var tab = Ui.Button(caption, () => { if (chapter != index) navigate(chapter); },
+                    active ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
+                tab.name = "player-book-chapter-" + chapter;
+                tab.tooltip = PageText(chapter).title;
+                tab.style.flexGrow = 1;
+                tab.style.flexBasis = 154f;
+                tab.style.marginRight = 4;
+                tab.style.marginBottom = 4;
+                Ui.Padding(tab, 4, 6);
+                if (active)
+                {
+                    tab.style.borderBottomColor = Theme.Gold;
+                    tab.style.borderBottomWidth = 3;
+                }
+                chapters.Add(tab);
+            }
+            card.Add(chapters);
             var rule = Ui.Box();
             rule.style.height = 1f;
             rule.style.marginTop = 10f;
@@ -129,22 +171,6 @@ namespace CityHighways.Presentation
             Ui.Show(next, index < PageCount - 1);
             footer.Add(next);
             card.Add(footer);
-            var markers = Ui.Row();
-            markers.style.justifyContent = Justify.Center;
-            markers.style.marginTop = 10f;
-            markers.pickingMode = PickingMode.Ignore;
-            for (int i = 0; i < PageCount; i++)
-            {
-                var dot = Ui.Box();
-                dot.style.width = i == index ? 18f : 7f;
-                dot.style.height = 7f;
-                dot.style.marginLeft = 4f;
-                dot.style.marginRight = 4f;
-                dot.style.backgroundColor = i == index ? Theme.Gold : Theme.Line;
-                Ui.Radius(dot, 4f);
-                markers.Add(dot);
-            }
-            card.Add(markers);
             return card;
         }
 
@@ -201,7 +227,7 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        public void Open(PlayerProfile profile)
+        public void Open(PlayerProfile profile, int page = 0)
         {
             if (IsOpen || profile == null) return;
             Profile = profile;
@@ -218,12 +244,14 @@ namespace CityHighways.Presentation
                 Ui.Show(child, false);
             }
             _root.Add(Screen);
-            ShowPage(0);
+            CurrentPage = 0;
+            ShowPage(page);
         }
 
         void ShowPage(int page)
         {
             if (!IsOpen) return;
+            bool backwards = page < CurrentPage;
             CurrentPage = PlayerBookView.ClampPage(page);
             var overlay = Screen;
             overlay.Clear();
@@ -233,7 +261,8 @@ namespace CityHighways.Presentation
             {
                 if (Screen != overlay || card.parent != overlay) return;
                 // Prefer progressing through the book, then selecting a lesson, instead of focusing Skip.
-                string target = page < PlayerBookView.PageCount - 1
+                string target = backwards && CurrentPage > 0 ? "gamepad-player-book-back"
+                    : CurrentPage < PlayerBookView.PageCount - 1
                     ? "gamepad-player-book-next" : "gamepad-player-book-start-classic";
                 if (!UiGamepadFocus.RestoreNamedFocus(overlay, target))
                     UiGamepadFocus.FocusFirst(overlay);
@@ -259,6 +288,7 @@ namespace CityHighways.Presentation
     {
         PlayerBookPage _playerBook;
         Page _bookReturn;
+        VisualElement _bookOrigin;
         VisualElement _playerBookScreen => _playerBook?.Screen;
 
         PlayerBookPage BookPage => _playerBook ?? (_playerBook =
@@ -279,10 +309,11 @@ namespace CityHighways.Presentation
 
         void ShowPlayerBook(int page)
         {
-            // Manual opening always starts at the welcome page.
+            // The tutorial can open a specific lesson. Settings opens the introduction.
             if (_playerBookScreen != null) return;
             _bookReturn = _page;
-            BookPage.Open(Profiles.Active);
+            _bookOrigin = Root.panel?.focusController?.focusedElement as VisualElement;
+            BookPage.Open(Profiles.Active, page);
             if (BookPage.IsOpen) _page = Page.Book;
         }
 
@@ -293,7 +324,22 @@ namespace CityHighways.Presentation
                 _app.BookSession.Dismiss(_playerBook.Profile, Profiles.Active, _playerBook.CurrentPage, Profiles.TrySaveLocal);
             _playerBook.Close();
             _page = _bookReturn;
-            if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
+            var origin = _bookOrigin;
+            _bookOrigin = null;
+            if (acknowledge && (_gamepadActive || _keyboardNavigation))
+            {
+                Page destination = _page;
+                Root.schedule.Execute(() =>
+                {
+                    if (_page != destination || _playerBookScreen != null || _homeDialogOpen || _bellOpen || _settingsPopupOpen) return;
+                    if (UiGamepadFocus.IsEligible(origin, Root))
+                    {
+                        origin.Focus();
+                        origin.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(origin);
+                    }
+                    else UiGamepadFocus.EnsureFocus(Root);
+                });
+            }
         }
 
         void StartPlayerBookTraining(GameMode mode)

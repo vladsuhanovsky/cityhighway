@@ -150,6 +150,12 @@ namespace CityHighways.Presentation
                 more.style.marginTop = 6f;
                 card.Add(more);
             }
+            var lesson = Ui.Button(LocalizationService.Get("menu.player_book.example"),
+                () => ShowPlayerBook(PlayerBookView.LessonPage(mode)), ButtonKind.Secondary, 14f);
+            lesson.name = "tutorial-book-" + mode;
+            lesson.style.marginTop = 6f;
+            lesson.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(lesson);
             var rules = Ui.Button(LocalizationService.Get("menu.tutorial.025"), () => OpenRules(mode, Page.Tutorial), ButtonKind.Ghost, 13f);
             rules.name = "tutorial-rules-" + mode;
             rules.style.whiteSpace = WhiteSpace.Normal;
