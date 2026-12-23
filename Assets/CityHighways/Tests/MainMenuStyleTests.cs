@@ -6,6 +6,21 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase("Камера и масштаб", " МАСШ кам ", true)]
+        [TestCase("Camera rotation speed", "speed  CAM", true)]
+        [TestCase("Camera rotation speed", "speed music", false)]
+        [TestCase(null, "   ", true)]
+        [TestCase(null, "online", false)]
+        public void SearchRequiresEveryWord(string text, string query, bool expected) =>
+            Assert.AreEqual(expected, MenuSearchBar.Matches(text, MenuSearchBar.Terms(query)));
+
+        [TestCase(true, true, "city", true)]
+        [TestCase(false, true, "city", false)]
+        [TestCase(false, false, "night CITY", true)]
+        [TestCase(true, false, "other", false)]
+        public void LobbyFilterCombinesNameAndAvailability(bool canJoin, bool onlyFree, string query, bool expected) =>
+            Assert.AreEqual(expected, MenuOnlinePage.MatchesLobby("City at night", canJoin, onlyFree, MenuSearchBar.Terms(query)));
+
         [TestCase("Победа в городе", " ПОБЕДА ", true)]
         [TestCase("Build a bridge", "BRIDGE", true)]
         [TestCase("Build a bridge", "tunnel", false)]

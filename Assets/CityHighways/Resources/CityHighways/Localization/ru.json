@@ -1,6 +1,34 @@
 {
   "entries": [
     {
+      "key": "menu.settings.search",
+      "value": "Поиск в этом разделе"
+    },
+    {
+      "key": "menu.settings.search_empty",
+      "value": "Здесь нет совпадений. Измените запрос или выберите другой раздел."
+    },
+    {
+      "key": "menu.online.search",
+      "value": "Название лобби"
+    },
+    {
+      "key": "menu.online.free_only",
+      "value": "Только со свободными местами"
+    },
+    {
+      "key": "menu.online.retry",
+      "value": "Повторить поиск"
+    },
+    {
+      "key": "menu.clubs.find_record",
+      "value": "Игрок, карта, режим или счёт"
+    },
+    {
+      "key": "menu.clubs.show_more",
+      "value": "Ещё рекорды"
+    },
+    {
       "key": "profile.goal.search",
       "value": "Поиск достижений"
     },

@@ -42,6 +42,32 @@ test("campaign offers a briefing shortcut without bypassing launch checks", () =
     assert.ok(page.includes("Ui.SetEnabled(start, launch)"));
 });
 
+test("settings search keeps each category independent and the theme editor together", () => {
+    const settings = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    assert.ok(settings.includes("_queries.TryGetValue(category"));
+    assert.ok(settings.includes("editor.Add(text)") && settings.includes("editor.Add(actions)"));
+    assert.ok(settings.includes("section.Insert(1, search)"));
+});
+
+test("lobby refresh detaches stale filters and lets players retry", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.match(online, /_applyLobbyFilters = null;[\s\S]*?QueryLobbies[\s\S]*?request != _lobbyRequest/);
+    assert.ok(online.includes("menu.online.retry"));
+    assert.ok(online.includes("MatchesLobby(item.name, item.joinable"));
+});
+
+test("friend search precedes paging and account changes clear record queries", () => {
+    const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+    assert.match(clubs, /records\.Where[\s\S]*?filtered\.GroupBy[\s\S]*?shown \+ 6/);
+    assert.ok(clubs.includes("_friendQuery = _localQuery ="));
+    assert.ok(clubs.includes("result.enableRichText = details.enableRichText = false"));
+});
+
+test("search prompts and empty states have both translations", () => {
+    for (const key of ["menu.settings.search","menu.settings.search_empty","menu.online.search","menu.online.free_only","menu.online.retry","menu.clubs.find_record","menu.clubs.show_more"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

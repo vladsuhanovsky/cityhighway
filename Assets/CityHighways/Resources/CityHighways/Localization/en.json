@@ -1,6 +1,34 @@
 {
   "entries": [
     {
+      "key": "menu.settings.search",
+      "value": "Search this section"
+    },
+    {
+      "key": "menu.settings.search_empty",
+      "value": "No matches here. Change the search or choose another section."
+    },
+    {
+      "key": "menu.online.search",
+      "value": "Lobby name"
+    },
+    {
+      "key": "menu.online.free_only",
+      "value": "Joinable rooms only"
+    },
+    {
+      "key": "menu.online.retry",
+      "value": "Try again"
+    },
+    {
+      "key": "menu.clubs.find_record",
+      "value": "Player, map, mode or score"
+    },
+    {
+      "key": "menu.clubs.show_more",
+      "value": "Show more records"
+    },
+    {
       "key": "profile.goal.search",
       "value": "Search achievements"
     },

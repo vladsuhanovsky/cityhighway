@@ -28,6 +28,7 @@ namespace CityHighways.Presentation
         readonly ScrollView _content;
         readonly Dictionary<Category, Vector2> _scrollPositions = new Dictionary<Category, Vector2>();
         readonly ScrollView _navigation;
+        readonly Dictionary<Category, string> _queries = new Dictionary<Category, string>();
         readonly Dictionary<DisplaySettings.Preset, (VisualElement card, Label hint, Label title, VisualElement mark)> _presets =
             new Dictionary<DisplaySettings.Preset, (VisualElement, Label, Label, VisualElement)>();
         readonly VisualElement _previewCard;
@@ -204,11 +205,58 @@ namespace CityHighways.Presentation
                 case Category.Controls: ControlsSection(section); break;
                 default: AccessSection(section); break;
             }
+            AddSettingSearch(section);
             _content.Add(section);
             if (_inlinePreview) _content.Add(_previewCard);
             Ui.Appear(section);
             UpdatePreview(LocalizationService.Get("menu.settings.detail.001"));
             _nav.schedule.Execute(MoveIndicator).ExecuteLater(20);
+        }
+
+        void AddSettingSearch(VisualElement section)
+        {
+            var category = _category;
+            _queries.TryGetValue(category, out string initial);
+            var rows = new List<(VisualElement row, Label group, string text)>();
+            var headings = new List<Label>();
+            Label heading = null;
+            foreach (var child in section.Children().Skip(1))
+            {
+                if (child is Label label && child.ClassListContains("settings-subheading"))
+                {
+                    headings.Add(heading = label);
+                    continue;
+                }
+                var words = new List<string> { heading?.text };
+                if (child is TextElement caption) words.Add(caption.text);
+                child.Query<Label>().ForEach(item => words.Add(item.text));
+                child.Query<Button>().ForEach(item => words.Add(item.text));
+                rows.Add((child, heading, string.Join(" ", words)));
+            }
+            var empty = Note(LocalizationService.Get("menu.settings.search_empty"));
+            MenuSearchBar search = null;
+            search = new MenuSearchBar("settings-search", LocalizationService.Get("menu.settings.search"), initial, Apply);
+            section.Insert(1, search);
+            section.Insert(2, empty);
+            Apply(initial);
+
+            void Apply(string query)
+            {
+                _queries[category] = query ?? "";
+                string[] terms = MenuSearchBar.Terms(query);
+                foreach (var group in headings) Ui.Show(group, false);
+                int hits = 0;
+                foreach (var row in rows)
+                {
+                    bool match = MenuSearchBar.Matches(row.text, terms);
+                    Ui.Show(row.row, match);
+                    if (!match) continue;
+                    if (row.group != null) Ui.Show(row.group, true);
+                    hits++;
+                }
+                search.Count(hits, rows.Count);
+                Ui.Show(empty, hits == 0);
+            }
         }
 
         void AddCategory(Category category, MenuIcon.Glyph glyph, string caption)
@@ -797,7 +845,9 @@ namespace CityHighways.Presentation
             };
             text.style.minHeight = 86f;
             text.style.maxHeight = 134f;
-            section.Add(text);
+            var editor = Ui.Column();
+            editor.Add(text);
+            section.Add(editor);
             var actions = Ui.Row();
             var copy = Ui.Button(LocalizationService.Get("menu.settings.theme.copy"), () =>
             {
@@ -818,7 +868,7 @@ namespace CityHighways.Presentation
                 Rebuild();
                 UpdatePreview(LocalizationService.Get("menu.settings.theme.applied"));
             }, ButtonKind.Secondary, 13f));
-            section.Add(actions);
+            editor.Add(actions);
         }
 
         // ================================================================== Строки и мелочи
@@ -838,6 +888,7 @@ namespace CityHighways.Presentation
         static Label SubHead(string text)
         {
             var label = Ui.SectionTitle(text);
+            label.AddToClassList("settings-subheading");
             label.style.marginTop = 14f;
             return label;
         }

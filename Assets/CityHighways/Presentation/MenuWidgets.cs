@@ -4,6 +4,67 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    internal sealed class MenuSearchBar : VisualElement
+    {
+        readonly TextField _input;
+        readonly Label _count;
+        readonly Button _clear;
+        readonly Action<string> _changed;
+
+        internal MenuSearchBar(string id, string hint, string initial, Action<string> changed)
+        {
+            _changed = changed;
+            name = id;
+            style.flexDirection = FlexDirection.Row;
+            style.alignItems = Align.Center;
+            style.flexShrink = 0;
+            style.marginBottom = 8;
+            var icon = new MenuIcon(MenuIcon.Glyph.Search, 18, Theme.TextDim);
+            icon.style.marginRight = 6;
+            Add(icon);
+            _input = new TextField { maxLength = 80, value = initial ?? "", tooltip = hint };
+            _input.name = id + "-input";
+            _input.textEdition.placeholder = hint;
+            _input.style.flexGrow = 1;
+            _input.style.minWidth = 0;
+            _input.style.fontSize = 15;
+            var field = _input.Q(className: TextField.inputUssClassName) ?? _input;
+            field.style.minHeight = 32;
+            field.style.backgroundColor = Theme.PanelLight;
+            field.style.color = Theme.Text;
+            Ui.Radius(field, 6);
+            Add(_input);
+            _count = Ui.Text("", 13, Theme.TextDim);
+            _count.style.marginLeft = _count.style.marginRight = 8;
+            Add(_count);
+            _clear = Ui.Button(LocalizationService.Get("menu.stats.clear"), () =>
+            {
+                _input.value = "";
+                _input.Focus();
+            }, ButtonKind.Ghost, 13);
+            _clear.name = id + "-clear";
+            Add(_clear);
+            _input.RegisterValueChangedCallback(e =>
+            {
+                Ui.SetEnabled(_clear, !string.IsNullOrEmpty(e.newValue));
+                _changed(e.newValue ?? "");
+            });
+            Ui.SetEnabled(_clear, !string.IsNullOrEmpty(initial));
+        }
+
+        internal void Count(int visible, int total) => _count.text = $"{visible}/{total}";
+
+        internal static string[] Terms(string query) =>
+            (query ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+
+        internal static bool Matches(string text, string[] terms)
+        {
+            foreach (string term in terms)
+                if ((text ?? "").IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) return false;
+            return true;
+        }
+    }
+
     internal static class MenuSectionHeader
     {
         internal static VisualElement Build(VisualElement back, Label title, MenuIcon.Glyph glyph)

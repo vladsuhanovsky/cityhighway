@@ -26,6 +26,11 @@ namespace CityHighways.Presentation
         readonly TextField _codeField;
         readonly VisualElement _openLobbies;
         int _lobbyRequest;
+        MenuSearchBar _lobbySearch;
+        Button _seatFilter;
+        bool _freeOnly;
+        string _lobbyQuery = "";
+        Action _applyLobbyFilters;
 
         readonly Label _lobbyTitle;
         readonly Label _lobbyHint;
@@ -115,6 +120,24 @@ namespace CityHighways.Presentation
                 listHeader.Add(listTitle);
                 listHeader.Add(Ui.Button(LocalizationService.Get("menu.online.009"), RefreshOpenLobbies, ButtonKind.Ghost, 13f));
                 ugsCard.Add(listHeader);
+                _seatFilter = Ui.Button("", () =>
+                {
+                    _freeOnly = !_freeOnly;
+                    UpdateSeatFilter();
+                    _applyLobbyFilters?.Invoke();
+                }, ButtonKind.Secondary, 13);
+                _seatFilter.name = "gamepad-lobby-free";
+                UpdateSeatFilter();
+                ugsCard.Add(_seatFilter);
+                _lobbySearch = new MenuSearchBar("lobby-search", LocalizationService.Get("menu.online.search"), "", value =>
+                {
+                    _lobbyQuery = value;
+                    _applyLobbyFilters?.Invoke();
+                });
+                _lobbySearch.style.marginTop = 6;
+                ugsCard.Add(_lobbySearch);
+                Ui.Show(_lobbySearch, false);
+                Ui.Show(_seatFilter, false);
                 _openLobbies = Ui.Column();
                 _openLobbies.style.marginTop = 6f;
                 _openLobbies.Add(Note(LocalizationService.Get("menu.online.010")));
@@ -330,10 +353,19 @@ namespace CityHighways.Presentation
             Open(ClientFor(transport, (byCode ? "ugs-code:" : "ugs-id:") + codeOrId), LocalizationService.Get("menu.online.031"));
         }
 
+        void UpdateSeatFilter() =>
+            _seatFilter.text = (_freeOnly ? "✓ " : "") + LocalizationService.Get("menu.online.free_only");
+
+        internal static bool MatchesLobby(string name, bool joinable, bool freeOnly, string[] terms) =>
+            (!freeOnly || joinable) && MenuSearchBar.Matches(name, terms);
+
         void RefreshOpenLobbies()
         {
             if (_openLobbies == null || NetPlatforms.Ugs == null) return;
             int request = ++_lobbyRequest;
+            _applyLobbyFilters = null;
+            Ui.Show(_lobbySearch, false);
+            Ui.Show(_seatFilter, false);
             _openLobbies.Clear();
             _openLobbies.Add(Note(LocalizationService.Get("menu.online.032")));
             NetPlatforms.Ugs.QueryLobbies((lobbies, error) =>
@@ -342,7 +374,10 @@ namespace CityHighways.Presentation
                 _openLobbies.Clear();
                 if (error != null)
                 {
-                    _openLobbies.Add(Note(LocalizationService.Get("menu.online.033") + error));
+                    var problem = Note(LocalizationService.Get("menu.online.033") + error);
+                    problem.enableRichText = false;
+                    _openLobbies.Add(problem);
+                    _openLobbies.Add(Ui.Button(LocalizationService.Get("menu.online.retry"), RefreshOpenLobbies, ButtonKind.Secondary, 14f));
                     return;
                 }
                 if (lobbies == null || lobbies.Count == 0)
@@ -350,7 +385,9 @@ namespace CityHighways.Presentation
                     _openLobbies.Add(Note(LocalizationService.Get("menu.online.034")));
                     return;
                 }
-                foreach (var lobby in lobbies.OrderByDescending(l => HasFreeSeat(l.Players, l.MaxPlayers)))
+                var entries = new System.Collections.Generic.List<(VisualElement row, string name, bool joinable)>();
+                foreach (var lobby in lobbies.OrderByDescending(l => HasFreeSeat(l.Players, l.MaxPlayers) && !string.IsNullOrWhiteSpace(l.Id))
+                    .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     var row = Ui.Row();
                     row.style.alignItems = Align.Center;
@@ -370,7 +407,26 @@ namespace CityHighways.Presentation
                     name.enableRichText = false;
                     row.Add(enter);
                     _openLobbies.Add(row);
+                    entries.Add((row, lobby.Name, available && !string.IsNullOrWhiteSpace(id)));
                 }
+                var empty = Note(LocalizationService.Get("menu.stats.no_results"));
+                _openLobbies.Add(empty);
+                Ui.Show(_lobbySearch, true);
+                Ui.Show(_seatFilter, true);
+                _applyLobbyFilters = () =>
+                {
+                    var terms = MenuSearchBar.Terms(_lobbyQuery);
+                    int shown = 0;
+                    foreach (var item in entries)
+                    {
+                        bool visible = MatchesLobby(item.name, item.joinable, _freeOnly, terms);
+                        Ui.Show(item.row, visible);
+                        if (visible) shown++;
+                    }
+                    _lobbySearch.Count(shown, entries.Count);
+                    Ui.Show(empty, shown == 0);
+                };
+                _applyLobbyFilters();
             });
         }
 
@@ -482,6 +538,10 @@ namespace CityHighways.Presentation
                 row.style.alignItems = Align.Center;
                 row.style.marginBottom = 6f;
                 var name = Ui.Text(lobby.Name, 15f, Theme.Text);
+                name.enableRichText = false;
+                name.style.flexShrink = 1;
+                name.style.minWidth = 0;
+                name.style.whiteSpace = WhiteSpace.Normal;
                 name.style.flexGrow = 1f;
                 row.Add(name);
                 ulong id = lobby.Lobby;
