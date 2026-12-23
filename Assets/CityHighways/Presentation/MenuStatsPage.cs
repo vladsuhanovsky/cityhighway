@@ -102,18 +102,10 @@ namespace CityHighways.Presentation
             Root.style.minHeight = 0f;
             Root.style.flexShrink = 1f;
 
-            var header = Ui.Row();
-            _header = header;
-            header.style.flexWrap = Wrap.Wrap;
-            header.style.flexShrink = 0f;
-            header.style.alignItems = Align.Center;
-            header.style.marginBottom = 14f;
             var backButton = Ui.Button(LocalizationService.Get("menu.stats.001"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            header.Add(backButton);
-            var title = Ui.Text(LocalizationService.Get("menu.stats.002"), 34f, Theme.Gold, true);
-            title.style.flexGrow = 1f;
-            header.Add(title);
+            var title = Ui.Text(LocalizationService.Get("menu.stats.002"), 29f, Theme.Gold, true);
+            var header = MenuSectionHeader.Build(backButton, title, MenuIcon.Glyph.Chart);
+            _header = header;
             if (_all.Count > 0) header.Add(ResetButton());
             Root.Add(header);
 
@@ -175,6 +167,72 @@ namespace CityHighways.Presentation
             return empty;
         }
 
+        internal const int PlayersPerPage = 6;
+        internal static int PlayerPageStart(int selected, int count) =>
+            Mathf.Clamp(selected, 0, Mathf.Max(0, count - 1)) / PlayersPerPage * PlayersPerPage;
+
+        VisualElement PlayerChooser()
+        {
+            var chooser = Ui.Column();
+            chooser.style.marginBottom = 10f;
+            var controls = Ui.Row();
+            controls.style.alignItems = Align.Center;
+            var title = Ui.Text(LocalizationService.Get("menu.stats.010"), 14f, Theme.TextDim, true);
+            title.style.flexGrow = 1f;
+            controls.Add(title);
+            var chips = Ui.Row();
+            chips.style.flexWrap = Wrap.Wrap;
+            int start = PlayerPageStart(_humans.IndexOf(_player), _humans.Count);
+            var prev = Ui.Button("‹", null, ButtonKind.Secondary, 17f);
+            var next = Ui.Button("›", null, ButtonKind.Secondary, 17f);
+            var range = Ui.Text("", 14f, Theme.Gold, true);
+            range.style.marginLeft = range.style.marginRight = 10f;
+            prev.tooltip = LocalizationService.Get("menu.stats.players_prev");
+            next.tooltip = LocalizationService.Get("menu.stats.players_next");
+            if (_humans.Count > PlayersPerPage)
+            {
+                controls.Add(prev);
+                controls.Add(range);
+                controls.Add(next);
+            }
+            chooser.Add(controls);
+            chooser.Add(chips);
+            void Show(int index)
+            {
+                start = PlayerPageStart(index, _humans.Count);
+                int end = Math.Min(start + PlayersPerPage, _humans.Count);
+                range.text = $"{start + 1}–{end} / {_humans.Count}";
+                prev.SetEnabled(start > 0);
+                next.SetEnabled(end < _humans.Count);
+                chips.Clear();
+                for (int i = start; i < end; i++)
+                {
+                    string chosen = _humans[i];
+                    bool active = string.Equals(chosen, _player, StringComparison.OrdinalIgnoreCase);
+                    var chip = Ui.Button(PlayerLabel(chosen), () =>
+                    {
+                        if (chosen == _player) return;
+                        _player = chosen;
+                        Rebuild();
+                        _body.Q("stats-selected-player")?.Focus();
+                    }, active ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
+                    if (active) chip.name = "stats-selected-player";
+                    chip.style.marginRight = 8f;
+                    chip.style.minHeight = 32f;
+                    chip.style.maxWidth = 250f;
+                    chip.style.whiteSpace = WhiteSpace.NoWrap;
+                    chip.style.overflow = Overflow.Hidden;
+                    chip.style.textOverflow = TextOverflow.Ellipsis;
+                    chip.tooltip = PlayerLabel(chosen);
+                    chips.Add(chip);
+                }
+            }
+            prev.clicked += () => { Show(start - PlayersPerPage); if (!prev.enabledSelf) next.Focus(); };
+            next.clicked += () => { Show(start + PlayersPerPage); if (!next.enabledSelf) prev.Focus(); };
+            Show(start);
+            return chooser;
+        }
+
         void Rebuild()
         {
             _tabs.Clear();
@@ -195,24 +253,7 @@ namespace CityHighways.Presentation
                 return;
             }
             bool magnate = s_mode == GameMode.Magnate;
-            if (_humans.Count > 1)
-            {
-                var chooser = Ui.Row();
-                chooser.style.alignItems = Align.Center;
-                chooser.style.flexWrap = Wrap.Wrap;
-                chooser.style.marginBottom = 10f;
-                chooser.Add(Ui.Text(LocalizationService.Get("menu.stats.010"), 14f, Theme.TextDim, true));
-                foreach (var name in _humans.Take(8))
-                {
-                    string chosen = name;
-                    var chip = Ui.Button(PlayerLabel(name), () => { _player = chosen; Rebuild(); },
-                        string.Equals(name, _player, StringComparison.OrdinalIgnoreCase) ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
-                    chip.style.marginLeft = 8f;
-                    chip.style.minHeight = 32f;
-                    chooser.Add(chip);
-                }
-                _body.Add(chooser);
-            }
+            if (_humans.Count > 1) _body.Add(PlayerChooser());
 
             var mine = MyGames();
             var top = Ui.Row();

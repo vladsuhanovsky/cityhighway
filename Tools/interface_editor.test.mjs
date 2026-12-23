@@ -209,3 +209,21 @@ test("turn controls wrap and Magnate popups stay scrollable after resize", () =>
   assert.equal((panel.match(/_popup\.style\.maxHeight = PopupHeightLimit\(/g) || []).length, 3);
   assert.match(panel, /_cargoListOffset = _popupScroll\.scrollOffset/);
 });
+
+test("profile, settings and stats use the same section header", () => {
+  for (const page of [s.settings, s.profile, s.stats])
+    assert.match(page, /MenuSectionHeader\.Build\(backButton,/);
+  assert.match(s.profile, /_title\.tooltip = _title\.text/);
+});
+
+test("settings presets accept submit and category focus scrolls into view", () => {
+  assert.match(s.settings, /GamepadSelectable\.Attach\(card, ApplyPreset\)/);
+  assert.match(s.settings, /_navigation\.ScrollTo\(item\)/);
+  assert.match(s.settings, /_scrollPositions\[_category\] = _content\.scrollOffset/);
+});
+
+test("player selection can reach all archived results", () => {
+  assert.doesNotMatch(s.stats, /_humans\.Take\(8\)/);
+  assert.match(s.stats, /Show\(start \+ PlayersPerPage\)/);
+  assert.match(s.stats, /Show\(start - PlayersPerPage\)/);
+});

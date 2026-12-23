@@ -26,6 +26,8 @@ namespace CityHighways.Presentation
         readonly VisualElement _nav;
         readonly VisualElement _indicator;
         readonly ScrollView _content;
+        readonly Dictionary<Category, Vector2> _scrollPositions = new Dictionary<Category, Vector2>();
+        readonly ScrollView _navigation;
         readonly VisualElement _previewCard;
         bool _inlinePreview;
         readonly Action _openBook;
@@ -53,16 +55,9 @@ namespace CityHighways.Presentation
             Root.style.flexShrink = 1f;
             Root.style.minHeight = 0f;
 
-            var header = Ui.Row();
-            header.style.alignItems = Align.Center;
-            header.style.marginBottom = 14f;
-            header.style.flexShrink = 0f;
             var backButton = Ui.Button(LocalizationService.Get("menu.settings.back"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            header.Add(backButton);
-            var title = Ui.Text(LocalizationService.Get("menu.settings.title"), 34f, Theme.Gold, true);
-            title.style.flexGrow = 1f;
-            header.Add(title);
+            var title = Ui.Text(LocalizationService.Get("menu.settings.title"), 29f, Theme.Gold, true);
+            var header = MenuSectionHeader.Build(backButton, title, MenuIcon.Glyph.Gear);
             _reset = Ui.Button(LocalizationService.Get("menu.settings.reset"), ResetAll, ButtonKind.Ghost, 14f);
             header.Add(_reset);
             Root.Add(header);
@@ -84,6 +79,7 @@ namespace CityHighways.Presentation
 
             _nav = Ui.Column();
             var navigation = new ScrollView(ScrollViewMode.Vertical) { name = "settings-navigation-scroll" };
+            _navigation = navigation;
             navigation.style.width = InterfaceLayout.SettingsNavigationWidth;
             navigation.style.flexShrink = 0f;
             navigation.style.alignSelf = Align.Stretch;
@@ -223,7 +219,7 @@ namespace CityHighways.Presentation
             item.Add(label);
             item.RegisterCallback<PointerEnterEvent>(_ =>
             {
-                item.style.translate = new Translate(new Length(3f), new Length(0f));
+                if (!Ui.ReducedMotion) item.style.translate = new Translate(3f, 0f);
                 if (_category != category) item.style.backgroundColor = new Color(1f, 1f, 1f, 0.06f);
                 Ui.Hovered?.Invoke();
             });
@@ -235,12 +231,19 @@ namespace CityHighways.Presentation
             void SelectCategory()
             {
                 Ui.ButtonClicked?.Invoke();
-                if (_category != category) _content.scrollOffset = Vector2.zero;
+                if (_category == category) return;
+                _scrollPositions[_category] = _content.scrollOffset;
                 _category = category;
+                _scrollPositions.TryGetValue(category, out var savedOffset);
                 Rebuild();
+                _content.schedule.Execute(() =>
+                {
+                    if (_category == category) _content.scrollOffset = savedOffset;
+                });
             }
             item.RegisterCallback<ClickEvent>(_ => SelectCategory());
             GamepadSelectable.Attach(item, SelectCategory);
+            item.RegisterCallback<FocusInEvent>(_ => _navigation.ScrollTo(item));
             _items[category] = (item, icon, label);
             _nav.Add(item);
         }
@@ -281,7 +284,7 @@ namespace CityHighways.Presentation
             card.RegisterCallback<PointerEnterEvent>(_ =>
             {
                 card.style.backgroundColor = Theme.PanelHover;
-                card.style.translate = new Translate(new Length(0f), new Length(-2f));
+                if (!Ui.ReducedMotion) card.style.translate = new Translate(0f, -2f);
                 Ui.Hovered?.Invoke();
             });
             card.RegisterCallback<PointerLeaveEvent>(_ =>
@@ -289,7 +292,7 @@ namespace CityHighways.Presentation
                 card.style.backgroundColor = Theme.Panel;
                 card.style.translate = new Translate(new Length(0f), new Length(0f));
             });
-            card.RegisterCallback<ClickEvent>(_ =>
+            void ApplyPreset()
             {
                 Ui.ButtonClicked?.Invoke();
                 _display.ApplyPreset(preset);
@@ -297,7 +300,9 @@ namespace CityHighways.Presentation
                 _backgroundChanged?.Invoke();
                 Rebuild();
                 UpdatePreview(string.Format(LocalizationService.Get("menu.settings.dynamic.preset"), DisplaySettings.PresetTitle(preset)));
-            });
+            }
+            card.RegisterCallback<ClickEvent>(_ => ApplyPreset());
+            GamepadSelectable.Attach(card, ApplyPreset);
             return card;
         }
 
