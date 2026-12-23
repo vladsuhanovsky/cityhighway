@@ -161,7 +161,10 @@ test("New Game controls are gated against repeated activation", () => {
 test("reduced motion skips delays and avoids animating unrelated pages", () => {
   assert.match(view, /if \(_display\.reducedMotion\)\s*\{\s*ShowPage\(Page\.NewGame\);\s*return;/);
   assert.match(view, /_highway\.Tick\(dt, _display\.PauseMenuTraffic\)/);
-  assert.match(view, /if \(page != Page\.Home\) _newGameTransition = -1f/);
+  assert.match(view, /if \(page != Page\.Home\) CancelDeparture\(\);/);
+  assert.match(view, /void CancelDeparture\(\)\s*\{\s*_newGameTransition = -1f;\s*_highway\.CancelDeparture\(\);/);
+  assert.match(road, /void CancelDeparture\(\)[^}]*_departing = false;[^}]*MarkDirtyRepaint\(\);/);
+  assert.equal((view.match(/else if \(_newGameTransition >= 0f\) CancelDeparture\(\);/g) || []).length, 2);
   assert.match(road, /if \(!reducedMotion\) _trafficTime \+= dt \* _trafficSpeed;/);
 });
 
@@ -438,4 +441,27 @@ test("profile and news share the home footer and every bulletin has both transla
   for (const [, key] of items)
     for (const suffix of ["", ".short", ".body"])
       for (const lang of [ru, en]) assert.ok(translated(lang, key + suffix), key);
+});
+
+test("notification list can scroll, follows focus and restores the bell", () => {
+  assert.match(view, /_bellScroll = new ScrollView\(ScrollViewMode.Vertical\)/);
+  assert.match(view, /_bellScroll\.ScrollTo\(row\)/);
+  assert.match(view, /_bellButton\?\.Focus\(\)/);
+  assert.match(view, /_bellOpen \? _bellPanel/);
+  assert.equal((view.match(/else if \(_bellOpen\) ToggleBell\(\);/g) || []).length, 2);
+});
+
+test("menu tiles keep a static focus outline when motion is reduced", () => {
+  assert.match(widgets, /_shine = _reduced \? 0f/);
+  assert.match(widgets, /HighlightTarget\(_inside, _focused\)/);
+  assert.match(home, /sub\.RegisterCallback<FocusInEvent>.*Ui\.Show\(outline, true\)/);
+  assert.match(home, /sub\.RegisterCallback<FocusOutEvent>.*Ui\.Show\(outline, false\)/);
+  assert.doesNotMatch(widgets, /UnityEngine\.Random\.value/);
+});
+
+test("logo bridge and portrait decorations never take input", () => {
+  assert.match(home, /road = new VisualElement \{ pickingMode = PickingMode\.Ignore \}/);
+  assert.match(home, /MenuButton\.DrawLogoBridge/);
+  assert.match(widgets, /_figure\.pickingMode = PickingMode\.Ignore/);
+  assert.match(widgets, /HatLift\(_time, Ui\.ReducedMotion\)/);
 });

@@ -6,6 +6,25 @@ namespace CityHighways.Tests
 {
     public sealed class MenuHomeActionLayoutTests
     {
+        [TestCase(false, false, 0f)]
+        [TestCase(false, true, 1f)]
+        [TestCase(true, false, 1f)]
+        [TestCase(true, true, 1f)]
+        public void HighlightSurvivesEitherInput(bool pointer, bool focus, float expected)
+        {
+            Assert.AreEqual(expected, MenuButton.HighlightTarget(pointer, focus));
+        }
+
+        [Test]
+        public void HatLiftIsBriefPeriodicAndOptional()
+        {
+            Assert.AreEqual(0f, ProfileCard.HatLift(2f, false));
+            Assert.AreEqual(1.6f, ProfileCard.HatLift(3f, false), .001f);
+            Assert.AreEqual(0f, ProfileCard.HatLift(4f, false));
+            Assert.AreEqual(1.6f, ProfileCard.HatLift(15f, false), .001f);
+            Assert.AreEqual(0f, ProfileCard.HatLift(3f, true));
+        }
+
         [Test]
         public void BulletinsWrapBothWays()
         {

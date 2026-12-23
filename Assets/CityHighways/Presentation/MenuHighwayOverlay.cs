@@ -49,6 +49,14 @@ namespace CityHighways.Presentation
             generateVisualContent += Draw;
         }
 
+        internal void CancelDeparture()
+        {
+            if (!_departing) return;
+            _departing = false;
+            _departureElapsed = MenuRoadDeparture.DurationSeconds;
+            MarkDirtyRepaint();
+        }
+
         public void BeginDeparture()
         {
             _departureElapsed = 0f;

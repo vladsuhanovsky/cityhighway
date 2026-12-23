@@ -52,6 +52,12 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal void SetHatLift(float pixels)
+        {
+            if (_layers.TryGetValue("hat", out var hat))
+                hat.style.translate = new Translate(0f, -pixels);
+        }
+
         public void Set(Outfit outfit)
         {
             outfit = outfit ?? Outfit.Default;
