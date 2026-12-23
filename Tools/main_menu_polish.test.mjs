@@ -483,3 +483,26 @@ test("living sky is driven by menu time and respects reduced motion", () => {
   assert.equal((sky.match(/SkyEvent\(_time[^;]*Ui\.ReducedMotion\)/g) || []).length, 2);
   assert.match(sky, /DrawSkyEvents\(r.width, horizon, night, parallax\)/);
 });
+
+test("training, rules and online share a header and keep scrollable content", () => {
+  const page = name => get("Assets/CityHighways/Presentation/" + name + ".cs");
+  const tutorial = page("MainMenuView.Tutorial"), rules = page("MenuRulesPage"), net = page("MenuOnlinePage");
+  for (const source of [tutorial, rules, net]) assert.match(source, /MenuSectionHeader\.Build/);
+  assert.match(tutorial, /menu\.tutorial\.progress/);
+  for (const element of ["head", "item", "row"]) assert.ok(rules.includes("GamepadSelectable.Attach(" + element + ","));
+  assert.match(rules, /_navScroll\.ScrollTo\(targetItem\)/);
+  assert.match(rules, /if \(!_lockedMode\.HasValue\) Root\.Add\(_modeTabs\)/);
+  assert.match(net, /online-connect-scroll/);
+  assert.match(net, /online-lobby-scroll/);
+  assert.match(net, /if \(address\.Length == 0\)[\s\S]*return;[\s\S]*TcpTransport\.Connect\(address\)/);
+});
+
+test("recovery requires a preview, confirmation and localized feedback", () => {
+  assert.match(home, /saved == null && SaveSystem\.HasBackup/);
+  assert.match(view, /recover \? SaveSystem\.PreviewRecovery\(\) : null/);
+  assert.match(view, /confirm\.SetEnabled\(recovery != null\)/);
+  assert.match(view, /confirm\.clicked[\s\S]*SaveSystem\.TryRecover\(recovery\)/);
+  for (const key of ["home.restore", "home.restore_title", "home.restore_note", "home.restore_failed",
+      "online.address_required", "tutorial.progress", "rules.clear_search"])
+    for (const lang of [ru, en]) assert.ok(translated(lang, "menu." + key));
+});

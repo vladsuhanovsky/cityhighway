@@ -1,6 +1,34 @@
 {
   "entries": [
     {
+      "key": "menu.tutorial.progress",
+      "value": "Completed {0} of 3"
+    },
+    {
+      "key": "menu.rules.clear_search",
+      "value": "Clear search"
+    },
+    {
+      "key": "menu.online.address_required",
+      "value": "Enter a server address."
+    },
+    {
+      "key": "menu.home.restore",
+      "value": "Restore backup"
+    },
+    {
+      "key": "menu.home.restore_title",
+      "value": "Restore the backup?"
+    },
+    {
+      "key": "menu.home.restore_note",
+      "value": "Turn {0} · {1}. This will replace your save with the backup. The original file, if present, will be archived."
+    },
+    {
+      "key": "menu.home.restore_failed",
+      "value": "Could not restore the game. Check the backup and reopen this dialog."
+    },
+    {
       "key": "menu.stats.players_prev",
       "value": "Previous players"
     },

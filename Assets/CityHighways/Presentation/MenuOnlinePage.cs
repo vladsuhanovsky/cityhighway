@@ -49,13 +49,18 @@ namespace CityHighways.Presentation
             _turnSeconds = setup.turnSeconds > 0 ? setup.turnSeconds : 120;
 
             Root = Ui.Column();
+            Root.style.flexGrow = 1f;
+            Root.style.minHeight = 0f;
+            Root.style.flexShrink = 1f;
 
             // ------------------------------------------------------------ Подключение
             _connectView = Ui.Column();
             Root.Add(_connectView);
             _connectView.Add(Title(LocalizationService.Get("menu.online.001"), Leave));
 
+            var connect = MainMenuView.AddMenuViewport(_connectView, "online-connect-scroll");
             var nameRow = Ui.Row();
+            nameRow.style.flexWrap = Wrap.Wrap;
             nameRow.style.alignItems = Align.Center;
             nameRow.style.marginBottom = 14f;
             nameRow.Add(Ui.Text(LocalizationService.Get("menu.online.002"), 16f, Theme.TextDim));
@@ -63,16 +68,19 @@ namespace CityHighways.Presentation
             _nameField.style.width = InterfaceLayout.OnlineNameFieldWidth;
             _nameField.style.marginLeft = 14f;
             nameRow.Add(_nameField);
-            _connectView.Add(nameRow);
+            connect.Add(nameRow);
 
             var columns = Ui.Row();
             columns.style.alignItems = Align.FlexStart;
-            _connectView.Add(columns);
+            columns.style.flexWrap = Wrap.Wrap;
+            connect.Add(columns);
 
             // Unity Relay + Lobby — через интернет из любых сетей.
             var ugsCard = Ui.Card(18f);
             ugsCard.style.flexGrow = 1f;
-            ugsCard.style.flexBasis = 0f;
+            ugsCard.style.flexBasis = 286f;
+            ugsCard.style.maxWidth = Length.Percent(100f);
+            ugsCard.style.marginBottom = 12f;
             ugsCard.style.marginRight = 14f;
             ugsCard.Add(Ui.Text(LocalizationService.Get("menu.online.003"), 22f, Theme.Gold, true));
             if (NetPlatforms.Ugs == null)
@@ -113,7 +121,9 @@ namespace CityHighways.Presentation
             // Steam
             var steamCard = Ui.Card(18f);
             steamCard.style.flexGrow = 1f;
-            steamCard.style.flexBasis = 0f;
+            steamCard.style.flexBasis = 286f;
+            steamCard.style.maxWidth = Length.Percent(100f);
+            steamCard.style.marginBottom = 12f;
             steamCard.style.marginRight = 14f;
             steamCard.Add(Ui.Text("Steam", 22f, Theme.Gold, true));
             var steam = NetPlatforms.Steam;
@@ -148,7 +158,9 @@ namespace CityHighways.Presentation
             // Локальная сеть
             var lanCard = Ui.Card(18f);
             lanCard.style.flexGrow = 1f;
-            lanCard.style.flexBasis = 0f;
+            lanCard.style.flexBasis = 286f;
+            lanCard.style.maxWidth = Length.Percent(100f);
+            lanCard.style.marginBottom = 12f;
             lanCard.Add(Ui.Text(LocalizationService.Get("menu.online.015"), 22f, Theme.Gold, true));
             lanCard.Add(Note(string.Format(LocalizationService.Get("menu.online.dynamic.lan_help"), TcpTransport.DefaultPort)));
             var hostLan = Ui.Button(LocalizationService.Get("menu.online.016"), HostLan, ButtonKind.Primary, 17f);
@@ -178,16 +190,17 @@ namespace CityHighways.Presentation
             var lobbyHeader = Title(LocalizationService.Get("menu.online.019"), Leave);
             _lobbyTitle = lobbyHeader.Q<Label>();
             _lobbyView.Add(lobbyHeader);
+            var lobby = MainMenuView.AddMenuViewport(_lobbyView, "online-lobby-scroll");
             _lobbyHint = Note("");
             _lobbyHint.style.marginBottom = 10f;
-            _lobbyView.Add(_lobbyHint);
+            lobby.Add(_lobbyHint);
 
             var seatsCard = Ui.Card(18f);
             seatsCard.Add(Ui.Text(LocalizationService.Get("menu.online.020"), 18f, Theme.Text, true));
             _seatsList = Ui.Column();
             _seatsList.style.marginTop = 10f;
             seatsCard.Add(_seatsList);
-            _lobbyView.Add(seatsCard);
+            lobby.Add(seatsCard);
 
             _hostControls = Ui.Row();
             _hostControls.style.marginTop = 14f;
@@ -214,11 +227,11 @@ namespace CityHighways.Presentation
             spacer.style.flexGrow = 1f;
             _hostControls.Add(spacer);
             _hostControls.Add(_startButton);
-            _lobbyView.Add(_hostControls);
+            lobby.Add(_hostControls);
 
             _waitLabel = Ui.Text(LocalizationService.Get("menu.online.024"), 16f, Theme.TextDim);
             _waitLabel.style.marginTop = 14f;
-            _lobbyView.Add(_waitLabel);
+            lobby.Add(_waitLabel);
 
             ShowConnect("");
             RefreshFriends();
@@ -254,8 +267,15 @@ namespace CityHighways.Presentation
 
         void JoinLan()
         {
-            PlayerPrefs.SetString(AddressKey, _addressField.value);
-            Open(ClientFor(TcpTransport.Connect(_addressField.value), "lan:" + (_addressField.value ?? "").Trim().ToLowerInvariant()), LocalizationService.Get("menu.online.027"));
+            string address = (_addressField.value ?? "").Trim();
+            if (address.Length == 0)
+            {
+                ShowConnect(LocalizationService.Get("menu.online.address_required"));
+                _addressField.Focus();
+                return;
+            }
+            PlayerPrefs.SetString(AddressKey, address);
+            Open(ClientFor(TcpTransport.Connect(address), "lan:" + address.ToLowerInvariant()), LocalizationService.Get("menu.online.027"));
         }
 
         void HostUgs()
@@ -271,7 +291,8 @@ namespace CityHighways.Presentation
 
         void JoinUgs(string codeOrId, bool byCode)
         {
-            if (byCode && string.IsNullOrWhiteSpace(codeOrId))
+            codeOrId = (codeOrId ?? "").Trim();
+            if (codeOrId.Length == 0)
             {
                 ShowConnect(LocalizationService.Get("menu.online.030"));
                 return;
@@ -282,7 +303,7 @@ namespace CityHighways.Presentation
                 ShowConnect(LocalizationService.Get("menu.online.028"));
                 return;
             }
-            Open(ClientFor(transport, (byCode ? "ugs-code:" : "ugs-id:") + (codeOrId ?? "").Trim()), LocalizationService.Get("menu.online.031"));
+            Open(ClientFor(transport, (byCode ? "ugs-code:" : "ugs-id:") + codeOrId), LocalizationService.Get("menu.online.031"));
         }
 
         void RefreshOpenLobbies()
@@ -447,6 +468,7 @@ namespace CityHighways.Presentation
             Ui.Show(_lobbyView, true);
 
             _lobbyTitle.text = string.Format(LocalizationService.Get("menu.online.dynamic.lobby"), session.Transport.Kind);
+            _lobbyTitle.tooltip = _lobbyTitle.text;
             _lobbyHint.text = host ? session.Transport.ConnectHint : string.Format(LocalizationService.Get("menu.online.dynamic.host"), session.Seats[0].name);
 
             _seatsList.Clear();
@@ -569,14 +591,8 @@ namespace CityHighways.Presentation
 
         static VisualElement Title(string text, Action back)
         {
-            var row = Ui.Row();
-            row.style.alignItems = Align.Center;
-            row.style.marginBottom = 18f;
             var backButton = Ui.Button(LocalizationService.Get("menu.online.052"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            row.Add(backButton);
-            row.Add(Ui.Text(text, 34f, Theme.Gold, true));
-            return row;
+            return MenuSectionHeader.Build(backButton, Ui.Text(text, 29f, Theme.Gold, true), MenuIcon.Glyph.Globe);
         }
 
         static Label Note(string text)

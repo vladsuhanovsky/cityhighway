@@ -202,7 +202,8 @@ namespace CityHighways.Presentation
             if (_gamepadGuide != null)
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
             bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
-                page == Page.Profile || page == Page.Stats || page == Page.Campaign;
+                page == Page.Profile || page == Page.Stats || page == Page.Campaign ||
+                page == Page.Rules || page == Page.Online;
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -448,9 +449,13 @@ namespace CityHighways.Presentation
             if (saved != null)
             {
                 var card = ContinueCard(saved);
-                card.style.width = 560f;
+                card.style.width = SaveSystem.HasBackup ? 700f : 560f;
+                card.style.maxWidth = Length.Percent(100f);
                 page.Add(card);
             }
+
+            if (saved == null && SaveSystem.HasBackup)
+                page.Add(RecoveryButton());
 
             // Keep six edges perfectly aligned. Each pair has two sizes,
             // one shared width, a 4px inner gap and a 12px group gap.
@@ -1023,7 +1028,7 @@ namespace CityHighways.Presentation
 
         void ConfirmQuit() => ShowHomeDialog(_quitButton, null);
 
-        void ShowHomeDialog(VisualElement origin, SaveFile saved)
+        void ShowHomeDialog(VisualElement origin, SaveFile saved, bool recover = false)
         {
             if (_homeDialogOpen || _page != Page.Home) return;
             CancelDeparture();
@@ -1036,6 +1041,7 @@ namespace CityHighways.Presentation
             _footer.SetEnabled(false);
             _overlay.Clear();
             bool discard = saved != null;
+            var recovery = recover ? SaveSystem.PreviewRecovery() : null;
             var box = Ui.Card(22f);
             box.pickingMode = PickingMode.Position;
             box.style.width = 480f;
@@ -1043,11 +1049,11 @@ namespace CityHighways.Presentation
             box.style.backgroundColor = Theme.Panel;
             Ui.Border(box, 1f, Theme.Line);
             Ui.Shadow(box, 10f, 20f, .6f);
-            var title = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_title" : "menu.main.legacy.046"),
+            var title = Ui.Text(LocalizationService.Get(recover ? "menu.home.restore_title" : discard ? "menu.home.discard_title" : "menu.main.legacy.046"),
                 21f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             box.Add(title);
-            var note = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_note" : "menu.main.legacy.047"),
+            var note = Ui.Text(LocalizationService.Get(recover ? "menu.home.restore_note" : discard ? "menu.home.discard_note" : "menu.main.legacy.047"),
                 15f, Theme.Text);
             note.style.whiteSpace = WhiteSpace.Normal;
             note.style.marginTop = 8f;
@@ -1056,27 +1062,34 @@ namespace CityHighways.Presentation
             var row = Ui.Row();
             row.style.flexWrap = Wrap.Wrap;
             void Cancel() => CloseHomeDialog(true);
-            var cancel = Ui.Button(LocalizationService.Get(discard ? "menu.home.cancel" : "menu.main.legacy.049"),
+            var cancel = Ui.Button(LocalizationService.Get(discard || recover ? "menu.home.cancel" : "menu.main.legacy.049"),
                 Cancel, ButtonKind.Secondary, 16f);
             cancel.name = "home-confirm-cancel";
             Ui.MarkBack(cancel, Cancel);
             cancel.style.marginRight = 10f;
             row.Add(cancel);
-            var confirm = Ui.Button(LocalizationService.Get(discard ? "menu.main.legacy.063" : "menu.main.legacy.048"),
+            var confirm = Ui.Button(LocalizationService.Get(recover ? "menu.home.restore" : discard ? "menu.main.legacy.063" : "menu.main.legacy.048"),
                 null, ButtonKind.Primary, 16f);
-            confirm.name = discard ? "home-confirm-discard" : "home-confirm-quit";
+            if (recover)
+            {
+                confirm.SetEnabled(recovery != null);
+                note.text = recovery == null ? LocalizationService.Get("menu.home.restore_failed")
+                    : string.Format(note.text, recovery.Preview.game.turnNumber, recovery.Preview.savedAt);
+                note.enableRichText = false;
+            }
+            confirm.name = recover ? "home-confirm-restore" : discard ? "home-confirm-discard" : "home-confirm-quit";
             confirm.clicked += () =>
             {
                 if (!_homeDialogOpen || !_overlay.Contains(box)) return;
-                if (!discard) { Quit(); return; }
+                if (!discard && !recover) { Quit(); return; }
                 confirm.SetEnabled(false);
-                if (SaveSystem.TryDiscardDisplayed(saved))
+                if (recover ? SaveSystem.TryRecover(recovery) : SaveSystem.TryDiscardDisplayed(saved))
                 {
                     CloseHomeDialog(false);
                     _app.ShowMenu();
                     return;
                 }
-                note.text = LocalizationService.Get("menu.home.discard_failed");
+                note.text = LocalizationService.Get(recover ? "menu.home.restore_failed" : "menu.home.discard_failed");
                 cancel.Focus();
             };
             row.Add(confirm);
@@ -1798,6 +1811,15 @@ namespace CityHighways.Presentation
                 : (en ? "Try Magnate 2.0 (practice)" : "Попробовать Магнат 2.0 (тестовая партия)");
         }
 
+        VisualElement RecoveryButton()
+        {
+            var button = Ui.Button(LocalizationService.Get("menu.home.restore"), null, ButtonKind.Secondary, 14f);
+            button.name = "home-restore-save";
+            button.tooltip = LocalizationService.Get("menu.home.restore_title");
+            button.clicked += () => ShowHomeDialog(button, null, true);
+            return button;
+        }
+
         VisualElement ContinueCard(SaveFile saved)
         {
             var card = Ui.Row();
@@ -1828,7 +1850,10 @@ namespace CityHighways.Presentation
 
             var resume = Ui.Button(LocalizationService.Get("menu.main.legacy.062"), () => _app.ContinueGame(saved), ButtonKind.Primary, 18f);
             resume.style.marginRight = 10f;
+            card.style.flexWrap = Wrap.Wrap;
+            texts.style.flexBasis = 154f;
             card.Add(resume);
+            if (SaveSystem.HasBackup) card.Add(RecoveryButton());
             var discard = Ui.Button(LocalizationService.Get("menu.main.legacy.063"), null, ButtonKind.Ghost, 14f);
             discard.name = "home-discard-save";
             discard.clicked += () => ShowHomeDialog(discard, saved);
