@@ -35,6 +35,47 @@ namespace CityHighways.Tests
             Assert.AreEqual(Quaternion.identity, segment.Return);
         }
 
+        [TestCase(.1f, .02f)]
+        [TestCase(.02f, .16f)]
+        [TestCase(.12f, 0f)]
+        public void SpeedChangePreservesPositionAndLane(float before, float after)
+        {
+            var clock = new City3DScene.TrafficClock();
+            clock.Sample(100f, before, .37f);
+            float run = clock.Sample(103f, after, .37f);
+            float expected = 103f * before + .37f;
+            Assert.AreEqual(expected, run, .00001f);
+            float next = clock.Sample(104f, after, .37f);
+            Assert.AreEqual(Mathf.Repeat(expected, 2f) + after, next, .00001f);
+            Assert.AreEqual(City3DScene.TrafficProgress(expected + after, out bool original),
+                City3DScene.TrafficProgress(next, out bool actual), .00001f);
+            Assert.AreEqual(original, actual);
+        }
+
+        [Test]
+        public void StopAndRestartAtTurnKeepReturnLane()
+        {
+            var clock = new City3DScene.TrafficClock();
+            clock.Sample(0f, .25f, 0f);
+            clock.Sample(4f, 0f, 0f);
+            float run = clock.Sample(12f, .25f, 0f);
+            Assert.AreEqual(1f, City3DScene.TrafficProgress(run, out bool forward));
+            Assert.IsFalse(forward);
+            Assert.AreEqual(1.25f, clock.Sample(13f, .25f, 0f));
+            Assert.AreEqual(.5f, clock.Sample(2f, .25f, 0f));
+        }
+
+        [Test]
+        public void RepeatedSamplingDoesNotAccumulateDrift()
+        {
+            var clock = new City3DScene.TrafficClock();
+            for (int i = 0; i < 1000; i++)
+            {
+                float time = i * .017f;
+                Assert.AreEqual(time * .137f + .41f, clock.Sample(time, .137f, .41f), .000001f);
+            }
+        }
+
         [TestCase(0f, 0f, true)]
         [TestCase(0.25f, 0.25f, true)]
         [TestCase(1f, 1f, false)]
