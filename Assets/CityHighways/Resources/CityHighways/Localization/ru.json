@@ -1,6 +1,166 @@
 {
   "entries": [
     {
+      "key": "citizen.gallery",
+      "value": "Персонажи"
+    },
+    {
+      "key": "citizen.count",
+      "value": "Открыто {0} из {1}"
+    },
+    {
+      "key": "citizen.active",
+      "value": "Ваш персонаж"
+    },
+    {
+      "key": "citizen.owned",
+      "value": "Открыто"
+    },
+    {
+      "key": "citizen.price",
+      "value": "{0} влияния"
+    },
+    {
+      "key": "citizen.level",
+      "value": "Уровень {0}"
+    },
+    {
+      "key": "citizen.scope",
+      "value": "Выбранный персонаж гуляет по тротуару в меню и в вашем городе."
+    },
+    {
+      "key": "citizen.balance",
+      "value": "После покупки останется {1} из {0} влияния."
+    },
+    {
+      "key": "citizen.short",
+      "value": "Не хватает {0} влияния. Зарабатывайте его в партиях и заданиях дня."
+    },
+    {
+      "key": "citizen.progress",
+      "value": "Ваш уровень — {0}. Персонаж откроется бесплатно на уровне {1}."
+    },
+    {
+      "key": "citizen.wear",
+      "value": "Выбрать"
+    },
+    {
+      "key": "citizen.buy",
+      "value": "Купить за {0}"
+    },
+    {
+      "key": "citizen.confirm",
+      "value": "Подтвердить за {0}"
+    },
+    {
+      "key": "citizen.chosen",
+      "value": "Выбран персонаж «{0}»"
+    },
+    {
+      "key": "citizen.cancel",
+      "value": "Отменить"
+    },
+    {
+      "key": "citizen.all",
+      "value": "Все"
+    },
+    {
+      "key": "citizen.levels",
+      "value": "За уровень"
+    },
+    {
+      "key": "citizen.shop",
+      "value": "За влияние"
+    },
+    {
+      "key": "citizen.empty",
+      "value": "Персонажи не найдены"
+    },
+    {
+      "key": "citizen.search",
+      "value": "Найти персонажа"
+    },
+    {
+      "key": "citizen.choose",
+      "value": "Сменить персонажа"
+    },
+    {
+      "key": "citizen.next",
+      "value": "На уровне {0} откроется «{1}»"
+    },
+    {
+      "key": "citizen.locked",
+      "value": "Проверьте уровень и баланс влияния."
+    },
+    {
+      "key": "citizen.unavailable",
+      "value": "Невозможно изменить персонажа. Проверьте активный профиль и синхронизацию."
+    },
+    {
+      "key": "citizen.name.builder",
+      "value": "Строитель"
+    },
+    {
+      "key": "citizen.name.courier",
+      "value": "Курьер"
+    },
+    {
+      "key": "citizen.name.student",
+      "value": "Студентка"
+    },
+    {
+      "key": "citizen.name.gardener",
+      "value": "Садовник"
+    },
+    {
+      "key": "citizen.name.driver",
+      "value": "Водитель"
+    },
+    {
+      "key": "citizen.name.surveyor",
+      "value": "Геодезист"
+    },
+    {
+      "key": "citizen.name.engineer",
+      "value": "Инженер"
+    },
+    {
+      "key": "citizen.name.pilot",
+      "value": "Пилот"
+    },
+    {
+      "key": "citizen.name.architect",
+      "value": "Архитектор"
+    },
+    {
+      "key": "citizen.name.mayor",
+      "value": "Мэр"
+    },
+    {
+      "key": "citizen.name.skater",
+      "value": "Скейтер"
+    },
+    {
+      "key": "citizen.name.chef",
+      "value": "Шеф-повар"
+    },
+    {
+      "key": "citizen.name.medic",
+      "value": "Врач"
+    },
+    {
+      "key": "citizen.name.fire",
+      "value": "Пожарный"
+    },
+    {
+      "key": "citizen.name.ranger",
+      "value": "Лесничий"
+    },
+    {
+      "key": "citizen.name.robot",
+      "value": "Робот Рэй"
+    },
+    {
       "key": "menu.scenery.preview",
       "value": "Посмотреть фон во весь экран"
     },

@@ -370,6 +370,44 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator PixelCitizenSurvivesReloadWalksAndReleasesAtlas()
+        {
+            var profile = new PlayerProfile { pixelCitizen = "robot" };
+            profile.owned.Add("citizen/robot");
+            var snapshot = ProfileAppearance.FromProfile(JsonUtility.FromJson<PlayerProfile>(JsonUtility.ToJson(profile)));
+            var host = new GameObject("Local citizen smoke");
+            CityProfileWalker walker = null;
+            Texture2D texture = null;
+            try
+            {
+                walker = CityProfileWalker.TryCreate(snapshot, host.transform);
+                Assert.IsNotNull(walker);
+                Assert.IsTrue(walker.SetPose(Vector3.zero, Quaternion.identity, 0));
+                var sprite = walker.Root.GetComponentInChildren<SpriteRenderer>();
+                Assert.IsNotNull(sprite);
+                texture = sprite.sprite.texture;
+                Assert.AreEqual("Citizen robot", texture.name);
+                Assert.AreEqual(FilterMode.Point, texture.filterMode);
+                Assert.AreEqual(CityProfileWalker.Height, sprite.sprite.bounds.size.y, .0001f);
+                var first = sprite.sprite;
+                Assert.IsTrue(walker.SetPose(Vector3.right, Quaternion.identity, .21f));
+                if (!Ui.ReducedMotion) Assert.AreNotSame(first, sprite.sprite);
+                Assert.AreEqual(Vector3.right, walker.Root.transform.position);
+                walker.Hide();
+                Assert.IsFalse(walker.Root.activeSelf);
+                Assert.IsTrue(walker.SetPose(Vector3.zero, Quaternion.identity, .21f, null, false, ProfileAvatarMotionMode.Idle));
+                Assert.AreEqual(0, sprite.sprite.rect.x);
+            }
+            finally
+            {
+                walker?.Release();
+                Object.Destroy(host);
+            }
+            yield return null;
+            Assert.IsTrue(texture == null);
+        }
+
+        [UnityTest]
         public IEnumerator MenuCarsMoveInOppositeDirectionsAndResumeWithoutJumping()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

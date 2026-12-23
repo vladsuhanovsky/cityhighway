@@ -1,6 +1,166 @@
 {
   "entries": [
     {
+      "key": "citizen.gallery",
+      "value": "Characters"
+    },
+    {
+      "key": "citizen.count",
+      "value": "Unlocked {0} of {1}"
+    },
+    {
+      "key": "citizen.active",
+      "value": "Active character"
+    },
+    {
+      "key": "citizen.owned",
+      "value": "Unlocked"
+    },
+    {
+      "key": "citizen.price",
+      "value": "{0} influence"
+    },
+    {
+      "key": "citizen.level",
+      "value": "Level {0}"
+    },
+    {
+      "key": "citizen.scope",
+      "value": "Your character walks along the menu sidewalk and in your city."
+    },
+    {
+      "key": "citizen.balance",
+      "value": "After purchase you’ll have {1} of {0} influence left."
+    },
+    {
+      "key": "citizen.short",
+      "value": "You need {0} more influence. Earn it in matches and daily challenges."
+    },
+    {
+      "key": "citizen.progress",
+      "value": "You’re level {0}. This character unlocks free at level {1}."
+    },
+    {
+      "key": "citizen.wear",
+      "value": "Select"
+    },
+    {
+      "key": "citizen.buy",
+      "value": "Buy for {0}"
+    },
+    {
+      "key": "citizen.confirm",
+      "value": "Confirm for {0}"
+    },
+    {
+      "key": "citizen.chosen",
+      "value": "Selected {0}"
+    },
+    {
+      "key": "citizen.cancel",
+      "value": "Cancel"
+    },
+    {
+      "key": "citizen.all",
+      "value": "All"
+    },
+    {
+      "key": "citizen.levels",
+      "value": "Level rewards"
+    },
+    {
+      "key": "citizen.shop",
+      "value": "Influence"
+    },
+    {
+      "key": "citizen.empty",
+      "value": "No characters found"
+    },
+    {
+      "key": "citizen.search",
+      "value": "Find a character"
+    },
+    {
+      "key": "citizen.choose",
+      "value": "Change character"
+    },
+    {
+      "key": "citizen.next",
+      "value": "Level {0} unlocks {1}"
+    },
+    {
+      "key": "citizen.locked",
+      "value": "Check your level and influence balance."
+    },
+    {
+      "key": "citizen.unavailable",
+      "value": "Cannot change character. Check your active profile and sync status."
+    },
+    {
+      "key": "citizen.name.builder",
+      "value": "Builder"
+    },
+    {
+      "key": "citizen.name.courier",
+      "value": "Courier"
+    },
+    {
+      "key": "citizen.name.student",
+      "value": "Student"
+    },
+    {
+      "key": "citizen.name.gardener",
+      "value": "Gardener"
+    },
+    {
+      "key": "citizen.name.driver",
+      "value": "Driver"
+    },
+    {
+      "key": "citizen.name.surveyor",
+      "value": "Surveyor"
+    },
+    {
+      "key": "citizen.name.engineer",
+      "value": "Engineer"
+    },
+    {
+      "key": "citizen.name.pilot",
+      "value": "Pilot"
+    },
+    {
+      "key": "citizen.name.architect",
+      "value": "Architect"
+    },
+    {
+      "key": "citizen.name.mayor",
+      "value": "Mayor"
+    },
+    {
+      "key": "citizen.name.skater",
+      "value": "Skater"
+    },
+    {
+      "key": "citizen.name.chef",
+      "value": "Chef"
+    },
+    {
+      "key": "citizen.name.medic",
+      "value": "Doctor"
+    },
+    {
+      "key": "citizen.name.fire",
+      "value": "Firefighter"
+    },
+    {
+      "key": "citizen.name.ranger",
+      "value": "Ranger"
+    },
+    {
+      "key": "citizen.name.robot",
+      "value": "Ray the robot"
+    },
+    {
       "key": "menu.scenery.preview",
       "value": "Preview menu background in full screen"
     },

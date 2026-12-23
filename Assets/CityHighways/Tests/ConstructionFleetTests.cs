@@ -202,7 +202,7 @@ namespace CityHighways.Tests
         public void CityUsesProgressSeatAfterRenameAndWithDuplicateNames(string localName, string guestName)
         {
             var book = new ProfileBook { active = "Owner" };
-            var owner = new PlayerProfile { name = "Owner", outfit = Outfit.DefaultFor("f").Serialize() };
+            var owner = new PlayerProfile { name = "Owner", pixelCitizen = "student", outfit = Outfit.DefaultFor("f").Serialize() };
             book.profiles.Add(owner);
             Profiles.SelectPrimary(book);
             CompanyIdentity.Store(book, owner, CompanyIdentity.Create(owner, "Owner Co", "", "blue", "steel"));
@@ -217,6 +217,10 @@ namespace CityHighways.Tests
             var walker = ConstructionFleetPolicy.ResolveWalker(book, setup, 1, localName, false, false);
             Assert.IsNotNull(walker);
             Assert.AreEqual(ProfileAppearance.FromProfile(owner).Serialized, walker.Serialized);
+            Assert.AreEqual("student", walker.Citizen.Id);
+            owner.pixelCitizen = "courier";
+            Assert.AreEqual("student", walker.Citizen.Id);
+            Assert.AreEqual("courier", ConstructionFleetPolicy.ResolveWalker(book, setup, 1, localName, false, false).Citizen.Id);
             var fleet = ConstructionFleetPolicy.Resolve(book, setup, 1, localName, false, Resource.Concrete);
             Assert.IsNotNull(fleet);
             Assert.AreEqual("Owner Co", fleet.CompanyName);
