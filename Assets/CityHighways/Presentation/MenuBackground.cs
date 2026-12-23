@@ -172,6 +172,7 @@ namespace CityHighways.Presentation
         internal int SkylineLevel = 1;
         internal int Awards;
         internal float Darkness => Night;
+        internal bool HighwayCovered;
         internal static float CycleHour(float seconds) =>
             13f + 10f * Mathf.PingPong(0.55f + seconds / 120f, 1f);
 
@@ -397,18 +398,22 @@ namespace CityHighways.Presentation
             _mesh.Flush(context);
             DrawTraffic(p, r, overpassY + overpassOffset.y - 1f, overpassOffset.x, 0.6f, 9, night);
 
-            // Шоссе у нижнего края: две полосы, огни бегут навстречу друг другу.
-            var roadOffset = new Vector2(-parallax.x * 40f, 0f);
-            float roadTop = horizon + 6f;
-            float roadHeight = r.height - roadTop;
-            _mesh.Rect(new Rect(0f, roadTop, r.width, roadHeight), Color.Lerp(new Color(0.22f, 0.24f, 0.27f), new Color(0.06f, 0.07f, 0.09f), night));
-            _mesh.Rect(new Rect(0f, roadTop, r.width, 3f), Color.Lerp(new Color(0.75f, 0.75f, 0.72f), new Color(0.30f, 0.30f, 0.32f), night));
-            float dashY = roadTop + roadHeight * 0.5f;
-            for (float x = Mathf.Repeat(roadOffset.x, 60f) - 60f; x < r.width; x += 60f)
-                _mesh.Rect(new Rect(x, dashY - 1f, 30f, 2f), new Color(0.95f, 0.85f, 0.40f, 0.65f));
-            _mesh.Flush(context);
-            DrawTraffic(p, r, roadTop + roadHeight * 0.30f, roadOffset.x, 1f, 14, night, reverse: true);
-            DrawTraffic(p, r, roadTop + roadHeight * 0.72f, roadOffset.x, 1.2f, 16, night);
+            // На главной весь участок ниже горизонта закрывает MenuHighwayOverlay.
+            if (!HighwayCovered)
+            {
+                // Шоссе у нижнего края: две полосы, огни бегут навстречу друг другу.
+                var roadOffset = new Vector2(-parallax.x * 40f, 0f);
+                float roadTop = horizon + 6f;
+                float roadHeight = r.height - roadTop;
+                _mesh.Rect(new Rect(0f, roadTop, r.width, roadHeight), Color.Lerp(new Color(0.22f, 0.24f, 0.27f), new Color(0.06f, 0.07f, 0.09f), night));
+                _mesh.Rect(new Rect(0f, roadTop, r.width, 3f), Color.Lerp(new Color(0.75f, 0.75f, 0.72f), new Color(0.30f, 0.30f, 0.32f), night));
+                float dashY = roadTop + roadHeight * 0.5f;
+                for (float x = Mathf.Repeat(roadOffset.x, 60f) - 60f; x < r.width; x += 60f)
+                    _mesh.Rect(new Rect(x, dashY - 1f, 30f, 2f), new Color(0.95f, 0.85f, 0.40f, 0.65f));
+                _mesh.Flush(context);
+                DrawTraffic(p, r, roadTop + roadHeight * 0.30f, roadOffset.x, 1f, 14, night, reverse: true);
+                DrawTraffic(p, r, roadTop + roadHeight * 0.72f, roadOffset.x, 1.2f, 16, night);
+            }
 
             // Тёплый свет заката поверх и затемнение (если просили).
             var p2 = context.painter2D;

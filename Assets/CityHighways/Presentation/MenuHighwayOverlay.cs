@@ -16,7 +16,22 @@ namespace CityHighways.Presentation
         float _departureElapsed = MenuRoadDeparture.DurationSeconds;
         bool _departing;
         internal bool Festive;
-        internal float Darkness;
+        float _darkness;
+        internal float Darkness
+        {
+            get => _darkness;
+            set
+            {
+                float next = Mathf.Clamp01(value);
+                if (next == _darkness) return;
+                _darkness = next;
+                // Свет меняется и при остановленном потоке машин.
+                MarkDirtyRepaint();
+            }
+        }
+
+        internal static float StreetLight(float darkness) =>
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.08f, .72f, darkness));
         internal Color FleetColor = Theme.Gold;
         internal FleetLivery Paver;
         enum Vehicle { Car, Bus, DumpTruck, Paver }
@@ -55,7 +70,7 @@ namespace CityHighways.Presentation
                     _departing = false;
                 }
             }
-            if (!reducedMotion || repaintDeparture) MarkDirtyRepaint();
+            if ((!reducedMotion && _trafficSpeed > 0f) || repaintDeparture) MarkDirtyRepaint();
         }
 
         static void PixelCar(ColorMesh mesh, float x, float y, Color paint,
@@ -64,8 +79,14 @@ namespace CityHighways.Presentation
             float w = (kind == Vehicle.Car ? 17f : kind == Vehicle.Bus ? 30f : 24f) * scale, h = 8f * scale;
             float direction = faceRight ? 1f : -1f;
             float front = x + direction * w * .5f;
+            // Тень и отблеск заднего фонаря привязаны к корпусу, включая выезд.
+            mesh.Rect(new Rect(x - w * .55f, y + h * .46f, w * 1.1f, h * .22f),
+                new Color(0f, 0f, 0f, .32f));
             if (night > 0f)
             {
+                float rear = x - direction * w * .5f;
+                mesh.Rect(new Rect(rear - (faceRight ? h : 0f), y + h * .51f, h, h * .12f),
+                    new Color(1f, .16f, .09f, .25f * night));
                 var beam = new Color(1f, .9f, .62f, .32f * night);
                 var fade = new Color(1f, .9f, .62f, 0f);
                 float left = faceRight ? front : front - h * 2;
@@ -144,14 +165,24 @@ namespace CityHighways.Presentation
                 _mesh.Rect(new Rect(x, y - 16, 3, 16), steel);
             _mesh.Rect(new Rect(0, y - 16, width, 3), steel);
             _mesh.Rect(new Rect(0, y - 8, width, 2), steel);
+            float power = StreetLight(Darkness);
             for (float x = width * .09f; x < width; x += width * .25f)
             {
                 _mesh.Rect(new Rect(x,y - 80,5,80),pole);
                 _mesh.Rect(new Rect(x,y - 80,32,5),pole);
-                _mesh.Rect(new Rect(x + 13,y - 75,19,4),Theme.Gold);
-                var glow = new Color(1,.82f,.42f,.08f + Darkness * .3f);
+                _mesh.Rect(new Rect(x + 13,y - 75,19,4),Color.Lerp(steel,Theme.Gold,power));
+                if (power <= 0f) continue;
+                var glow = new Color(1,.82f,.42f,.38f * power);
+                var edge = new Color(1,.82f,.42f,0f);
+                float center = x + 27f;
+                float bottom = y + height * .42f;
+                var pool = new Color(1,.82f,.42f,.15f * power);
+                _mesh.Quad(new Vector2(center-43,y+3),new Vector2(center,y+3),
+                    new Vector2(center,bottom),new Vector2(center-57,bottom),edge,pool,edge,edge);
+                _mesh.Quad(new Vector2(center,y+3),new Vector2(center+43,y+3),
+                    new Vector2(center+57,bottom),new Vector2(center,bottom),pool,edge,edge,edge);
                 _mesh.Quad(new Vector2(x+13,y-71),new Vector2(x+32,y-71),
-                    new Vector2(x+70,y+8),new Vector2(x-16,y+8),glow,glow,Color.clear,Color.clear);
+                    new Vector2(x+70,y+8),new Vector2(x-16,y+8),glow,glow,edge,edge);
             }
             for (int i = 0; i < width / 4; i++)
                 _mesh.Rect(new Rect(i * 4, y + Mathf.Repeat(i * 37.7f, height), 3, 1),new Color(1,1,1,.08f));
