@@ -1,6 +1,58 @@
 {
   "entries": [
     {
+      "key": "citizen.color.original",
+      "value": "Original"
+    },
+    {
+      "key": "citizen.color.lagoon",
+      "value": "Lagoon"
+    },
+    {
+      "key": "citizen.color.sunset",
+      "value": "Sunset"
+    },
+    {
+      "key": "citizen.color.plum",
+      "value": "Plum"
+    },
+    {
+      "key": "citizen.color.forest",
+      "value": "Forest"
+    },
+    {
+      "key": "citizen.color.ice",
+      "value": "Ice"
+    },
+    {
+      "key": "citizen.recolor_note",
+      "value": "This color is saved for this character. Recoloring is free."
+    },
+    {
+      "key": "citizen.apply_color",
+      "value": "Save color"
+    },
+    {
+      "key": "citizen.walk",
+      "value": "Walk"
+    },
+    {
+      "key": "citizen.stand",
+      "value": "Stand still"
+    },
+    {
+      "key": "citizen.turn",
+      "value": "Turn around"
+    },
+    {
+      "key": "citizen.quick",
+      "value": "Choose your profile character"
+    },
+    {
+      "key": "citizen.quick_note",
+      "value": "Only unlocked characters appear here. Visit your profile for more characters and colors."
+    },
+    {
       "key": "citizen.gallery",
       "value": "Characters"
     },

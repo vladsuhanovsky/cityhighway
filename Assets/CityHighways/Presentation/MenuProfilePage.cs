@@ -214,6 +214,7 @@ namespace CityHighways.Presentation
                 _shownProfile = profile;
                 _previewCitizen = _confirmCitizen = null;
                 _citizenFilter = 0;
+                _portraitStill = _portraitLeft = false;
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();

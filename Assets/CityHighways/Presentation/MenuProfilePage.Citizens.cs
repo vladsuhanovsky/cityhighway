@@ -10,6 +10,7 @@ namespace CityHighways.Presentation
         CitizenPortrait _walkingPreview;
         PixelCitizen _previewCitizen, _confirmCitizen;
         int _citizenFilter;
+        bool _portraitStill, _portraitLeft;
 
         internal void OpenProfile()
         {
@@ -32,6 +33,8 @@ namespace CityHighways.Presentation
             Ui.Radius(stage, 10);
             _walkingPreview = new CitizenPortrait(width);
             _walkingPreview.Set(citizen);
+            _walkingPreview.Standing = _portraitStill;
+            _walkingPreview.FaceLeft = _portraitLeft;
             stage.Add(_walkingPreview);
             var curb = Ui.Box();
             curb.style.width = width;
@@ -43,7 +46,7 @@ namespace CityHighways.Presentation
 
         static string AccessLabel(PlayerProfile profile, PixelCitizen citizen)
         {
-            if (citizen == PixelCitizen.Selected(profile)) return CitizenText("active");
+            if (citizen.Id == PixelCitizen.Selected(profile).Id) return CitizenText("active");
             if (citizen.Available(profile)) return CitizenText("owned");
             return citizen.Price > 0 ? string.Format(CitizenText("price"), citizen.Price)
                 : string.Format(CitizenText("level"), citizen.Level);
@@ -53,6 +56,7 @@ namespace CityHighways.Presentation
         {
             var selected = PixelCitizen.Selected(profile);
             var look = _previewCitizen ?? selected;
+            bool recoloring = look.Id == selected.Id && look != selected;
             bool available = look.Available(profile);
             bool buying = !available && look.Price > 0;
             bool confirming = buying && look == _confirmCitizen;
@@ -86,20 +90,58 @@ namespace CityHighways.Presentation
             banner.Add(detail);
             detail.Add(Ui.Text(look.Title, 23, Theme.Gold, true));
             detail.Add(Caption(CollectionProgress(profile) + "   ·   " + AccessLabel(profile, look), 14, Theme.Text, 0, 4));
-            string note = CitizenText("scope");
+            string note = CitizenText(recoloring ? "recolor_note" : "scope");
             if (confirming) note = string.Format(CitizenText("balance"), profile.wallet, profile.wallet - look.Price);
             else if (buying && profile.wallet < look.Price) note = string.Format(CitizenText("short"), look.Price - profile.wallet);
             else if (!available && !buying) note = string.Format(CitizenText("progress"), PixelCitizen.Rank(profile), look.Level);
             var info = Caption(note, 13, confirming ? Theme.Gold : Theme.TextDim, 0, 6);
             info.style.whiteSpace = WhiteSpace.Normal;
             detail.Add(info);
+            var colors = Ui.Row();
+            colors.style.alignItems = Align.Center;
+            colors.style.flexWrap = Wrap.Wrap;
+            colors.style.marginTop = 6;
+            detail.Add(colors);
+            foreach (var color in PixelCitizen.Colors)
+            {
+                var painted = look.Painted(color.key);
+                string id = "gamepad-citizen-color-" + color.key;
+                var swatch = Btn("", () =>
+                {
+                    if (!Current() || look == painted) return;
+                    _previewCitizen = painted;
+                    _confirmCitizen = null;
+                    _status = "";
+                    Update(id);
+                }, ButtonKind.Secondary, 13);
+                swatch.name = id;
+                swatch.tooltip = CitizenText("color." + color.key);
+                swatch.style.width = 40;
+                swatch.style.height = 34;
+                swatch.style.marginRight = 5;
+                swatch.style.justifyContent = Justify.Center;
+                swatch.style.alignItems = Align.Center;
+                Ui.Padding(swatch, 0, 0);
+                var sample = Ui.Box();
+                sample.style.backgroundColor = painted.Coat;
+                sample.style.width = 28;
+                sample.style.height = 22;
+                sample.style.borderBottomWidth = 6;
+                sample.style.borderBottomColor = painted.Trim;
+                sample.pickingMode = PickingMode.Ignore;
+                swatch.Add(sample);
+                if (painted == look) Ui.Border(swatch, 2, Theme.Gold);
+                colors.Add(swatch);
+            }
+            colors.Add(Ui.Text("✓ " + CitizenText("color." + look.ColorKey), 13, Theme.Gold, true));
+
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
             actions.style.marginTop = 8;
             detail.Add(actions);
             if (look != selected && (available || buying))
             {
-                string label = available ? CitizenText("wear") : string.Format(
+                string label = available ? CitizenText(recoloring ? "apply_color" : "wear") : string.Format(
                     CitizenText(confirming ? "confirm" : "buy"), look.Price);
                 var choose = Btn(label, () =>
                 {
@@ -112,14 +154,13 @@ namespace CityHighways.Presentation
                     }
                     if (confirming && _confirmCitizen != look) return;
                     _confirmCitizen = null;
-                    string error = Profiles.ChooseCitizen(profile, look.Id, confirming);
+                    string error = Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey);
                     _status = error ?? string.Format(CitizenText("chosen"), look.Title);
                     if (error == null)
                     {
                         CitizenChanged?.Invoke(look);
                         _previewCitizen = null;
-                        _citizenFilter = 0;
-                        _citizenQuery = "";
+                        if (_citizenQuery.Length > 0) _citizenQuery = "";
                     }
                     Update("gamepad-citizen-" + look.Id);
                 }, ButtonKind.Primary, 14);
@@ -139,6 +180,28 @@ namespace CityHighways.Presentation
                 }, ButtonKind.Ghost, 14);
                 cancel.name = "gamepad-citizen-cancel";
                 actions.Add(cancel);
+            }
+            if (!confirming && !Ui.ReducedMotion)
+            {
+                var pose = Btn(CitizenText(_portraitStill ? "walk" : "stand"), () =>
+                {
+                    if (!Current()) return;
+                    _portraitStill = !_portraitStill;
+                    Update("gamepad-citizen-pose");
+                }, ButtonKind.Ghost, 13);
+                pose.name = "gamepad-citizen-pose";
+                actions.Add(pose);
+                if (!_portraitStill)
+                {
+                    var flip = Btn(CitizenText("turn"), () =>
+                    {
+                        if (!Current()) return;
+                        _portraitLeft = !_portraitLeft;
+                        Update("gamepad-citizen-turn");
+                    }, ButtonKind.Ghost, 13);
+                    flip.name = "gamepad-citizen-turn";
+                    actions.Add(flip);
+                }
             }
             page.Add(banner);
 
@@ -190,14 +253,15 @@ namespace CityHighways.Presentation
                 bool unlocked = item.Available(profile);
                 if ((_citizenFilter == 1 && !unlocked) || (_citizenFilter == 2 && item.Level <= 1) ||
                     (_citizenFilter == 3 && item.Price == 0)) continue;
+                var savedLook = item.Saved(profile);
                 var tile = Btn("", () =>
                 {
                     if (!Current()) return;
-                    _previewCitizen = item;
+                    _previewCitizen = savedLook;
                     _confirmCitizen = null;
                     _status = "";
-                    Update(item != selected && (unlocked || (item.Price > 0 && profile.wallet >= item.Price))
-                        ? "gamepad-citizen-choose" : "gamepad-citizen-" + item.Id);
+                    Update(savedLook != selected && (unlocked || (item.Price > 0 && profile.wallet >= item.Price))
+                        ? "gamepad-citizen-choose" : "gamepad-citizen-color-" + savedLook.ColorKey);
                 }, ButtonKind.Secondary, 14);
                 tile.name = "gamepad-citizen-" + item.Id;
                 tile.style.width = 146;
@@ -206,11 +270,11 @@ namespace CityHighways.Presentation
                 tile.style.flexDirection = FlexDirection.Column;
                 tile.style.alignItems = Align.Center;
                 tile.style.marginRight = tile.style.marginTop = 8;
-                if (look == item) Ui.Border(tile, 2, Theme.Gold);
+                if (look.Id == item.Id) Ui.Border(tile, 2, Theme.Gold);
                 var figure = new CitizenPortrait(48);
-                figure.Set(item);
+                figure.Set(look.Id == item.Id ? look : savedLook);
                 tile.Add(figure);
-                var title = Ui.Text((item == selected ? "✓ " : "") + item.Title, 14, Theme.Text, true);
+                var title = Ui.Text((item.Id == selected.Id ? "✓ " : "") + item.Title, 14, Theme.Text, true);
                 title.pickingMode = PickingMode.Ignore;
                 tile.Add(title);
                 var access = Ui.Text(AccessLabel(profile, item), 12, unlocked ? GameColors.Success : Theme.Gold);

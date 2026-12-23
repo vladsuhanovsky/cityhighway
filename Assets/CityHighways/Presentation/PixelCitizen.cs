@@ -7,14 +7,25 @@ namespace CityHighways.Presentation
     // One stable ID and one pixel design across the profile, menu street and city.
     internal sealed class PixelCitizen
     {
+        // Saved by key, independent of gallery order. Original colours remain the default.
+        internal static readonly (string key, int coat, int trim)[] Colors =
+        {
+            ("original", 0, 0), ("lagoon", 0x057F92, 0x97FBDA),
+            ("sunset", 0xC94836, 0xFFCB51), ("plum", 0x6544A5, 0xFFA8DA),
+            ("forest", 0x256146, 0xB6EE74), ("ice", 0xDCEBFA, 0x4689D1)
+        };
         internal readonly string Id;
+        internal readonly string ColorKey;
+        PixelCitizen[] _variants;
+        internal Color Coat => new Color32((byte)(_coat >> 16), (byte)(_coat >> 8), (byte)_coat, 255);
+        internal Color Trim => new Color32((byte)(_trim >> 16), (byte)(_trim >> 8), (byte)_trim, 255);
         internal readonly int Level, Price;
         readonly int _skin, _hair, _coat, _trim;
         internal string Title => LocalizationService.Get("citizen.name." + Id);
         internal string Ownership => "citizen/" + Id;
-        PixelCitizen(string id, int skin, int hair, int coat, int trim, int level = 1, int price = 0)
+        PixelCitizen(string id, int skin, int hair, int coat, int trim, int level = 1, int price = 0, string colorKey = "original")
         {
-            Id = id; Level = level; Price = price;
+            Id = id; Level = level; Price = price; ColorKey = colorKey;
             _skin = skin; _hair = hair; _coat = coat; _trim = trim;
         }
 
@@ -43,13 +54,40 @@ namespace CityHighways.Presentation
             foreach (var citizen in All) if (citizen.Id == id) return citizen;
             return null;
         }
+        internal PixelCitizen Painted(string key)
+        {
+            var original = Find(Id);
+            if (string.IsNullOrEmpty(key) || key == "original") return original;
+            for (int i = 1; i < Colors.Length; i++)
+            {
+                var paint = Colors[i];
+                if (paint.key != key) continue;
+                if (original._variants == null) original._variants = new PixelCitizen[Colors.Length];
+                return original._variants[i] ?? (original._variants[i] =
+                    new PixelCitizen(Id, _skin, _hair, paint.coat, paint.trim, Level, Price, key));
+            }
+            return original;
+        }
+
+        internal PixelCitizen Saved(PlayerProfile profile)
+        {
+            if (profile?.citizenPaints != null)
+            {
+                string prefix = Id + "/";
+                foreach (string value in profile.citizenPaints)
+                    if (value != null && value.StartsWith(prefix, StringComparison.Ordinal))
+                        return Painted(value.Substring(prefix.Length));
+            }
+            return Find(Id);
+        }
+
         internal static int Rank(PlayerProfile p) => ProfileLevel.Of(ProfileLevel.Xp(p), out _, out _);
         internal bool Available(PlayerProfile p) => p != null && (Price > 0
             ? p.owned?.Contains(Ownership) == true : Rank(p) >= Level);
         internal static PixelCitizen Selected(PlayerProfile p)
         {
             var choice = Find(p?.pixelCitizen);
-            return choice != null && choice.Available(p) ? choice : All[0];
+            return (choice != null && choice.Available(p) ? choice : All[0]).Saved(p);
         }
 
         internal const int Width = 16, Height = 24, Frames = 8;
@@ -200,9 +238,11 @@ namespace CityHighways.Presentation
         }
 
         internal void SetHatLift(float value) { _lift = value; MarkDirtyRepaint(); }
+        internal bool FaceLeft;
+        internal bool Standing;
         internal void Walk(float time)
         {
-            int frame = Ui.ReducedMotion ? -1 : PixelCitizen.Step(time);
+            int frame = Standing || Ui.ReducedMotion ? -1 : PixelCitizen.Step(time);
             if (_frame == frame) return;
             _frame = frame;
             MarkDirtyRepaint();
@@ -211,7 +251,7 @@ namespace CityHighways.Presentation
         {
             if (_look == null || contentRect.width <= 0) return;
             _mesh.Clear();
-            _look.Draw(_mesh, contentRect.width / 2, -_lift, contentRect.width / 16, _frame, false, _head ? 16 : 24);
+            _look.Draw(_mesh, contentRect.width / 2, -_lift, contentRect.width / 16, _frame, FaceLeft, _head ? 16 : 24);
             _mesh.Flush(context);
         }
     }

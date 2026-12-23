@@ -1,6 +1,58 @@
 {
   "entries": [
     {
+      "key": "citizen.color.original",
+      "value": "Оригинал"
+    },
+    {
+      "key": "citizen.color.lagoon",
+      "value": "Лагуна"
+    },
+    {
+      "key": "citizen.color.sunset",
+      "value": "Закат"
+    },
+    {
+      "key": "citizen.color.plum",
+      "value": "Слива"
+    },
+    {
+      "key": "citizen.color.forest",
+      "value": "Лес"
+    },
+    {
+      "key": "citizen.color.ice",
+      "value": "Лёд"
+    },
+    {
+      "key": "citizen.recolor_note",
+      "value": "Новый цвет сохранится только для этого персонажа. Смена цвета бесплатна."
+    },
+    {
+      "key": "citizen.apply_color",
+      "value": "Сохранить цвет"
+    },
+    {
+      "key": "citizen.walk",
+      "value": "Идти"
+    },
+    {
+      "key": "citizen.stand",
+      "value": "Остановиться"
+    },
+    {
+      "key": "citizen.turn",
+      "value": "Развернуться"
+    },
+    {
+      "key": "citizen.quick",
+      "value": "Выберите персонажа для профиля"
+    },
+    {
+      "key": "citizen.quick_note",
+      "value": "Здесь доступны открытые персонажи. Новые образы и цвета можно выбрать в профиле."
+    },
+    {
       "key": "citizen.gallery",
       "value": "Персонажи"
     },
