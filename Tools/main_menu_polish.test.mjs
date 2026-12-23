@@ -325,6 +325,41 @@ test("citizen bulletin opens the profile gallery and only previews catalog IDs",
     for (const lang of [ru, en]) assert.ok(translated(lang, "menu.news.collection"));
 });
 
+test("citizen goals lead to a preview without authorizing a purchase", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const open = gallery.slice(gallery.indexOf("internal void OpenCitizenGallery"), gallery.indexOf("static string CitizenText"));
+    assert.ok(open.includes("target.Saved(Profiles.Active)"));
+    assert.ok(open.includes("_confirmCitizen = null"));
+    assert.doesNotMatch(open, /ChooseCitizen|Purchase/);
+    assert.ok(view.includes("_profile.OpenCitizenGallery(target)"));
+    assert.ok(view.includes("target.GoalReady(profile)"));
+    assert.ok(gallery.includes("Profiles.SetCitizenGoal("));
+});
+
+test("street comparison uses the same pose and lighting for both figures", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    assert.ok(gallery.includes("CitizenStage(selected, 58, true)"));
+    assert.ok(gallery.includes("CitizenStage(look, comparing ? 58 : 80)"));
+    assert.ok(gallery.includes("figure.Standing = _portraitStill"));
+    assert.ok(gallery.includes("figure.FaceLeft = _portraitLeft"));
+    assert.ok(profile.includes("_comparisonPreview?.Walk(_time)"));
+    for (const key of ["pin", "unpin", "compare", "single", "preview", "day", "dusk", "night", "light_hint",
+        "goal_hint", "goal_balance", "goal_xp", "goal_open", "goal_afford"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("route work is separately confirmed and requoted before dispatch", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    const plan = panel.slice(panel.indexOf("void AddConstructionSteps("), panel.indexOf("internal static bool MatchesOrder"));
+    const check = plan.indexOf("if (!StillNeeded(");
+    assert.ok(check > 0 && plan.indexOf("_game.BuildOrUpgrade(quote.Id)") > check);
+    assert.ok(plan.includes("gamepad-route-confirm-"));
+    assert.equal((plan.match(/BuildOrUpgrade\(/g) || []).length, 1);
+    for (const key of ["closed", "upgrade", "build", "confirm", "free", "changed", "done"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.link." + key), key);
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

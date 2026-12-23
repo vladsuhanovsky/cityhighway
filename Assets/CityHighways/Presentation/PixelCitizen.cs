@@ -89,6 +89,27 @@ namespace CityHighways.Presentation
             return Find(Id);
         }
 
+        internal static PixelCitizen Goal(PlayerProfile profile) => Find(profile?.citizenGoal);
+
+        internal int GoalCost => Price > 0 ? Price : ProfileLevel.StartXp(Level);
+
+        internal int GoalProgress(PlayerProfile profile)
+        {
+            if (profile == null) return 0;
+            if (Available(profile)) return GoalCost;
+            return Math.Min(GoalCost, Math.Max(0, Price > 0 ? profile.wallet : ProfileLevel.Xp(profile)));
+        }
+
+        internal bool GoalReady(PlayerProfile profile) => profile != null && GoalProgress(profile) == GoalCost;
+
+        internal string GoalLabel(PlayerProfile profile)
+        {
+            if (Available(profile)) return string.Format(LocalizationService.Get("citizen.goal_open"), Title);
+            if (GoalReady(profile)) return string.Format(LocalizationService.Get("citizen.goal_afford"), Title, Price);
+            return string.Format(LocalizationService.Get(Price > 0 ? "citizen.goal_balance" : "citizen.goal_xp"),
+                Title, GoalProgress(profile), GoalCost);
+        }
+
         internal bool Favorite(PlayerProfile p) => p?.favoriteCitizens?.Contains(Id) == true;
 
         internal int RemainingXp(PlayerProfile p) =>

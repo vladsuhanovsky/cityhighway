@@ -1578,6 +1578,14 @@ namespace CityHighways.Presentation
                 _profile.OpenProfile();
                 ShowPage(Page.Profile);
             }
+            var target = PixelCitizen.Goal(profile);
+            if (target != null && target.GoalReady(profile))
+                list.Add((MenuIcon.Glyph.Star, target.GoalLabel(profile), () =>
+                {
+                    if (Profiles.Active != profile || PixelCitizen.Goal(profile) != target) return;
+                    _profile.OpenCitizenGallery(target);
+                    ShowPage(Page.Profile);
+                }));
             if (profile != null && profile.dailyDone != Achievements.DateKey(DateTime.Now))
                 list.Add((MenuIcon.Glyph.Star, string.Format(LocalizationService.Get("menu.home.daily_notice"), Achievements.Today.Title, Achievements.DailyReward), OpenProfile));
             if (profile != null)

@@ -214,7 +214,8 @@ namespace CityHighways.Presentation
                 _shownProfile = profile;
                 _previewCitizen = _confirmCitizen = null;
                 _citizenFilter = 0;
-                _portraitStill = _portraitLeft = false;
+                _portraitStill = _portraitLeft = _comparePortraits = false;
+                _stageLight = 0;
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();
@@ -249,7 +250,7 @@ namespace CityHighways.Presentation
             _statusLabel.text = _status;
             Ui.Show(_statusLabel, !string.IsNullOrEmpty(_status));
             StyleTabs();
-            _walkingPreview = null;
+            _walkingPreview = _comparisonPreview = null;
             _content.Clear();
             _frames.Clear();
             _pulsing.Clear();
@@ -276,6 +277,7 @@ namespace CityHighways.Presentation
                 Rebuild();
             _time += dt;
             _walkingPreview?.Walk(_time);
+            _comparisonPreview?.Walk(_time);
             if (_tab == Tab.Collection) TickContainers(dt);
             foreach (var frame in _frames) frame.Tick(dt);
             float pulse = 1f + 0.03f * Mathf.Sin(_time * 5f);
@@ -1222,8 +1224,26 @@ namespace CityHighways.Presentation
             var choose = Btn(LocalizationService.Get("citizen.choose"), () => Navigate(Tab.Wardrobe), ButtonKind.Primary, 15);
             choose.name = "gamepad-profile-citizens";
             left.Add(choose);
+            var citizenGoal = PixelCitizen.Goal(profile);
+            if (citizenGoal != null)
+            {
+                var pinned = Btn(citizenGoal.GoalLabel(profile), () =>
+                {
+                    if (Profiles.Active == profile && citizenGoal == PixelCitizen.Goal(profile)) OpenCitizenGallery(citizenGoal);
+                }, ButtonKind.Secondary, 13);
+                pinned.name = "gamepad-profile-goal";
+                pinned.style.marginTop = 10;
+                pinned.style.maxWidth = Length.Percent(100);
+                pinned.style.whiteSpace = WhiteSpace.Normal;
+                pinned.style.height = StyleKeyword.Auto;
+                pinned.style.minHeight = 42;
+                left.Add(pinned);
+                var meter = new ProgressBar(152f, 6f, citizenGoal.GoalReady(profile) ? GameColors.Success : Theme.Gold);
+                meter.Set(citizenGoal.GoalProgress(profile) / (float)Mathf.Max(1, citizenGoal.GoalCost));
+                left.Add(meter);
+            }
             var next = PixelCitizen.All.FirstOrDefault(c => c.Level > PixelCitizen.Rank(profile));
-            if (next != null)
+            if (next != null && next != citizenGoal)
                 left.Add(Caption(string.Format(LocalizationService.Get("citizen.next"), next.Level, next.Title),
                     13, Theme.TextDim, 0, 10));
             row.Add(left);

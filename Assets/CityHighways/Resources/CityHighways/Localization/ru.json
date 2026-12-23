@@ -1,6 +1,90 @@
 {
   "entries": [
     {
+      "key": "citizen.pin",
+      "value": "Сделать целью"
+    },
+    {
+      "key": "citizen.unpin",
+      "value": "Снять цель"
+    },
+    {
+      "key": "citizen.goal_hint",
+      "value": "Прогресс появится в профиле. Уведомление напомнит, когда герой станет доступен."
+    },
+    {
+      "key": "citizen.goal_open",
+      "value": "{0} уже доступен. Выбрать героя"
+    },
+    {
+      "key": "citizen.goal_afford",
+      "value": "{0} доступен за {1} влияния"
+    },
+    {
+      "key": "citizen.goal_balance",
+      "value": "{0} · {1} из {2} влияния"
+    },
+    {
+      "key": "citizen.goal_xp",
+      "value": "{0} · {1} из {2} XP"
+    },
+    {
+      "key": "citizen.compare",
+      "value": "Сравнить"
+    },
+    {
+      "key": "citizen.single",
+      "value": "Один герой"
+    },
+    {
+      "key": "citizen.preview",
+      "value": "Примерка"
+    },
+    {
+      "key": "citizen.day",
+      "value": "День"
+    },
+    {
+      "key": "citizen.dusk",
+      "value": "Закат"
+    },
+    {
+      "key": "citizen.night",
+      "value": "Ночь"
+    },
+    {
+      "key": "citizen.light_hint",
+      "value": "Сменить освещение улицы в примерочной"
+    },
+    {
+      "key": "magnate.link.closed",
+      "value": "Участок закрыт. Проверьте другой маршрут."
+    },
+    {
+      "key": "magnate.link.upgrade",
+      "value": "Расширить до магистрали участок «{0}» за {1} очк. стройки? В запасе {2}, останется {3}."
+    },
+    {
+      "key": "magnate.link.build",
+      "value": "Построить участок «{0}» за {1} очк. стройки? В запасе {2}, останется {3}."
+    },
+    {
+      "key": "magnate.link.confirm",
+      "value": "Подтвердить работы на участке"
+    },
+    {
+      "key": "magnate.link.free",
+      "value": "Городская дорога останется бесплатной для всех."
+    },
+    {
+      "key": "magnate.link.changed",
+      "value": "План изменился. Выберите участок заново."
+    },
+    {
+      "key": "magnate.link.done",
+      "value": "Участок «{0}» готов. Осталось очков стройки — {1}."
+    },
+    {
       "key": "citizen.name.cyclist",
       "value": "Велокурьер"
     },

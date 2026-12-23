@@ -16,6 +16,7 @@ namespace CityHighways.Presentation
         /// <summary>Влияние в кошельке: остаток с конца партий минус покупки.</summary>
         public int wallet;
         public string pixelCitizen = "";
+        public string citizenGoal;
         public List<string> favoriteCitizens = new List<string>();
         public List<string> citizenPaints = new List<string>();
         public int earnedTotal;
@@ -564,6 +565,7 @@ namespace CityHighways.Presentation
             int wallet = profile.wallet, opened = profile.containersOpened;
             string emblem = profile.emblem, title = profile.title, frame = profile.frame, outfit = profile.outfit;
             string alternate = profile.outfitAlt, citizen = profile.pixelCitizen;
+            string goal = profile.citizenGoal;
             var favorites = profile.favoriteCitizens;
             var paints = profile.citizenPaints;
             bool committed = false;
@@ -591,6 +593,7 @@ namespace CityHighways.Presentation
                     profile.outfit = outfit;
                     profile.outfitAlt = alternate;
                     profile.pixelCitizen = citizen;
+                    profile.citizenGoal = goal;
                     profile.favoriteCitizens = favorites;
                     profile.citizenPaints = paints;
                 }
@@ -603,6 +606,20 @@ namespace CityHighways.Presentation
                 : "Не удалось сохранить покупку. Влияние не списано.";
             if (persist == null) CloudProfiles.MarkDirty();
             return null;
+        }
+
+        internal static string SetCitizenGoal(PlayerProfile profile, string id, Func<bool> persist = null)
+        {
+            if (profile == null || profile.cloudBanned ||
+                (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null)))
+                return LocalizationService.Get("citizen.unavailable");
+            if (id != null)
+            {
+                var item = PixelCitizen.Find(id);
+                if (item == null || item.Available(profile)) return LocalizationService.Get("citizen.unavailable");
+            }
+            if (profile.citizenGoal == id) return null;
+            return CommitChange(profile, () => profile.citizenGoal = id, persist);
         }
 
         // A bookmark may also be a wishlist entry. It never grants ownership.
@@ -637,6 +654,7 @@ namespace CityHighways.Presentation
             void EquipCitizen()
             {
                 profile.pixelCitizen = choice.Id;
+                if (profile.citizenGoal == choice.Id) profile.citizenGoal = null;
                 if (saved == next) return;
                 // Replace, rather than mutate, so CommitChange can roll back the entire choice.
                 var paints = new List<string>();
@@ -649,7 +667,7 @@ namespace CityHighways.Presentation
             }
             if (choice.Available(profile))
             {
-                if (profile.pixelCitizen == choice.Id && saved == next) return null;
+                if (profile.pixelCitizen == choice.Id && saved == next && profile.citizenGoal != choice.Id) return null;
                 return CommitChange(profile, EquipCitizen, persist);
             }
             if (choice.Price <= 0 || !confirmPurchase || profile.wallet < choice.Price)

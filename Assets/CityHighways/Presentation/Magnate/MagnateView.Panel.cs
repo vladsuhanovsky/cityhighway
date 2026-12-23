@@ -1530,6 +1530,43 @@ namespace CityHighways.Presentation
             return steps;
         }
 
+        // One quote covers just the next action on a link. A new road that needs widening
+        // must be quoted again after it has been built.
+        internal readonly struct LinkQuote
+        {
+            internal readonly int Player, Round, Cost, Balance;
+            internal readonly string Id;
+            internal readonly bool Upgrade;
+            internal LinkQuote(LogisticsGame game, Road road)
+            {
+                Player = game.CurrentPlayerIndex;
+                Round = game.Round;
+                Id = road.Id;
+                Upgrade = game.IsBuilt(Id);
+                Cost = Upgrade ? game.UpgradeCost(road) : game.BuildCost(road);
+                Balance = game.CurrentPlayer.BuildPoints;
+            }
+
+            internal bool Valid(LogisticsGame game)
+            {
+                if (game.Phase != MagnatePhase.Build || Player != game.CurrentPlayerIndex ||
+                    Round != game.Round || Balance != game.CurrentPlayer.BuildPoints ||
+                    string.IsNullOrEmpty(Id) || Upgrade != game.IsBuilt(Id)) return false;
+                var road = game.Map.GetRoad(Id);
+                return road != null && game.Board.IsRoadOpen(Id) && !game.IsClosed(Id) && game.GetRoadConstructionBlocker(road) == null &&
+                    Cost == (Upgrade ? game.UpgradeCost(road) : game.BuildCost(road));
+            }
+        }
+
+        internal static bool StillNeeded(LogisticsGame game, Cargo cargo, LinkQuote quote)
+        {
+            if (cargo == null || cargo.Truck >= 0 || !quote.Valid(game)) return false;
+            if (game.FindRoute(quote.Player, cargo.From, cargo.To, cargo.Kind) != null) return false;
+            var route = ConstructionRoute(game, cargo.From, cargo.To, cargo.Kind, out _);
+            return route != null && ConstructionSteps(game, route, cargo.Kind)
+                .Any(s => s.road.Id == quote.Id && (s.build > 0 ? s.build : s.upgrade) == quote.Cost);
+        }
+
         void AddConstructionSteps(string cargoId, List<(Road road, int build, int upgrade)> work)
         {
             if (_inspectedLink != null && !work.Any(w => w.road.Id == _inspectedLink)) _inspectedLink = null;
@@ -1540,11 +1577,57 @@ namespace CityHighways.Presentation
             details.Add(Hint(En ? "Select a road to highlight it on the map. Select it again to clear."
                 : "Выберите участок, чтобы подсветить его на карте. Повторное нажатие снимет выделение."));
             var buttons = new List<(Button button, string id, string label)>();
+            var action = Ui.Column();
+            void Inspect()
+            {
+                action.Clear();
+                if (_inspectedLink == null || !HumanTurn || _game.Phase != MagnatePhase.Build) return;
+                var road = _game.Map.GetRoad(_inspectedLink);
+                if (road == null) return;
+                var quote = new LinkQuote(_game, road);
+                string link = Place(_game.Map.LocationName(road.A)) + " — " + Place(_game.Map.LocationName(road.B));
+                var blocker = _game.GetRoadConstructionBlocker(road);
+                if (!quote.Valid(_game))
+                {
+                    action.Add(Hint(blocker == null ? LocalizationService.Get("magnate.link.closed")
+                        : LocalizationService.TranslateGameError(blocker)));
+                    return;
+                }
+                string format = LocalizationService.Get(quote.Upgrade ? "magnate.link.upgrade" : "magnate.link.build");
+                action.Add(Hint(string.Format(format, link, quote.Cost, quote.Balance, quote.Balance - quote.Cost)));
+                if (_game.IsPublic(quote.Id)) action.Add(Hint(LocalizationService.Get("magnate.link.free")));
+                bool submitted = false;
+                var confirm = Ui.Button(LocalizationService.Get("magnate.link.confirm"), () =>
+                {
+                    if (submitted || action.childCount == 0 || !HumanTurn || _popupKind != "cargoDetail" || _popupCargo != cargoId ||
+                        _planCargo != cargoId || _inspectedLink != quote.Id || !_popupBody.Contains(action)) return;
+                    submitted = true;
+                    if (!StillNeeded(_game, _game.GetCargo(cargoId), quote))
+                        Toast(LocalizationService.Get("magnate.link.changed"));
+                    else
+                    {
+                        var error = _game.BuildOrUpgrade(quote.Id);
+                        if (error == null)
+                        {
+                            _app.Sound.Play(Sfx.Clack, .8f);
+                            Toast(string.Format(LocalizationService.Get("magnate.link.done"), link, _game.CurrentPlayer.BuildPoints));
+                        }
+                        else Toast(LocalizationService.TranslateGameError(error));
+                    }
+                    _inspectedLink = null;
+                    _dirty = true;
+                }, ButtonKind.Primary, 13);
+                confirm.name = "gamepad-route-confirm-" + quote.Id;
+                confirm.style.whiteSpace = WhiteSpace.Normal;
+                confirm.style.marginTop = 4;
+                action.Add(confirm);
+            }
             void Update()
             {
                 bool expanded = _planCargo == cargoId;
                 toggle.text = (expanded ? "− " : "+ ") + (En ? $"Construction plan ({work.Count})" : $"План стройки ({work.Count})");
                 Ui.Show(details, expanded);
+                Inspect();
                 foreach (var item in buttons)
                     item.button.text = (item.id == _inspectedLink ? "✓ " : "") + item.label;
             }
@@ -1581,6 +1664,7 @@ namespace CityHighways.Presentation
                 buttons.Add((button, road.Id, label));
                 details.Add(button);
             }
+            details.Add(action);
             group.Add(toggle);
             group.Add(details);
             Update();
@@ -1899,7 +1983,8 @@ namespace CityHighways.Presentation
             {
                 if (_game.OpeningRoadsLeft <= 0) return; // в раунде стройки дорога уже куплена
                 foreach (var road in _game.Map.Roads)
-                    if (!_game.IsBuilt(road.Id) && _game.Board.IsRoadOpen(road.Id) && _game.BuildCost(road) <= player.BuildPoints)
+                    if (_game.Board.IsRoadOpen(road.Id) && !_game.IsClosed(road.Id) &&
+                        _game.GetRoadConstructionBlocker(road) == null)
                         _map.Affordable.Add(road.Id);
                 return;
             }

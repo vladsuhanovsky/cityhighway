@@ -346,6 +346,64 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PublicLinkQuoteRequiresExactBalanceAndExpiresAfterUpgrade()
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            game.CurrentPlayer.BuildPoints = 4;
+            var quote = new MagnateView.LinkQuote(game, road);
+            Assert.IsTrue(quote.Valid(game));
+            Assert.AreEqual(4, quote.Cost);
+            Assert.IsTrue(quote.Upgrade);
+            game.CurrentPlayer.BuildPoints = 5;
+            Assert.IsFalse(quote.Valid(game));
+            game.CurrentPlayer.BuildPoints = 4;
+            Assert.IsNull(game.BuildOrUpgrade(quote.Id));
+            Assert.AreEqual(0, game.CurrentPlayer.BuildPoints);
+            game.CurrentPlayer.BuildPoints = 4;
+            Assert.IsFalse(quote.Valid(game));
+            Assert.IsTrue(game.IsPublic(quote.Id));
+        }
+
+        [Test]
+        public void PublicLinkQuoteRespectsOpeningAndInsufficientPoints()
+        {
+            foreach (bool opening in new[] { false, true })
+            {
+                var game = Match(opening);
+                var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+                int balance = opening ? 10 : 3;
+                game.CurrentPlayer.BuildPoints = balance;
+                Assert.IsFalse(new MagnateView.LinkQuote(game, road).Valid(game));
+                Assert.AreEqual(balance, game.CurrentPlayer.BuildPoints);
+            }
+        }
+
+        [Test]
+        public void QuoteOnlyAppliesToUncollectedBlockedCargo()
+        {
+            var game = Match(false);
+            game.CurrentPlayer.BuildPoints = 30;
+            foreach (var road in game.Map.Roads)
+            {
+                if (game.FindRoute(game.CurrentPlayerIndex, road.A, road.B, CargoKind.Heavy) != null) continue;
+                var route = MagnateView.ConstructionRoute(game, road.A, road.B, CargoKind.Heavy, out _);
+                if (route == null) continue;
+                var step = MagnateView.ConstructionSteps(game, route, CargoKind.Heavy).FirstOrDefault();
+                if (step.road == null) continue;
+                var quote = new MagnateView.LinkQuote(game, step.road);
+                var cargo = new Cargo { From = road.A, To = road.B, Kind = CargoKind.Heavy };
+                Assert.IsTrue(MagnateView.StillNeeded(game, cargo, quote));
+                Assert.IsFalse(MagnateView.StillNeeded(game, null, quote));
+                cargo.Truck = 1;
+                Assert.IsFalse(MagnateView.StillNeeded(game, cargo, quote));
+                Assert.AreEqual(30, game.CurrentPlayer.BuildPoints);
+                return;
+            }
+            Assert.Fail("Expected a blocked heavy route");
+        }
+
+        [Test]
         public void PublicUpgradeLeavesThePlanAfterConstruction()
         {
             var game = Match(false);

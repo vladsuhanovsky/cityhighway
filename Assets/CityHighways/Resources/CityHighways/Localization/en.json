@@ -1,6 +1,90 @@
 {
   "entries": [
     {
+      "key": "citizen.pin",
+      "value": "Set goal"
+    },
+    {
+      "key": "citizen.unpin",
+      "value": "Clear goal"
+    },
+    {
+      "key": "citizen.goal_hint",
+      "value": "Track progress in your profile and get a reminder when this character becomes available."
+    },
+    {
+      "key": "citizen.goal_open",
+      "value": "{0} is unlocked. View character"
+    },
+    {
+      "key": "citizen.goal_afford",
+      "value": "{0} is within reach for {1} influence"
+    },
+    {
+      "key": "citizen.goal_balance",
+      "value": "{0} · {1} of {2} influence"
+    },
+    {
+      "key": "citizen.goal_xp",
+      "value": "{0} · {1} of {2} XP"
+    },
+    {
+      "key": "citizen.compare",
+      "value": "Compare"
+    },
+    {
+      "key": "citizen.single",
+      "value": "Single view"
+    },
+    {
+      "key": "citizen.preview",
+      "value": "Preview"
+    },
+    {
+      "key": "citizen.day",
+      "value": "Day"
+    },
+    {
+      "key": "citizen.dusk",
+      "value": "Dusk"
+    },
+    {
+      "key": "citizen.night",
+      "value": "Night"
+    },
+    {
+      "key": "citizen.light_hint",
+      "value": "Cycle the preview street lighting"
+    },
+    {
+      "key": "magnate.link.closed",
+      "value": "This road is closed. Check another route."
+    },
+    {
+      "key": "magnate.link.upgrade",
+      "value": "Upgrade {0} to a highway for {1} build points? You have {2} and will have {3} left."
+    },
+    {
+      "key": "magnate.link.build",
+      "value": "Build {0} for {1} build points? You have {2} and will have {3} left."
+    },
+    {
+      "key": "magnate.link.confirm",
+      "value": "Confirm road work"
+    },
+    {
+      "key": "magnate.link.free",
+      "value": "This public road stays toll-free for everyone."
+    },
+    {
+      "key": "magnate.link.changed",
+      "value": "The plan changed. Select the road again."
+    },
+    {
+      "key": "magnate.link.done",
+      "value": "Work on {0} complete. Build points left — {1}."
+    },
+    {
       "key": "citizen.name.cyclist",
       "value": "Bike courier"
     },

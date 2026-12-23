@@ -7,6 +7,73 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void GoalDoesNotPurchaseAndFollowsWallet()
+        {
+            var p = new PlayerProfile { wallet = 24, pixelCitizen = "builder" };
+            Assert.IsNull(Profiles.SetCitizenGoal(p, "skater", () => true));
+            var item = PixelCitizen.Goal(p);
+            Assert.AreEqual(24, item.GoalProgress(p));
+            Assert.IsFalse(item.GoalReady(p));
+            p.wallet = 50;
+            Assert.IsTrue(item.GoalReady(p));
+            Assert.AreEqual(25, item.GoalProgress(p));
+            Assert.IsFalse(item.Available(p));
+            Assert.AreEqual("builder", p.pixelCitizen);
+            p.wallet = 10;
+            Assert.IsFalse(item.GoalReady(p));
+            Assert.IsNull(Profiles.SetCitizenGoal(p, null, () => true));
+            Assert.IsNull(PixelCitizen.Goal(p));
+            Assert.AreEqual(10, p.wallet);
+        }
+
+        [Test]
+        public void GoalSurvivesFailedPurchaseAndClearsAfterSuccess()
+        {
+            var p = new PlayerProfile { wallet = 25 };
+            Assert.IsNull(Profiles.SetCitizenGoal(p, "skater", () => true));
+            Assert.IsNotNull(Profiles.SetCitizenGoal(p, "captain", () => false));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", true, () => false, "plum"));
+            Assert.AreEqual("skater", p.citizenGoal);
+            Assert.AreEqual(25, p.wallet);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", true, () => true, "plum"));
+            Assert.IsNull(p.citizenGoal);
+            Assert.AreEqual(0, p.wallet);
+            Assert.AreEqual("plum", PixelCitizen.Selected(p).ColorKey);
+            Assert.IsNotNull(Profiles.SetCitizenGoal(p, "skater", () => true));
+        }
+
+        [Test]
+        public void LevelGoalUnlocksWithoutEquipping()
+        {
+            var p = new PlayerProfile { games = 4, pixelCitizen = "builder" };
+            Assert.IsNull(Profiles.SetCitizenGoal(p, "driver", () => true));
+            var item = PixelCitizen.Goal(p);
+            Assert.AreEqual(80, item.GoalProgress(p));
+            Assert.AreEqual(100, item.GoalCost);
+            Assert.IsFalse(item.GoalReady(p));
+            p.games++;
+            Assert.IsTrue(item.GoalReady(p));
+            Assert.AreEqual("builder", PixelCitizen.Selected(p).Id);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "driver", false, () => true));
+            Assert.IsNull(PixelCitizen.Goal(p));
+        }
+
+        [Test]
+        public void GoalIsScopedToItsProfileAndRejectsBadIds()
+        {
+            var p = new PlayerProfile { citizenGoal = "unknown" };
+            var other = new PlayerProfile();
+            Assert.IsNull(PixelCitizen.Goal(p));
+            Assert.IsNotNull(Profiles.SetCitizenGoal(p, "unknown", () => true));
+            Assert.IsNotNull(Profiles.SetCitizenGoal(p, "builder", () => true));
+            Assert.IsNull(Profiles.SetCitizenGoal(p, "diver", () => true));
+            Assert.IsNull(PixelCitizen.Goal(other));
+            p.cloudBanned = true;
+            Assert.IsNotNull(Profiles.SetCitizenGoal(p, null, () => true));
+            Assert.AreEqual("diver", p.citizenGoal);
+        }
+
+        [Test]
         public void FavoritesNeverUnlockOrCharge()
         {
             var p = new PlayerProfile { wallet = 100, pixelCitizen = "builder" };
