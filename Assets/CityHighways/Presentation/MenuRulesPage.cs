@@ -118,7 +118,7 @@ namespace CityHighways.Presentation
         readonly List<GroupInfo> _groups = new List<GroupInfo>();
         readonly VisualElement _nav;
         readonly VisualElement _indicator;
-        readonly ScrollView _content;
+        readonly ScrollView _content, _navScroll;
         readonly VisualElement _popup;
         readonly MenuIcon _popupIcon;
         readonly VisualElement _popupCard;
@@ -151,15 +151,11 @@ namespace CityHighways.Presentation
             Root = Ui.Column();
             Root.name = "rules-page-" + ModeTabs.Key(_mode);
 
-            var header = Ui.Row();
-            header.style.alignItems = Align.Center;
-            header.style.marginBottom = 16f;
+            Root.style.minHeight = 0f;
+            Root.style.flexShrink = 1f;
             var backButton = Ui.Button(LocalizationService.Get("menu.rules.001"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            header.Add(backButton);
-            var title = Ui.Text(LocalizationService.Get("menu.rules.002") + (_lockedMode.HasValue ? " · " + ModeTabs.Title(_mode) : ""), 30f, Theme.Gold, true);
-            title.style.flexGrow = 1f;
-            header.Add(title);
+            var title = Ui.Text(LocalizationService.Get("menu.rules.002") + (_lockedMode.HasValue ? " · " + ModeTabs.Title(_mode) : ""), 29f, Theme.Gold, true);
+            var header = MenuSectionHeader.Build(backButton, title, MenuIcon.Glyph.Book);
 
             // Поиск: значок лупы и поле.
             var searchBox = Ui.Row();
@@ -173,6 +169,8 @@ namespace CityHighways.Presentation
             searchBox.Add(new MenuIcon(MenuIcon.Glyph.Search, 18f, Theme.TextDim));
             _search = new TextField { maxLength = 40 };
             _search.style.flexGrow = 1f;
+            _search.style.minWidth = 0f;
+            searchBox.style.maxWidth = Length.Percent(100f);
             _search.style.fontSize = 15f;
             Ui.Margin(_search, 0f);
             _search.textEdition.placeholder = LocalizationService.Get("menu.rules.003");
@@ -189,6 +187,14 @@ namespace CityHighways.Presentation
             _search.style.alignSelf = Align.Center;
             _search.RegisterValueChangedCallback(e => OnSearch(e.newValue));
             searchBox.Add(_search);
+            var clear = Ui.Button("×", () =>
+            {
+                _search.value = "";
+                _search.Focus();
+            }, ButtonKind.Ghost, 17f);
+            clear.name = "rules-clear-search";
+            clear.tooltip = LocalizationService.Get("menu.rules.clear_search");
+            searchBox.Add(clear);
             header.Add(searchBox);
             Root.Add(header);
 
@@ -206,7 +212,15 @@ namespace CityHighways.Presentation
             _nav.style.backgroundColor = Theme.Panel;
             Ui.Radius(_nav, 12f);
             Ui.Padding(_nav, 10f, 8f);
-            body.Add(_nav);
+            body.style.minHeight = 0f;
+            body.style.flexShrink = 1f;
+            _navScroll = new ScrollView(ScrollViewMode.Vertical) { name = "rules-navigation-scroll" };
+            _navScroll.style.height = InterfaceLayout.RulesContentHeight;
+            _navScroll.style.maxHeight = Length.Percent(100f);
+            _navScroll.style.flexShrink = 0f;
+            Ui.StyleScroller(_navScroll);
+            _navScroll.Add(_nav);
+            body.Add(_navScroll);
             // Индикатор активного раздела — полоска слева, едет к выбранному пункту.
             _indicator = Ui.Box();
             _indicator.pickingMode = PickingMode.Ignore;
@@ -221,6 +235,8 @@ namespace CityHighways.Presentation
             _content = new ScrollView(ScrollViewMode.Vertical);
             _content.style.flexGrow = 1f;
             _content.style.height = InterfaceLayout.RulesContentHeight;
+            _content.style.maxHeight = Length.Percent(100f);
+            _content.style.minWidth = 0f;
             Ui.StyleScroller(_content);
             _content.style.backgroundColor = Theme.Panel;
             Ui.Radius(_content, 12f);
@@ -347,7 +363,7 @@ namespace CityHighways.Presentation
             head.Add(group.Chevron);
             head.RegisterCallback<PointerEnterEvent>(_ => head.style.backgroundColor = new Color(1f, 1f, 1f, 0.05f));
             head.RegisterCallback<PointerLeaveEvent>(_ => head.style.backgroundColor = Color.clear);
-            head.RegisterCallback<ClickEvent>(_ =>
+            void ToggleGroup()
             {
                 // Аккордеон: группа сворачивается и разворачивается.
                 group.Open = !group.Open;
@@ -355,7 +371,9 @@ namespace CityHighways.Presentation
                 Ui.Show(group.Children, group.Open);
                 Ui.ButtonClicked?.Invoke();
                 _nav.schedule.Execute(MoveIndicator).ExecuteLater(20);
-            });
+            }
+            head.RegisterCallback<ClickEvent>(_ => ToggleGroup());
+            GamepadSelectable.Attach(head, ToggleGroup, () => _navScroll.ScrollTo(head));
             _nav.Add(head);
             group.Children = Ui.Column();
             group.Children.style.marginBottom = 6f;
@@ -391,12 +409,14 @@ namespace CityHighways.Presentation
                 if (_current != index) item.style.backgroundColor = Color.clear;
                 item.style.translate = new Translate(new Length(0f), new Length(0f));
             });
-            item.RegisterCallback<ClickEvent>(_ =>
+            void OpenSection()
             {
                 Ui.ButtonClicked?.Invoke();
                 _search.SetValueWithoutNotify("");
                 Select(index);
-            });
+            }
+            item.RegisterCallback<ClickEvent>(_ => OpenSection());
+            GamepadSelectable.Attach(item, OpenSection, () => _navScroll.ScrollTo(item));
             section.NavItem = item;
             _groups.Last().Children.Add(item);
             _sections.Add(section);
@@ -405,6 +425,11 @@ namespace CityHighways.Presentation
         void Select(int index, string highlight = null, string termId = null)
         {
             _current = index;
+            var targetItem = _sections[index].NavItem;
+            _navScroll.schedule.Execute(() =>
+            {
+                if (_current == index && _nav.Contains(targetItem)) _navScroll.ScrollTo(targetItem);
+            });
             HideTerm();
             for (int i = 0; i < _sections.Count; i++)
             {
@@ -541,12 +566,15 @@ namespace CityHighways.Presentation
                 });
                 int target = section;
                 string found = text;
-                row.RegisterCallback<ClickEvent>(_ =>
+                void OpenResult()
                 {
                     Ui.ButtonClicked?.Invoke();
                     _search.SetValueWithoutNotify("");
                     Select(target, found.Length > 60 ? query : found);
-                });
+                    _sections[target].NavItem.Focus();
+                }
+                row.RegisterCallback<ClickEvent>(_ => OpenResult());
+                GamepadSelectable.Attach(row, OpenResult, () => _content.ScrollTo(row));
                 list.Add(row);
             }
             _content.Clear();

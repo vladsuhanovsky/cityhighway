@@ -1,6 +1,42 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.seats_summary",
+      "value": "Игроки {0} · Боты {1}"
+    },
+    {
+      "key": "menu.clubs.clear",
+      "value": "Сбросить поиск"
+    },
+    {
+      "key": "menu.tutorial.progress",
+      "value": "Пройдено {0} из 3"
+    },
+    {
+      "key": "menu.rules.clear_search",
+      "value": "Очистить поиск"
+    },
+    {
+      "key": "menu.online.address_required",
+      "value": "Введите адрес сервера."
+    },
+    {
+      "key": "menu.home.restore",
+      "value": "Из копии"
+    },
+    {
+      "key": "menu.home.restore_title",
+      "value": "Восстановить партию из копии?"
+    },
+    {
+      "key": "menu.home.restore_note",
+      "value": "Ход {0} · {1}. Копия заменит текущее сохранение. Если основной файл существует, он останется в архиве."
+    },
+    {
+      "key": "menu.home.restore_failed",
+      "value": "Не удалось восстановить партию. Проверьте копию и откройте это окно заново."
+    },
+    {
       "key": "menu.stats.players_prev",
       "value": "Предыдущие игроки"
     },

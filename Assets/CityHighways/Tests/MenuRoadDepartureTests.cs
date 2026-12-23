@@ -7,6 +7,16 @@ namespace CityHighways.Tests
     public sealed class MenuRoadDepartureTests
     {
         [Test]
+        public void BeaconFadesAtDawnAndStaysStableWithReducedMotion()
+        {
+            Assert.AreEqual(0f, MenuBackground.BeaconIntensity(0, .2f, false));
+            Assert.AreEqual(.65f, MenuBackground.BeaconIntensity(0, 1, true), .001f);
+            Assert.AreEqual(.65f, MenuBackground.BeaconIntensity(37, 1, true), .001f);
+            Assert.Greater(MenuBackground.BeaconIntensity(0, 1, false),
+                MenuBackground.BeaconIntensity(1.5f, 1, false));
+        }
+
+        [Test]
         public void PortraitReturnsToCenterAndRespectsReducedMotion()
         {
             Assert.AreEqual(2f, ProfileCard.PortraitOffset(5f, false).x, .001f);
@@ -77,11 +87,79 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void BuildingsReactOnlyOnTheirSilhouetteAndSettleAtRest()
+        {
+            Assert.IsFalse(MenuBackground.HitsFacade(2, 100, 200, 0, 20));
+            Assert.IsTrue(MenuBackground.HitsFacade(2, 100, 200, 99, 20));
+            Assert.IsFalse(MenuBackground.HitsFacade(1, 100, 200, 5, 20));
+            Assert.IsTrue(MenuBackground.HitsFacade(1, 100, 200, 50, -10));
+            Assert.IsFalse(MenuBackground.HitsFacade(0, 100, 200, 101, 80));
+            Assert.AreEqual(0f, MenuBackground.Sway(0f, 1f));
+            Assert.Greater(MenuBackground.Sway(.12f, 1f), 0f);
+            Assert.Less(MenuBackground.Sway(.12f, -1f), 0f);
+            Assert.Less(MenuBackground.Sway(.42f, 1f), 0f);
+            Assert.AreEqual(0f, MenuBackground.Sway(1.2f, 1f));
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(144)]
+        public void ManualLightFadesContinuouslyInBothDirections(int fps)
+        {
+            var light = new MenuBackground.LightTransition(13f);
+            foreach (var mode in new[] { MenuBackground.LightMode.Night, MenuBackground.LightMode.Day })
+            {
+                for (int i = 0; i < fps * 3; i++)
+                {
+                    float before = light.Night;
+                    light.Advance(mode, 18f, 1f / fps, false);
+                    float step = light.Night - before;
+                    Assert.That(mode == MenuBackground.LightMode.Night ? step : -step, Is.InRange(0f, .65f / fps));
+                    if (i == fps) Assert.That(light.Night, Is.InRange(.3f, .7f));
+                }
+                Assert.AreEqual(mode == MenuBackground.LightMode.Night ? 1f : 0f, light.Night, .0001f);
+            }
+        }
+
+        [Test]
+        public void LightReversesFromDisplayedValueAndRejoinsMovingCycle()
+        {
+            var light = new MenuBackground.LightTransition(13f);
+            light.Advance(MenuBackground.LightMode.Night, 13f, 1.2f, false);
+            float midway = light.Night;
+            Assert.AreEqual(.5f, midway, .001f);
+            light.Advance(MenuBackground.LightMode.Day, 13f, 0f, false);
+            Assert.AreEqual(midway, light.Night);
+            light.Advance(MenuBackground.LightMode.Day, 13f, .4f, false);
+            Assert.Less(light.Night, midway);
+            float visible = light.Night;
+            light.Advance(MenuBackground.LightMode.Auto, 23f, 0f, false);
+            Assert.AreEqual(visible, light.Night);
+            light.Advance(MenuBackground.LightMode.Auto, 20f, 3f, false);
+            Assert.AreEqual(MenuBackground.LightTransition.AtHour(20f), light.Night, .001f);
+        }
+
+        [Test]
+        public void ReducedMotionKeepsBothDiscsStillAndFadesLight()
+        {
+            var light = new MenuBackground.LightTransition(13f);
+            light.Advance(MenuBackground.LightMode.Night, 13f, .3f, true);
+            Assert.AreEqual(.5f, light.Night, .001f);
+            foreach (bool moon in new[] { true, false })
+            {
+                Assert.AreEqual(MenuBackground.DiscPosition(moon, 0, true), MenuBackground.DiscPosition(moon, 1, true));
+                Assert.AreNotEqual(MenuBackground.DiscPosition(moon, 0, false), MenuBackground.DiscPosition(moon, 1, false));
+            }
+        }
+
+        [Test]
         public void MenuCycleRepeatsAndCanBeOverridden()
         {
             Assert.AreEqual(MenuBackground.CycleHour(0), MenuBackground.CycleHour(240), .001f);
             Assert.AreEqual(23f, MenuBackground.CycleHour(54), .001f);
             Assert.AreEqual(13f, MenuBackground.CycleHour(174), .001f);
+            Assert.AreEqual(0f, new MenuBackground(MenuBackground.LightMode.Day).Darkness);
+            Assert.AreEqual(1f, new MenuBackground(MenuBackground.LightMode.Night).Darkness);
             var city = new MenuBackground { Mode = MenuBackground.LightMode.Night };
             city.Tick(3);
             Assert.IsTrue(city.IsNight);

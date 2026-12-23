@@ -18,6 +18,7 @@ namespace CityHighways.Presentation
 
         public void Clear()
         {
+            SetLean(0f, 0f);
             _vertices.Clear();
             _indices.Clear();
             _chunks.Clear();
@@ -31,7 +32,19 @@ namespace CityHighways.Presentation
             _indices.Clear();
         }
 
-        static Vertex V(Vector2 p, Color c) => new Vertex { position = new Vector3(p.x, p.y, Vertex.nearZ), tint = c };
+        float _baseY, _lean;
+
+        internal void SetLean(float baseY, float lean)
+        {
+            _baseY = baseY;
+            _lean = lean;
+        }
+
+        Vertex V(Vector2 p, Color c) => new Vertex
+        {
+            position = new Vector3(p.x + (_baseY - p.y) * _lean, p.y, Vertex.nearZ),
+            tint = c
+        };
 
         /// <summary>Четырёхугольник a-b-c-d (по часовой) со своими цветами вершин.</summary>
         public void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color ca, Color cb, Color cc, Color cd)
@@ -137,6 +150,7 @@ namespace CityHighways.Presentation
             public float X, Width, Height;   // в долях ширины и высоты окна
             public int Kind;                 // 0 — коробка, 1 — высотка со шпилем, 2 — стеклянная башня
             public int Seed, Unlock;
+            public float Impulse, Start;
         }
 
         struct Palette3
@@ -188,7 +202,39 @@ namespace CityHighways.Presentation
         readonly List<Building>[] _layers = { new List<Building>(), new List<Building>(), new List<Building>() };
         readonly ColorMesh _mesh = new ColorMesh();
         float _time;
-        float _hour;
+        // Ручное переключение смешивает видимое освещение, а не скорость игровых часов.
+        internal struct LightTransition
+        {
+            internal const float Duration = 2.4f;
+            LightMode _mode;
+            float _from, _elapsed;
+            public float Night { get; private set; }
+
+            internal LightTransition(float hour)
+            {
+                _mode = LightMode.Auto;
+                _elapsed = Duration;
+                Night = _from = AtHour(hour);
+            }
+
+            internal static float AtHour(float hour) => Smooth(16f, 23f, hour);
+
+            internal void Advance(LightMode mode, float autoHour, float dt, bool reduced)
+            {
+                if (_mode != mode)
+                {
+                    _from = Night;
+                    _mode = mode;
+                    _elapsed = 0f;
+                }
+                float target = mode == LightMode.Auto ? AtHour(autoHour) : mode == LightMode.Day ? 0f : 1f;
+                // При сниженной анимации оставляем только короткое растворение без движения дисков.
+                _elapsed = Mathf.Min(Duration, _elapsed + Mathf.Max(0f, dt) * (reduced ? 4f : 1f));
+                Night = Mathf.Lerp(_from, target, Smooth(0f, Duration, _elapsed));
+            }
+        }
+
+        LightTransition _light = new LightTransition(CycleHour(0f));
         Vector2 _pointer = new Vector2(0.5f, 0.5f), _smoothPointer = new Vector2(0.5f, 0.5f);
 
         public LightMode Mode = LightMode.Auto;
@@ -197,32 +243,107 @@ namespace CityHighways.Presentation
         public float Dim;
         float _dim;
 
-        public MenuBackground()
+        public MenuBackground() : this(LightMode.Auto) { }
+
+        internal MenuBackground(LightMode initialMode)
         {
+            Mode = initialMode;
+            _light.Advance(Mode, CycleHour(0f), LightTransition.Duration, false);
             pickingMode = PickingMode.Ignore;
             Ui.Fill(this);
             generateVisualContent += Draw;
             Generate();
-            _hour = TargetHour();
         }
 
         /// <summary>Положение мыши в долях окна (0..1) — для параллакса.</summary>
-        public void SetPointer(Vector2 normalized) => _pointer = normalized;
+        Building _hovered;
+        bool _tracking;
+
+        internal static float Sway(float age, float impulse)
+        {
+            if (impulse == 0f || age <= 0f || age >= 1.2f) return 0f;
+            return impulse * Mathf.Sin(age * Mathf.PI * 10f / 3f) * Mathf.Exp(-age * 3.8f);
+        }
+
+        static Vector2 LayerOffset(int layer, Vector2 parallax)
+        {
+            float shift = layer == 0 ? 8f : layer == 1 ? 18f : 32f;
+            return new Vector2(-parallax.x * shift, -parallax.y * shift * .35f);
+        }
+
+        internal static bool HitsFacade(int kind, float width, float height, float x, float y)
+        {
+            if (width <= 0f || height <= 0f || x < 0f || x > width) return false;
+            if (kind == 2) return y >= RoofDrop(width, x);
+            if (kind != 1) return y >= 0f;
+            float dx = Mathf.Abs(x / width - .5f);
+            if (y >= .35f * height) return true;
+            if (y >= .18f * height) return dx <= .32f;
+            if (y >= .06f * height) return dx <= .18f;
+            return y >= -.1f * height && dx <= .08f * (y / height + .1f) / .17f;
+        }
+
+        Building HitBuilding(Vector2 point, Vector2 size)
+        {
+            float horizon = MenuRoadDeparture.RoadTopY(size.y);
+            if (point.y >= horizon) return null;
+            var parallax = (_smoothPointer - new Vector2(.5f, .5f)) * 2f;
+            for (int layer = 2; layer >= 0; layer--)
+            {
+                var offset = LayerOffset(layer, parallax);
+                var buildings = _layers[layer];
+                for (int i = buildings.Count - 1; i >= 0; i--)
+                {
+                    var b = buildings[i];
+                    if (b.Unlock > SkylineLevel) continue;
+                    float h = size.y * b.Height;
+                    float x = point.x - size.x * b.X - offset.x;
+                    float y = point.y - horizon + h - offset.y;
+                    if (HitsFacade(b.Kind, size.x * b.Width, h, x, y)) return b;
+                }
+            }
+            return null;
+        }
+
+        public void ResetHover()
+        {
+            _hovered = null;
+            _tracking = false;
+        }
+
+        public void SetPointer(Vector2 normalized)
+        {
+            Vector2 previous = _pointer;
+            _pointer = normalized;
+            var size = contentRect.size;
+            if (Ui.ReducedMotion || !HighwayCovered || !(size.x > 0f && size.y > 0f))
+            {
+                ResetHover();
+                return;
+            }
+            // При быстром движении курсор может пересечь несколько узких домов между событиями.
+            int steps = _tracking ? Mathf.Clamp(Mathf.CeilToInt((normalized - previous).magnitude * 65f), 1, 24) : 1;
+            _tracking = true;
+            for (int i = 1; i <= steps; i++)
+            {
+                var point = Vector2.Scale(Vector2.Lerp(previous, normalized, i / (float)steps), size);
+                var b = HitBuilding(point, size);
+                if (b == _hovered) continue;
+                _hovered = b;
+                if (b == null || (b.Impulse != 0f && _time - b.Start < .45f)) continue;
+                b.Start = _time;
+                b.Impulse = normalized.x < previous.x ? -.024f : .024f;
+            }
+        }
 
         /// <summary>Сейчас ночь (больше половины)? Для подписи режима.</summary>
         public bool IsNight => Night > 0.5f;
 
-        float TargetHour()
-        {
-            return Mode == LightMode.Day ? 13f :
-                Mode == LightMode.Night ? 23f : CycleHour(_time);
-        }
-
         public void Tick(float dt)
         {
-            if (!Ui.ReducedMotion) _time += Mathf.Max(dt, 0f);
-            float target = TargetHour();
-            _hour = Ui.ReducedMotion ? target : Mathf.MoveTowards(_hour, target, dt * 5f);
+            if (float.IsNaN(dt) || float.IsInfinity(dt) || dt < 0f) dt = 0f;
+            if (!Ui.ReducedMotion) _time += dt;
+            _light.Advance(Mode, CycleHour(_time), dt, Ui.ReducedMotion);
             _smoothPointer = Ui.ReducedMotion ? new Vector2(.5f, .5f) :
                 Vector2.Lerp(_smoothPointer, _pointer, 1f - Mathf.Exp(-dt * 4f));
             _dim = Mathf.MoveTowards(_dim, Dim, dt * 2f);
@@ -231,10 +352,16 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Свет
 
-        float Altitude => Mathf.Sin(Mathf.PI * (_hour - 6f) / 14f);   // солнце над горизонтом с 6 до 20
-        float Night => Smooth(0.15f, -0.12f, Altitude);
-        float Dusk => Smooth(0.40f, 0.05f, Altitude) * (1f - Night);
-        float SunX => Mathf.Cos(Mathf.PI * (_hour - 6f) / 14f);       // +1 утром (справа), −1 вечером (слева)
+        float Night => _light.Night;
+        float Dusk => 4f * Night * (1f - Night);
+
+        internal static Vector2 DiscPosition(bool moon, float night, bool reduced)
+        {
+            float t = moon ? 1f - night : night;
+            if (reduced) t = 0f;
+            return moon ? new Vector2(.18f - .07f * t, .22f + .41f * t * t)
+                        : new Vector2(.76f + .11f * t, .26f + .54f * t * t);
+        }
 
         static float Smooth(float from, float to, float x)
         {
@@ -364,7 +491,7 @@ namespace CityHighways.Presentation
 
             var p = context.painter2D;
             // Звёзды ночью — мерцают, чуть сдвигаются за мышью.
-            if (night > 0.05f)
+            if (night > 0f)
             {
                 for (int i = 0; i < 90; i++)
                 {
@@ -377,12 +504,11 @@ namespace CityHighways.Presentation
                     p.Fill();
                 }
             }
-            // Солнце или луна — по дуге над городом.
-            float arc = Mathf.Clamp01((_hour - 6f) / 14f);
-            if (night < 0.95f)
+            // Обе дуги вынесены за центральную колонку кнопок.
+            var skySize = new Vector2(r.width, horizon);
+            if (night < 1f)
             {
-                var sun = new Vector2(Mathf.Lerp(r.width * 0.88f, r.width * 0.12f, arc), horizon - Mathf.Max(0f, Altitude) * horizon * 0.62f + 30f)
-                          - parallax * 6f;
+                var sun = Vector2.Scale(DiscPosition(false, night, Ui.ReducedMotion), skySize) - parallax * 6f;
                 var sunColor = Color.Lerp(new Color(1f, 0.95f, 0.75f), new Color(1f, 0.62f, 0.32f), dusk);
                 for (int ring = 4; ring >= 1; ring--)
                 {
@@ -396,20 +522,21 @@ namespace CityHighways.Presentation
                 p.Arc(sun, 34f, Angle.Degrees(0f), Angle.Degrees(360f));
                 p.Fill();
             }
-            if (night > 0.05f)
+            if (night > 0f)
             {
-                var moon = new Vector2(r.width * 0.18f, horizon * 0.22f) - parallax * 6f;
+                var moon = Vector2.Scale(DiscPosition(true, night, Ui.ReducedMotion), skySize) - parallax * 6f;
                 p.fillColor = new Color(0.95f, 0.95f, 0.88f, 0.10f * night);
                 p.BeginPath();
                 p.Arc(moon, 60f, Angle.Degrees(0f), Angle.Degrees(360f));
                 p.Fill();
                 p.fillColor = new Color(0.96f, 0.95f, 0.88f, night);
                 p.BeginPath();
-                p.Arc(moon, 26f, Angle.Degrees(0f), Angle.Degrees(360f));
-                p.Fill();
-                p.fillColor = Color.Lerp(top, bottom, 0.3f);
-                p.BeginPath();
-                p.Arc(moon + new Vector2(11f, -6f), 22f, Angle.Degrees(0f), Angle.Degrees(360f));
+                // Единый силуэт полумесяца не закрашивает небо и звёзды при появлении.
+                p.MoveTo(moon + new Vector2(4f, -26f));
+                p.BezierCurveTo(moon + new Vector2(-36f, -24f), moon + new Vector2(-34f, 27f), moon + new Vector2(1f, 26f));
+                p.QuadraticCurveTo(moon + new Vector2(17f, 26f), moon + new Vector2(25f, 9f));
+                p.BezierCurveTo(moon + new Vector2(4f, 18f), moon + new Vector2(-11f, -8f), moon + new Vector2(4f, -26f));
+                p.ClosePath();
                 p.Fill();
             }
 
@@ -434,9 +561,15 @@ namespace CityHighways.Presentation
                 var nightColor = Color.Lerp(new Color(0.10f, 0.14f, 0.21f), new Color(0.05f, 0.07f, 0.11f), k);
                 var color = Color.Lerp(dayColor, nightColor, night);
                 color = Color.Lerp(color, new Color(.86f, .53f, .49f), dusk * (1f - k) * .46f);
-                float shift = layer == 0 ? 8f : layer == 1 ? 18f : 32f;
-                var offset = new Vector2(-parallax.x * shift, -parallax.y * shift * .35f);
-                foreach (var b in _layers[layer]) if (b.Unlock <= SkylineLevel) AddBuilding(b, r, horizon, offset, color, layer, pal, night);
+                var offset = LayerOffset(layer, parallax);
+                foreach (var b in _layers[layer])
+                {
+                    if (b.Unlock > SkylineLevel) continue;
+                    float lean = Ui.ReducedMotion ? 0f : Sway(_time - b.Start, b.Impulse);
+                    _mesh.SetLean(horizon, lean);
+                    AddBuilding(b, r, horizon, offset, color, layer, pal, night);
+                }
+                _mesh.SetLean(0f, 0f);
             }
             // Флаги достижений на опорах эстакады.
             for (int i = 0; i < Mathf.Min(6, Awards); i++)
@@ -454,6 +587,13 @@ namespace CityHighways.Presentation
             for (int i = 0; i < 9; i++)
             {
                 float x = -40f + i * (r.width + 80f) / 8f + overpassOffset.x;
+                if (night > .15f)
+                {
+                    float glow = Mathf.InverseLerp(.15f, .8f, night);
+                    float deck = overpassY + overpassOffset.y;
+                    _mesh.Rect(new Rect(x - 8f, deck + 1f, 16f, 5f), new Color(1f, .64f, .21f, glow * .25f));
+                    _mesh.Rect(new Rect(x - 3f, deck + 2f, 6f, 2f), new Color(1f, .83f, .52f, glow));
+                }
                 _mesh.Rect(new Rect(x - 3f, overpassY + 6f + overpassOffset.y, 6f, horizon - overpassY - 6f), Color.Lerp(new Color(0.28f, 0.31f, 0.35f), new Color(0.07f, 0.08f, 0.11f), night));
             }
             _mesh.Flush(context);
@@ -506,6 +646,14 @@ namespace CityHighways.Presentation
         internal static float WindowPower(float hash, float night) =>
             hash > .55f || night <= hash ? 0f : Smooth(hash, hash + .32f, night);
 
+        internal static float BeaconIntensity(float seconds, float night, bool reduced)
+        {
+            float dusk = Mathf.InverseLerp(.25f, .85f, night);
+            if (reduced || dusk <= 0f) return dusk * .65f;
+            float wave = .5f + .5f * Mathf.Cos(seconds * 2f);
+            return dusk * (.35f + .65f * wave * wave);
+        }
+
         void AddBuilding(Building b, Rect r, float horizon, Vector2 offset, Color color, int layer, Palette3 pal, float night)
         {
             float x = b.X * r.width + offset.x;
@@ -517,7 +665,6 @@ namespace CityHighways.Presentation
             float light = 0.10f * (1f - night);
             var lit = new Color(color.r + light, color.g + light, color.b + light);
             var shade = new Color(color.r * (1f - light), color.g * (1f - light), color.b * (1f - light));
-            bool sunRight = SunX > 0f;
 
             if (b.Kind == 2)
             {
@@ -525,6 +672,17 @@ namespace CityHighways.Presentation
                 var glassTop = Color.Lerp(Color.Lerp(pal.Glass, color, 0.35f), color, night * 0.7f);
                 _mesh.Quad(new Vector2(x, y + w * 0.25f), new Vector2(x + w, y), new Vector2(x + w, horizon + 4f), new Vector2(x, horizon + 4f),
                     glassTop, glassTop, color, color);
+                if (layer > 0 && h > r.height * .24f)
+                {
+                    float beacon = BeaconIntensity(_time + Hash(b.Seed, 0) * 3f, night, Ui.ReducedMotion);
+                    float mast = x + w - 3f;
+                    _mesh.Rect(new Rect(mast, y - 9f, 2f, 11f), shade);
+                    if (beacon > 0f)
+                    {
+                        _mesh.Rect(new Rect(mast - 4f, y - 14f, 10f, 10f), new Color(1f, .22f, .12f, .18f * beacon));
+                        _mesh.Rect(new Rect(mast - 1f, y - 11f, 4f, 4f), new Color(1f, .32f, .18f, beacon));
+                    }
+                }
             }
             else if (b.Kind == 1)
             {
@@ -553,8 +711,8 @@ namespace CityHighways.Presentation
             }
             if (b.Kind != 1 && layer > 0)
             {
-                Facet(sunRight ? w - edge : 0f, edge, lit);
-                Facet(sunRight ? 0f : w - edge * .6f, edge * .6f, shade);
+                Facet(w - edge, edge, lit);
+                Facet(0f, edge * .6f, shade);
             }
 
             // Дневной отблеск постепенно уступает место свету квартир.

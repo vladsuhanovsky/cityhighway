@@ -76,9 +76,8 @@ namespace CityHighways.Presentation
             Root.RegisterCallback<PointerDownEvent>(_ => _gamepadActive = false);
 
             // Живой город на заднем плане: параллакс за мышью, день и ночь.
-            _background = new MenuBackground
+            _background = new MenuBackground((MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2))
             {
-                Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2),
                 PaletteIndex = Mathf.Clamp(_display.menuPalette, 0, MenuBackground.PaletteNames.Length - 1)
             };
             Root.Add(_background);
@@ -101,6 +100,7 @@ namespace CityHighways.Presentation
                 if (_keyArtImage != null)
                     _keyArtImage.style.translate = new Translate(new Length((0.5f - pointer.x) * 18f), new Length((0.5f - pointer.y) * 10f));
             });
+            Root.RegisterCallback<PointerLeaveEvent>(_ => _background.ResetHover());
             MenuButton.Hovered = () => { if (_display.uiSounds) _app.Sound.Play(Sfx.Tick, 0.35f); };
             Profiles.SyncSteam();
             // С сервера пришли изменения (начисление, вещь, бан) — обновить уголок профиля и уведомления.
@@ -203,7 +203,8 @@ namespace CityHighways.Presentation
             if (_gamepadGuide != null)
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
             bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
-                page == Page.Profile || page == Page.Stats || page == Page.Campaign;
+                page == Page.Profile || page == Page.Stats || page == Page.Campaign ||
+                page == Page.Rules || page == Page.Online || page == Page.Club;
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -216,6 +217,7 @@ namespace CityHighways.Presentation
             if (page == Page.Campaign) RefreshCampaign();
             // На страницах с текстом фон приглушается, верхние значки и уведомления — только на главной.
             _background.Dim = page == Page.Home ? 0f : 1f;
+            _background.ResetHover();
             _background.HighwayCovered = page == Page.Home;
             _background.MarkDirtyRepaint();
             Ui.Show(_highway, page == Page.Home);
@@ -375,16 +377,10 @@ namespace CityHighways.Presentation
             return scroll;
         }
 
-        static VisualElement PageTitle(string text, Action back)
+        static VisualElement PageTitle(string text, Action back, MenuIcon.Glyph glyph = MenuIcon.Glyph.Gamepad)
         {
-            var row = Ui.Row();
-            row.style.alignItems = Align.Center;
-            row.style.marginBottom = 18f;
             var backButton = Ui.Button(LocalizationService.Get("menu.main.legacy.001"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            row.Add(backButton);
-            row.Add(Ui.Text(text, 34f, Theme.Gold, true));
-            return row;
+            return MenuSectionHeader.Build(backButton, Ui.Text(text, 29f, Theme.Gold, true), glyph);
         }
 
         // ================================================================== Главная
@@ -458,9 +454,13 @@ namespace CityHighways.Presentation
             if (saved != null)
             {
                 var card = ContinueCard(saved);
-                card.style.width = 560f;
+                card.style.width = SaveSystem.HasBackup ? 700f : 560f;
+                card.style.maxWidth = Length.Percent(100f);
                 page.Add(card);
             }
+
+            if (saved == null && SaveSystem.HasBackup)
+                page.Add(RecoveryButton());
 
             // Keep six edges perfectly aligned. Each pair has two sizes,
             // one shared width, a 4px inner gap and a 12px group gap.
@@ -1083,10 +1083,11 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        void ShowHomeDialog(VisualElement origin, SaveFile saved)
+        void ShowHomeDialog(VisualElement origin, SaveFile saved, bool recover = false)
         {
             if (!BeginHomeDialog(origin)) return;
             bool discard = saved != null;
+            var recovery = recover ? SaveSystem.PreviewRecovery() : null;
             var box = Ui.Card(22f);
             box.pickingMode = PickingMode.Position;
             box.style.width = 480f;
@@ -1094,11 +1095,11 @@ namespace CityHighways.Presentation
             box.style.backgroundColor = Theme.Panel;
             Ui.Border(box, 1f, Theme.Line);
             Ui.Shadow(box, 10f, 20f, .6f);
-            var title = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_title" : "menu.main.legacy.046"),
+            var title = Ui.Text(LocalizationService.Get(recover ? "menu.home.restore_title" : discard ? "menu.home.discard_title" : "menu.main.legacy.046"),
                 21f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             box.Add(title);
-            var note = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_note" : "menu.main.legacy.047"),
+            var note = Ui.Text(LocalizationService.Get(recover ? "menu.home.restore_note" : discard ? "menu.home.discard_note" : "menu.main.legacy.047"),
                 15f, Theme.Text);
             note.style.whiteSpace = WhiteSpace.Normal;
             note.style.marginTop = 8f;
@@ -1107,27 +1108,34 @@ namespace CityHighways.Presentation
             var row = Ui.Row();
             row.style.flexWrap = Wrap.Wrap;
             void Cancel() => CloseHomeDialog(true);
-            var cancel = Ui.Button(LocalizationService.Get(discard ? "menu.home.cancel" : "menu.main.legacy.049"),
+            var cancel = Ui.Button(LocalizationService.Get(discard || recover ? "menu.home.cancel" : "menu.main.legacy.049"),
                 Cancel, ButtonKind.Secondary, 16f);
             cancel.name = "home-confirm-cancel";
             Ui.MarkBack(cancel, Cancel);
             cancel.style.marginRight = 10f;
             row.Add(cancel);
-            var confirm = Ui.Button(LocalizationService.Get(discard ? "menu.main.legacy.063" : "menu.main.legacy.048"),
+            var confirm = Ui.Button(LocalizationService.Get(recover ? "menu.home.restore" : discard ? "menu.main.legacy.063" : "menu.main.legacy.048"),
                 null, ButtonKind.Primary, 16f);
-            confirm.name = discard ? "home-confirm-discard" : "home-confirm-quit";
+            if (recover)
+            {
+                confirm.SetEnabled(recovery != null);
+                note.text = recovery == null ? LocalizationService.Get("menu.home.restore_failed")
+                    : string.Format(note.text, recovery.Preview.game.turnNumber, recovery.Preview.savedAt);
+                note.enableRichText = false;
+            }
+            confirm.name = recover ? "home-confirm-restore" : discard ? "home-confirm-discard" : "home-confirm-quit";
             confirm.clicked += () =>
             {
                 if (!_homeDialogOpen || !_overlay.Contains(box)) return;
-                if (!discard) { Quit(); return; }
+                if (!discard && !recover) { Quit(); return; }
                 confirm.SetEnabled(false);
-                if (SaveSystem.TryDiscardDisplayed(saved))
+                if (recover ? SaveSystem.TryRecover(recovery) : SaveSystem.TryDiscardDisplayed(saved))
                 {
                     CloseHomeDialog(false);
                     _app.ShowMenu();
                     return;
                 }
-                note.text = LocalizationService.Get("menu.home.discard_failed");
+                note.text = LocalizationService.Get(recover ? "menu.home.restore_failed" : "menu.home.discard_failed");
                 cancel.Focus();
             };
             row.Add(confirm);
@@ -1561,7 +1569,12 @@ namespace CityHighways.Presentation
             out UnityEngine.UIElements.Button timer, out Label hint)
         {
             var page = Ui.Column();
-            page.Add(PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home)));
+            var header = PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home));
+            var modeRules = Ui.Button(LocalizationService.Get("menu.tutorial.025"),
+                () => OpenRules(_modePicker.Selected, Page.NewGame), ButtonKind.Secondary, 15f);
+            modeRules.name = "new-game-rules";
+            header.Add(modeRules);
+            page.Add(header);
             var content = AddMenuViewport(page, "new-game-scroll");
             var modes = Ui.Card(14f);
             modes.style.backgroundColor = Theme.Panel;
@@ -1579,6 +1592,7 @@ namespace CityHighways.Presentation
             modes.Add(modeRow);
             _modeHint = Ui.Text("", 15f, Theme.Text);
             _modeHint.style.marginTop = 4f;
+            _modeHint.style.whiteSpace = WhiteSpace.Normal;
             modes.Add(_modeHint);
             content.Add(modes);
 
@@ -1707,6 +1721,7 @@ namespace CityHighways.Presentation
             var start = Ui.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);
             _launchSummary = Ui.Text("", 15f, Theme.Gold, true);
             _launchSummary.name = "new-game-summary";
+            _launchSummary.style.whiteSpace = WhiteSpace.Normal;
             _launchSummary.style.unityTextAlign = TextAnchor.MiddleCenter;
             _launchSummary.style.backgroundColor = Theme.PanelGlass;
             _launchSummary.style.flexShrink = 0f;
@@ -1849,6 +1864,15 @@ namespace CityHighways.Presentation
                 : (en ? "Try Magnate 2.0 (practice)" : "Попробовать Магнат 2.0 (тестовая партия)");
         }
 
+        VisualElement RecoveryButton()
+        {
+            var button = Ui.Button(LocalizationService.Get("menu.home.restore"), null, ButtonKind.Secondary, 14f);
+            button.name = "home-restore-save";
+            button.tooltip = LocalizationService.Get("menu.home.restore_title");
+            button.clicked += () => ShowHomeDialog(button, null, true);
+            return button;
+        }
+
         VisualElement ContinueCard(SaveFile saved)
         {
             var card = Ui.Row();
@@ -1879,7 +1903,10 @@ namespace CityHighways.Presentation
 
             var resume = Ui.Button(LocalizationService.Get("menu.main.legacy.062"), () => _app.ContinueGame(saved), ButtonKind.Primary, 18f);
             resume.style.marginRight = 10f;
+            card.style.flexWrap = Wrap.Wrap;
+            texts.style.flexBasis = 154f;
             card.Add(resume);
+            if (SaveSystem.HasBackup) card.Add(RecoveryButton());
             var discard = Ui.Button(LocalizationService.Get("menu.main.legacy.063"), null, ButtonKind.Ghost, 14f);
             discard.name = "home-discard-save";
             discard.clicked += () => ShowHomeDialog(discard, saved);
@@ -1902,6 +1929,7 @@ namespace CityHighways.Presentation
 
         void Refresh()
         {
+            int humans = _setup.players.Count(p => !p.isBot);
             RefreshGhostBanner();
             _playersList.Clear();
             for (int i = 0; i < _setup.players.Count; i++) _playersList.Add(PlayerRow(i));
@@ -1929,7 +1957,7 @@ namespace CityHighways.Presentation
                     _mapHint.text = LocalizationService.Get("menu.new_game.generated_city_hint");
                 }
                 _launchSummary.text = string.Join("   ·   ", _modePicker.SelectedTitle, _mapButton.text,
-                    LocalizationService.Get("menu.new_game.players") + " " + _setup.players.Count);
+                    string.Format(LocalizationService.Get("menu.new_game.seats_summary"), humans, _setup.players.Count - humans));
                 _modeHint.text = _setup.magnate
                     ? string.Format(LocalizationService.Get("menu.new_game.magnate_mode_help"), magnateRules.Rounds)
                     : _setup.cooperative
@@ -1972,7 +2000,6 @@ namespace CityHighways.Presentation
             if (_difficultyHint != null) _difficultyHint.text = DifficultyHint(difficulty);
             Ui.Show(_characterHint, classic);
 
-            int humans = _setup.players.Count(p => !p.isBot);
             _hint.text = _setup.magnate
                 ? LocalizationService.Get(humans > 1 ? "menu.new_game.magnate_hotseat_help" : "menu.new_game.magnate_solo_help")
                 : humans == 0

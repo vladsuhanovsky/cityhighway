@@ -84,6 +84,37 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal static bool HasBackup => File.Exists(SaveFileStorage.BackupPath(SavePath));
+
+        internal static SaveFileStorage.Recovery PreviewRecovery()
+        {
+            try
+            {
+                var recovery = new SaveFileStorage.Recovery(SavePath);
+                return Profiles.Paid(Profiles.Book, recovery.Preview.MatchKey) ? null : recovery;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("Не удалось проверить резервную копию: " + e.Message);
+                return null;
+            }
+        }
+
+        internal static bool TryRecover(SaveFileStorage.Recovery recovery)
+        {
+            if (recovery == null) return false;
+            try
+            {
+                recovery.Apply(key => Profiles.Paid(Profiles.Book, key));
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("Не удалось восстановить партию: " + e.Message);
+                return false;
+            }
+        }
+
         // Из меню можно удалить только тот обычный слот, который видел игрок.
         internal static bool DeleteIfUnchanged(string path, SaveFile displayed)
         {

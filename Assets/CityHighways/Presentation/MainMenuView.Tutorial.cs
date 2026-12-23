@@ -18,6 +18,7 @@ namespace CityHighways.Presentation
         const string CoopBriefingKey = "CityHighways.CoopBriefing.v1";
 
         VisualElement _tutorialCards;
+        Label _tutorialProgress;
 
         bool MagnateTutorialDone => GameSetup.Load().magnateTutorialDone;
         bool CoopTrainingDone => Profiles.Active?.coopTrainingCompleted == true;
@@ -26,7 +27,12 @@ namespace CityHighways.Presentation
         VisualElement BuildTutorial()
         {
             var page = Ui.Column();
-            page.Add(PageTitle(LocalizationService.Get("menu.tutorial.001"), () => ShowPage(Page.Home)));
+            var back = Ui.Button(LocalizationService.Get("menu.rules.001"), () => ShowPage(Page.Home), ButtonKind.Ghost, 15f);
+            var header = MenuSectionHeader.Build(back, Ui.Text(LocalizationService.Get("menu.tutorial.001"), 29f, Theme.Gold, true), MenuIcon.Glyph.Cap);
+            _tutorialProgress = Ui.Text("", 17f, Theme.Text, true);
+            _tutorialProgress.name = "tutorial-progress";
+            header.Add(_tutorialProgress);
+            page.Add(header);
             var content = AddMenuViewport(page, "tutorial-scroll");
             var intro = Ui.Text(LocalizationService.Get("menu.tutorial.002"), 15f, Theme.TextDim);
             intro.style.whiteSpace = WhiteSpace.Normal;
@@ -50,19 +56,23 @@ namespace CityHighways.Presentation
         {
             if (_tutorialCards == null) return;
             _tutorialCards.Clear();
+            bool magnate = MagnateTutorialDone, classic = TutorialCoach.IsDone, coop = CoopTrainingDone;
+            int done = (magnate ? 1 : 0) + (classic ? 1 : 0) + (coop ? 1 : 0);
+            _tutorialProgress.text = string.Format(LocalizationService.Get("menu.tutorial.progress"), done);
+            _tutorialProgress.style.color = done == 3 ? GameColors.Success : Theme.Text;
 
-            _tutorialCards.Add(TutorialCard(GameMode.Magnate, MagnateTutorialDone,
+            _tutorialCards.Add(TutorialCard(GameMode.Magnate, magnate,
                 string.Format(LocalizationService.Get("menu.tutorial.dynamic.magnate"), GameSetup.TutorialMagnateRounds),
                 new[] { LocalizationService.Get("menu.tutorial.003"), LocalizationService.Get("menu.tutorial.004"), LocalizationService.Get("menu.tutorial.005"), LocalizationService.Get("menu.tutorial.006") },
                 LocalizationService.Get("menu.tutorial.007"), () => _app.StartTraining(GameMode.Magnate),
                 LocalizationService.Language == "en" ? "Magnate 2.0 · interactive lesson" : "Магнат 2.0 · интерактивный урок", ShowMagnateEconomyLesson));
 
-            _tutorialCards.Add(TutorialCard(GameMode.Classic, TutorialCoach.IsDone,
+            _tutorialCards.Add(TutorialCard(GameMode.Classic, classic,
                 LocalizationService.Get("menu.tutorial.008"),
                 new[] { LocalizationService.Get("menu.tutorial.009"), LocalizationService.Get("menu.tutorial.010"), LocalizationService.Get("menu.tutorial.011"), LocalizationService.Get("menu.tutorial.012") },
                 LocalizationService.Get("menu.tutorial.007"), _app.StartTutorial, null, null));
 
-            _tutorialCards.Add(TutorialCard(GameMode.Coop, CoopTrainingDone,
+            _tutorialCards.Add(TutorialCard(GameMode.Coop, coop,
                 LocalizationService.Get("menu.tutorial.013"),
                 new[] { LocalizationService.Get("menu.tutorial.014"), LocalizationService.Get("menu.tutorial.015"), LocalizationService.Get("menu.tutorial.016"), LocalizationService.Get("menu.tutorial.017") },
                 LocalizationService.Get("menu.tutorial.018"), () => ShowCoopBriefing(0),

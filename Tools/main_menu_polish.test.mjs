@@ -492,3 +492,53 @@ test("living sky is driven by menu time and respects reduced motion", () => {
   assert.equal((sky.match(/SkyEvent\(_time[^;]*Ui\.ReducedMotion\)/g) || []).length, 2);
   assert.match(sky, /DrawSkyEvents\(r.width, horizon, night, parallax\)/);
 });
+
+test("training, rules and online share a header and keep scrollable content", () => {
+  const page = name => get("Assets/CityHighways/Presentation/" + name + ".cs");
+  const tutorial = page("MainMenuView.Tutorial"), rules = page("MenuRulesPage"), net = page("MenuOnlinePage");
+  for (const source of [tutorial, rules, net]) assert.match(source, /MenuSectionHeader\.Build/);
+  assert.match(tutorial, /menu\.tutorial\.progress/);
+  for (const element of ["head", "item", "row"]) assert.ok(rules.includes("GamepadSelectable.Attach(" + element + ","));
+  assert.match(rules, /_navScroll\.ScrollTo\(targetItem\)/);
+  assert.match(rules, /if \(!_lockedMode\.HasValue\) Root\.Add\(_modeTabs\)/);
+  assert.match(net, /online-connect-scroll/);
+  assert.match(net, /online-lobby-scroll/);
+  assert.match(net, /if \(address\.Length == 0\)[\s\S]*return;[\s\S]*TcpTransport\.Connect\(address\)/);
+});
+
+test("recovery requires a preview, confirmation and localized feedback", () => {
+  assert.match(home, /saved == null && SaveSystem\.HasBackup/);
+  assert.match(view, /recover \? SaveSystem\.PreviewRecovery\(\) : null/);
+  assert.match(view, /confirm\.SetEnabled\(recovery != null\)/);
+  assert.match(view, /confirm\.clicked[\s\S]*SaveSystem\.TryRecover\(recovery\)/);
+  for (const key of ["home.restore", "home.restore_title", "home.restore_note", "home.restore_failed",
+      "online.address_required", "tutorial.progress", "rules.clear_search"])
+    for (const lang of [ru, en]) assert.ok(translated(lang, "menu." + key));
+});
+
+test("live sky uses a continuous light level and keeps the skyline anchored", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  assert.match(sky, /_light\.Advance\(Mode, CycleHour\(_time\), dt, Ui\.ReducedMotion\)/);
+  assert.match(sky, /_from = Night;/);
+  assert.match(sky, /DiscPosition\(false, night, Ui\.ReducedMotion\)/);
+  assert.match(sky, /DiscPosition\(true, night, Ui\.ReducedMotion\)/);
+  assert.match(sky, /Ui\.ReducedMotion \? 0f : Sway/);
+  assert.match(sky, /_mesh\.SetLean\(horizon, lean\);[\s\S]*AddBuilding\(b,[\s\S]*_mesh\.SetLean\(0f, 0f\)/);
+  assert.match(view, /_highway\.Darkness = _background\.Darkness/);
+});
+
+test("setup returns from mode rules, campaign and clubs use the same header", () => {
+  const campaign = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+  const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+  assert.match(view, /OpenRules\(_modePicker.Selected, Page.NewGame\)/);
+  assert.match(campaign, /PageTitle\(CampaignText.Title, .*MenuIcon.Glyph.Flag\)/);
+  assert.match(campaign, /preview\.ApplyCampaign/);
+  assert.match(campaign, /campaign-medals/);
+  assert.match(clubs, /MenuSectionHeader.Build/);
+  assert.match(clubs, /GamepadSelectable.Attach\(cell, ChooseLogo/);
+  assert.match(clubs, /AddMenuViewport\(Root, "clubs-scroll"\)/);
+  for (const lang of [ru, en]) {
+    assert.ok(translated(lang, "menu.new_game.seats_summary"));
+    assert.ok(translated(lang, "menu.clubs.clear"));
+  }
+});

@@ -292,10 +292,32 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal struct TrafficFrame
+        {
+            bool _initialized, _jammed;
+            int _count;
+            float _time;
+            Vector3 _start, _end;
+
+            internal bool Changed(float time, Vector3 start, Vector3 end, int count, bool jammed)
+            {
+                if (_initialized && _time == time && _count == count && _jammed == jammed &&
+                    _start.Equals(start) && _end.Equals(end)) return false;
+                _initialized = true;
+                _time = time;
+                _start = start;
+                _end = end;
+                _count = count;
+                _jammed = jammed;
+                return true;
+            }
+        }
+
         sealed class RoadTraffic
         {
             public readonly List<Car> Cars;
             public TrafficSegment Segment;
+            public TrafficFrame Frame;
             public RoadTraffic(int capacity) => Cars = new List<Car>(capacity);
         }
 
@@ -333,7 +355,7 @@ namespace CityHighways.Presentation
 
         public void SyncTraffic(Game game, float time)
         {
-            if (_root == null || game == null) return;
+            if (_root == null || game == null || float.IsNaN(time) || float.IsInfinity(time)) return;
             if (_carRoot == null)
             {
                 _carRoot = new GameObject("Traffic");
@@ -386,9 +408,10 @@ namespace CityHighways.Presentation
                 var end = BoardLayout.World(lb.X, lb.Y);
                 TrimForJunctions(ref start, ref end);
                 // Смещение дороги не меняет полосы и повороты. Проверяем вектор после обрезки.
+                bool jammed = game.IsJammed(road.Id);
+                if (!traffic.Frame.Changed(time, start, end, want, jammed)) continue;
                 ref var segment = ref traffic.Segment;
                 segment.Prepare(end - start);
-                bool jammed = game.IsJammed(road.Id);
                 foreach (var car in cars)
                 {
                     float speed = (jammed ? 0.02f : car.Speed) / segment.Length;
@@ -525,11 +548,19 @@ namespace CityHighways.Presentation
             }
         }
 
-        sealed class TruckObject
+        internal struct TruckPaint
         {
-            public GameObject Root, Cargo;
-            public TruckPose Pose;
-            public Color Company;
+            Color _company;
+            bool _initialized;
+
+            public bool CompanyChanged(Color company)
+            {
+                if (_initialized && _company.Equals(company)) return false;
+                _initialized = true;
+                _company = company;
+                return true;
+            }
+
             public Color? CargoColor;
             bool _cargoSet;
             public bool CargoChanged(Color? c)
@@ -539,6 +570,13 @@ namespace CityHighways.Presentation
                 CargoColor = c;
                 return changed;
             }
+        }
+
+        sealed class TruckObject
+        {
+            public GameObject Root, Cargo, Model, Trailer, Cab;
+            public TruckPose Pose;
+            public TruckPaint Paint;
         }
 
         readonly Dictionary<int, TruckObject> _truckViews = new Dictionary<int, TruckObject>();
@@ -559,13 +597,22 @@ namespace CityHighways.Presentation
                 _seenTrucks.Add(view.Id);
                 if (!_truckViews.TryGetValue(view.Id, out var truck))
                 {
-                    truck = MakeTruck(view.Company);
+                    truck = MakeTruck();
                     _truckViews[view.Id] = truck;
+                }
+                if (truck.Paint.CompanyChanged(view.Company))
+                {
+                    if (truck.Model != null) Tint(truck.Model, view.Company, .55f);
+                    else
+                    {
+                        Tint(truck.Trailer, view.Company, 1f);
+                        Tint(truck.Cab, Color.Lerp(view.Company, Color.white, .3f), 1f);
+                    }
                 }
                 if (truck.Pose.Update(view.Position, view.Heading))
                     truck.Root.transform.SetPositionAndRotation(view.Position + Vector3.up * RoadTop, truck.Pose.Rotation);
                 // Погрузка и разгрузка возможны на стоянке.
-                if (truck.CargoChanged(view.Cargo))
+                if (truck.Paint.CargoChanged(view.Cargo))
                 {
                     if (truck.Cargo.activeSelf != view.Cargo.HasValue) truck.Cargo.SetActive(view.Cargo.HasValue);
                     if (view.Cargo.HasValue) Tint(truck.Cargo, view.Cargo.Value, 1f);
@@ -585,25 +632,22 @@ namespace CityHighways.Presentation
 
         const float TruckLength = 0.05f;
 
-        TruckObject MakeTruck(Color company)
+        TruckObject MakeTruck()
         {
             var root = new GameObject("Truck");
             root.transform.SetParent(_root.transform, false);
-            var truck = new TruckObject { Root = root, Company = company };
+            var truck = new TruckObject { Root = root };
             float roofHeight = 0.014f;
             if (Models3D.Has(Models3D.Truck))
             {
                 float along = Models3D.LongAlongX(Models3D.Truck) ? 90f : 0f;
-                var model = Models3D.Instantiate(Models3D.Truck, root.transform, Vector3.zero, along, TruckLength);
-                if (model != null) Tint(model, company, 0.55f);
+                truck.Model = Models3D.Instantiate(Models3D.Truck, root.transform, Vector3.zero, along, TruckLength);
             }
-            else
+            if (truck.Model == null)
             {
                 EnsureTruckMeshes();
-                var trailer = Part(root.transform, "Trailer", _trailerMesh, new Vector3(0f, 0f, -0.006f));
-                Tint(trailer, company, 1f);
-                var cab = Part(root.transform, "Cab", _cabMesh, new Vector3(0f, 0f, 0.018f));
-                Tint(cab, Color.Lerp(company, Color.white, 0.3f), 1f);
+                truck.Trailer = Part(root.transform, "Trailer", _trailerMesh, new Vector3(0f, 0f, -0.006f));
+                truck.Cab = Part(root.transform, "Cab", _cabMesh, new Vector3(0f, 0f, 0.018f));
                 roofHeight = 0.0135f;
             }
             EnsureTruckMeshes();

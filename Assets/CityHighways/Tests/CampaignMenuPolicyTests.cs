@@ -10,6 +10,16 @@ namespace CityHighways.Tests
     {
         const string OwnerA = "local:0123456789abcdef0123456789abcdef";
         [Test]
+        public void MedalSummaryCountsOnlyCompletedMissions()
+        {
+            int[] medals = { 1, 2, 3, 3, 0, 3 };
+            Assert.AreEqual(2, CampaignMenuPolicy.MedalCount(medals, 5, 3));
+            Assert.AreEqual(1, CampaignMenuPolicy.MedalCount(medals, 9, 2));
+            Assert.AreEqual(0, CampaignMenuPolicy.MedalCount(medals, 6, 0));
+            Assert.AreEqual(0, CampaignMenuPolicy.MedalCount(null, 0, 1));
+        }
+
+        [Test]
         public void DailyPracticeFeedbackComparesWithoutAwardingRecords()
         {
             StringAssert.Contains("+9", DailyMatch.PracticeText(19, 10, true));

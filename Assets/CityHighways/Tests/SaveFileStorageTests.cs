@@ -213,8 +213,14 @@ namespace CityHighways.Tests
             Assert.IsNull(SaveFileStorage.Read(path, null));
             Assert.Throws<InvalidDataException>(() => SaveFileStorage.RestoreBackup(path, other));
             Assert.AreEqual(35f, SaveFileStorage.Read(path, owner).playSeconds);
+            var stale = new SaveFileStorage.Recovery(path, owner);
+            Assert.Throws<InvalidDataException>(() => stale.Apply(_ => false));
+            Assert.Throws<InvalidDataException>(() => stale.ApplyCampaign(other, index));
             File.WriteAllText(path, "corrupt");
-            var archive = SaveFileStorage.RestoreBackup(path, owner);
+            Assert.Throws<InvalidDataException>(() => stale.ApplyCampaign(owner, index));
+            Assert.AreEqual("corrupt", File.ReadAllText(path));
+            var request = new SaveFileStorage.Recovery(path, owner);
+            var archive = request.ApplyCampaign(owner, index);
             Assert.AreEqual("corrupt", File.ReadAllText(archive));
             var restored = SaveFileStorage.Read(path, owner);
             Assert.AreEqual(12f, restored.playSeconds);
@@ -256,6 +262,48 @@ namespace CityHighways.Tests
             Assert.IsNull(SaveFileStorage.Read(path, null));
             Assert.IsNull(SaveFileStorage.Read(SaveFileStorage.BackupPath(path), other));
             Assert.AreEqual(10, SaveFileStorage.Read(SaveFileStorage.BackupPath(path), owner).playSeconds);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RecoveryRefusesChangedFilesEvenWithSameLength(bool changeBackup)
+        {
+            SaveFileStorage.Write(path, Fixture(10));
+            SaveFileStorage.Write(path, Fixture(20));
+            var request = new SaveFileStorage.Recovery(path);
+            string changed = changeBackup ? SaveFileStorage.BackupPath(path) : path;
+            File.WriteAllText(changed, JsonUtility.ToJson(Fixture(30)));
+            string original = File.ReadAllText(path);
+            Assert.Throws<InvalidDataException>(() => request.Apply(_ => false));
+            Assert.AreEqual(original, File.ReadAllText(path));
+            Assert.IsEmpty(Directory.GetFiles(folder, "*.before-restore-*"));
+        }
+
+        [Test]
+        public void RecoveryAcceptsMissingPrimaryButNeverReopensPaidMatch()
+        {
+            SaveFileStorage.Write(path, Fixture(10));
+            SaveFileStorage.Write(path, Fixture(20));
+            File.Delete(path);
+            var request = new SaveFileStorage.Recovery(path);
+            Assert.Throws<InvalidDataException>(() => request.Apply(_ => true));
+            Assert.IsFalse(File.Exists(path));
+            Assert.IsNull(request.Apply(_ => false));
+            Assert.AreEqual(10f, SaveFileStorage.Read(path, null).playSeconds);
+            Assert.Throws<InvalidDataException>(() => request.Apply(_ => false));
+        }
+
+        [Test]
+        public void RecoveryArchivesMalformedBytesWithoutDecodingThem()
+        {
+            SaveFileStorage.Write(path, Fixture(10));
+            SaveFileStorage.Write(path, Fixture(20));
+            byte[] damaged = { 0xff, 0xfd, 0x80 };
+            File.WriteAllBytes(path, damaged);
+            var request = new SaveFileStorage.Recovery(path);
+            string archive = request.Apply(_ => false);
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(archive));
+            Assert.AreEqual(10f, SaveFileStorage.Read(path, null).playSeconds);
         }
 
         [Test]

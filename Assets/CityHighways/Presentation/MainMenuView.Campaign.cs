@@ -17,7 +17,7 @@ namespace CityHighways.Presentation
             var page = Ui.Column();
             page.style.flexGrow = 1f;
             page.style.minHeight = 0f;
-            page.Add(PageTitle(CampaignText.Title, () => ShowPage(Page.NewGame)));
+            page.Add(PageTitle(CampaignText.Title, () => ShowPage(Page.NewGame), MenuIcon.Glyph.Flag));
             _campaignBody = Ui.Column();
             _campaignBody.style.flexGrow = 1f;
             _campaignBody.style.flexShrink = 1f;
@@ -56,6 +56,24 @@ namespace CityHighways.Presentation
             progress.style.height = 18f;
             progress.style.marginTop = 5f;
             header.Add(progress);
+            if (completed > 0)
+            {
+                var awards = Ui.Row();
+                awards.name = "campaign-medals";
+                awards.style.flexWrap = Wrap.Wrap;
+                awards.style.marginTop = 6f;
+                for (int tier = 3; tier >= 1; tier--)
+                {
+                    Color tint = tier == 3 ? Theme.Gold : tier == 2 ? new Color(.8f, .86f, .96f) : new Color(.95f, .64f, .38f);
+                    var medal = Ui.Row();
+                    medal.style.alignItems = Align.Center;
+                    medal.style.marginRight = 16f;
+                    medal.Add(new MenuIcon(MenuIcon.Glyph.Trophy, 18f, tint));
+                    medal.Add(CampaignLabel($"  {CampaignText.MedalName(tier)} × {CampaignMenuPolicy.MedalCount(medals, completed, tier)}", 14, tint, true));
+                    awards.Add(medal);
+                }
+                header.Add(awards);
+            }
             header.Add(CampaignLabel(CampaignText.T("Fixed starting conditions · separate campaign progress", "Фиксированные стартовые условия · отдельный прогресс кампании"), 12, Theme.TextDim));
             var shortcuts = Ui.Row();
             shortcuts.name = "campaign-shortcuts";
@@ -167,6 +185,7 @@ namespace CityHighways.Presentation
             scroll.Add(dailyCard);
             Jump("daily", CampaignText.T("Daily match", "Партия дня"), dailyCard, dailyCard.Q<Button>());
 
+            bool improvementLink = false;
             for (int i = 0; i < CampaignCatalog.All.Count; i++)
             {
                 var mission = CampaignCatalog.All[i];
@@ -215,6 +234,11 @@ namespace CityHighways.Presentation
                 row.Add(button);
                 card.Add(row);
                 scroll.Add(card);
+                if (!improvementLink && i < completed && medals[i] < 3)
+                {
+                    improvementLink = true;
+                    Jump("improve", CampaignText.T("Improve medal", "Улучшить медаль"), card, button);
+                }
                 if (chapterStart)
                     Jump(mission.Id, mission.Coop ? CampaignText.T("II · Co-op", "II · Кооператив")
                         : CampaignText.T("I · Competitive", "I · Соревнование"), card, button);
@@ -351,6 +375,28 @@ namespace CityHighways.Presentation
             card.Add(CampaignLabel(recover
                 ? CampaignText.T("The current file is archived. Recent progress in the active mission may be lost.", "Текущий файл будет архивирован. Последние действия в активной миссии могут быть потеряны.")
                 : CampaignText.T("The active mission and its backup will be deleted. Completed missions are retained.", "Активная миссия и её резервная копия будут удалены. Пройденные миссии сохранятся."), 15, Theme.Text));
+            SaveFileStorage.Recovery preview = null;
+            if (recover)
+            {
+                try
+                {
+                    if (!CampaignStorage.ValidOwner(owner) || owner != CampaignStorage.Owner(Profiles.Active) ||
+                        !CampaignStorage.TryRead(owner, out int completed))
+                        throw new InvalidDataException("Progress unavailable.");
+                    var request = new SaveFileStorage.Recovery(CampaignStorage.CheckpointPath(owner), owner);
+                    if (!CampaignMenuPolicy.CanResume(request.Preview, owner, owner, completed))
+                        throw new InvalidDataException("Invalid mission.");
+                    var mission = CampaignCatalog.Find(request.Preview.setup.campaignMission);
+                    card.Add(CampaignLabel(CampaignText.MissionTitle(mission) + " · " +
+                        CampaignText.T("Turn ", "Ход ") + request.Preview.game.turnNumber, 16, Theme.Gold, true));
+                    preview = request;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("Campaign backup: " + ex.Message);
+                    card.Add(CampaignLabel(CampaignText.T("Backup unavailable for this profile.", "Копия недоступна для этого профиля."), 15, Theme.Danger));
+                }
+            }
             var confirm = Ui.Button(recover ? CampaignText.T("Restore", "Восстановить") : CampaignText.T("Delete", "Удалить"), () =>
             {
                 try
@@ -361,15 +407,10 @@ namespace CityHighways.Presentation
                     if (recover)
                     {
                         if (!CampaignStorage.TryRead(owner, out int completed)) throw new InvalidDataException("Progress unavailable.");
-                        var backup = SaveFileStorage.Read(SaveFileStorage.BackupPath(path), owner);
-                        if (!CampaignMenuPolicy.CanResume(backup, owner, CampaignStorage.Owner(Profiles.Active), completed))
-                            throw new InvalidDataException("Backup does not match the unlocked mission.");
-                        if (File.Exists(path) && new FileInfo(path).Length > SaveFileStorage.MaxSaveBytes)
-                            throw new InvalidDataException("Primary exceeds the archive size limit.");
-                        SaveFileStorage.RestoreBackup(path, owner);
+                        preview.ApplyCampaign(CampaignStorage.Owner(Profiles.Active), completed);
                     }
                     else SaveFileStorage.Delete(path);
-                    Ui.Show(_overlay, false);
+                    Cancel();
                     RefreshCampaign();
                 }
                 catch (Exception ex)
@@ -381,8 +422,17 @@ namespace CityHighways.Presentation
                 }
             }, ButtonKind.Secondary, 14f);
             confirm.name = "gamepad-campaign-confirm";
+            confirm.SetEnabled(!recover || preview != null);
             card.Add(confirm);
-            card.Add(Ui.Button(CampaignText.T("Cancel", "Отмена"), () => Ui.Show(_overlay, false), ButtonKind.Ghost, 14f));
+            void Cancel()
+            {
+                Ui.Show(_overlay, false);
+                _overlay.Clear();
+            }
+            var cancel = Ui.Button(CampaignText.T("Cancel", "Отмена"), Cancel, ButtonKind.Ghost, 14f);
+            Ui.MarkBack(cancel, Cancel);
+            card.Add(cancel);
+            cancel.Focus();
         }
     }
 }
