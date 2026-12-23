@@ -427,6 +427,10 @@ namespace CityHighways.Presentation
         readonly MenuIcon _icon;
         readonly Label _title;
         float _phase, _hover, _hoverTarget;
+        bool _inside, _focused, _reduced;
+        Color _start, _end;
+        float _band, _shine;
+        readonly Func<float, Color> _sample;
 
         /// <summary>Место у правого края: туда кладут маленькую кнопку или значок-счётчик.</summary>
         public VisualElement Badge { get; }
@@ -437,7 +441,10 @@ namespace CityHighways.Presentation
             _primary = primary;
             _onClick = onClick;
             _style = menuStyle;
-            _phase = UnityEngine.Random.value * 10f;
+            // Появление меню не должно менять глобальный генератор игры.
+            _phase = (int)glyph * .17f;
+            _sample = SampleGradient;
+            _reduced = Ui.ReducedMotion;
             pickingMode = PickingMode.Position;
             // Custom tiles are not Buttons: explicitly participate in
             // UI Toolkit gamepad/keyboard focus navigation.
@@ -458,18 +465,20 @@ namespace CityHighways.Presentation
                 Color.white, true);
             _title.style.flexGrow = 1f;
             _title.style.flexShrink = 1f;
+            _title.style.minWidth = 0f;
+            _title.style.whiteSpace = WhiteSpace.NoWrap;
+            _title.style.overflow = Overflow.Hidden;
+            _title.style.textOverflow = TextOverflow.Ellipsis;
+            _title.tooltip = title;
             Add(_title);
             Badge = Ui.Row();
             Badge.pickingMode = PickingMode.Ignore;
             Add(Badge);
 
-            RegisterCallback<PointerEnterEvent>(_ => Highlight(true));
-            RegisterCallback<PointerLeaveEvent>(_ =>
-            {
-                if (panel?.focusController.focusedElement != this) Highlight(false);
-            });
-            RegisterCallback<FocusInEvent>(_ => Highlight(true));
-            RegisterCallback<FocusOutEvent>(_ => Highlight(false));
+            RegisterCallback<PointerEnterEvent>(_ => { _inside = true; Highlight(); });
+            RegisterCallback<PointerLeaveEvent>(_ => { _inside = false; Highlight(); });
+            RegisterCallback<FocusInEvent>(_ => { _focused = true; Highlight(); });
+            RegisterCallback<FocusOutEvent>(_ => { _focused = false; Highlight(); });
             RegisterCallback<ClickEvent>(e =>
             {
                 // Клик по маленькой кнопке справа — её дело, а не всей строки.
@@ -492,32 +501,46 @@ namespace CityHighways.Presentation
             _onClick?.Invoke();
         }
 
-        void Highlight(bool on)
+        internal static float HighlightTarget(bool inside, bool focused) => inside || focused ? 1f : 0f;
+
+        void Highlight()
         {
-            if (_hoverTarget == (on ? 1f : 0f)) return;
-            _hoverTarget = on ? 1f : 0f;
-            style.translate = new Translate(new Length(0f),
-                new Length(on ? -2f : 0f));
-            if (on) Hovered?.Invoke();
+            float target = HighlightTarget(_inside, _focused);
+            if (_hoverTarget == target) return;
+            _hoverTarget = target;
+            if (target > 0f) Hovered?.Invoke();
         }
 
         public string Title
         {
             get => _title.text;
-            set => _title.text = value;
+            set { _title.text = value; _title.tooltip = value; }
         }
 
         public void Tick(float dt)
         {
-            _phase += dt * (0.25f + 0.55f * _hover);
-            _hover = Mathf.MoveTowards(_hover, _hoverTarget, dt / 0.3f);
+            bool reduced = Ui.ReducedMotion;
+            if (reduced && _reduced && _hover == _hoverTarget) return;
+            if (!reduced) _phase = Mathf.Repeat(_phase + dt * (.25f + .55f * _hover), 1.6f);
+            float next = reduced ? _hoverTarget : Mathf.MoveTowards(_hover, _hoverTarget, dt / .16f);
+            if (_hover != next || _reduced != reduced)
+                style.translate = new Translate(0f, reduced ? 0f : -2f * next);
+            _reduced = reduced;
+            _hover = next;
             MarkDirtyRepaint();
+        }
+
+        Color SampleGradient(float t)
+        {
+            var c = Color.Lerp(_start, _end, t);
+            float glow = _shine > 0f ? Mathf.Exp(-(t - _band) * (t - _band) / .012f) * _shine : 0f;
+            return new Color(Mathf.Min(1f, c.r + glow), Mathf.Min(1f, c.g + glow), Mathf.Min(1f, c.b + glow), c.a);
         }
 
         void Draw(MeshGenerationContext context)
         {
             var size = layout.size;
-            if (float.IsNaN(size.x) || size.x < 10f) return;
+            if (!(size.x >= 54f && size.y >= 10f)) return;
             var rect = new Rect(0f, 0f, size.x, size.y);
             // Основная — красный градиент действия, остальные — тёмно-синий.
             Color a = _primary ? (_style != null ? _style.newGameGradientStart :
@@ -527,15 +550,15 @@ namespace CityHighways.Presentation
             float lift = 0.10f * _hover;
             a = new Color(a.r + lift, a.g + lift, a.b + lift, 0.94f);
             b = new Color(b.r + lift, b.g + lift, b.b + lift, 0.94f);
-            float band = Mathf.Repeat(_phase, 1.6f) - 0.3f; // блик бежит слева направо
-            float shine = 0.06f + 0.10f * _hover;
+            _start = a;
+            _end = b;
+            _band = _phase - .3f;
+            _shine = _reduced ? 0f : .06f + .10f * _hover;
             _mesh.Clear();
-            _mesh.RoundRectGradient(rect, 12f, t =>
-            {
-                var c = Color.Lerp(a, b, t);
-                float glow = Mathf.Exp(-(t - band) * (t - band) / 0.012f) * shine;
-                return new Color(Mathf.Min(1f, c.r + glow), Mathf.Min(1f, c.g + glow), Mathf.Min(1f, c.b + glow), c.a);
-            });
+            _mesh.RoundRectGradient(rect, 12f, _sample);
+            _mesh.Rect(new Rect(13f, 1f, size.x - 26f, 2f), new Color(1f, 1f, 1f, .14f));
+            _mesh.Rect(new Rect(13f, size.y - 4f, size.x - 26f, 3f), new Color(.02f, .04f, .10f, .30f));
+            _mesh.Rect(new Rect(51f, size.y * .2f, 1f, size.y * .6f), new Color(1f, 1f, 1f, .22f));
             _mesh.Flush(context);
 
             // Подсветка при наведении: свечение за краем кнопки.
@@ -543,6 +566,10 @@ namespace CityHighways.Presentation
             {
                 var p = context.painter2D;
                 var glowColor = _primary ? new Color(1f, 0.45f, 0.35f) : new Color(0.45f, 0.70f, 0.95f);
+                p.strokeColor = new Color(1f, .89f, .54f, _hover);
+                p.lineWidth = 2f;
+                RoundRect(p, new Rect(1f, 1f, size.x - 2f, size.y - 2f), 11f);
+                p.Stroke();
                 for (int i = 0; i < 4; i++)
                 {
                     float grow = 1.5f + i * 2.5f;
@@ -552,6 +579,41 @@ namespace CityHighways.Presentation
                     p.Stroke();
                 }
             }
+        }
+
+        // Пиксельный мост под надписью масштабируется вместе со шрифтом логотипа.
+        internal static void DrawLogoBridge(MeshGenerationContext context, float width)
+        {
+            if (!(width >= 60f)) return;
+            var p = context.painter2D;
+            void Strip(float x, float y, float w, float h, Color color)
+            {
+                p.fillColor = color;
+                p.BeginPath();
+                p.MoveTo(new Vector2(x, y));
+                p.LineTo(new Vector2(x + w, y));
+                p.LineTo(new Vector2(x + w, y + h));
+                p.LineTo(new Vector2(x, y + h));
+                p.ClosePath();
+                p.Fill();
+            }
+            Color ink = new Color(.06f, .10f, .19f);
+            Strip(0f, 9f, width, 7f, ink);
+            Strip(0f, 9f, width, 1f, Theme.Gold);
+            for (int side = 0; side < 2; side++)
+            {
+                float x = Mathf.Round(width * (side == 0 ? .18f : .82f));
+                Strip(x - 3f, 0f, 6f, 18f, ink);
+                Strip(x - 1f, 0f, 2f, 10f, Theme.Gold);
+                for (int step = 1; step <= 4; step++)
+                {
+                    float d = step * width * .034f;
+                    Strip(x + d, 2f * step, 2f, 9f - 2f * step, Theme.Gold);
+                    Strip(x - d, 2f * step, 2f, 9f - 2f * step, Theme.Gold);
+                }
+            }
+            for (int i = 0; i < 9; i++)
+                Strip((i + .2f) * width / 9f, 12f, width / 15f, 2f, Theme.Gold);
         }
 
         internal static void RoundRect(Painter2D p, Rect r, float radius)
@@ -635,7 +697,8 @@ namespace CityHighways.Presentation
         readonly ProgressBar _bar;
         Color _ringColor = Theme.Accent;
         float _time, _hover, _hoverTarget, _progress;
-        bool _picture;
+        bool _picture, _pointerOver, _hasFocus;
+        float _hatLift;
 
         public ProfileCard(Action onClick)
         {
@@ -725,15 +788,17 @@ namespace CityHighways.Presentation
 
             RegisterCallback<PointerEnterEvent>(_ =>
             {
+                _pointerOver = true;
                 _hoverTarget = 1f;
-                style.translate = new Translate(new Length(0f), new Length(-3f));
+                style.translate = new Translate(0f, Ui.ReducedMotion ? 0f : -3f);
                 style.backgroundColor = Theme.PanelHover;
                 MenuButton.Hovered?.Invoke();
             });
             RegisterCallback<PointerLeaveEvent>(_ =>
             {
-                _hoverTarget = 0f;
-                style.translate = new Translate(new Length(0f), new Length(0f));
+                _pointerOver = false;
+                _hoverTarget = MenuButton.HighlightTarget(false, _hasFocus);
+                style.translate = new Translate(0f, 0f);
                 style.backgroundColor = Theme.PanelGlass;
             });
             void OpenProfile()
@@ -749,12 +814,14 @@ namespace CityHighways.Presentation
             });
             RegisterCallback<FocusInEvent>(_ =>
             {
+                _hasFocus = true;
                 _hoverTarget = 1f;
                 Ui.Border(this, 2f, Theme.Accent);
             });
             RegisterCallback<FocusOutEvent>(_ =>
             {
-                _hoverTarget = 0f;
+                _hasFocus = false;
+                _hoverTarget = MenuButton.HighlightTarget(_pointerOver, false);
                 Ui.Border(this, 1f, Theme.Line);
             });
         }
@@ -789,6 +856,14 @@ namespace CityHighways.Presentation
             _ring.MarkDirtyRepaint();
         }
 
+        internal static float HatLift(float time, bool reducedMotion)
+        {
+            if (reducedMotion) return 0f;
+            float t = Mathf.Repeat(time, 12f);
+            float pulse = Mathf.Clamp01(1f - Mathf.Abs(t - 3f) / .32f);
+            return 1.6f * Mathf.SmoothStep(0f, 1f, pulse);
+        }
+
         internal static Vector2 PortraitOffset(float time, bool reducedMotion)
         {
             if (reducedMotion) return Vector2.zero;
@@ -805,6 +880,12 @@ namespace CityHighways.Presentation
             {
                 var offset = PortraitOffset(_time, Ui.ReducedMotion);
                 _figure.style.translate = new Translate(offset.x, offset.y);
+                float lift = HatLift(_time, Ui.ReducedMotion);
+                if (lift != _hatLift)
+                {
+                    _hatLift = lift;
+                    _figure.SetHatLift(lift);
+                }
             }
             float next = Ui.ReducedMotion ? _hoverTarget : Mathf.MoveTowards(_hover, _hoverTarget, dt / .3f);
             if (next == _hover) return;

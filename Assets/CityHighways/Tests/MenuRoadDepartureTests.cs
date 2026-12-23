@@ -153,6 +153,22 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void CancelDepartureResetsSignalAndLeavesTrafficAlone()
+        {
+            var road = new MenuHighwayOverlay();
+            road.BeginDeparture();
+            road.Tick(.2f, false);
+            float time = road.TrafficTime;
+            road.CancelDeparture();
+            road.CancelDeparture();
+            Assert.IsFalse(road.Departing);
+            Assert.AreEqual(time, road.TrafficTime);
+            road.BeginDeparture();
+            Assert.IsTrue(road.Departing);
+            Assert.AreEqual(0f, road.DepartureProgress);
+        }
+
+        [Test]
         public void PixelRoadCanRestartDepartureWithoutStaleProgress()
         {
             var road = new MenuHighwayOverlay();

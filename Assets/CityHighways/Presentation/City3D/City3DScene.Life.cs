@@ -232,8 +232,37 @@ namespace CityHighways.Presentation
 
         // ================================================================== Машины на дорогах
 
+        // Смена скорости задаёт новую точку отсчёта, а не пересчитывает
+        // уже пройденный путь. При перемотке начинаем с исходной фазы.
+        internal struct TrafficClock
+        {
+            bool _started;
+            float _lastTime, _startTime, _startRun, _speed;
+
+            internal float Sample(float time, float speed, float phase)
+            {
+                if (!_started || time < _lastTime)
+                {
+                    _started = true;
+                    _startRun = phase;
+                    _startTime = 0f;
+                    _speed = speed;
+                }
+                float run = _startRun + (time - _startTime) * _speed;
+                if (_speed != speed)
+                {
+                    _startTime = time;
+                    _startRun = Mathf.Repeat(run, 2f);
+                    _speed = speed;
+                }
+                _lastTime = time;
+                return run;
+            }
+        }
+
         sealed class Car
         {
+            public TrafficClock Clock;
             public GameObject Go;
             public float Phase, Speed;
             public bool Bus;
@@ -338,8 +367,11 @@ namespace CityHighways.Presentation
                 activeRoads++;
                 if (traffic == null) _cars[road.Id] = traffic = new RoadTraffic(want);
                 var cars = traffic.Cars;
-                int seed = road.Id.GetHashCode();
-                while (cars.Count < want) cars.Add(MakeCar(seed, cars.Count));
+                if (cars.Count < want)
+                {
+                    int seed = road.Id.GetHashCode();
+                    while (cars.Count < want) cars.Add(MakeCar(seed, cars.Count));
+                }
                 while (cars.Count > want)
                 {
                     var last = cars[cars.Count - 1];
@@ -360,7 +392,7 @@ namespace CityHighways.Presentation
                 foreach (var car in cars)
                 {
                     float speed = (jammed ? 0.02f : car.Speed) / segment.Length;
-                    float run = time * speed + car.Phase;
+                    float run = car.Clock.Sample(time, speed, car.Phase);
                     float t = TrafficProgress(run, out bool forward);
                     // Правостороннее движение: полоса справа по ходу.
                     var lane = forward ? -segment.Lane : segment.Lane;

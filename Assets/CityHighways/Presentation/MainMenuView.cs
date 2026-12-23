@@ -218,7 +218,7 @@ namespace CityHighways.Presentation
             _background.MarkDirtyRepaint();
             Ui.Show(_highway, page == Page.Home);
             Ui.Show(_legibility, page == Page.Home);
-            if (page != Page.Home) _newGameTransition = -1f;
+            if (page != Page.Home) CancelDeparture();
             if (_topBar != null) Ui.Show(_topBar, page == Page.Home);
             if (_settingsPopup != null)
             {
@@ -395,7 +395,10 @@ namespace CityHighways.Presentation
                 copy.pickingMode = PickingMode.Ignore;
                 return copy;
             }
-            for (int i = 1; i <= 4; i++) mark.Insert(0, Layer(new Color(.07f,.12f,.22f), i * 2));
+            for (int i = 1; i <= 4; i++)
+                mark.Insert(0, Layer(Color.Lerp(new Color(.38f, .20f, .06f),
+                    new Color(.06f, .10f, .19f), i / 4f), i * 2));
+            mark.Insert(0, Layer(new Color(.04f, .07f, .14f, .65f), 10f));
             for (int i = 0; i < 4; i++)
             {
                 var band = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -406,22 +409,13 @@ namespace CityHighways.Presentation
                 band.Add(Layer(Color.Lerp(Theme.Gold, new Color(1f,.93f,.42f), (i+1)/4f), 0));
                 mark.Add(band);
             }
-            var road = Ui.Row();
+            var road = new VisualElement { pickingMode = PickingMode.Ignore };
             road.style.position = Position.Absolute;
-            road.style.bottom = -4f;
-            road.style.left = Length.Percent(36);
-            road.style.width = Length.Percent(28);
-            road.style.justifyContent = Justify.SpaceAround;
-            road.style.backgroundColor = Theme.Panel;
-            Ui.Padding(road, 3f, 4f);
-            for (int i = 0; i < 7; i++)
-            {
-                var dash = new VisualElement();
-                dash.style.width = 12f;
-                dash.style.height = 2f;
-                dash.style.backgroundColor = Theme.Gold;
-                road.Add(dash);
-            }
+            road.style.bottom = -13f;
+            road.style.left = Length.Percent(30);
+            road.style.width = Length.Percent(40);
+            road.style.height = 18f;
+            road.generateVisualContent += ctx => MenuButton.DrawLogoBridge(ctx, road.contentRect.width);
             mark.Add(road);
             var rightCity = new MenuIcon(MenuIcon.Glyph.Skyline, 52f, new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.85f));
             rightCity.style.marginLeft = 18f;
@@ -429,7 +423,7 @@ namespace CityHighways.Presentation
             page.Add(titleRow);
             var subtitle = Ui.Text(LocalizationService.Get("menu.home.subtitle"), MenuHomeActionLayout.SubtitleFontSize, Theme.Text);
             subtitle.style.unityTextAlign = TextAnchor.MiddleCenter;
-            subtitle.style.marginTop = 12f;
+            subtitle.style.marginTop = 19f;
             subtitle.style.backgroundColor = Theme.PanelGlass;
             Ui.Padding(subtitle, 3f, 12f);
             Ui.Radius(subtitle, 9f);
@@ -511,6 +505,26 @@ namespace CityHighways.Presentation
                 icon.style.top = (MenuHomeActionLayout.SecondaryHeight - 26f) * .5f;
                 icon.pickingMode = PickingMode.Ignore;
                 sub.Add(icon);
+                sub.style.whiteSpace = WhiteSpace.NoWrap;
+                sub.style.textOverflow = TextOverflow.Ellipsis;
+                sub.style.overflow = Overflow.Hidden;
+                sub.tooltip = sub.text;
+                var divider = new VisualElement { pickingMode = PickingMode.Ignore };
+                divider.style.position = Position.Absolute;
+                divider.style.left = 51f;
+                divider.style.top = Length.Percent(20);
+                divider.style.height = Length.Percent(60);
+                divider.style.width = 1f;
+                divider.style.backgroundColor = new Color(1f, 1f, 1f, .22f);
+                sub.Add(divider);
+                var outline = new VisualElement { pickingMode = PickingMode.Ignore };
+                Ui.Fill(outline);
+                Ui.Radius(outline, 12f);
+                Ui.Border(outline, 2f, Theme.Gold);
+                Ui.Show(outline, false);
+                sub.Add(outline);
+                sub.RegisterCallback<FocusInEvent>(_ => Ui.Show(outline, true));
+                sub.RegisterCallback<FocusOutEvent>(_ => Ui.Show(outline, false));
                 Ui.Radius(sub, 13f);
                 group.Add(sub);
                 return sub;
@@ -731,7 +745,8 @@ namespace CityHighways.Presentation
         VisualElement _topBar;
         VisualElement _settingsPopup, _settingsGear;
         bool _settingsPopupOpen;
-        VisualElement _bellPanel;
+        VisualElement _bellPanel, _bellButton;
+        ScrollView _bellScroll;
         VisualElement _bellList;
         Label _bellCount;
         bool _bellOpen;
@@ -740,6 +755,7 @@ namespace CityHighways.Presentation
 
         void ToggleSettingsPopup()
         {
+            if (!_settingsPopupOpen) CancelDeparture();
             if (!_settingsPopupOpen && _bellOpen) ToggleBell();
             _settingsPopupOpen = !_settingsPopupOpen;
             if (_settingsPopup == null) return;
@@ -840,6 +856,7 @@ namespace CityHighways.Presentation
             // Справа — уведомления, настройки, выход.
             var right = Ui.Row();
             var bell = TopIcon(MenuIcon.Glyph.Bell, ToggleBell);
+            _bellButton = bell;
             _bellCount = Ui.Number("", 11f, Color.white, true);
             _bellCount.style.position = Position.Absolute;
             _bellCount.style.top = -4f;
@@ -1033,10 +1050,26 @@ namespace CityHighways.Presentation
             Ui.Border(panel, 1f, Theme.Line);
             Ui.Padding(panel, 12f, 14f);
             Ui.Shadow(panel, 14f, 18f, 0.55f);
-            panel.Add(Ui.Text(LocalizationService.Get("menu.main.legacy.050"), 18f, Theme.Text, true));
+            var header = Ui.Row();
+            header.style.alignItems = Align.Center;
+            var caption = Ui.Text(LocalizationService.Get("menu.main.legacy.050"), 18f, Theme.Text, true);
+            caption.style.flexGrow = 1f;
+            header.Add(caption);
+            var close = TopIcon(MenuIcon.Glyph.Close, ToggleBell);
+            close.tooltip = LocalizationService.Get("menu.stats.074");
+            header.Add(close);
+            panel.Add(header);
             _bellList = Ui.Column();
             _bellList.style.marginTop = 8f;
-            panel.Add(_bellList);
+            _bellScroll = new ScrollView(ScrollViewMode.Vertical);
+            _bellScroll.style.maxHeight = 340f;
+            _bellScroll.style.minHeight = 0f;
+            _bellScroll.style.flexShrink = 1f;
+            Ui.StyleScroller(_bellScroll);
+            _bellScroll.Add(_bellList);
+            panel.style.maxHeight = Length.Percent(75);
+            panel.style.maxWidth = Length.Percent(90);
+            panel.Add(_bellScroll);
             panel.style.display = DisplayStyle.None;
             panel.style.opacity = 0f;
             return panel;
@@ -1044,6 +1077,7 @@ namespace CityHighways.Presentation
 
         void ToggleBell()
         {
+            if (!_bellOpen) CancelDeparture();
             _bellOpen = !_bellOpen;
             if (_bellOpen && _settingsPopupOpen)
             {
@@ -1052,6 +1086,16 @@ namespace CityHighways.Presentation
             }
             if (_bellOpen) RefreshNotifications();
             Ui.Slide(_bellPanel, _bellOpen, 0f, -6f);
+            if (_bellOpen)
+            {
+                _bellScroll.scrollOffset = Vector2.zero;
+                _bellPanel.schedule.Execute(() =>
+                {
+                    if (_bellOpen && _page == Page.Home && !UiGamepadFocus.FocusFirst(_bellList))
+                        UiGamepadFocus.FocusFirst(_bellPanel);
+                });
+            }
+            else if (_page == Page.Home) _bellButton?.Focus();
             _app.Sound.Play(_bellOpen ? Sfx.Open : Sfx.Close, 0.45f);
         }
 
@@ -1127,8 +1171,15 @@ namespace CityHighways.Presentation
                 row.Add(icon);
                 var label = Ui.Text(text, 14f, Theme.Text);
                 label.style.flexShrink = 1f;
+                label.style.whiteSpace = WhiteSpace.Normal;
                 row.Add(label);
                 var act = action;
+                if (act == null)
+                {
+                    _bellList.Add(row);
+                    continue;
+                }
+                row.RegisterCallback<FocusInEvent>(_ => _bellScroll.ScrollTo(row));
                 row.RegisterCallback<PointerEnterEvent>(_ => row.style.backgroundColor = Theme.PanelHover);
                 row.RegisterCallback<PointerLeaveEvent>(_ => row.style.backgroundColor = Theme.PanelLight);
                 void Activate()
@@ -1210,6 +1261,8 @@ namespace CityHighways.Presentation
                 !GamepadTextEntry.TryExit(Root))
             {
                 if (_playerBookScreen != null) ClosePlayerBook(true);
+                else if (_newGameTransition >= 0f) CancelDeparture();
+                else if (_bellOpen) ToggleBell();
                 else if (_settingsPopupOpen) ToggleSettingsPopup();
                 else Ui.GoBack(Root);
             }
@@ -1237,6 +1290,8 @@ namespace CityHighways.Presentation
                     if (!GamepadTextEntry.TryExit(Root))
                     {
                         if (_playerBookScreen != null) ClosePlayerBook(true);
+                        else if (_newGameTransition >= 0f) CancelDeparture();
+                        else if (_bellOpen) ToggleBell();
                         else if (_settingsPopupOpen) ToggleSettingsPopup();
                         else Ui.GoBack(Root);
                     }
@@ -1246,7 +1301,7 @@ namespace CityHighways.Presentation
             {
                 ClosePlayerBook(false);
             }
-            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_settingsPopupOpen ? _settingsPopup : Root));
+            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_bellOpen ? _bellPanel : _settingsPopupOpen ? _settingsPopup : Root));
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",
@@ -1287,6 +1342,8 @@ namespace CityHighways.Presentation
         /// </summary>
         void OpenNewGameWithDeparture()
         {
+            if (_bellOpen) ToggleBell();
+            if (_settingsPopupOpen) ToggleSettingsPopup();
             if (_page != Page.Home || _newGameTransition >= 0f) return;
             if (_display.reducedMotion)
             {
@@ -1295,6 +1352,12 @@ namespace CityHighways.Presentation
             }
             _newGameTransition = MenuRoadDeparture.DurationSeconds;
             _highway.BeginDeparture();
+        }
+
+        void CancelDeparture()
+        {
+            _newGameTransition = -1f;
+            _highway.CancelDeparture();
         }
 
         // ================================================================== Новая игра

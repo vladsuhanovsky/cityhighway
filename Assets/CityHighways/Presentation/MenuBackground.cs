@@ -12,6 +12,7 @@ namespace CityHighways.Presentation
     public sealed class ColorMesh
     {
         readonly List<Vertex> _vertices = new List<Vertex>();
+        readonly List<float> _stops = new List<float>(35);
         readonly List<ushort> _indices = new List<ushort>();
         readonly List<(Vertex[] v, ushort[] i)> _chunks = new List<(Vertex[], ushort[])>();
 
@@ -74,8 +75,9 @@ namespace CityHighways.Presentation
         /// </summary>
         public void RoundRectGradient(Rect r, float radius, Func<float, Color> colorAt)
         {
-            radius = Mathf.Min(radius, r.width / 2f, r.height / 2f);
-            var xs = new List<float>();
+            radius = Mathf.Min(radius, Mathf.Min(r.width, r.height) * .5f);
+            var xs = _stops;
+            xs.Clear();
             const int cornerSteps = 8, middleSteps = 18;
             for (int i = 0; i <= cornerSteps; i++) xs.Add(r.xMin + radius * i / cornerSteps);
             for (int i = 1; i < middleSteps; i++) xs.Add(Mathf.Lerp(r.xMin + radius, r.xMax - radius, i / (float)middleSteps));
@@ -99,13 +101,20 @@ namespace CityHighways.Presentation
 
         public void Flush(MeshGenerationContext context)
         {
-            if (_vertices.Count > 0) _chunks.Add((_vertices.ToArray(), _indices.ToArray()));
             foreach (var (v, i) in _chunks)
             {
                 if (v.Length == 0 || i.Length == 0) continue;
                 var mesh = context.Allocate(v.Length, i.Length);
                 mesh.SetAllVertices(v);
                 mesh.SetAllIndices(i);
+            }
+            // Обычный кадр помещается в одну порцию. Заполняем буфер Unity
+            // напрямую, без промежуточных копий массивов при каждой отрисовке.
+            if (_vertices.Count > 0)
+            {
+                var mesh = context.Allocate(_vertices.Count, _indices.Count);
+                for (int i = 0; i < _vertices.Count; i++) mesh.SetNextVertex(_vertices[i]);
+                for (int i = 0; i < _indices.Count; i++) mesh.SetNextIndex(_indices[i]);
             }
             _vertices.Clear();
             _indices.Clear();
