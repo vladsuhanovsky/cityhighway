@@ -47,6 +47,50 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PickupEligibilityRejectsCommittedAndRivalTrucks()
+        {
+            var t = new Truck { Owner = 0 };
+            Assert.IsTrue(MagnateView.IdleTruck(t, 0));
+            Assert.IsFalse(MagnateView.IdleTruck(t, 1));
+            t.Cargo = "loaded";
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+            t.Cargo = null;
+            t.PlannedCargo = "reserved";
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+            Assert.AreSame(t, MagnateView.AssignedPickup(new[] { t }, 0, "reserved"));
+            Assert.IsNull(MagnateView.AssignedPickup(new[] { t }, 1, "reserved"));
+            t.PlannedCargo = null;
+            t.Target = "hub";
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+            t.Target = null;
+            t.Route.Add("link");
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+        }
+
+        [Test]
+        public void PickupComparisonKeepsItineraryAndCommandHistoryIntact()
+        {
+            var game = Match(false);
+            var fleet = game.Trucks.Where(t => t.Owner == game.CurrentPlayerIndex).ToList();
+            var local = fleet.First();
+            var other = fleet.Last();
+            Assert.AreNotSame(local, other);
+            var cargo = new Cargo { Id = "test", From = local.Location, To = other.Location };
+            Assert.IsEmpty(MagnateView.PickupOptions(game, cargo, local.Id));
+            game.FinishBuild();
+            int commands = game.CaptureCommandCheckpoint().commands.Length;
+            other.PlannedCargo = "existing";
+            var options = MagnateView.PickupOptions(game, cargo, other.Id);
+            Assert.AreSame(local, options.First().truck);
+            Assert.IsEmpty(options.First().path);
+            Assert.IsFalse(options.Any(x => x.truck == other));
+            Assert.AreEqual("existing", other.PlannedCargo);
+            local.PlannedCargo = cargo.Id;
+            Assert.IsEmpty(MagnateView.PickupOptions(game, cargo, other.Id));
+            Assert.AreEqual(commands, game.CaptureCommandCheckpoint().commands.Length);
+        }
+
+        [Test]
         public void JournalRetainsRoundAndUnreadBoundaryWhenFull()
         {
             var log = new System.Collections.Generic.List<(int round, string text)>();

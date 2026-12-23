@@ -791,29 +791,101 @@ namespace CityHighways.Presentation
             return row;
         }
 
-        /// <summary>Фура для груза: свободная фура на его хабе, иначе выбранная, иначе ближайшая свободная.</summary>
-        Truck BestTruckFor(Cargo cargo, out List<string> toHub)
+        internal static bool IdleTruck(Truck truck, int owner) =>
+            truck != null && truck.Owner == owner && truck.Cargo == null && truck.PlannedCargo == null &&
+            truck.Target == null && truck.Route.Count == 0;
+
+        internal static Truck AssignedPickup(IEnumerable<Truck> fleet, int owner, string cargoId) =>
+            string.IsNullOrEmpty(cargoId) ? null : fleet.FirstOrDefault(t => t.Owner == owner && t.PlannedCargo == cargoId);
+
+        internal static List<(Truck truck, List<string> path)> PickupOptions(LogisticsGame game, Cargo cargo, int selected)
         {
-            toHub = null;
-            if (_game.Phase != MagnatePhase.Plan || _game.CurrentPlayer.IsBot) return null;
-            var free = _game.Trucks.Where(t => t.Owner == _game.CurrentPlayerIndex && t.Cargo == null).ToList();
-            var here = free.FirstOrDefault(t => t.Location == cargo.From && (t.PlannedCargo == null || t.PlannedCargo == cargo.Id));
-            if (here != null) { toHub = new List<string>(); return here; }
-            Truck best = null;
-            int bestLength = int.MaxValue;
-            foreach (var truck in free.OrderByDescending(t => t.Id == _selectedTruck))
+            var options = new List<(Truck truck, List<string> path)>();
+            int owner = game.CurrentPlayerIndex;
+            if (game.Phase != MagnatePhase.Plan || game.CurrentPlayer.IsBot || cargo == null || cargo.Truck >= 0 ||
+                AssignedPickup(game.Trucks, owner, cargo.Id) != null) return options;
+            foreach (var truck in game.Trucks)
             {
-                var route = _game.FindRoute(truck.Owner, truck.Location, cargo.From, null);
-                if (route == null) continue;
-                int length = _game.RouteLength(route) - (truck.Id == _selectedTruck ? 3 : 0); // выбранной — фора
-                if (length < bestLength) { bestLength = length; best = truck; toHub = route; }
+                if (!IdleTruck(truck, owner)) continue;
+                var path = game.FindRoute(owner, truck.Location, cargo.From, null);
+                if (path != null) options.Add((truck, path));
             }
-            return best;
+            return options.OrderBy(x => x.path.Count == 0 ? 0 : game.RouteRounds(x.path))
+                .ThenBy(x => game.RouteTolls(owner, x.path))
+                .ThenBy(x => game.RouteLength(x.path))
+                .ThenByDescending(x => x.truck.Id == selected)
+                .ThenBy(x => x.truck.Id).ToList();
+        }
+
+        void OpenFleetTruck(Truck truck)
+        {
+            if (!HumanTurn || _game.Phase != MagnatePhase.Plan || truck.Owner != _game.CurrentPlayerIndex) return;
+            _selectedTruck = truck.Id;
+            _preview = null;
+            OpenPopup("truck", ContextSection);
+        }
+
+        void AddPickupOptions(Cargo cargo, List<(Truck truck, List<string> path)> options, List<string> delivery)
+        {
+            var fleet = _game.Trucks.Where(t => t.Owner == _game.CurrentPlayerIndex).ToList();
+            var assigned = AssignedPickup(fleet, _game.CurrentPlayerIndex, cargo.Id);
+            if (assigned != null)
+            {
+                var open = Ui.Button(string.Format(LocalizationService.Get("magnate.fleet.assigned"), TruckNumber(assigned)),
+                    () => OpenFleetTruck(assigned), ButtonKind.Secondary, 13);
+                open.name = "gamepad-assigned-truck";
+                _popupBody.Add(Pad(open));
+                return;
+            }
+            var block = Ui.Column();
+            block.style.marginTop = 8;
+            var rows = Ui.Column();
+            var toggle = Ui.Button("", null, ButtonKind.Secondary, 13);
+            toggle.name = "gamepad-pickup-options";
+            bool expanded = options.Count == 0;
+            void Sync()
+            {
+                toggle.text = (expanded ? "− " : "+ ") + string.Format(LocalizationService.Get("magnate.fleet.available"), options.Count, fleet.Count);
+                Ui.Show(rows, expanded);
+            }
+            toggle.clicked += () => { expanded = !expanded; Sync(); };
+            block.Add(toggle);
+            block.Add(rows);
+            rows.Add(Hint(LocalizationService.Get("magnate.fleet.notice")));
+            foreach (var option in options)
+            {
+                var candidate = option.truck;
+                bool here = option.path.Count == 0;
+                int approach = here ? 0 : _game.RouteRounds(option.path);
+                int toll = _game.RouteTolls(candidate.Owner, option.path);
+                string caption = string.Format(LocalizationService.Get("magnate.fleet.truck"), TruckNumber(candidate),
+                    Place(_game.Map.LocationName(candidate.Location)));
+                caption += "\n" + (here ? LocalizationService.Get(delivery == null ? "magnate.fleet.blocked" : "magnate.fleet.pickup")
+                    : string.Format(LocalizationService.Get("magnate.fleet.send"), approach, toll));
+                var pick = Ui.Button(caption, () => AssignCargo(cargo, candidate.Id), ButtonKind.Secondary, 13);
+                pick.name = "gamepad-pickup-truck-" + candidate.Id;
+                pick.style.marginTop = 5;
+                pick.style.whiteSpace = WhiteSpace.Normal;
+                Ui.SetEnabled(pick, !here || delivery != null);
+                rows.Add(pick);
+            }
+            foreach (var other in fleet.Where(t => !options.Any(x => x.truck.Id == t.Id)))
+            {
+                string key = other.Cargo != null ? "loaded" : other.PlannedCargo != null ? "planned" :
+                    !IdleTruck(other, other.Owner) ? "moving" : "unreachable";
+                var inspect = Ui.Button(string.Format(LocalizationService.Get("magnate.fleet.truck"), TruckNumber(other),
+                    LocalizationService.Get("magnate.fleet." + key)) + "  ›", () => OpenFleetTruck(other), ButtonKind.Ghost, 13);
+                inspect.name = "gamepad-inspect-truck-" + other.Id;
+                inspect.style.whiteSpace = WhiteSpace.Normal;
+                rows.Add(inspect);
+            }
+            Sync();
+            _popupBody.Add(Pad(block));
         }
 
         int TruckNumber(Truck truck) => _game.Trucks.Where(t => t.Owner == truck.Owner).ToList().IndexOf(truck) + 1;
 
-        void AssignCargo(Cargo cargo)
+        void AssignCargo(Cargo cargo, int truckId = -1)
         {
             if (!HumanTurn || _game.Phase != MagnatePhase.Plan)
             {
@@ -822,8 +894,20 @@ namespace CityHighways.Presentation
                 _app.Sound.Play(Sfx.Error, 0.5f);
                 return;
             }
-            var truck = BestTruckFor(cargo, out var toHub);
-            if (truck == null) { Toast(LocalizationService.Get("magnate.panel.034")); _app.Sound.Play(Sfx.Error, 0.5f); return; }
+            if (_game.GetCargo(cargo.Id) != cargo || cargo.Truck >= 0) { _dirty = true; return; }
+            var assigned = AssignedPickup(_game.Trucks, _game.CurrentPlayerIndex, cargo.Id);
+            if (assigned != null) { OpenFleetTruck(assigned); return; }
+            var options = PickupOptions(_game, cargo, _selectedTruck);
+            var (truck, toHub) = truckId < 0 ? options.FirstOrDefault() : options.FirstOrDefault(x => x.truck.Id == truckId);
+            if (truck == null)
+            {
+                _popupCargo = cargo.Id;
+                _popupKind = "cargoDetail";
+                _dirty = true;
+                Toast(LocalizationService.Get("magnate.panel.034"));
+                _app.Sound.Play(Sfx.Error, 0.5f);
+                return;
+            }
             string error;
             if (truck.Location == cargo.From && _game.FindRoute(truck.Owner, cargo.From, cargo.To, cargo.Kind) == null)
             {
@@ -967,7 +1051,8 @@ namespace CityHighways.Presentation
 
             if (work != null && work.Count > 0) AddConstructionSteps(cargo.Id, work);
             else _inspectedLink = _planCargo = null;
-            var truck = BestTruckFor(cargo, out var toHub);
+            var options = PickupOptions(_game, cargo, _selectedTruck);
+            var (truck, toHub) = options.FirstOrDefault();
             if (truck != null && delivery == null)
             {
                 // Довезти пока нельзя (крупногабарит и тяжеловес — только по широким дорогам), но доехать до хаба
@@ -997,7 +1082,6 @@ namespace CityHighways.Presentation
                 string who = truck.Location == cargo.From
                     ? (En ? $"Truck {TruckNumber(truck)} is at the hub: ~{rounds} rounds to deliver for ~{value} pts." : $"Фура {TruckNumber(truck)} уже на хабе: привезёт за ~{rounds} р. и получит ~{value} очк.")
                     : (En ? $"Closest available truck: {TruckNumber(truck)}, ~{_game.RouteRounds(toHub)} rounds to the hub, ~{rounds} rounds including delivery, ~{value} pts." : $"Ближайшая свободная — фура {TruckNumber(truck)}: до хаба ~{_game.RouteRounds(toHub)} р., с доставкой ~{rounds} р., ~{value} очк.");
-                if (_coachStep >= 0 || _setup.magnateTutorialMap)
                 {
                     var hub = _game.HubAt(cargo.From);
                     int fee = hub != null && hub.Owner >= 0 && hub.Owner != truck.Owner ? _game.Config.HubFee : 0;
@@ -1017,6 +1101,8 @@ namespace CityHighways.Presentation
             }
             else if (_game.Phase == MagnatePhase.Build && HumanTurn)
                 _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.panel.039"))));
+            if (HumanTurn && _game.Phase == MagnatePhase.Plan)
+                AddPickupOptions(cargo, options, delivery);
         }
 
         // ---------------------------------------------------------------- Фура
@@ -1046,7 +1132,7 @@ namespace CityHighways.Presentation
                                         $"проезд −{_game.RouteTolls(truck.Owner, truck.Route)} · забитых дорог: {_game.RouteRisk(truck.Route)}" +
                                         (center ? $" · через Центр: взятка {_game.Config.HazardBribe}" : ""))));
             }
-            if (cargo == null)
+            if (IdleTruck(truck, _game.CurrentPlayerIndex))
             {
                 var waiting = _game.WaitingAt(truck.Location).ToList();
                 var caption = Ui.Text(waiting.Count > 0 ? LocalizationService.Get("magnate.panel.041") : LocalizationService.Get("magnate.panel.042"), 13f, Theme.TextDim, true);
@@ -1057,13 +1143,15 @@ namespace CityHighways.Presentation
                     var row = CargoRow(item, false);
                     var path = _game.FindRoute(truck.Owner, truck.Location, item.To, item.Kind);
                     bool wide = item.Kind == CargoKind.Heavy || item.Kind == CargoKind.Oversized;
-                    var takeButton = Ui.Button(path != null ? (En ? $"Pick Up · {_game.RouteRounds(path, item.Kind)} rounds" : $"Взять · {_game.RouteRounds(path, item.Kind)} р.") : wide ? LocalizationService.Get("magnate.panel.043") : LocalizationService.Get("magnate.panel.044"), () =>
+                    var reserved = AssignedPickup(_game.Trucks, truck.Owner, item.Id);
+                    var takeButton = Ui.Button(reserved != null ? string.Format(LocalizationService.Get("magnate.fleet.assigned"), TruckNumber(reserved)) : path != null ? (En ? $"Pick Up · {_game.RouteRounds(path, item.Kind)} rounds" : $"Взять · {_game.RouteRounds(path, item.Kind)} р.") : wide ? LocalizationService.Get("magnate.panel.043") : LocalizationService.Get("magnate.panel.044"), () =>
                     {
+                        if (!IdleTruck(truck, _game.CurrentPlayerIndex)) { _dirty = true; return; }
                         var error = _game.PlanTruck(truck.Id, item.Id, null);
                         if (error != null) { Toast(error); _app.Sound.Play(Sfx.Error, 0.5f); }
                         else _app.Sound.Play(Sfx.Card, 0.6f);
                     }, ButtonKind.Secondary, 12f);
-                    takeButton.SetEnabled(path != null);
+                    takeButton.SetEnabled(path != null && reserved == null);
                     takeButton.style.marginLeft = 6f;
                     takeButton.style.flexShrink = 0f;
                     takeButton.RegisterCallback<ClickEvent>(e => e.StopPropagation());
@@ -1074,8 +1162,9 @@ namespace CityHighways.Presentation
                 _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.panel.045") +
                                         LocalizationService.Get("magnate.panel.046"))));
             }
-            if (truck.Route.Count > 0 || truck.PlannedCargo != null)
+            if (truck.Cargo == null && !IdleTruck(truck, _game.CurrentPlayerIndex))
             {
+                _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.fleet.clear_first"))));
                 var clear = Ui.Button(LocalizationService.Get("magnate.panel.047"), () => _game.ClearTruck(truck.Id), ButtonKind.Ghost, 12f);
                 clear.style.marginTop = 8f;
                 clear.style.alignSelf = Align.FlexStart;
@@ -1121,6 +1210,8 @@ namespace CityHighways.Presentation
                 var name = Ui.Text(p.Name + (p.IsBot ? LocalizationService.Get("magnate.panel.048") : "") + (current ? LocalizationService.Get("magnate.panel.049") : En ? $" · turn {turn}" : $" · ход {turn}-й"), 15f, color, true);
                 name.style.flexGrow = 1f;
                 name.style.flexShrink = 1f;
+                name.style.whiteSpace = WhiteSpace.Normal;
+                name.enableRichText = false;
                 head.Add(name);
                 head.Add(Ui.Number(p.Score.ToString(), 22f, Theme.Text, true));
                 card.Add(head);
@@ -1138,6 +1229,20 @@ namespace CityHighways.Presentation
                 stats.style.whiteSpace = WhiteSpace.Normal;
                 stats.style.marginTop = 4f;
                 card.Add(stats);
+                card.Add(Hint(string.Format(LocalizationService.Get("magnate.fleet.performance"),
+                    p.Delivered, p.ContractsWon, p.Jams, p.TollIn, p.TollOut)));
+                if (current && HumanTurn && _game.Phase == MagnatePhase.Plan)
+                {
+                    foreach (var vehicle in _game.Trucks.Where(t => t.Owner == p.Index))
+                    {
+                        string state = vehicle.Cargo != null ? "loaded" : vehicle.PlannedCargo != null ? "planned" :
+                            IdleTruck(vehicle, p.Index) ? "idle" : "moving";
+                        var inspect = Ui.Button(string.Format(LocalizationService.Get("magnate.fleet.truck"), TruckNumber(vehicle),
+                            LocalizationService.Get("magnate.fleet." + state)) + "  ›", () => OpenFleetTruck(vehicle), ButtonKind.Ghost, 13);
+                        inspect.name = "gamepad-company-truck-" + vehicle.Id;
+                        card.Add(inspect);
+                    }
+                }
                 _popupBody.Add(card);
             }
         }
