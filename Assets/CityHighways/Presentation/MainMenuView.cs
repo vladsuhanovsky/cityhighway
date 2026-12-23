@@ -76,9 +76,8 @@ namespace CityHighways.Presentation
             Root.RegisterCallback<PointerDownEvent>(_ => _gamepadActive = false);
 
             // Живой город на заднем плане: параллакс за мышью, день и ночь.
-            _background = new MenuBackground
+            _background = new MenuBackground((MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2))
             {
-                Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2),
                 PaletteIndex = Mathf.Clamp(_display.menuPalette, 0, MenuBackground.PaletteNames.Length - 1)
             };
             Root.Add(_background);
@@ -101,6 +100,7 @@ namespace CityHighways.Presentation
                 if (_keyArtImage != null)
                     _keyArtImage.style.translate = new Translate(new Length((0.5f - pointer.x) * 18f), new Length((0.5f - pointer.y) * 10f));
             });
+            Root.RegisterCallback<PointerLeaveEvent>(_ => _background.ResetHover());
             MenuButton.Hovered = () => { if (_display.uiSounds) _app.Sound.Play(Sfx.Tick, 0.35f); };
             Profiles.SyncSteam();
             // С сервера пришли изменения (начисление, вещь, бан) — обновить уголок профиля и уведомления.
@@ -203,7 +203,7 @@ namespace CityHighways.Presentation
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
             bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
                 page == Page.Profile || page == Page.Stats || page == Page.Campaign ||
-                page == Page.Rules || page == Page.Online;
+                page == Page.Rules || page == Page.Online || page == Page.Club;
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -216,6 +216,7 @@ namespace CityHighways.Presentation
             if (page == Page.Campaign) RefreshCampaign();
             // На страницах с текстом фон приглушается, верхние значки и уведомления — только на главной.
             _background.Dim = page == Page.Home ? 0f : 1f;
+            _background.ResetHover();
             _background.HighwayCovered = page == Page.Home;
             _background.MarkDirtyRepaint();
             Ui.Show(_highway, page == Page.Home);
@@ -352,16 +353,10 @@ namespace CityHighways.Presentation
             return scroll;
         }
 
-        static VisualElement PageTitle(string text, Action back)
+        static VisualElement PageTitle(string text, Action back, MenuIcon.Glyph glyph = MenuIcon.Glyph.Gamepad)
         {
-            var row = Ui.Row();
-            row.style.alignItems = Align.Center;
-            row.style.marginBottom = 18f;
             var backButton = Ui.Button(LocalizationService.Get("menu.main.legacy.001"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            row.Add(backButton);
-            row.Add(Ui.Text(text, 34f, Theme.Gold, true));
-            return row;
+            return MenuSectionHeader.Build(backButton, Ui.Text(text, 29f, Theme.Gold, true), glyph);
         }
 
         // ================================================================== Главная
@@ -1523,7 +1518,12 @@ namespace CityHighways.Presentation
             out UnityEngine.UIElements.Button timer, out Label hint)
         {
             var page = Ui.Column();
-            page.Add(PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home)));
+            var header = PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home));
+            var modeRules = Ui.Button(LocalizationService.Get("menu.tutorial.025"),
+                () => OpenRules(_modePicker.Selected, Page.NewGame), ButtonKind.Secondary, 15f);
+            modeRules.name = "new-game-rules";
+            header.Add(modeRules);
+            page.Add(header);
             var content = AddMenuViewport(page, "new-game-scroll");
             var modes = Ui.Card(14f);
             modes.style.backgroundColor = Theme.Panel;
@@ -1541,6 +1541,7 @@ namespace CityHighways.Presentation
             modes.Add(modeRow);
             _modeHint = Ui.Text("", 15f, Theme.Text);
             _modeHint.style.marginTop = 4f;
+            _modeHint.style.whiteSpace = WhiteSpace.Normal;
             modes.Add(_modeHint);
             content.Add(modes);
 
@@ -1669,6 +1670,7 @@ namespace CityHighways.Presentation
             var start = Ui.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);
             _launchSummary = Ui.Text("", 15f, Theme.Gold, true);
             _launchSummary.name = "new-game-summary";
+            _launchSummary.style.whiteSpace = WhiteSpace.Normal;
             _launchSummary.style.unityTextAlign = TextAnchor.MiddleCenter;
             _launchSummary.style.backgroundColor = Theme.PanelGlass;
             _launchSummary.style.flexShrink = 0f;
@@ -1876,6 +1878,7 @@ namespace CityHighways.Presentation
 
         void Refresh()
         {
+            int humans = _setup.players.Count(p => !p.isBot);
             RefreshGhostBanner();
             _playersList.Clear();
             for (int i = 0; i < _setup.players.Count; i++) _playersList.Add(PlayerRow(i));
@@ -1903,7 +1906,7 @@ namespace CityHighways.Presentation
                     _mapHint.text = LocalizationService.Get("menu.new_game.generated_city_hint");
                 }
                 _launchSummary.text = string.Join("   ·   ", _modePicker.SelectedTitle, _mapButton.text,
-                    LocalizationService.Get("menu.new_game.players") + " " + _setup.players.Count);
+                    string.Format(LocalizationService.Get("menu.new_game.seats_summary"), humans, _setup.players.Count - humans));
                 _modeHint.text = _setup.magnate
                     ? string.Format(LocalizationService.Get("menu.new_game.magnate_mode_help"), magnateRules.Rounds)
                     : _setup.cooperative
@@ -1946,7 +1949,6 @@ namespace CityHighways.Presentation
             if (_difficultyHint != null) _difficultyHint.text = DifficultyHint(difficulty);
             Ui.Show(_characterHint, classic);
 
-            int humans = _setup.players.Count(p => !p.isBot);
             _hint.text = _setup.magnate
                 ? LocalizationService.Get(humans > 1 ? "menu.new_game.magnate_hotseat_help" : "menu.new_game.magnate_solo_help")
                 : humans == 0

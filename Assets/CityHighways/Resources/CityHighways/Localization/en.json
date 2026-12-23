@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.seats_summary",
+      "value": "Players {0} · Bots {1}"
+    },
+    {
+      "key": "menu.clubs.clear",
+      "value": "Clear search"
+    },
+    {
       "key": "menu.tutorial.progress",
       "value": "Completed {0} of 3"
     },
