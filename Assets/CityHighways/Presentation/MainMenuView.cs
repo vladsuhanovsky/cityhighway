@@ -126,6 +126,7 @@ namespace CityHighways.Presentation
             _online = new MenuOnlinePage(app, setup, () => ShowPage(Page.Home));
             _pages[Page.Online] = _online.Root;
             _profile = new MenuProfilePage(setup, () => ShowPage(Page.Home), Refresh, () => OpenStats(Page.Profile));
+            _profile.CitizenChanged = citizen => _highway.Citizen = citizen;
             _pages[Page.Profile] = _profile.Root;
             _rules = MenuRulesPage.Create(new GameConfig(), () => ShowPage(_rulesReturn));
             _pages[Page.Rules] = _rules.Root;
@@ -335,7 +336,7 @@ namespace CityHighways.Presentation
             corner.style.alignItems = Align.Center;
             _profileCard = new ProfileCard(() =>
             {
-                _profile.Rebuild();
+                _profile.OpenProfile();
                 ShowPage(Page.Profile);
             });
             corner.Add(_profileCard);
@@ -368,6 +369,7 @@ namespace CityHighways.Presentation
             int level = ProfileLevel.Of(ProfileLevel.Xp(player), out _, out _);
             _background.SkylineLevel = level;
             _background.Awards = player.achievements?.Count ?? 0;
+            _highway.Citizen = PixelCitizen.Selected(player);
             _highway.FleetColor = CompanyIdentity.Paint(CompanyIdentity.Read(Profiles.Book, player).Primary);
             _highway.Paver = FleetLivery.Read(Profiles.Book, player, "paver");
             _highway.Festive = _display.menuFestive;
@@ -1515,7 +1517,7 @@ namespace CityHighways.Presentation
             }
             void OpenProfile()
             {
-                _profile.Rebuild();
+                _profile.OpenProfile();
                 ShowPage(Page.Profile);
             }
             if (profile != null && profile.dailyDone != Achievements.DateKey(DateTime.Now))

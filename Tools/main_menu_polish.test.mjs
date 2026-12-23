@@ -243,6 +243,40 @@ test("city and route comparisons keep localized numeric fields", () => {
     }
 });
 
+test("the profile replaces wardrobe navigation with a searchable citizen gallery", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    assert.ok(profile.includes("case Tab.Wardrobe: CitizenGallery(profile)"));
+    assert.doesNotMatch(profile, /new ProfileAvatarPreviewStage|new TurntableCharacter|CharacterTab\(/);
+    assert.ok(profile.includes("CitizenStage(selected, 114)"));
+    assert.ok(gallery.includes("CitizenSearch(Filter)") && gallery.includes("MenuSearchBar.Matches"));
+    assert.ok(gallery.includes("Profiles.ChooseCitizen(profile, look.Id, confirming)"));
+    assert.ok(gallery.includes("if (buying && !confirming)") && gallery.includes("Profiles.Active == profile"));
+    for (const match of gallery.matchAll(/CitizenText\("([a-z]+)"\)/g))
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + match[1]), match[1]);
+});
+
+test("citizen names and unlock conditions use stable localized catalog entries", () => {
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    const ids = [...catalog.matchAll(/new PixelCitizen\("([a-z]+)"/g)].map(m => m[1]);
+    assert.equal(ids.length, 16);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const id of ids)
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen.name." + id), id);
+});
+
+test("sidewalk, profile and local city pedestrian share the same character", () => {
+    const appearance = get("Assets/CityHighways/Presentation/ProfileAppearance.cs");
+    const walker = get("Assets/CityHighways/Presentation/City3D/CityProfileWalker.cs");
+    assert.ok(road.includes("DrawSidewalk(r.width") && road.includes("Citizen.Draw(_mesh"));
+    assert.ok(road.includes("still ? -1 : PixelCitizen.Step("));
+    assert.ok(view.includes("_highway.Citizen = PixelCitizen.Selected(player)"));
+    assert.ok(appearance.includes("snapshot.Citizen = PixelCitizen.Selected(profile)"));
+    assert.ok(walker.includes("citizen.Pixels(i - 1)") && walker.includes("FilterMode.Point"));
+    assert.ok(walker.includes("RenderPipelineManager.beginCameraRendering -= FaceCamera"));
+    assert.ok(walker.includes("FreePixelResource(_atlas)"));
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");
