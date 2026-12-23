@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.total_rounds",
+      "value": "Rounds: {0}"
+    },
+    {
+      "key": "menu.new_game.magnate_direct_help",
+      "value": "Logistics Magnate lasts {0} rounds. Deliveries start in the first round. Heavy and oversized cargo require wide roads."
+    },
+    {
       "key": "menu.new_game.seats_summary",
       "value": "Players {0} · Bots {1}"
     },

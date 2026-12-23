@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "key": "menu.new_game.total_rounds",
+      "value": "Раундов: {0}"
+    },
+    {
+      "key": "menu.new_game.magnate_direct_help",
+      "value": "«Логистический магнат» — {0} раундов. Перевозки начинаются сразу. Для тяжеловесов и крупногабарита нужны широкие дороги."
+    },
+    {
       "key": "menu.new_game.seats_summary",
       "value": "Игроки {0} · Боты {1}"
     },

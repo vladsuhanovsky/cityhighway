@@ -52,6 +52,8 @@ namespace CityHighways.Presentation
             return page;
         }
 
+        GameMode? _tutorialRulesMode;
+
         void RefreshTutorial()
         {
             if (_tutorialCards == null) return;
@@ -149,6 +151,7 @@ namespace CityHighways.Presentation
                 card.Add(more);
             }
             var rules = Ui.Button(LocalizationService.Get("menu.tutorial.025"), () => OpenRules(mode, Page.Tutorial), ButtonKind.Ghost, 13f);
+            rules.name = "tutorial-rules-" + mode;
             rules.style.whiteSpace = WhiteSpace.Normal;
             rules.style.marginTop = 6f;
             card.Add(rules);
@@ -158,6 +161,7 @@ namespace CityHighways.Presentation
         /// <summary>Открыть правила (на вкладке режима, если он задан); «Назад» вернёт на страницу from.</summary>
         void OpenRules(GameMode? mode, Page from)
         {
+            _tutorialRulesMode = from == Page.Tutorial ? mode : null;
             _rulesReturn = from;
             if (mode.HasValue) _rules.SetMode(mode.Value);
             ShowPage(Page.Rules);

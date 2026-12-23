@@ -542,3 +542,33 @@ test("setup returns from mode rules, campaign and clubs use the same header", ()
     assert.ok(translated(lang, "menu.clubs.clear"));
   }
 });
+
+test("return navigation targets the original control across rebuilt pages", () => {
+  const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+  assert.match(view, /RestoreMenuFocus\(previous, page\)/);
+  assert.match(view, /revision != _navigationRevision/);
+  assert.match(view, /UiGamepadFocus\.IsEligible\(target, Root\)/);
+  assert.match(view, /target\.GetFirstAncestorOfType<ScrollView>\(\)\?\.ScrollTo\(target\)/);
+  for (const id of ["home-new-game", "home-tutorial", "new-game-rules", "new-game-campaign"]) {
+    assert.ok(view.includes('name = "' + id + '"'));
+    assert.ok(view.includes('Root.Q("' + id + '")'));
+  }
+  assert.match(tutorial, /rules\.name = "tutorial-rules-" \+ mode/);
+  assert.match(view, /Root\.Q\("tutorial-rules-" \+ _tutorialRulesMode\.Value\)/);
+});
+
+test("profile tab offsets are isolated and old callbacks cannot cross profiles", () => {
+  const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+  assert.match(profile, /_tabOffsets\[_tab\] = _scroll\.scrollOffset\.y/);
+  assert.match(profile, /_tabOffsets\.TryGetValue\(section/);
+  assert.match(profile, /revision != _scrollRevision/);
+  assert.match(profile, /if \(_shownProfile != profile\)[^}]*_tabOffsets\.Clear\(\)/);
+});
+
+test("new game uses the active Magnate configuration and both localized start variants", () => {
+  assert.match(view, /_setup\.CreateMagnateConfig\(\)/);
+  assert.match(view, /magnateRules\.Rounds \+ \(magnateRules\.OpeningBuildRound \? 1 : 0\)/);
+  for (const entries of [ru, en])
+    for (const key of ["total_rounds", "magnate_mode_help", "magnate_direct_help"])
+      assert.match(translated(entries, "menu.new_game." + key), /\{0\}/);
+});

@@ -6,6 +6,30 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(1280, 720, false)]
+        [TestCase(960, 600, false)]
+        [TestCase(959, 720, true)]
+        [TestCase(1280, 599, true)]
+        public void PresetCardsAdaptToPanelSize(int width, int height, bool compact)
+        {
+            Assert.AreEqual(compact, MenuSettingsPage.CompactPresets(width, height));
+        }
+
+        [TestCase(DisplaySettings.Preset.LowEnd)]
+        [TestCase(DisplaySettings.Preset.Esports)]
+        [TestCase(DisplaySettings.Preset.Cinematic)]
+        public void PresetIndicatorReflectsActualOptions(DisplaySettings.Preset preset)
+        {
+            var settings = new DisplaySettings();
+            settings.ApplyPreset(preset);
+            settings.width = 1280;
+            settings.volume = .35f;
+            foreach (DisplaySettings.Preset other in System.Enum.GetValues(typeof(DisplaySettings.Preset)))
+                Assert.AreEqual(preset == other, MenuSettingsPage.MatchesPreset(settings, other));
+            settings.showMinimap = !settings.showMinimap;
+            Assert.IsFalse(MenuSettingsPage.MatchesPreset(settings, preset));
+        }
+
         [TestCase(1280, 720)]
         [TestCase(1280, 800)]
         [TestCase(1920, 1080)]

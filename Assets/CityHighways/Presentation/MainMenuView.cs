@@ -47,6 +47,8 @@ namespace CityHighways.Presentation
         readonly VisualElement _overlay;
         readonly Label _gamepadGuide;
         bool _gamepadActive;
+        bool _keyboardNavigation;
+        int _navigationRevision;
 
         enum Page { Home, NewGame, Online, Profile, Rules, Stats, Settings, Tutorial, Club, Campaign, Book }
         readonly Dictionary<Page, VisualElement> _pages = new Dictionary<Page, VisualElement>();
@@ -73,7 +75,7 @@ namespace CityHighways.Presentation
             Root.style.justifyContent = Justify.Center;
             Root.style.backgroundColor = Theme.Background;
             // Pointer interaction returns control to the regular mouse focus.
-            Root.RegisterCallback<PointerDownEvent>(_ => _gamepadActive = false);
+            Root.RegisterCallback<PointerDownEvent>(_ => { _gamepadActive = false; _keyboardNavigation = false; });
 
             // Живой город на заднем плане: параллакс за мышью, день и ночь.
             _background = new MenuBackground((MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2))
@@ -241,13 +243,51 @@ namespace CityHighways.Presentation
                 Ui.Show(_footer, page == Page.Home);
                 if (page == Page.Home) RefreshProfileCorner();
             }
-            // Controller users must not remain focused on a hidden old page.
-            if (_gamepadActive)
+            RestoreMenuFocus(previous, page);
+        }
+
+        // Rebuilt tutorial cards and animated pages may not be focusable until the next layout.
+        void RestoreMenuFocus(Page previous, Page page)
+        {
+            int revision = ++_navigationRevision;
+            if (!_gamepadActive && !_keyboardNavigation) return;
+            VisualElement target = null;
+            if (page == Page.Home)
             {
-                if (page == Page.Home && previous == Page.Profile) _profileCard.Focus();
-                else if (page == Page.Home && previous == Page.Stats) _statsButton.Focus();
-                else UiGamepadFocus.FocusFirst(Root);
+                switch (previous)
+                {
+                    case Page.NewGame: target = Root.Q("home-new-game"); break;
+                    case Page.Tutorial: target = Root.Q("home-tutorial"); break;
+                    case Page.Rules: target = Root.Q("menu.home.rules"); break;
+                    case Page.Online: target = _onlineButton; break;
+                    case Page.Club: target = Root.Q("menu.home.clubs"); break;
+                    case Page.Settings: target = _settingsGear; break;
+                    case Page.Profile: target = _profileCard; break;
+                    case Page.Stats: target = _statsButton; break;
+                }
             }
+            else if (page == Page.NewGame && previous == Page.Campaign)
+                target = Root.Q("new-game-campaign");
+            else if (page == Page.NewGame && previous == Page.Rules)
+                target = Root.Q("new-game-rules");
+            else if (page == Page.Tutorial && previous == Page.Rules && _tutorialRulesMode.HasValue)
+                target = Root.Q("tutorial-rules-" + _tutorialRulesMode.Value);
+
+            if (!_pages.TryGetValue(page, out var scope)) return;
+            void Restore(int attempts)
+            {
+                if (revision != _navigationRevision || (!_gamepadActive && !_keyboardNavigation) ||
+                    _homeDialogOpen || _bellOpen || _settingsPopupOpen || _playerBookScreen != null) return;
+                if (UiGamepadFocus.IsEligible(target, Root))
+                {
+                    target.Focus();
+                    target.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(target);
+                }
+                else if (attempts > 0 && (target != null || UiGamepadFocus.FirstEligible(scope) == null))
+                    Root.schedule.Execute(() => Restore(attempts - 1)).ExecuteLater(32);
+                else UiGamepadFocus.FocusFirst(scope);
+            }
+            Restore(5);
         }
 
         Button _statsButton;
@@ -500,6 +540,7 @@ namespace CityHighways.Presentation
                     new Color(0.25f, 0.35f, 0.45f, 1f);
                 var sub = Ui.Button("", action, Color.clear, Color.clear,
                     Theme.Text, MenuHomeActionLayout.SecondaryFontSize);
+                sub.name = key;
                 sub.style.width = MenuHomeActionLayout.Width;
                 sub.style.height = MenuHomeActionLayout.SecondaryHeight;
                 sub.style.minHeight = MenuHomeActionLayout.SecondaryHeight;
@@ -556,17 +597,19 @@ namespace CityHighways.Presentation
 
             // Group 1: start a configured game, or jump straight in.
             var startGroup = AddGroup(false);
-            Add(startGroup, MenuIcon.Glyph.Gamepad,
+            var newGame = Add(startGroup, MenuIcon.Glyph.Gamepad,
                 LocalizationService.Get("menu.home.new_game"),
                 OpenNewGameWithDeparture, true);
+            newGame.name = "home-new-game";
             // This invokes StartGame directly and never opens New Game setup.
             AddSubAction(startGroup, "menu.home.quick_start", StartGame);
 
             // Group 2: tutorial plus a closely related rules shortcut.
             var learnGroup = AddGroup(false);
-            Add(learnGroup, MenuIcon.Glyph.Cap, LocalizationService.Get(
+            var tutorial = Add(learnGroup, MenuIcon.Glyph.Cap, LocalizationService.Get(
                 AnyTutorialDone ? "menu.home.tutorial" : "menu.home.tutorial_hint"),
                 () => ShowPage(Page.Tutorial), false);
+            tutorial.name = "home-tutorial";
             AddSubAction(learnGroup, "menu.home.rules", () => OpenRules(null, Page.Home));
 
             // Group 3: online mode plus community actions.
@@ -1377,6 +1420,9 @@ namespace CityHighways.Presentation
         {
             // Esc — в предыдущий раздел (самая вложенная видимая кнопка «← Назад»).
             var keyboard = Keyboard.current;
+            if (keyboard != null && (keyboard.tabKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
+                keyboard.spaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame))
+                _keyboardNavigation = true;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame &&
                 !GamepadTextEntry.TryExit(Root))
             {
@@ -1393,9 +1439,9 @@ namespace CityHighways.Presentation
             // focus so the inactive controller does not reselect old pages.
             var pad = Gamepad.current;
             var mouse = Mouse.current;
-            if (pad == null || (mouse != null &&
-                UiGamepadFocus.HasMouseIntent(mouse.delta.ReadValue())))
-                _gamepadActive = false;
+            if (mouse != null && UiGamepadFocus.HasMouseIntent(mouse.delta.ReadValue()))
+                _gamepadActive = _keyboardNavigation = false;
+            if (pad == null) _gamepadActive = false;
 
             // Input System already maps UI Navigate / Submit for controllers.
             // Wake initial focus only after a meaningful gamepad action.
@@ -1586,6 +1632,7 @@ namespace CityHighways.Presentation
             _modePicker = new ModePicker(_setup, Refresh);
             modeRow.Add(_modePicker);
             var campaign = Ui.Button(CampaignText.Title, () => ShowPage(Page.Campaign), ButtonKind.Ghost, 16f);
+            campaign.name = "new-game-campaign";
             campaign.style.minHeight = 48f;
             campaign.style.marginBottom = 6f;
             modeRow.Add(campaign);
@@ -1950,7 +1997,7 @@ namespace CityHighways.Presentation
                 _mapHint.text = map.DisplayHint;
                 _modePicker.Sync();
                 var rules = _setup.CreateConfig();
-                var magnateRules = new MagnateConfig();
+                var magnateRules = _setup.magnate ? _setup.CreateMagnateConfig() : null;
                 if (_setup.magnate)
                 {
                     _mapButton.text = LocalizationService.Get("menu.new_game.generated_city");
@@ -1958,8 +2005,14 @@ namespace CityHighways.Presentation
                 }
                 _launchSummary.text = string.Join("   ·   ", _modePicker.SelectedTitle, _mapButton.text,
                     string.Format(LocalizationService.Get("menu.new_game.seats_summary"), humans, _setup.players.Count - humans));
+                if (magnateRules != null)
+                {
+                    int rounds = magnateRules.Rounds + (magnateRules.OpeningBuildRound ? 1 : 0);
+                    _launchSummary.text += "   ·   " + string.Format(LocalizationService.Get("menu.new_game.total_rounds"), rounds);
+                }
                 _modeHint.text = _setup.magnate
-                    ? string.Format(LocalizationService.Get("menu.new_game.magnate_mode_help"), magnateRules.Rounds)
+                    ? string.Format(LocalizationService.Get(magnateRules.OpeningBuildRound
+                        ? "menu.new_game.magnate_mode_help" : "menu.new_game.magnate_direct_help"), magnateRules.Rounds)
                     : _setup.cooperative
                     ? string.Format(LocalizationService.Get("menu.new_game.coop_mode_help"), rules.CoopOrdersToWin(_setup.players.Count), rules.CoopCrisisMax)
                       + " " + CoopDifficultyText.Hint(_setup.coopDifficulty)
