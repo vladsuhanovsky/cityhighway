@@ -9,6 +9,20 @@ namespace CityHighways.Tests
     public sealed class ConstructionFleetTests
     {
         [Test]
+        public void ParkedTruckCanChangeOwnerWithoutRepaintingCargo()
+        {
+            var paint = new City3DScene.TruckPaint();
+            Assert.IsTrue(paint.CompanyChanged(Color.red));
+            Assert.IsTrue(paint.CargoChanged(Color.yellow));
+            Assert.IsFalse(paint.CompanyChanged(Color.red));
+            Assert.IsTrue(paint.CompanyChanged(Color.blue));
+            Assert.IsFalse(paint.CargoChanged(Color.yellow));
+            Assert.IsTrue(paint.CargoChanged(null));
+            Assert.IsFalse(paint.CargoChanged(null));
+            Assert.IsFalse(paint.CompanyChanged(Color.blue));
+        }
+
+        [Test]
         public void ParkedTruckSkipsUnchangedPoseButTurnsInPlace()
         {
             var pose = new City3DScene.TruckPose();

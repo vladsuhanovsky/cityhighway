@@ -583,7 +583,6 @@ namespace CityHighways.Presentation
         {
             var size = layout.size;
             if (!(size.x >= 54f && size.y >= 10f)) return;
-            var rect = new Rect(0f, 0f, size.x, size.y);
             // Основная — красный градиент действия, остальные — тёмно-синий.
             Color a = _primary ? (_style != null ? _style.newGameGradientStart :
                 new Color(0.75f, 0.22f, 0.17f)) : new Color(.14f, .32f, .48f);
@@ -596,31 +595,76 @@ namespace CityHighways.Presentation
             _end = b;
             _band = _phase - .3f;
             _shine = _reduced ? 0f : .06f + .10f * _hover;
-            _mesh.Clear();
-            _mesh.RoundRectGradient(rect, 12f, _sample);
-            _mesh.Rect(new Rect(13f, 1f, size.x - 26f, 2f), new Color(1f, 1f, 1f, .14f));
-            _mesh.Rect(new Rect(13f, size.y - 4f, size.x - 26f, 3f), new Color(.02f, .04f, .10f, .30f));
-            _mesh.Rect(new Rect(51f, size.y * .2f, 1f, size.y * .6f), new Color(1f, 1f, 1f, .22f));
-            _mesh.Flush(context);
+            DrawPixelFace(context, _mesh, size, _sample, a, _hover);
+        }
 
-            // Подсветка при наведении: свечение за краем кнопки.
-            if (_hover > 0.01f)
+        // Two four-pixel steps at each corner. Only the centre needs gradient subdivisions.
+        internal static void DrawPixelFace(MeshGenerationContext context, ColorMesh mesh, Vector2 size,
+            Func<float, Color> gradient, Color solid, float focus)
+        {
+            float w = size.x, h = size.y;
+            if (!(w >= 54f && h >= 24f)) return;
+            const float step = 4f;
+            mesh.Clear();
+            void Strip(float left, float right, float inset)
             {
-                var p = context.painter2D;
-                var glowColor = _primary ? new Color(1f, 0.45f, 0.35f) : new Color(0.45f, 0.70f, 0.95f);
-                p.strokeColor = new Color(1f, .89f, .54f, _hover);
-                p.lineWidth = 2f;
-                RoundRect(p, new Rect(1f, 1f, size.x - 2f, size.y - 2f), 11f);
-                p.Stroke();
-                for (int i = 0; i < 4; i++)
-                {
-                    float grow = 1.5f + i * 2.5f;
-                    p.strokeColor = new Color(glowColor.r, glowColor.g, glowColor.b, 0.22f * _hover * (1f - i / 4f));
-                    p.lineWidth = 2.5f;
-                    RoundRect(p, new Rect(-grow, -grow, size.x + 2f * grow, size.y + 2f * grow), 12f + grow);
-                    p.Stroke();
-                }
+                Color a = gradient == null ? solid : gradient(left / w);
+                Color b = gradient == null ? solid : gradient(right / w);
+                mesh.Quad(new Vector2(left, inset), new Vector2(right, inset),
+                    new Vector2(right, h - inset), new Vector2(left, h - inset), a, b, b, a);
             }
+            Strip(0, step, 2 * step);
+            Strip(step, 2 * step, step);
+            int count = gradient == null ? 1 : 18;
+            float x = 2 * step;
+            for (int i = 1; i <= count; i++)
+            {
+                float next = Mathf.Lerp(2 * step, w - 2 * step, i / (float)count);
+                Strip(x, next, 0);
+                x = next;
+            }
+            Strip(w - 2 * step, w - step, step);
+            Strip(w - step, w, 2 * step);
+            Color light = new Color(1f, 1f, 1f, gradient == null ? .10f : .19f);
+            Color shade = new Color(.02f, .04f, .10f, .32f);
+            mesh.Rect(new Rect(8, 0, w - 16, 2), light);
+            mesh.Rect(new Rect(4, 4, 4, 2), light);
+            mesh.Rect(new Rect(w - 8, 4, 4, 2), light);
+            mesh.Rect(new Rect(8, h - 4, w - 16, 4), shade);
+            mesh.Rect(new Rect(4, h - 8, 4, 4), shade);
+            mesh.Rect(new Rect(w - 8, h - 8, 4, 4), shade);
+            if (gradient != null)
+                mesh.Rect(new Rect(51f, h * .2f, 1f, h * .6f), new Color(1f, 1f, 1f, .22f));
+            mesh.Flush(context);
+            if (focus <= .01f) return;
+            var p = context.painter2D;
+            p.lineWidth = 2f;
+            p.strokeColor = new Color(1f, .89f, .54f, focus);
+            p.lineJoin = LineJoin.Miter;
+            p.BeginPath();
+            p.MoveTo(new Vector2(9, 1));
+            void Corner(float edgeX, float edgeY, int dx, int dy)
+            {
+                p.LineTo(new Vector2(edgeX + 9 * dx, edgeY + dy));
+                p.LineTo(new Vector2(edgeX + 9 * dx, edgeY + 5 * dy));
+                p.LineTo(new Vector2(edgeX + 5 * dx, edgeY + 5 * dy));
+                p.LineTo(new Vector2(edgeX + 5 * dx, edgeY + 9 * dy));
+                p.LineTo(new Vector2(edgeX + dx, edgeY + 9 * dy));
+            }
+            Corner(w, 0, -1, 1);
+            // Continue clockwise down the right edge, then mirror the top steps.
+            p.LineTo(new Vector2(w - 1, h - 9));
+            p.LineTo(new Vector2(w - 5, h - 9));
+            p.LineTo(new Vector2(w - 5, h - 5));
+            p.LineTo(new Vector2(w - 9, h - 5));
+            p.LineTo(new Vector2(w - 9, h - 1));
+            Corner(0, h, 1, -1);
+            p.LineTo(new Vector2(1, 9));
+            p.LineTo(new Vector2(5, 9));
+            p.LineTo(new Vector2(5, 5));
+            p.LineTo(new Vector2(9, 5));
+            p.ClosePath();
+            p.Stroke();
         }
 
         // Пиксельный мост под надписью масштабируется вместе со шрифтом логотипа.
@@ -726,16 +770,15 @@ namespace CityHighways.Presentation
     }
 
     /// <summary>
-    /// Карточка профиля 150×200 в главном меню: персонаж или аватар в анимированной рамке, имя, титул,
-    /// пять звёзд с уровнем и полоска опыта. Клик открывает полный профиль.
+    /// Карточка профиля в главном меню: персонаж или аватар в анимированной рамке, имя,
+    /// уровень и полоска опыта. Клик открывает полный профиль.
     /// </summary>
     public sealed class ProfileCard : VisualElement
     {
         readonly VisualElement _ring;
         readonly CharacterView _figure;
         readonly AvatarView _avatar;
-        readonly Label _name, _title, _level, _xp, _score;
-        readonly MenuIcon[] _stars = new MenuIcon[5];
+        readonly Label _name, _level;
         readonly ProgressBar _bar;
         Color _ringColor = Theme.Accent;
         float _time, _hover, _hoverTarget, _progress;
@@ -747,21 +790,20 @@ namespace CityHighways.Presentation
             pickingMode = PickingMode.Position;
             focusable = true;
             style.flexDirection = FlexDirection.Row;
-            style.width = 350f;
-            style.height = 124f;
+            style.width = 310f;
+            style.height = 80f;
+            style.flexShrink = 0;
             style.alignItems = Align.Center;
-            style.backgroundColor = Theme.PanelGlass;
-            Ui.Radius(this, 16f);
-            Ui.Border(this, 1f, Theme.Line);
-            Ui.Padding(this, 10f, 8f);
-            Ui.Shadow(this, 16f);
-            Ui.Transitions(this, "translate", "background-color");
+            Ui.Radius(this, 14f);
+            Ui.Border(this, 2f, Color.clear);
+            Ui.Padding(this, 0f, 10f);
+            Ui.Transitions(this, "background-color");
 
-            // Дуга показывает ту же долю уровня, что и шкала опыта.
             _ring = new VisualElement();
             _ring.pickingMode = PickingMode.Ignore;
-            _ring.style.width = 102f;
-            _ring.style.height = 102f;
+            _ring.style.width = 80f;
+            _ring.style.flexShrink = 0;
+            _ring.style.height = 80f;
             _ring.style.alignItems = Align.Center;
             _ring.style.justifyContent = Justify.Center;
             _ring.generateVisualContent += DrawRing;
@@ -769,70 +811,55 @@ namespace CityHighways.Presentation
 
             var portrait = new VisualElement();
             portrait.pickingMode = PickingMode.Ignore;
-            portrait.style.width = 88f;
-            portrait.style.height = 88f;
+            portrait.style.width = 72f;
+            portrait.style.height = 72f;
             portrait.style.overflow = Overflow.Hidden;
             portrait.style.backgroundColor = Theme.Panel;
             portrait.style.alignItems = Align.Center;
             portrait.style.justifyContent = Justify.FlexStart;
-            Ui.Radius(portrait, 44f);
+            Ui.Radius(portrait, 36f);
             _ring.Add(portrait);
-            _figure = new CharacterView(92f, portrait: true);
+            _figure = new CharacterView(76f, portrait: true);
             _figure.pickingMode = PickingMode.Ignore;
             portrait.Add(_figure);
-            _avatar = new AvatarView(88f);
+            _avatar = new AvatarView(72f);
             Ui.Border(_avatar, 0f, Color.clear);
-            Ui.Radius(_avatar, 44f);
+            Ui.Radius(_avatar, 36f);
             portrait.Add(_avatar);
 
             var info = Ui.Column();
             info.style.marginLeft = 10f;
-            info.style.width = 216f;
+            info.style.width = 184f;
             Add(info);
-            _name = Ui.Text("", 18f, Theme.Text, true);
-            _name.style.marginTop = 0f;
-            _name.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _name = Ui.Text("", 21f, Theme.Text, true);
+            _name.style.unityTextAlign = TextAnchor.MiddleLeft;
             _name.style.whiteSpace = WhiteSpace.NoWrap;
             _name.style.overflow = Overflow.Hidden;
             _name.style.textOverflow = TextOverflow.Ellipsis;
-            _name.style.maxWidth = 216f;
             info.Add(_name);
-            _title = Ui.Text("", 14f, Theme.Gold, true);
-            _title.style.unityTextAlign = TextAnchor.MiddleCenter;
-            _title.style.whiteSpace = WhiteSpace.NoWrap;
-            _title.style.overflow = Overflow.Hidden;
-            _title.style.textOverflow = TextOverflow.Ellipsis;
-            info.Add(_title);
-
-            var stars = Ui.Row();
-            stars.style.marginTop = 2f;
-            stars.style.justifyContent = Justify.Center;
-            for (int i = 0; i < 5; i++)
+            _level = Ui.Text("", 16f, Theme.Gold, true);
+            _level.style.unityTextAlign = TextAnchor.MiddleLeft;
+            info.Add(_level);
+            _bar = new ProgressBar(176f, 12f, new Color32(101, 224, 56, 255));
+            _bar.style.backgroundColor = (Color)new Color32(52, 73, 92, 255);
+            Ui.Border(_bar, 1f, Theme.Line);
+            _bar.style.marginTop = 4f;
+            for (int i = 1; i < 5; i++)
             {
-                _stars[i] = new MenuIcon(MenuIcon.Glyph.Star, 13f, Theme.Gold);
-                _stars[i].style.marginRight = 1f;
-                stars.Add(_stars[i]);
+                var tick = new VisualElement { pickingMode = PickingMode.Ignore };
+                tick.style.position = Position.Absolute;
+                tick.style.left = Length.Percent(20 * i);
+                tick.style.width = 2;
+                tick.style.height = Length.Percent(100);
+                tick.style.backgroundColor = new Color(0, 0, 0, .35f);
+                _bar.Add(tick);
             }
-            _level = Ui.Number("", 12f, Theme.Text, true);
-            _level.style.marginLeft = 5f;
-            stars.Add(_level);
-            info.Add(stars);
-
-            _bar = new ProgressBar(210f, 6f, Theme.Success);
-            _bar.style.marginTop = 3f;
             info.Add(_bar);
-            _xp = Ui.Number("", 12f, Theme.TextDim);
-            _xp.style.unityTextAlign = TextAnchor.MiddleCenter;
-            info.Add(_xp);
-            _score = Ui.Text("", 14f, Theme.Text, true);
-            _score.style.unityTextAlign = TextAnchor.MiddleCenter;
-            info.Add(_score);
 
             RegisterCallback<PointerEnterEvent>(_ =>
             {
                 _pointerOver = true;
                 _hoverTarget = 1f;
-                style.translate = new Translate(0f, Ui.ReducedMotion ? 0f : -3f);
                 style.backgroundColor = Theme.PanelHover;
                 MenuButton.Hovered?.Invoke();
             });
@@ -840,8 +867,7 @@ namespace CityHighways.Presentation
             {
                 _pointerOver = false;
                 _hoverTarget = MenuButton.HighlightTarget(false, _hasFocus);
-                style.translate = new Translate(0f, 0f);
-                style.backgroundColor = Theme.PanelGlass;
+                style.backgroundColor = Color.clear;
             });
             void OpenProfile()
             {
@@ -864,7 +890,7 @@ namespace CityHighways.Presentation
             {
                 _hasFocus = false;
                 _hoverTarget = MenuButton.HighlightTarget(_pointerOver, false);
-                Ui.Border(this, 1f, Theme.Line);
+                Ui.Border(this, 2f, Color.clear);
             });
         }
 
@@ -882,19 +908,14 @@ namespace CityHighways.Presentation
             int level = ProfileLevel.Of(xp, out int into, out int need);
             _name.text = profile.name;
             string title = Profiles.TitleText(profile.title);
-            _title.text = string.IsNullOrEmpty(title) ? ProfileLevel.Rank(level) : title;
-            var tier = ProfileLevel.TierColor(level);
-            int lit = ProfileLevel.Stars(level);
-            for (int i = 0; i < 5; i++) _stars[i].SetColor(i < lit ? tier : new Color(1f, 1f, 1f, 0.15f));
+            if (string.IsNullOrEmpty(title)) title = ProfileLevel.Rank(level);
             _level.text = string.Format(LocalizationService.Get("menu.home.level"), level);
             _progress = Mathf.Clamp01(into / (float)Mathf.Max(1, need));
             _bar.Set(_progress);
-            _xp.text = $"{into}/{need} XP";
-            _score.text = string.Format(LocalizationService.Get("menu.home.record"), profile.wins, profile.games);
+            string record = string.Format(LocalizationService.Get("menu.home.record"), profile.wins, profile.games);
+            tooltip = $"{profile.name} · {title}\n{_level.text} · {into}/{need} XP\n{record}";
             var frame = Profiles.FrameColor(profile.frame);
-            _ringColor = frame.a > 0f ? frame : tier;
-            _name.tooltip = _name.text;
-            _title.tooltip = _title.text;
+            _ringColor = frame.a > 0f ? frame : ProfileLevel.TierColor(level);
             _ring.MarkDirtyRepaint();
         }
 

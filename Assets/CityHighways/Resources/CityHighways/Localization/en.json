@@ -1,6 +1,86 @@
 {
   "entries": [
     {
+      "key": "menu.player_book.intro",
+      "value": "Intro"
+    },
+    {
+      "key": "menu.player_book.practice",
+      "value": "Practice"
+    },
+    {
+      "key": "menu.player_book.example",
+      "value": "Example in book"
+    },
+    {
+      "key": "menu.stats.search",
+      "value": "Map, player or date"
+    },
+    {
+      "key": "menu.stats.clear",
+      "value": "Clear"
+    },
+    {
+      "key": "menu.stats.no_results",
+      "value": "No matches. Try a different search or filter."
+    },
+    {
+      "key": "menu.online.full",
+      "value": "Full"
+    },
+    {
+      "key": "menu.online.code_hint",
+      "value": "Lobby code"
+    },
+    {
+      "key": "menu.online.address_hint",
+      "value": "LAN address"
+    },
+    {
+      "key": "menu.new_game.total_rounds",
+      "value": "Rounds: {0}"
+    },
+    {
+      "key": "menu.new_game.magnate_direct_help",
+      "value": "Logistics Magnate lasts {0} rounds. Deliveries start in the first round. Heavy and oversized cargo require wide roads."
+    },
+    {
+      "key": "menu.new_game.seats_summary",
+      "value": "Players {0} · Bots {1}"
+    },
+    {
+      "key": "menu.clubs.clear",
+      "value": "Clear search"
+    },
+    {
+      "key": "menu.tutorial.progress",
+      "value": "Completed {0} of 3"
+    },
+    {
+      "key": "menu.rules.clear_search",
+      "value": "Clear search"
+    },
+    {
+      "key": "menu.online.address_required",
+      "value": "Enter a server address."
+    },
+    {
+      "key": "menu.home.restore",
+      "value": "Restore backup"
+    },
+    {
+      "key": "menu.home.restore_title",
+      "value": "Restore the backup?"
+    },
+    {
+      "key": "menu.home.restore_note",
+      "value": "Turn {0} · {1}. This will replace your save with the backup. The original file, if present, will be archived."
+    },
+    {
+      "key": "menu.home.restore_failed",
+      "value": "Could not restore the game. Check the backup and reopen this dialog."
+    },
+    {
       "key": "menu.stats.players_prev",
       "value": "Previous players"
     },

@@ -37,12 +37,123 @@ namespace CityHighways.Tests
             Assert.AreEqual(highlight, MagnateEconomyCoach.Highlight(step));
         }
 
-        static LogisticsGame Match(bool opening)
+        static LogisticsGame Match(bool opening, int? rounds = null)
         {
             var c = MagnateEconomyLesson.PreviewConfig();
             c.OpeningBuildRound = opening;
+            if (rounds.HasValue) c.Rounds = rounds.Value;
             c.RandomFirstPlayer = false;
             return new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 197, c, true);
+        }
+
+        [TestCase(CargoKind.Heavy)]
+        [TestCase(CargoKind.Oversized)]
+        public void PlannerPricesBothStepsAndSkipsRivalStreets(CargoKind cargo)
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => !game.IsBuilt(r.Id) && !game.IsWide(r) &&
+                game.GetRoadConstructionBlocker(r) == null && !game.IsClosed(r.Id));
+            int player = game.CurrentPlayerIndex;
+            Assert.AreEqual(game.BuildCost(road) + game.UpgradeCost(road), game.RoutePreparationCost(player, road, cargo));
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(game.UpgradeCost(road), game.RoutePreparationCost(player, road, cargo));
+            Assert.IsNull(game.RoutePreparationCost(1 - player, road, cargo));
+            Assert.AreEqual(0, game.RoutePreparationCost(1 - player, road, CargoKind.Regular));
+            game.FinishBuild();
+            game.FinishPlanning();
+            Assert.AreNotEqual(player, game.CurrentPlayerIndex);
+            var route = MagnateView.ConstructionRoute(game, road.A, road.B, cargo, out _);
+            if (route != null) CollectionAssert.DoesNotContain(route, road.Id);
+        }
+
+        [Test]
+        public void PlannerRepricesPublicLinkWithoutSpendingOrChangingOwnership()
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            int player = game.CurrentPlayerIndex, points = game.CurrentPlayer.BuildPoints;
+            Assert.AreEqual(4, game.RoutePreparationCost(player, road, CargoKind.Heavy));
+            var route = MagnateView.ConstructionRoute(game, road.A, road.B, CargoKind.Heavy, out int cost);
+            Assert.IsNotEmpty(route);
+            Assert.That(cost, Is.InRange(1, 4));
+            Assert.AreEqual(cost, route.Sum(id => game.RoutePreparationCost(player, game.Map.GetRoad(id), CargoKind.Heavy).Value));
+            Assert.AreEqual(points, game.CurrentPlayer.BuildPoints);
+            Assert.IsFalse(game.IsHighway(road.Id));
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            MagnateView.ConstructionRoute(game, road.A, road.B, CargoKind.Heavy, out int after);
+            Assert.AreEqual(0, after);
+            Assert.IsTrue(game.IsPublic(road.Id));
+        }
+
+        [Test]
+        public void PublicHighwayIsSharedFreeAndSurvivesReplay()
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            int before = game.CurrentPlayer.BuildPoints;
+            Assert.IsNull(game.FindRoute(0, road.A, road.B, CargoKind.Heavy));
+            Assert.IsNull(game.GetRoadConstructionBlocker(road));
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(before - 4, game.CurrentPlayer.BuildPoints);
+            Assert.IsNotNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(before - 4, game.CurrentPlayer.BuildPoints);
+            var restored = LogisticsGame.RestoreCommandCheckpoint(game.CaptureCommandCheckpoint());
+            Assert.IsTrue(restored.IsPublic(road.Id));
+            Assert.IsTrue(restored.IsHighway(road.Id));
+            Assert.AreEqual(restored.Config.CapacityHighway, restored.Capacity(road));
+            foreach (int seat in new[] { 0, 1 })
+            {
+                var route = restored.FindRoute(seat, road.A, road.B, CargoKind.Oversized);
+                CollectionAssert.AreEqual(new[] { road.Id }, route);
+                Assert.AreEqual(0, restored.RouteTolls(seat, route));
+            }
+        }
+
+        [TestCase(CargoKind.Heavy)]
+        [TestCase(CargoKind.Oversized)]
+        public void UpgradedStreetUnlocksPickup(CargoKind kind)
+        {
+            var game = Match(false);
+            var truck = game.Trucks.First(t => t.Owner == game.CurrentPlayerIndex);
+            var road = game.Map.RoadsAt(truck.Location).First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            var cargo = game.AllCargo.First(c => c.From == truck.Location);
+            cargo.Kind = kind;
+            cargo.To = road.OtherEnd(truck.Location);
+            Assert.IsNull(game.FindRoute(truck.Owner, cargo.From, cargo.To, kind));
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            game.FinishBuild();
+            Assert.IsNull(game.PlanTruck(truck.Id, cargo.Id, null));
+            Assert.AreEqual(cargo.Id, truck.PlannedCargo);
+            CollectionAssert.AreEqual(new[] { road.Id }, truck.Route);
+        }
+
+        [Test]
+        public void PublicUpgradeRespectsOpeningBudgetAndPhase()
+        {
+            var game = Match(true);
+            Assert.AreEqual(20, game.TotalRounds);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id));
+            int points = game.CurrentPlayer.BuildPoints;
+            Assert.IsNotNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(points, game.CurrentPlayer.BuildPoints);
+            game.FinishBuild();
+            game.FinishBuild();
+            game.CurrentPlayer.BuildPoints = 3;
+            Assert.IsNotNull(game.GetRoadConstructionBlocker(road));
+            Assert.IsNotNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(3, game.CurrentPlayer.BuildPoints);
+            game.CurrentPlayer.BuildPoints = 4;
+            game.FinishBuild();
+            Assert.IsNotNull(game.BuildOrUpgrade(road.Id));
+            Assert.IsFalse(game.IsHighway(road.Id));
+        }
+
+        [Test]
+        public void PreviousSeasonRestoresWithOriginalLength()
+        {
+            var game = Match(true, 15);
+            var restored = LogisticsGame.RestoreCommandCheckpoint(game.CaptureCommandCheckpoint());
+            Assert.AreEqual(16, restored.TotalRounds);
         }
 
         [Test]

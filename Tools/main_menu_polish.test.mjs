@@ -6,6 +6,21 @@ const get = path => readFileSync(new URL("../" + path, import.meta.url), "utf8")
 const view = get("Assets/CityHighways/Presentation/MainMenuView.cs");
 const road = get("Assets/CityHighways/Presentation/MenuHighwayOverlay.cs");
 const route = get("Assets/CityHighways/Presentation/MenuRoadDeparture.cs");
+test("departure follows the painted lanes and exit ramp", () => {
+    assert.match(road, /MenuRoadDeparture\.LaneY\(r.height, right\)/);
+    for (const key of ["ExitStart", "ExitEnd", "ExitRise"]) assert.ok(road.includes("MenuRoadDeparture." + key));
+});
+
+test("tutorial links, history filters and room availability stay wired", () => {
+    const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    const stats = get("Assets/CityHighways/Presentation/MenuStatsPage.cs");
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.ok(tutorial.includes("ShowPlayerBook(PlayerBookView.LessonPage(mode))"));
+    assert.ok(stats.includes("MatchesQuery(game, _historyQuery)"));
+    assert.ok(online.includes("Ui.SetEnabled(enter, available &&"));
+    assert.ok(online.includes("menu.online.full"));
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");
@@ -68,7 +83,9 @@ test("profile statistics stays next to the current avatar", () => {
   assert.match(corner, /var corner = Ui\.Column\(\)/);
   assert.match(corner, /_profileCard = new ProfileCard/);
   assert.match(corner, /corner\.Add\(_profileCard\)/);
-  assert.match(corner, /Ui\.Button\(LocalizationService\.Get\("menu\.home\.stats"\)/);
+  assert.match(corner, /stats\.Add\(Ui\.Text\(LocalizationService\.Get\("menu\.home\.stats"\)/);
+  assert.match(corner, /MenuIcon\.Glyph\.Chart/);
+  assert.match(corner, /corner\.Add\(stats\)/);
   assert.match(corner, /OpenStats\(Page\.Home\)/);
   assert.match(view, /new MenuProfilePage\(setup, \(\) => ShowPage\(Page\.Home\), Refresh, \(\) => OpenStats\(Page\.Profile\)\)/);
   assert.match(view, /MenuStatsPage\.Build\(CloseStats,/);
@@ -304,10 +321,13 @@ test("home layout reads style asset and retains a backwards-compatible fallback"
 
 test("header and news sizes are editable without changing C# source", () => {
   assert.match(home, /Ui\.Text\("City Highways", MenuHomeActionLayout\.LogoFontSize/);
-  assert.match(home, /MenuHomeActionLayout\.SubtitleFontSize/);
-  assert.match(home, /_newsBox\.style\.width = MenuHomeActionLayout\.NewsWidth/);
-  assert.match(home, /_newsBox\.style\.minHeight = MenuHomeActionLayout\.NewsMinHeight/);
-  assert.match(home, /_newsBox\.style\.marginBottom = MenuHomeActionLayout\.NewsBottomGap/);
+  assert.doesNotMatch(home, /menu\.home\.subtitle|SubtitleFontSize/);
+  assert.match(home, /titleRow\.style\.marginBottom = 30f/);
+  assert.match(home, /_newsBox\.style\.width = BulletinWidth/);
+  assert.match(view, /BulletinWidth => Mathf\.Clamp\(MenuHomeActionLayout\.NewsWidth/);
+  assert.match(view, /tile\.style\.height = Mathf\.Max\(80f, MenuHomeActionLayout\.NewsMinHeight/);
+  assert.match(home, /_newsBox\.style\.marginBottom = Mathf\.Min\(8, MenuHomeActionLayout\.NewsBottomGap/);
+  assert.match(view, /box\.style\.width = MenuHomeActionLayout\.NewsWidth/);
 });
 
 test("each button reads editable primary/secondary colors", () => {
@@ -339,7 +359,7 @@ test("player book uses explicit RU/EN keys for all pages and training actions", 
     const source = get("Assets/CityHighways/Presentation/PlayerBookView.cs") +
         get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
     const keys = [...new Set([...source.matchAll(/LocalizationService\.Get\(\s*"(menu\.player_book\.[^"]+)"/g)].map(match => match[1]))].sort();
-    const expected = ["heading", "open", "back", "next", "later", "close", "start_classic", "start_coop", "start_magnate",
+    const expected = ["intro", "practice", "example", "heading", "open", "back", "next", "later", "close", "start_classic", "start_coop", "start_magnate",
         ...["welcome", "classic", "coop", "magnate", "training"].flatMap(page => [page + ".title", page + ".body"])]
         .map(key => "menu.player_book." + key).sort();
     assert.deepEqual(keys, expected);
@@ -454,8 +474,12 @@ test("notification list can scroll, follows focus and restores the bell", () => 
 test("menu tiles keep a static focus outline when motion is reduced", () => {
   assert.match(widgets, /_shine = _reduced \? 0f/);
   assert.match(widgets, /HighlightTarget\(_inside, _focused\)/);
-  assert.match(home, /sub\.RegisterCallback<FocusInEvent>.*Ui\.Show\(outline, true\)/);
-  assert.match(home, /sub\.RegisterCallback<FocusOutEvent>.*Ui\.Show\(outline, false\)/);
+  assert.match(home, /sub\.RegisterCallback<FocusInEvent>[^}]*focused = true;[^}]*face\.MarkDirtyRepaint/);
+  assert.match(home, /sub\.RegisterCallback<FocusOutEvent>[^}]*focused = false;[^}]*face\.MarkDirtyRepaint/);
+  assert.match(home, /MenuButton\.DrawPixelFace[\s\S]*?focused \? 1f : 0f/);
+  assert.match(widgets, /DrawPixelFace\(context, _mesh, size, _sample, a, _hover\)/);
+  assert.match(widgets, /Strip\(0, step, 2 \* step\)/);
+  assert.match(widgets, /Strip\(w - step, w, 2 \* step\)/);
   assert.doesNotMatch(widgets, /UnityEngine\.Random\.value/);
 });
 
@@ -482,4 +506,84 @@ test("living sky is driven by menu time and respects reduced motion", () => {
   const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
   assert.equal((sky.match(/SkyEvent\(_time[^;]*Ui\.ReducedMotion\)/g) || []).length, 2);
   assert.match(sky, /DrawSkyEvents\(r.width, horizon, night, parallax\)/);
+});
+
+test("training, rules and online share a header and keep scrollable content", () => {
+  const page = name => get("Assets/CityHighways/Presentation/" + name + ".cs");
+  const tutorial = page("MainMenuView.Tutorial"), rules = page("MenuRulesPage"), net = page("MenuOnlinePage");
+  for (const source of [tutorial, rules, net]) assert.match(source, /MenuSectionHeader\.Build/);
+  assert.match(tutorial, /menu\.tutorial\.progress/);
+  for (const element of ["head", "item", "row"]) assert.ok(rules.includes("GamepadSelectable.Attach(" + element + ","));
+  assert.match(rules, /_navScroll\.ScrollTo\(targetItem\)/);
+  assert.match(rules, /if \(!_lockedMode\.HasValue\) Root\.Add\(_modeTabs\)/);
+  assert.match(net, /online-connect-scroll/);
+  assert.match(net, /online-lobby-scroll/);
+  assert.match(net, /if \(address\.Length == 0\)[\s\S]*return;[\s\S]*TcpTransport\.Connect\(address\)/);
+});
+
+test("recovery requires a preview, confirmation and localized feedback", () => {
+  assert.match(home, /saved == null && SaveSystem\.HasBackup/);
+  assert.match(view, /recover \? SaveSystem\.PreviewRecovery\(\) : null/);
+  assert.match(view, /confirm\.SetEnabled\(recovery != null\)/);
+  assert.match(view, /confirm\.clicked[\s\S]*SaveSystem\.TryRecover\(recovery\)/);
+  for (const key of ["home.restore", "home.restore_title", "home.restore_note", "home.restore_failed",
+      "online.address_required", "tutorial.progress", "rules.clear_search"])
+    for (const lang of [ru, en]) assert.ok(translated(lang, "menu." + key));
+});
+
+test("live sky uses a continuous light level and keeps the skyline anchored", () => {
+  const sky = get("Assets/CityHighways/Presentation/MenuBackground.cs");
+  assert.match(sky, /_light\.Advance\(Mode, CycleHour\(_time\), dt, Ui\.ReducedMotion\)/);
+  assert.match(sky, /_from = Night;/);
+  assert.match(sky, /DiscPosition\(false, night, Ui\.ReducedMotion\)/);
+  assert.match(sky, /DiscPosition\(true, night, Ui\.ReducedMotion\)/);
+  assert.match(sky, /Ui\.ReducedMotion \? 0f : Sway/);
+  assert.match(sky, /_mesh\.SetLean\(horizon, lean\);[\s\S]*AddBuilding\(b,[\s\S]*_mesh\.SetLean\(0f, 0f\)/);
+  assert.match(view, /_highway\.Darkness = _background\.Darkness/);
+});
+
+test("setup returns from mode rules, campaign and clubs use the same header", () => {
+  const campaign = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+  const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+  assert.match(view, /OpenRules\(_modePicker.Selected, Page.NewGame\)/);
+  assert.match(campaign, /PageTitle\(CampaignText.Title, .*MenuIcon.Glyph.Flag\)/);
+  assert.match(campaign, /preview\.ApplyCampaign/);
+  assert.match(campaign, /campaign-medals/);
+  assert.match(clubs, /MenuSectionHeader.Build/);
+  assert.match(clubs, /GamepadSelectable.Attach\(cell, ChooseLogo/);
+  assert.match(clubs, /AddMenuViewport\(Root, "clubs-scroll"\)/);
+  for (const lang of [ru, en]) {
+    assert.ok(translated(lang, "menu.new_game.seats_summary"));
+    assert.ok(translated(lang, "menu.clubs.clear"));
+  }
+});
+
+test("return navigation targets the original control across rebuilt pages", () => {
+  const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+  assert.match(view, /RestoreMenuFocus\(previous, page\)/);
+  assert.match(view, /revision != _navigationRevision/);
+  assert.match(view, /UiGamepadFocus\.IsEligible\(target, Root\)/);
+  assert.match(view, /target\.GetFirstAncestorOfType<ScrollView>\(\)\?\.ScrollTo\(target\)/);
+  for (const id of ["home-new-game", "home-tutorial", "new-game-rules", "new-game-campaign"]) {
+    assert.ok(view.includes('name = "' + id + '"'));
+    assert.ok(view.includes('Root.Q("' + id + '")'));
+  }
+  assert.match(tutorial, /rules\.name = "tutorial-rules-" \+ mode/);
+  assert.match(view, /Root\.Q\("tutorial-rules-" \+ _tutorialRulesMode\.Value\)/);
+});
+
+test("profile tab offsets are isolated and old callbacks cannot cross profiles", () => {
+  const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+  assert.match(profile, /_tabOffsets\[_tab\] = _scroll\.scrollOffset\.y/);
+  assert.match(profile, /_tabOffsets\.TryGetValue\(section/);
+  assert.match(profile, /revision != _scrollRevision/);
+  assert.match(profile, /if \(_shownProfile != profile\)[^}]*_tabOffsets\.Clear\(\)/);
+});
+
+test("new game uses the active Magnate configuration and both localized start variants", () => {
+  assert.match(view, /_setup\.CreateMagnateConfig\(\)/);
+  assert.match(view, /magnateRules\.Rounds \+ \(magnateRules\.OpeningBuildRound \? 1 : 0\)/);
+  for (const entries of [ru, en])
+    for (const key of ["total_rounds", "magnate_mode_help", "magnate_direct_help"])
+      assert.match(translated(entries, "menu.new_game." + key), /\{0\}/);
 });

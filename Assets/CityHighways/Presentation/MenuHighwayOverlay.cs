@@ -210,7 +210,7 @@ namespace CityHighways.Presentation
         {
             var r = contentRect;
             if (r.width < 100f || r.height < 100f) return;
-            float y = r.height * MenuRoadDeparture.RoadTop;
+            float y = MenuRoadDeparture.RoadTopY(r.height);
             float h = r.height * MenuRoadDeparture.RoadHeight;
             // Mask the independently animated road on the city background.
             var asphaltTop = new Color(0.065f, 0.088f, 0.117f, 1f);
@@ -230,18 +230,21 @@ namespace CityHighways.Presentation
                     new Color(1f, 0.83f, 0.39f, 0.90f));
 
             // An explicit off-ramp: four-sided dark ribbon and edge markings.
-            float exitX = r.width * 0.74f;
+            float exitX = r.width * MenuRoadDeparture.ExitStart;
+            float exitY = MenuRoadDeparture.LaneY(r.height, true);
+            float rampX = r.width * MenuRoadDeparture.ExitEnd;
+            float rampY = y - MenuRoadDeparture.ExitRise;
             _mesh.Quad(
-                new Vector2(exitX - 13f, y + h * 0.74f),
-                new Vector2(exitX + 15f, y + h * 0.74f),
-                new Vector2(r.width * 0.84f + 13f, y - 53f),
-                new Vector2(r.width * 0.84f - 13f, y - 58f),
+                new Vector2(exitX - 13f, exitY),
+                new Vector2(exitX + 15f, exitY),
+                new Vector2(rampX + 13f, rampY + 2f),
+                new Vector2(rampX - 13f, rampY - 3f),
                 asphaltTop, asphaltTop, asphaltTop, asphaltTop);
             _mesh.Quad(
-                new Vector2(exitX - 12f, y + h * 0.74f),
-                new Vector2(exitX - 9f, y + h * 0.74f),
-                new Vector2(r.width * 0.84f - 9f, y - 56f),
-                new Vector2(r.width * 0.84f - 12f, y - 58f),
+                new Vector2(exitX - 12f, exitY),
+                new Vector2(exitX - 9f, exitY),
+                new Vector2(rampX - 9f, rampY - 1f),
+                new Vector2(rampX - 12f, rampY - 3f),
                 Color.white, Color.white, Color.white, Color.white);
 
             // Pixel cars remain identifiable even in neon windows / daytime.
@@ -249,7 +252,7 @@ namespace CityHighways.Presentation
             {
                 bool right = lane == 1;
                 int count = Count(r.width, lane);
-                float cy = y + h * (right ? 0.72f : 0.29f);
+                float cy = MenuRoadDeparture.LaneY(r.height, right);
                 for (int i = 0; i < count; i++)
                 {
                     float x = CarX(i, lane, r.width);
@@ -271,8 +274,8 @@ namespace CityHighways.Presentation
             }
 
             // The exit signal turns green only after New Game is pressed.
-            float signalX = r.width * 0.84f + 16f;
-            float signalY = y - 56f;
+            float signalX = rampX + 16f;
+            float signalY = rampY - 1f;
             _mesh.Rect(new Rect(signalX, signalY, 3f, 39f),
                 new Color(0.53f, 0.61f, 0.65f));
             _mesh.Rect(new Rect(signalX - 5f, signalY - 17f, 13f, 21f),

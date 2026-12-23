@@ -26,6 +26,9 @@ namespace CityHighways.Presentation
         readonly Label _title;
         readonly Dictionary<Tab, (VisualElement button, MenuIcon icon, Label label)> _tabButtons = new Dictionary<Tab, (VisualElement, MenuIcon, Label)>();
         readonly ScrollView _scroll;
+        readonly Dictionary<Tab, float> _tabOffsets = new Dictionary<Tab, float>();
+        int _scrollRevision;
+        bool _restoringTab;
         static float ContentHeight => InterfaceLayout.ProfileContentHeight;
         readonly VisualElement _content;
         readonly Label _statusLabel;
@@ -142,10 +145,26 @@ namespace CityHighways.Presentation
 
         void Navigate(Tab section)
         {
+            if (section == _tab)
+            {
+                ++_scrollRevision;
+                _restoringTab = false;
+                _scroll.scrollOffset = Vector2.zero;
+                return;
+            }
+            if (!_restoringTab) _tabOffsets[_tab] = _scroll.scrollOffset.y;
             _tab = section;
             _status = "";
-            _scroll.scrollOffset = Vector2.zero;
             Rebuild();
+            _tabOffsets.TryGetValue(section, out float y);
+            int revision = ++_scrollRevision;
+            _restoringTab = true;
+            _scroll.schedule.Execute(() =>
+            {
+                if (revision != _scrollRevision) return;
+                _restoringTab = false;
+                _scroll.scrollOffset = new Vector2(0, Mathf.Clamp(y, 0, Mathf.Max(0, _scroll.verticalScroller.highValue)));
+            });
         }
 
         void AddTab(VisualElement row, Tab tab, MenuIcon.Glyph glyph, string caption)
@@ -201,6 +220,10 @@ namespace CityHighways.Presentation
             if (_shownProfile != profile)
             {
                 _shownProfile = profile;
+                ++_scrollRevision;
+                _restoringTab = false;
+                _tabOffsets.Clear();
+                _scroll.scrollOffset = Vector2.zero;
                 _tryOn = null;
                 _compareWorn = false;
                 _wardrobeFilter = WardrobeFilter.All;

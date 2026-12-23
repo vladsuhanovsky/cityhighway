@@ -86,6 +86,7 @@ namespace CityHighways.Presentation
             return row.name + (En ? " · Archive" : " · Архив");
         }
         HistoryFilter _filter = HistoryFilter.All;
+        string _historyQuery = "";
         bool _pieByCharacter;
         VisualElement _overlay, _historyFocus;
         readonly ScrollView _history;
@@ -241,6 +242,7 @@ namespace CityHighways.Presentation
                 _history.scrollOffset = Vector2.zero;
                 s_mode = mode;
                 _filter = HistoryFilter.All;
+                _historyQuery = "";
                 _pieByCharacter = false;
                 ApplyMode();
                 Rebuild();
@@ -750,6 +752,20 @@ namespace CityHighways.Presentation
         internal static int HistoryStart(int page, int count) =>
             Mathf.Clamp(page, 0, Mathf.Max(0, count - 1) / HistoryPageSize) * HistoryPageSize;
 
+        internal static bool MatchesQuery(GameStat game, string query)
+        {
+            if (game == null) return false;
+            if (string.IsNullOrWhiteSpace(query)) return true;
+            string term = query.Trim();
+            bool Contains(string value) => value != null && value.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (Contains(game.map) || Contains(game.date) || Contains(PlaceLabel(game.map)) ||
+                Contains(ShortDate(game.date))) return true;
+            if (game.results != null)
+                foreach (var player in game.results)
+                    if (Contains(player?.name)) return true;
+            return false;
+        }
+
         VisualElement History()
         {
             var card = Ui.Card(16f);
@@ -787,7 +803,7 @@ namespace CityHighways.Presentation
             }
 
             var weekAgo = DateTime.Now.AddDays(-7);
-            var list = HistoryMatches(_games, g =>
+            var filtered = HistoryMatches(_games, g =>
             {
                 switch (_filter)
                 {
@@ -797,8 +813,32 @@ namespace CityHighways.Presentation
                     default: return true;
                 }
             });
-            if (list.Count == 0)
-                card.Add(Caption(_filter == HistoryFilter.Online ? LocalizationService.Get("menu.stats.068") : LocalizationService.Get("menu.stats.069"), 13f, Theme.TextDim, 4f));
+            var searchRow = Ui.Row();
+            searchRow.style.marginBottom = 8;
+            var search = new TextField { name = "stats-history-search", value = _historyQuery, maxLength = 80 };
+            search.textEdition.placeholder = LocalizationService.Get("menu.stats.search");
+            search.style.flexGrow = 1;
+            search.style.minWidth = 0;
+            search.style.height = 36;
+            search.style.fontSize = 15;
+            var input = search.Q(className: TextField.inputUssClassName) ?? search;
+            input.style.backgroundColor = Theme.PanelLight;
+            input.style.color = Theme.Text;
+            Ui.Radius(input, 8);
+            Ui.Padding(input, 4, 10);
+            searchRow.Add(search);
+            var clear = Ui.Button(LocalizationService.Get("menu.stats.clear"), () =>
+            {
+                search.value = "";
+                search.Focus();
+            }, ButtonKind.Secondary, 14f);
+            clear.name = "stats-history-clear";
+            clear.style.marginLeft = 8;
+            searchRow.Add(clear);
+            card.Add(searchRow);
+            var empty = Caption("", 14f, Theme.TextDim, 4f);
+            card.Add(empty);
+            var list = new List<GameStat>();
             var rows = Ui.Column();
             int page = 0;
             var range = Ui.Text("", 14f, Theme.Text, true);
@@ -813,31 +853,55 @@ namespace CityHighways.Presentation
                 page = start / HistoryPageSize;
                 rows.Clear();
                 for (int i = start; i < end; i++) rows.Add(HistoryRow(list[i]));
-                range.text = $"{start + 1}–{end} / {list.Count}";
+                range.text = list.Count == 0 ? "" : $"{start + 1}–{end} / {list.Count}";
                 newer.SetEnabled(start > 0);
                 older.SetEnabled(end < list.Count);
             }
-            if (list.Count > HistoryPageSize)
+            var pager = Ui.Row();
+            pager.style.alignItems = Align.Center;
+            pager.Add(newer);
+            pager.Add(range);
+            pager.Add(older);
+            card.Add(pager);
+            newer.clicked += () =>
             {
-                var pager = Ui.Row();
-                pager.style.alignItems = Align.Center;
-                pager.Add(newer);
-                pager.Add(range);
-                pager.Add(older);
-                card.Add(pager);
-                newer.clicked += () =>
-                {
-                    ShowPage(page - 1);
-                    if (page == 0) older.Focus();
-                };
-                older.clicked += () =>
-                {
-                    ShowPage(page + 1);
-                    if ((page + 1) * HistoryPageSize >= list.Count) newer.Focus();
-                };
-            }
+                ShowPage(page - 1);
+                if (page == 0) older.Focus();
+            };
+            older.clicked += () =>
+            {
+                ShowPage(page + 1);
+                if ((page + 1) * HistoryPageSize >= list.Count) newer.Focus();
+            };
             card.Add(rows);
-            if (list.Count > 0) ShowPage(0);
+            void ApplyQuery()
+            {
+                list.Clear();
+                foreach (var game in filtered)
+                    if (MatchesQuery(game, _historyQuery)) list.Add(game);
+                empty.text = LocalizationService.Get(!string.IsNullOrWhiteSpace(_historyQuery)
+                    ? "menu.stats.no_results" : _filter == HistoryFilter.Online ? "menu.stats.068" : "menu.stats.069");
+                Ui.Show(empty, list.Count == 0);
+                Ui.Show(pager, list.Count > 0);
+                Ui.Show(newer, list.Count > HistoryPageSize);
+                Ui.Show(older, list.Count > HistoryPageSize);
+                ShowPage(0);
+            }
+            IVisualElementScheduledItem pending = null;
+            search.RegisterValueChangedCallback(evt =>
+            {
+                _historyQuery = evt.newValue ?? "";
+                pending?.Pause();
+                Ui.SetEnabled(clear, _historyQuery.Length > 0);
+                if (_historyQuery.Length == 0) ApplyQuery();
+                else
+                {
+                    pending = search.schedule.Execute(ApplyQuery);
+                    pending.ExecuteLater(140);
+                }
+            });
+            Ui.SetEnabled(clear, _historyQuery.Length > 0);
+            ApplyQuery();
             card.Add(Caption(LocalizationService.Get("menu.stats.070") +
                              LocalizationService.Get("menu.stats.071"), 11f, Theme.TextDim, 8f));
             return card;
@@ -867,6 +931,15 @@ namespace CityHighways.Presentation
             var when = Ui.Column();
             when.style.width = 130f;
             when.Add(Ui.Number(ShortDate(game.date), 13f, Theme.Text, true));
+            if (!string.IsNullOrWhiteSpace(game.map))
+            {
+                var place = Ui.Text(PlaceLabel(game.map), 12f, Theme.Gold, true);
+                place.style.whiteSpace = WhiteSpace.NoWrap;
+                place.style.overflow = Overflow.Hidden;
+                place.style.textOverflow = TextOverflow.Ellipsis;
+                place.tooltip = place.text;
+                when.Add(place);
+            }
             var tags = new List<string>();
             if (game.online) tags.Add(LocalizationService.Get("menu.stats.072"));
             if (!string.IsNullOrEmpty(game.difficulty)) tags.Add(DisplayDifficulty(game.difficulty));
@@ -895,6 +968,8 @@ namespace CityHighways.Presentation
             }
             else result.Add(Ui.Text((En ? $"{winner.name} won · {winner.total} pts" : $"Победил {winner.name} · {winner.total} очк."), 14f, Theme.Text, true));
             var others = Ui.Text(string.Join(", ", ordered.Select(r => $"{r.name} {r.total}")), 12f, Theme.TextDim);
+            others.style.whiteSpace = WhiteSpace.NoWrap;
+            others.tooltip = others.text;
             others.style.overflow = Overflow.Hidden;
             others.style.textOverflow = TextOverflow.Ellipsis;
             result.Add(others);
@@ -933,6 +1008,7 @@ namespace CityHighways.Presentation
                 Ui.ButtonClicked?.Invoke();
                 OpenSummary(game, row);
             }
+            row.RegisterCallback<FocusInEvent>(_ => _history.ScrollTo(row));
             row.RegisterCallback<ClickEvent>(_ => Inspect());
             GamepadSelectable.Attach(row, Inspect,
                 () => row.style.backgroundColor = Theme.PanelHover,

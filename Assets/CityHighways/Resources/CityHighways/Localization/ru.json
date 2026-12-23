@@ -1,6 +1,86 @@
 {
   "entries": [
     {
+      "key": "menu.player_book.intro",
+      "value": "Введение"
+    },
+    {
+      "key": "menu.player_book.practice",
+      "value": "Практика"
+    },
+    {
+      "key": "menu.player_book.example",
+      "value": "Пример в книге"
+    },
+    {
+      "key": "menu.stats.search",
+      "value": "Карта, игрок или дата"
+    },
+    {
+      "key": "menu.stats.clear",
+      "value": "Очистить"
+    },
+    {
+      "key": "menu.stats.no_results",
+      "value": "Совпадений нет. Измените запрос или фильтр."
+    },
+    {
+      "key": "menu.online.full",
+      "value": "Мест нет"
+    },
+    {
+      "key": "menu.online.code_hint",
+      "value": "Код лобби"
+    },
+    {
+      "key": "menu.online.address_hint",
+      "value": "Адрес сети"
+    },
+    {
+      "key": "menu.new_game.total_rounds",
+      "value": "Раундов: {0}"
+    },
+    {
+      "key": "menu.new_game.magnate_direct_help",
+      "value": "«Логистический магнат» — {0} раундов. Перевозки начинаются сразу. Для тяжеловесов и крупногабарита нужны широкие дороги."
+    },
+    {
+      "key": "menu.new_game.seats_summary",
+      "value": "Игроки {0} · Боты {1}"
+    },
+    {
+      "key": "menu.clubs.clear",
+      "value": "Сбросить поиск"
+    },
+    {
+      "key": "menu.tutorial.progress",
+      "value": "Пройдено {0} из 3"
+    },
+    {
+      "key": "menu.rules.clear_search",
+      "value": "Очистить поиск"
+    },
+    {
+      "key": "menu.online.address_required",
+      "value": "Введите адрес сервера."
+    },
+    {
+      "key": "menu.home.restore",
+      "value": "Из копии"
+    },
+    {
+      "key": "menu.home.restore_title",
+      "value": "Восстановить партию из копии?"
+    },
+    {
+      "key": "menu.home.restore_note",
+      "value": "Ход {0} · {1}. Копия заменит текущее сохранение. Если основной файл существует, он останется в архиве."
+    },
+    {
+      "key": "menu.home.restore_failed",
+      "value": "Не удалось восстановить партию. Проверьте копию и откройте это окно заново."
+    },
+    {
       "key": "menu.stats.players_prev",
       "value": "Предыдущие игроки"
     },

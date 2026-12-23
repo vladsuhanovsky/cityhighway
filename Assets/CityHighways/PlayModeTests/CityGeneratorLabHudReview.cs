@@ -229,7 +229,9 @@ namespace CityHighways.PlayModeTests
 #endif
                 }
 
-                float deadline = Time.realtimeSinceStartup + (captureFull ? 150f : 30f);
+                // Keep the opening checks bounded independently of the season length.
+                float started = Time.realtimeSinceStartup;
+                float deadline = started + (captureFull ? 150f : 30f);
                 while (game.LastReport == null && Time.realtimeSinceStartup < deadline)
                 {
                     Tick(view,app,capture ? Time.unscaledDeltaTime : .1f);
@@ -281,12 +283,27 @@ namespace CityHighways.PlayModeTests
                 {
                     var results = view.Root.Q("magnate-match-results");
                     Assert.IsNotNull(results);
-                    while (results.style.display.value != DisplayStyle.Flex && Time.realtimeSinceStartup < deadline)
+                    // Full matches render every turn. Allow for longer seasons and slow CI runners,
+                    // but fail promptly when a round stalls instead of waiting for the whole budget.
+                    Assert.AreEqual(20, game.TotalRounds);
+                    float matchDeadline = started + game.TotalRounds * (captureFull ? 12f : 4f);
+                    int observedRound = game.Round;
+                    float progressTime = Time.realtimeSinceStartup;
+                    while (results.style.display.value != DisplayStyle.Flex && Time.realtimeSinceStartup < matchDeadline)
                     {
                         Tick(view,app,capture ? Time.unscaledDeltaTime : .1f);
                         yield return null;
+                        if (game.Round != observedRound)
+                        {
+                            observedRound = game.Round;
+                            progressTime = Time.realtimeSinceStartup;
+                        }
+                        if (Time.realtimeSinceStartup - progressTime > (captureFull ? 30f : 15f)) break;
                     }
-                    Assert.AreEqual(DisplayStyle.Flex,results.style.display.value,"Экран итогов не открылся.");
+                    Assert.AreEqual(DisplayStyle.Flex, results.style.display.value,
+                        $"Экран итогов не открылся. Раунд {game.Round}/{game.TotalRounds}, фаза {game.Phase}, " +
+                        $"игрок {game.CurrentPlayerIndex}, прошло {Time.realtimeSinceStartup - started:F1} с, " +
+                        $"без смены раунда {Time.realtimeSinceStartup - progressTime:F1} с.");
                     Assert.AreEqual(MagnatePhase.GameOver,game.Phase);
                     Assert.AreEqual(game.TotalRounds,game.LastReport.Round);
                     Assert.Greater(game.Players.Sum(player => player.Delivered),0);

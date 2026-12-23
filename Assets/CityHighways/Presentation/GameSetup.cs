@@ -161,6 +161,7 @@ namespace CityHighways.Presentation
                 (!magnateTutorialDone && players.Any(p => !p.isBot)));
             config.RandomFirstPlayer = players.Any(p => p.isBot) && !coach;
             config.OpeningBuildRound = !coach && !magnateTutorialMap;
+            if (!config.OpeningBuildRound) config.Rounds = MagnateConfig.StandardRounds;
             if (magnateTutorialMap)
             {
                 config.Rounds = TutorialMagnateRounds;

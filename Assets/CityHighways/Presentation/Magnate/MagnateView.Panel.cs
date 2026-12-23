@@ -830,20 +830,35 @@ namespace CityHighways.Presentation
                     ? LocalizationService.Get("magnate.panel.037")
                     : LocalizationService.Get("magnate.panel.038"));
                 // Путь всё равно показываем — красным: где он пройдёт и какие дороги мешают (ярче).
-                List<string> ideal = ShortestRouteAnyRoads(cargo.From, cargo.To);
+                var ideal = ConstructionRoute(_game, cargo.From, cargo.To, cargo.Kind, out int budget);
+                bool feasible = ideal != null;
+                if (!feasible) ideal = ConstructionRoute(_game, cargo.From, cargo.To, null, out _);
                 if (ideal != null && ideal.Count > 0)
                 {
                     _popupBlocked = ideal;
                     _popupBlockedKind = cargo.Kind;
                     var roads = ideal.Select(id => _game.Map.GetRoad(id)).ToList();
-                    int unbuilt = roads.Count(r => !_game.IsBuilt(r.Id));
-                    int narrow = roads.Count(r => _game.IsBuilt(r.Id) && !_game.Allowed(r, cargo.Kind));
-                    var why = new List<string>();
-                    if (unbuilt > 0) why.Add(En ? $"unbuilt roads: {unbuilt}" : $"не построено дорог: {unbuilt}");
-                    if (narrow > 0) why.Add(cargo.Kind == CargoKind.Heavy || cargo.Kind == CargoKind.Oversized
-                        ? (En ? $"narrow or closed: {narrow}" : $"узких или закрытых: {narrow}") : (En ? $"closed: {narrow}" : $"закрытых: {narrow}"));
-                    lines.Add((En ? $"The shortest route is red on the map ({_game.RouteLength(ideal)} segments); bright red roads block it" : $"Красным на карте — кратчайший путь ({_game.RouteLength(ideal)} участков); ярко-красные дороги мешают") +
-                              (why.Count > 0 ? " — " + string.Join(", ", why) : "") + ".");
+                    if (feasible)
+                    {
+                        var first = roads.FirstOrDefault(r => !_game.Allowed(r, cargo.Kind));
+                        if (first != null)
+                        {
+                            string link = $"{Place(_game.Map.LocationName(first.A))} — {Place(_game.Map.LocationName(first.B))}";
+                            bool buy = !_game.IsBuilt(first.Id);
+                            int cost = buy ? _game.BuildCost(first) : _game.UpgradeCost(first);
+                            string action = buy ? (En ? "Build" : "Построить") : (En ? "Upgrade" : "Расширить");
+                            string free = _game.IsPublic(first.Id) ? (En ? " Travel stays free." : " Проезд останется бесплатным.") : "";
+                            lines.Add(En ? $"First step: {action} {link} for {cost} build points.{free}"
+                                : $"Первый шаг: {action} {link} за {cost} очк. стройки.{free}");
+                            lines.Add(En ? $"Lowest construction cost: {budget} build points for the route. Red line: {_game.RouteLength(ideal)} segments."
+                                : $"Минимум на весь маршрут: {budget} очк. стройки. Красным отмечен путь из {_game.RouteLength(ideal)} участков.");
+                        }
+                    }
+                    else
+                    {
+                        lines.Add(En ? "Construction alone cannot open the red route right now. Check closures and rival roads."
+                            : "Сейчас одной стройки недостаточно. Проверьте закрытые участки и дороги соперников на красном пути.");
+                    }
                 }
             }
             foreach (var line in lines)
@@ -861,9 +876,10 @@ namespace CityHighways.Presentation
                 // пустой фурой можно: пока она едет, достройте широкий путь.
                 bool here = truck.Location == cargo.From;
                 var info = Hint(here
-                    ? (En ? $"Truck {TruckNumber(truck)} is at the hub. Build wide roads (concrete, bridge or highway) to {Place(_game.Map.LocationName(cargo.To))} before it can deliver." : $"Фура {TruckNumber(truck)} уже на хабе: возьмёт груз, как только появится путь — постройте широкие дороги (бетон, мост или магистраль) до «{_game.Map.LocationName(cargo.To)}».")
-                    : (En ? $"Closest available truck: {TruckNumber(truck)}, ~{_game.RouteRounds(toHub)} rounds to the hub. Empty trucks can use any roads; meanwhile build a wide route to {Place(_game.Map.LocationName(cargo.To))}." : $"Ближайшая свободная — фура {TruckNumber(truck)}: до хаба ~{_game.RouteRounds(toHub)} р. Пустая фура доедет по любым дорогам, " +
-                      $"а пока она в пути — постройте широкий путь до «{_game.Map.LocationName(cargo.To)}».") );
+                    ? (En ? $"Truck {TruckNumber(truck)} is at the hub. Pickup requires an open delivery route."
+                        : $"Фура {TruckNumber(truck)} уже на хабе. Для погрузки нужен открытый маршрут доставки.")
+                    : (En ? $"Truck {TruckNumber(truck)} can reach the hub empty in ~{_game.RouteRounds(toHub)} rounds."
+                        : $"Пустая фура {TruckNumber(truck)} доедет до хаба примерно за {_game.RouteRounds(toHub)} р."));
                 info.style.color = Theme.Gold;
                 info.style.marginTop = 8f;
                 _popupBody.Add(Pad(info));
@@ -1159,33 +1175,41 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>
-        /// Кратчайший путь по всем открытым дорогам карты, построенным и нет (по длине): где пройдёт груз, когда
-        /// всё нужное достроят. null — точки не связаны дорогами. Считается здесь, в интерфейсе, по открытым данным карты.
+        /// Минимум очков стройки, затем длина. Без типа груза показываем кратчайший
+        /// путь для диагностики, когда ни один вариант нельзя подготовить своими силами.
         /// </summary>
-        List<string> ShortestRouteAnyRoads(string from, string to)
+        internal static List<string> ConstructionRoute(LogisticsGame game, string from, string to,
+            CargoKind? kind, out int budget)
         {
+            budget = 0;
             if (from == to) return new List<string>();
-            var distance = new Dictionary<string, float> { [from] = 0f };
+            var distance = new Dictionary<string, (int cost, int length)> { [from] = (0, 0) };
             var via = new Dictionary<string, Road>();
-            var open = new SortedSet<(float, string)> { (0f, from) };
+            var open = new SortedSet<(int, int, string)> { (0, 0, from) };
             while (open.Count > 0)
             {
-                var (du, u) = open.Min;
+                var (cost, length, u) = open.Min;
                 open.Remove(open.Min);
                 if (u == to) break;
-                foreach (var road in _game.Map.RoadsAt(u))
+                foreach (var road in game.Map.RoadsAt(u))
                 {
-                    if (!_game.Board.IsRoadOpen(road.Id)) continue;
-                    string v = road.A == u ? road.B : road.A;
-                    float nd = du + road.Length;
-                    if (distance.TryGetValue(v, out var old) && nd >= old) continue;
-                    if (distance.ContainsKey(v)) open.Remove((old, v));
-                    distance[v] = nd;
+                    if (!game.Board.IsRoadOpen(road.Id)) continue;
+                    int? extra = kind.HasValue ? game.RoutePreparationCost(game.CurrentPlayerIndex, road, kind.Value) : 0;
+                    if (!extra.HasValue) continue;
+                    string v = road.OtherEnd(u);
+                    var next = (cost: cost + extra.Value, length: length + road.Length);
+                    if (distance.TryGetValue(v, out var old))
+                    {
+                        if (next.CompareTo(old) >= 0) continue;
+                        open.Remove((old.cost, old.length, v));
+                    }
+                    distance[v] = next;
                     via[v] = road;
-                    open.Add((nd, v));
+                    open.Add((next.cost, next.length, v));
                 }
             }
             if (!via.ContainsKey(to)) return null;
+            budget = distance[to].cost;
             var route = new List<string>();
             for (string at = to; at != from;)
             {

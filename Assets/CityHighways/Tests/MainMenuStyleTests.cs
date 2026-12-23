@@ -6,6 +6,81 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(GameMode.Classic, 1)]
+        [TestCase(GameMode.Coop, 2)]
+        [TestCase(GameMode.Magnate, 3)]
+        public void TutorialOpensMatchingBookLesson(GameMode mode, int expected)
+        {
+            Assert.AreEqual(expected, PlayerBookView.LessonPage(mode));
+            var page = new PlayerBookPage(new UnityEngine.UIElements.VisualElement(), () => { }, _ => { });
+            page.Open(new PlayerProfile(), expected);
+            Assert.AreEqual(expected, page.CurrentPage);
+            page.Close();
+        }
+
+        [TestCase(0, 4, true)]
+        [TestCase(3, 4, true)]
+        [TestCase(4, 4, false)]
+        [TestCase(5, 4, false)]
+        [TestCase(-1, 4, false)]
+        [TestCase(0, 0, false)]
+        public void LobbySeatAvailability(int players, int capacity, bool available) =>
+            Assert.AreEqual(available, MenuOnlinePage.HasFreeSeat(players, capacity));
+
+        [TestCase("  пАриЖ ", true)]
+        [TestCase("ari", true)]
+        [TestCase("23.12", true)]
+        [TestCase("2026-12", true)]
+        [TestCase("   ", true)]
+        [TestCase("Moscow", false)]
+        public void SearchHistoryByMapPlayerAndDate(string term, bool found)
+        {
+            var game = new GameStat { map = "Париж", date = "2026-12-23 09:15",
+                results = new[] { new PlayerStat { name = "Marina" } } };
+            Assert.AreEqual(found, StatsView.MatchesQuery(game, term));
+        }
+
+        [TestCase(1280, 720, false)]
+        [TestCase(960, 600, false)]
+        [TestCase(959, 720, true)]
+        [TestCase(1280, 599, true)]
+        public void PresetCardsAdaptToPanelSize(int width, int height, bool compact)
+        {
+            Assert.AreEqual(compact, MenuSettingsPage.CompactPresets(width, height));
+        }
+
+        [TestCase(DisplaySettings.Preset.LowEnd)]
+        [TestCase(DisplaySettings.Preset.Esports)]
+        [TestCase(DisplaySettings.Preset.Cinematic)]
+        public void PresetIndicatorReflectsActualOptions(DisplaySettings.Preset preset)
+        {
+            var settings = new DisplaySettings();
+            settings.ApplyPreset(preset);
+            settings.width = 1280;
+            settings.volume = .35f;
+            foreach (DisplaySettings.Preset other in System.Enum.GetValues(typeof(DisplaySettings.Preset)))
+                Assert.AreEqual(preset == other, MenuSettingsPage.MatchesPreset(settings, other));
+            settings.showMinimap = !settings.showMinimap;
+            Assert.IsFalse(MenuSettingsPage.MatchesPreset(settings, preset));
+        }
+
+        [TestCase(1280, 720)]
+        [TestCase(1280, 800)]
+        [TestCase(1920, 1080)]
+        [TestCase(3440, 1440)]
+        [TestCase(800, 600)]
+        public void FooterCardsFitBelowHighway(int width, int height)
+        {
+            float scale = MainMenuView.FooterScale(width, height);
+            float space = MenuRoadDeparture.FooterSpace(height);
+            Assert.LessOrEqual(MenuRoadDeparture.FooterHeight * scale, space + .01f);
+            Assert.LessOrEqual(space, 100f);
+            Assert.AreEqual(height, MenuRoadDeparture.RoadTopY(height) + height * MenuRoadDeparture.RoadHeight + space, .01f);
+            float row = MainMenuView.FooterWidth(width / scale);
+            Assert.LessOrEqual((row + 36f) * scale, width + .01f);
+            Assert.That(row - 480f - MainMenuView.BulletinWidth, Is.InRange(27.99f, 136.01f));
+        }
+
         [TestCase(0, false, true)]
         [TestCase(0, true, false)]
         [TestCase(1, true, true)]

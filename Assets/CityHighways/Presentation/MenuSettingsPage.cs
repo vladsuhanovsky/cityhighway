@@ -28,6 +28,8 @@ namespace CityHighways.Presentation
         readonly ScrollView _content;
         readonly Dictionary<Category, Vector2> _scrollPositions = new Dictionary<Category, Vector2>();
         readonly ScrollView _navigation;
+        readonly Dictionary<DisplaySettings.Preset, (VisualElement card, Label hint, Label title, VisualElement mark)> _presets =
+            new Dictionary<DisplaySettings.Preset, (VisualElement, Label, Label, VisualElement)>();
         readonly VisualElement _previewCard;
         bool _inlinePreview;
         readonly Action _openBook;
@@ -69,6 +71,16 @@ namespace CityHighways.Presentation
             foreach (DisplaySettings.Preset preset in Enum.GetValues(typeof(DisplaySettings.Preset)))
                 presets.Add(PresetCard(preset));
             Root.Add(presets);
+            Root.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                bool compact = CompactPresets(evt.newRect.width, evt.newRect.height);
+                foreach (var item in _presets.Values)
+                {
+                    Ui.Show(item.hint, !compact);
+                    item.title.style.fontSize = compact ? 13f : 15f;
+                    Ui.Padding(item.card, compact ? 6f : 10f, compact ? 8f : 14f);
+                }
+            });
 
             var body = Ui.Row();
             body.style.alignItems = Align.FlexStart;
@@ -172,6 +184,7 @@ namespace CityHighways.Presentation
         /// <summary>Перечитать настройки (их могли поменять в партии или верхними значками меню) и перерисовать.</summary>
         public void Rebuild()
         {
+            RefreshPresets();
             _resetArmed = false;
             _reset.text = LocalizationService.Get("menu.settings.reset");
             foreach (var pair in _items)
@@ -256,10 +269,39 @@ namespace CityHighways.Presentation
             _indicator.style.height = item.worldBound.height - 20f;
         }
 
+        internal static bool CompactPresets(float width, float height) => width < 960f || height < 600f;
+
+        // Only compare options controlled by this preset. Resolution and audio are independent.
+        internal static bool MatchesPreset(DisplaySettings current, DisplaySettings.Preset preset)
+        {
+            var expected = new DisplaySettings();
+            expected.ApplyPreset(preset);
+            return current.quality == expected.quality && current.city3D == expected.city3D &&
+                current.city3DQuality == expected.city3DQuality && current.tiltedBoard == expected.tiltedBoard &&
+                current.showMinimap == expected.showMinimap && current.reducedMotion == expected.reducedMotion &&
+                (preset != DisplaySettings.Preset.Cinematic ||
+                    (current.menuLight == expected.menuLight && Mathf.Approximately(current.tiltDegrees, expected.tiltDegrees)));
+        }
+
+        void RefreshPresets()
+        {
+            foreach (var pair in _presets)
+            {
+                bool selected = MatchesPreset(_display, pair.Key);
+                var item = pair.Value;
+                Ui.Show(item.mark, selected);
+                item.title.style.color = selected ? GameColors.Accent : Theme.Text;
+                Ui.Border(item.card, 1f, selected ? GameColors.Accent : Theme.Line);
+            }
+        }
+
         VisualElement PresetCard(DisplaySettings.Preset preset)
         {
             var card = Ui.Row();
+            card.name = "settings-preset-" + preset;
+            card.tooltip = DisplaySettings.PresetHint(preset);
             card.pickingMode = PickingMode.Position;
+            card.style.minWidth = 0f;
             card.style.flexGrow = 1f;
             card.style.flexBasis = 0f;
             card.style.alignItems = Align.Center;
@@ -276,11 +318,20 @@ namespace CityHighways.Presentation
             card.Add(icon);
             var texts = Ui.Column();
             texts.style.flexShrink = 1f;
-            texts.Add(Ui.Text(DisplaySettings.PresetTitle(preset), 15f, Theme.Text, true));
+            texts.style.minWidth = 0;
+            var title = Ui.Text(DisplaySettings.PresetTitle(preset), 15f, Theme.Text, true);
+            title.style.whiteSpace = WhiteSpace.Normal;
+            texts.Add(title);
             var hint = Ui.Text(DisplaySettings.PresetHint(preset), 11f, Theme.TextDim);
             hint.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(hint);
             card.Add(texts);
+            var mark = new MenuIcon(MenuIcon.Glyph.Star, 16, Theme.Gold);
+            mark.style.marginLeft = 5;
+            mark.style.flexShrink = 0;
+            card.Add(mark);
+            _presets[preset] = (card, hint, title, mark);
+            card.RegisterCallback<FocusInEvent>(_ => UpdatePreview(card.tooltip));
             card.RegisterCallback<PointerEnterEvent>(_ =>
             {
                 card.style.backgroundColor = Theme.PanelHover;
@@ -860,6 +911,7 @@ namespace CityHighways.Presentation
         {
             _display.Save();
             _display.Apply();
+            RefreshPresets();
         }
 
         Vector2Int SelectedViewport() => _display.width > 0 && _display.height > 0

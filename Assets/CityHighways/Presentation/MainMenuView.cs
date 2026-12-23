@@ -47,6 +47,8 @@ namespace CityHighways.Presentation
         readonly VisualElement _overlay;
         readonly Label _gamepadGuide;
         bool _gamepadActive;
+        bool _keyboardNavigation;
+        int _navigationRevision;
 
         enum Page { Home, NewGame, Online, Profile, Rules, Stats, Settings, Tutorial, Club, Campaign, Book }
         readonly Dictionary<Page, VisualElement> _pages = new Dictionary<Page, VisualElement>();
@@ -73,12 +75,11 @@ namespace CityHighways.Presentation
             Root.style.justifyContent = Justify.Center;
             Root.style.backgroundColor = Theme.Background;
             // Pointer interaction returns control to the regular mouse focus.
-            Root.RegisterCallback<PointerDownEvent>(_ => _gamepadActive = false);
+            Root.RegisterCallback<PointerDownEvent>(_ => { _gamepadActive = false; _keyboardNavigation = false; });
 
             // Живой город на заднем плане: параллакс за мышью, день и ночь.
-            _background = new MenuBackground
+            _background = new MenuBackground((MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2))
             {
-                Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2),
                 PaletteIndex = Mathf.Clamp(_display.menuPalette, 0, MenuBackground.PaletteNames.Length - 1)
             };
             Root.Add(_background);
@@ -101,6 +102,7 @@ namespace CityHighways.Presentation
                 if (_keyArtImage != null)
                     _keyArtImage.style.translate = new Translate(new Length((0.5f - pointer.x) * 18f), new Length((0.5f - pointer.y) * 10f));
             });
+            Root.RegisterCallback<PointerLeaveEvent>(_ => _background.ResetHover());
             MenuButton.Hovered = () => { if (_display.uiSounds) _app.Sound.Play(Sfx.Tick, 0.35f); };
             Profiles.SyncSteam();
             // С сервера пришли изменения (начисление, вещь, бан) — обновить уголок профиля и уведомления.
@@ -147,7 +149,7 @@ namespace CityHighways.Presentation
             _footer = Ui.Row();
             _footer.style.position = Position.Absolute;
             _footer.style.bottom = 0f;
-            _footer.style.height = 130f;
+            _footer.style.height = FooterHeight;
             _footer.style.alignItems = Align.Center;
             _footer.style.justifyContent = Justify.SpaceBetween;
             _footer.pickingMode = PickingMode.Ignore;
@@ -198,11 +200,13 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
             if (_homeDialogOpen) CloseHomeDialog(false);
+            var previous = _page;
             _page = page;
             if (_gamepadGuide != null)
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
             bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
-                page == Page.Profile || page == Page.Stats || page == Page.Campaign;
+                page == Page.Profile || page == Page.Stats || page == Page.Campaign ||
+                page == Page.Rules || page == Page.Online || page == Page.Club;
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -215,6 +219,7 @@ namespace CityHighways.Presentation
             if (page == Page.Campaign) RefreshCampaign();
             // На страницах с текстом фон приглушается, верхние значки и уведомления — только на главной.
             _background.Dim = page == Page.Home ? 0f : 1f;
+            _background.ResetHover();
             _background.HighwayCovered = page == Page.Home;
             _background.MarkDirtyRepaint();
             Ui.Show(_highway, page == Page.Home);
@@ -238,11 +243,64 @@ namespace CityHighways.Presentation
                 Ui.Show(_footer, page == Page.Home);
                 if (page == Page.Home) RefreshProfileCorner();
             }
-            // Controller users must not remain focused on a hidden old page.
-            if (_gamepadActive) UiGamepadFocus.FocusFirst(Root);
+            RestoreMenuFocus(previous, page);
         }
 
+        // Rebuilt tutorial cards and animated pages may not be focusable until the next layout.
+        void RestoreMenuFocus(Page previous, Page page)
+        {
+            int revision = ++_navigationRevision;
+            if (!_gamepadActive && !_keyboardNavigation) return;
+            VisualElement target = null;
+            if (page == Page.Home)
+            {
+                switch (previous)
+                {
+                    case Page.NewGame: target = Root.Q("home-new-game"); break;
+                    case Page.Tutorial: target = Root.Q("home-tutorial"); break;
+                    case Page.Rules: target = Root.Q("menu.home.rules"); break;
+                    case Page.Online: target = _onlineButton; break;
+                    case Page.Club: target = Root.Q("menu.home.clubs"); break;
+                    case Page.Settings: target = _settingsGear; break;
+                    case Page.Profile: target = _profileCard; break;
+                    case Page.Stats: target = _statsButton; break;
+                }
+            }
+            else if (page == Page.NewGame && previous == Page.Campaign)
+                target = Root.Q("new-game-campaign");
+            else if (page == Page.NewGame && previous == Page.Rules)
+                target = Root.Q("new-game-rules");
+            else if (page == Page.Tutorial && previous == Page.Rules && _tutorialRulesMode.HasValue)
+                target = Root.Q("tutorial-rules-" + _tutorialRulesMode.Value);
+
+            if (!_pages.TryGetValue(page, out var scope)) return;
+            void Restore(int attempts)
+            {
+                if (revision != _navigationRevision || (!_gamepadActive && !_keyboardNavigation) ||
+                    _homeDialogOpen || _bellOpen || _settingsPopupOpen || _playerBookScreen != null) return;
+                if (UiGamepadFocus.IsEligible(target, Root))
+                {
+                    target.Focus();
+                    target.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(target);
+                }
+                else if (attempts > 0 && (target != null || UiGamepadFocus.FirstEligible(scope) == null))
+                    Root.schedule.Execute(() => Restore(attempts - 1)).ExecuteLater(32);
+                else UiGamepadFocus.FocusFirst(scope);
+            }
+            Restore(5);
+        }
+
+        Button _statsButton;
         readonly VisualElement _footer;
+
+        const float FooterHeight = MenuRoadDeparture.FooterHeight;
+        const float ProfileWidth = 480f;
+        internal static float BulletinWidth => Mathf.Clamp(MenuHomeActionLayout.NewsWidth * .77f, 360f, 410f);
+        internal static float FooterScale(float w, float h) =>
+            Mathf.Min(MenuRoadDeparture.FooterSpace(h) / FooterHeight, w / (ProfileWidth + BulletinWidth + 64f));
+
+        internal static float FooterWidth(float available) =>
+            Mathf.Min(available - 36f, ProfileWidth + BulletinWidth + Mathf.Clamp(available * .075f, 28f, 136f));
 
         void FitHome()
         {
@@ -254,14 +312,15 @@ namespace CityHighways.Presentation
             {
                 float zoom = Mathf.Clamp(Mathf.Min((h * .69f - 32f) / home.layout.height, w / 930f), .1f, 1f);
                 home.style.scale = new Scale(new Vector3(zoom, zoom, 1));
-                home.style.translate = new Translate(0f, -.112f * h);
+                float shift = Mathf.Min(.03f * h, MenuRoadDeparture.RoadTopY(h) - .755f * h);
+                home.style.translate = new Translate(0f, -.112f * h + shift);
             }
-            float scale = Mathf.Min(1f, h * .13f / 130f, w / (550f + MenuHomeActionLayout.NewsWidth));
-            float width = w / scale - 36f;
+            float scale = FooterScale(w, h);
+            float width = FooterWidth(w / scale);
             _footer.style.width = width;
             _footer.style.left = (w - width) / 2;
             _footer.style.scale = new Scale(new Vector3(scale, scale, 1));
-            _footer.style.translate = new Translate(0f, (1f - scale) * 65f);
+            _footer.style.translate = new Translate(0f, (FooterHeight - MenuRoadDeparture.FooterSpace(h)) / 2f);
         }
 
         VisualElement _profileCorner;
@@ -272,10 +331,11 @@ namespace CityHighways.Presentation
         {
             var corner = Ui.Column();
             corner.style.flexDirection = FlexDirection.Row;
-            corner.style.width = 500f;
-            corner.style.backgroundColor = Theme.PanelGlass;
-            Ui.Radius(corner, 16f);
-            Ui.Border(corner, 1f, Theme.Line);
+            corner.style.width = ProfileWidth;
+            corner.style.height = 84f;
+            corner.style.backgroundColor = new Color(.075f, .13f, .21f, .94f);
+            Ui.Radius(corner, 15f);
+            Ui.Border(corner, 2f, Theme.Line);
             corner.style.alignItems = Align.Center;
             _profileCard = new ProfileCard(() =>
             {
@@ -284,14 +344,20 @@ namespace CityHighways.Presentation
             });
             corner.Add(_profileCard);
 
-            // Personal statistics belong next to the active avatar, not to
-            // the global primary navigation. No hard-coded Steam nickname.
-            var stats = Ui.Button(LocalizationService.Get("menu.home.stats"),
-                () => OpenStats(Page.Home), ButtonKind.Secondary, 16f);
-            stats.style.width = 140f;
-            stats.style.minHeight = 32f;
-            stats.style.marginLeft = 4f;
-            stats.style.backgroundColor = new Color(0.085f, 0.13f, 0.20f, 0.94f);
+            corner.Add(FooterDivider());
+            var stats = Ui.Button("", () => OpenStats(Page.Home), Color.clear, Theme.PanelHover, Theme.Text, 16f);
+            _statsButton = stats;
+            stats.name = "home-stats";
+            stats.style.flexGrow = 1;
+            stats.style.height = 70;
+            stats.style.flexDirection = FlexDirection.Row;
+            stats.style.alignItems = Align.Center;
+            stats.style.justifyContent = Justify.Center;
+            Ui.Padding(stats, 0, 0);
+            var chart = new MenuIcon(MenuIcon.Glyph.Chart, 22f, Theme.Text);
+            chart.style.marginRight = 9;
+            stats.Add(chart);
+            stats.Add(Ui.Text(LocalizationService.Get("menu.home.stats"), 16f, Theme.Text, true));
             corner.Add(stats);
             _profileCard.schedule.Execute(RefreshProfileCorner).Every(1000);
             return corner;
@@ -351,16 +417,10 @@ namespace CityHighways.Presentation
             return scroll;
         }
 
-        static VisualElement PageTitle(string text, Action back)
+        static VisualElement PageTitle(string text, Action back, MenuIcon.Glyph glyph = MenuIcon.Glyph.Gamepad)
         {
-            var row = Ui.Row();
-            row.style.alignItems = Align.Center;
-            row.style.marginBottom = 18f;
             var backButton = Ui.Button(LocalizationService.Get("menu.main.legacy.001"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
-            row.Add(backButton);
-            row.Add(Ui.Text(text, 34f, Theme.Gold, true));
-            return row;
+            return MenuSectionHeader.Build(backButton, Ui.Text(text, 29f, Theme.Gold, true), glyph);
         }
 
         // ================================================================== Главная
@@ -421,36 +481,26 @@ namespace CityHighways.Presentation
             var rightCity = new MenuIcon(MenuIcon.Glyph.Skyline, 52f, new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.85f));
             rightCity.style.marginLeft = 18f;
             titleRow.Add(rightCity);
+            // The bridge extends 13 px below the logo.
+            titleRow.style.marginBottom = 30f;
             page.Add(titleRow);
-            var subtitle = Ui.Text(LocalizationService.Get("menu.home.subtitle"), MenuHomeActionLayout.SubtitleFontSize, Theme.Text);
-            subtitle.style.unityTextAlign = TextAnchor.MiddleCenter;
-            subtitle.style.marginTop = 19f;
-            subtitle.style.backgroundColor = Theme.PanelGlass;
-            Ui.Padding(subtitle, 3f, 12f);
-            Ui.Radius(subtitle, 9f);
-            subtitle.style.marginBottom = 18f;
-            page.Add(subtitle);
 
             _newsBox = Ui.Column();
-            _newsBox.style.width = MenuHomeActionLayout.NewsWidth;
-            _newsBox.style.alignSelf = Align.Center;
-            _newsBox.style.alignItems = Align.Stretch;
-            _newsBox.style.minHeight = MenuHomeActionLayout.NewsMinHeight;
-            _newsBox.style.flexShrink = 0f;
-            _newsBox.style.backgroundColor = Theme.PanelGlass;
-            Ui.Radius(_newsBox, 12f);
-            Ui.Border(_newsBox, 1f, Theme.Line);
-            Ui.Padding(_newsBox, 10f, 14f);
-            _newsBox.style.marginBottom = MenuHomeActionLayout.NewsBottomGap;
-            Ui.Shadow(_newsBox, 12f);
+            _newsBox.style.width = BulletinWidth;
+            _newsBox.style.marginBottom = Mathf.Min(8, MenuHomeActionLayout.NewsBottomGap);
+            _newsBox.style.flexShrink = 0;
             BuildBulletins();
 
             if (saved != null)
             {
                 var card = ContinueCard(saved);
-                card.style.width = 560f;
+                card.style.width = SaveSystem.HasBackup ? 700f : 560f;
+                card.style.maxWidth = Length.Percent(100f);
                 page.Add(card);
             }
+
+            if (saved == null && SaveSystem.HasBackup)
+                page.Add(RecoveryButton());
 
             // Keep six edges perfectly aligned. Each pair has two sizes,
             // one shared width, a 4px inner gap and a 12px group gap.
@@ -484,21 +534,48 @@ namespace CityHighways.Presentation
 
             UnityEngine.UIElements.Button AddSubAction(VisualElement group, string key, Action action)
             {
-                // Use the color-aware factory so hover and focus restore the
-                // same dark-blue surface rather than a different theme color.
-                var sub = Ui.Button(LocalizationService.Get(key), action,
-                    MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryNormal :
-                        new Color(0.16f, 0.23f, 0.31f, 0.98f),
-                    MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryHover :
-                        new Color(0.25f, 0.35f, 0.45f, 1f),
+                var normal = MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryNormal :
+                    new Color(0.16f, 0.23f, 0.31f, 0.98f);
+                var hover = MainMenuStyle.Current != null ? MainMenuStyle.Current.secondaryHover :
+                    new Color(0.25f, 0.35f, 0.45f, 1f);
+                var sub = Ui.Button("", action, Color.clear, Color.clear,
                     Theme.Text, MenuHomeActionLayout.SecondaryFontSize);
+                sub.name = key;
                 sub.style.width = MenuHomeActionLayout.Width;
                 sub.style.height = MenuHomeActionLayout.SecondaryHeight;
                 sub.style.minHeight = MenuHomeActionLayout.SecondaryHeight;
                 sub.style.marginBottom = 0f;
                 sub.style.alignSelf = Align.Stretch;
-                sub.style.unityTextAlign = TextAnchor.MiddleLeft;
-                sub.style.paddingLeft = 58f;
+                Ui.Radius(sub, 0);
+                Ui.Padding(sub, 0, 0);
+                var face = new VisualElement { pickingMode = PickingMode.Ignore };
+                Ui.Fill(face);
+                sub.Add(face);
+                var mesh = new ColorMesh();
+                bool inside = false, focused = false;
+                face.generateVisualContent += ctx =>
+                    MenuButton.DrawPixelFace(ctx, mesh, face.contentRect.size, null,
+                        inside || focused ? hover : normal, focused ? 1f : 0f);
+                sub.RegisterCallback<PointerEnterEvent>(_ => { inside = true; face.MarkDirtyRepaint(); });
+                sub.RegisterCallback<PointerLeaveEvent>(_ => { inside = false; face.MarkDirtyRepaint(); });
+                sub.RegisterCallback<FocusInEvent>(_ =>
+                {
+                    Ui.Border(sub, 0f, Color.clear);
+                    focused = true;
+                    face.MarkDirtyRepaint();
+                });
+                sub.RegisterCallback<FocusOutEvent>(_ => { focused = false; face.MarkDirtyRepaint(); });
+                var caption = Ui.Text(LocalizationService.Get(key), MenuHomeActionLayout.SecondaryFontSize, Theme.Text, true);
+                caption.style.marginLeft = 58f;
+                caption.style.marginRight = 16f;
+                caption.style.whiteSpace = WhiteSpace.NoWrap;
+                caption.style.textOverflow = TextOverflow.Ellipsis;
+                caption.style.overflow = Overflow.Hidden;
+                sub.style.alignItems = Align.Stretch;
+                sub.style.justifyContent = Justify.Center;
+                sub.style.flexDirection = FlexDirection.Column;
+                sub.Add(caption);
+                sub.tooltip = caption.text;
                 var icon = new MenuIcon(key == "menu.home.quick_start" ? MenuIcon.Glyph.Play :
                     key == "menu.home.rules" ? MenuIcon.Glyph.Book : MenuIcon.Glyph.Person, 26f, Theme.Text);
                 icon.style.position = Position.Absolute;
@@ -506,10 +583,6 @@ namespace CityHighways.Presentation
                 icon.style.top = (MenuHomeActionLayout.SecondaryHeight - 26f) * .5f;
                 icon.pickingMode = PickingMode.Ignore;
                 sub.Add(icon);
-                sub.style.whiteSpace = WhiteSpace.NoWrap;
-                sub.style.textOverflow = TextOverflow.Ellipsis;
-                sub.style.overflow = Overflow.Hidden;
-                sub.tooltip = sub.text;
                 var divider = new VisualElement { pickingMode = PickingMode.Ignore };
                 divider.style.position = Position.Absolute;
                 divider.style.left = 51f;
@@ -518,32 +591,25 @@ namespace CityHighways.Presentation
                 divider.style.width = 1f;
                 divider.style.backgroundColor = new Color(1f, 1f, 1f, .22f);
                 sub.Add(divider);
-                var outline = new VisualElement { pickingMode = PickingMode.Ignore };
-                Ui.Fill(outline);
-                Ui.Radius(outline, 12f);
-                Ui.Border(outline, 2f, Theme.Gold);
-                Ui.Show(outline, false);
-                sub.Add(outline);
-                sub.RegisterCallback<FocusInEvent>(_ => Ui.Show(outline, true));
-                sub.RegisterCallback<FocusOutEvent>(_ => Ui.Show(outline, false));
-                Ui.Radius(sub, 13f);
                 group.Add(sub);
                 return sub;
             }
 
             // Group 1: start a configured game, or jump straight in.
             var startGroup = AddGroup(false);
-            Add(startGroup, MenuIcon.Glyph.Gamepad,
+            var newGame = Add(startGroup, MenuIcon.Glyph.Gamepad,
                 LocalizationService.Get("menu.home.new_game"),
                 OpenNewGameWithDeparture, true);
+            newGame.name = "home-new-game";
             // This invokes StartGame directly and never opens New Game setup.
             AddSubAction(startGroup, "menu.home.quick_start", StartGame);
 
             // Group 2: tutorial plus a closely related rules shortcut.
             var learnGroup = AddGroup(false);
-            Add(learnGroup, MenuIcon.Glyph.Cap, LocalizationService.Get(
+            var tutorial = Add(learnGroup, MenuIcon.Glyph.Cap, LocalizationService.Get(
                 AnyTutorialDone ? "menu.home.tutorial" : "menu.home.tutorial_hint"),
                 () => ShowPage(Page.Tutorial), false);
+            tutorial.name = "home-tutorial";
             AddSubAction(learnGroup, "menu.home.rules", () => OpenRules(null, Page.Home));
 
             // Group 3: online mode plus community actions.
@@ -659,86 +725,108 @@ namespace CityHighways.Presentation
             }
         }
 
+        static VisualElement FooterDivider()
+        {
+            var line = new VisualElement { pickingMode = PickingMode.Ignore };
+            line.style.width = 2;
+            line.style.height = 54;
+            line.style.backgroundColor = Theme.Line;
+            line.style.marginRight = 12;
+            return line;
+        }
+
         void BuildBulletins()
         {
             int index = 0;
-            bool expanded = false;
-            var story = Ui.Row();
-            story.style.alignItems = Align.Center;
+            var tile = Ui.Button("", null, new Color(.075f, .13f, .21f, .94f),
+                Theme.PanelHover, Theme.Text, 16f, true);
+            tile.name = "home-news";
+            tile.style.height = Mathf.Max(80f, MenuHomeActionLayout.NewsMinHeight);
+            tile.style.flexDirection = FlexDirection.Row;
+            tile.style.alignItems = Align.Center;
+            Ui.Padding(tile, 0, 12);
+            Ui.Radius(tile, 15);
+            _newsBox.Add(tile);
             var art = new VisualElement { pickingMode = PickingMode.Ignore };
             art.style.width = 84;
             art.style.height = 60;
             art.style.flexShrink = 0;
-            art.style.marginRight = 10;
+            art.style.marginRight = 12;
             art.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art);
-            story.Add(art);
+            tile.Add(art);
+            tile.Add(FooterDivider());
             var copy = Ui.Column();
             copy.style.flexGrow = 1;
             copy.style.flexShrink = 1;
             copy.style.minWidth = 0;
-            var title = Ui.Text("", 17, Theme.Gold, true);
-            copy.Add(title);
-            var description = Ui.Text("", 14, Theme.Text);
-            description.style.whiteSpace = WhiteSpace.Normal;
-            description.style.minHeight = 36;
-            copy.Add(description);
-            story.Add(copy);
-            _newsBox.Add(story);
-            var nav = Ui.Row();
-            nav.style.marginTop = 4;
-            nav.style.alignItems = Align.Center;
-            var date = Ui.Text("", 13, Theme.TextDim);
-            date.style.marginRight = 8;
-            nav.Add(date);
-            var more = Ui.Button(LocalizationService.Get("menu.news.more"), null, ButtonKind.Secondary, 14);
-            more.clicked += () =>
+            var heading = Ui.Text(LocalizationService.Get("menu.home.news").TrimEnd(':', '：'), 20, Theme.Gold, true);
+            heading.style.unityTextAlign = TextAnchor.MiddleLeft;
+            copy.Add(heading);
+            var headline = Ui.Text(LocalizationService.Get(News[index].Key), 16, Theme.Text, true);
+            headline.style.unityTextAlign = TextAnchor.MiddleLeft;
+            headline.style.whiteSpace = WhiteSpace.NoWrap;
+            headline.style.overflow = Overflow.Hidden;
+            headline.style.textOverflow = TextOverflow.Ellipsis;
+            copy.Add(headline);
+            tile.Add(copy);
+            tile.Add(Ui.Text("›", 30, Theme.Text, true));
+            tile.tooltip = LocalizationService.Get(News[index].Key + ".short");
+            tile.clicked += () => Open(index);
+            _openLatestBulletin = () => Open(0);
+
+            void Open(int selected)
             {
-                expanded = !expanded;
-                Render();
-            };
-            void Render()
-            {
-                var item = News[index];
-                title.text = LocalizationService.Get(item.Key);
-                art.MarkDirtyRepaint();
-                date.text = $"{LocalizationService.Get("menu.home.news")} {item.Date}   {index + 1}/{News.Length}";
-                description.text = LocalizationService.Get(item.Key + (expanded ? ".body" : ".short"));
-                more.text = LocalizationService.Get(expanded ? "menu.news.less" : "menu.news.more");
-                if (expanded && index == 0 && PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
+                if (_page != Page.Home) ShowPage(Page.Home);
+                if (!BeginHomeDialog(tile)) return;
+                index = selected;
+                var box = Ui.Card(22);
+                box.style.width = MenuHomeActionLayout.NewsWidth;
+                box.style.maxWidth = Length.Percent(94);
+                box.style.backgroundColor = Theme.Panel;
+                var date = Ui.Text("", 14, Theme.TextDim);
+                var title = Ui.Text("", 22, Theme.Gold, true);
+                title.style.whiteSpace = WhiteSpace.Normal;
+                var body = Ui.Text("", 16, Theme.Text);
+                body.style.whiteSpace = WhiteSpace.Normal;
+                body.style.marginTop = 10;
+                body.style.marginBottom = 18;
+                box.Add(date);
+                box.Add(title);
+                box.Add(body);
+                var nav = Ui.Row();
+                void Close() => CloseHomeDialog(true);
+                var close = Ui.Button(LocalizationService.Get("menu.rules.022"), Close, ButtonKind.Secondary, 16);
+                Ui.MarkBack(close, Close);
+                close.style.flexGrow = 1;
+                close.style.marginLeft = close.style.marginRight = 10;
+                var prev = Ui.Button("‹", () => Render(-1), ButtonKind.Secondary, 22);
+                var next = Ui.Button("›", () => Render(1), ButtonKind.Secondary, 22);
+                prev.tooltip = LocalizationService.Get("menu.news.prev");
+                next.tooltip = LocalizationService.Get("menu.news.next");
+                nav.Add(prev);
+                nav.Add(close);
+                nav.Add(next);
+                box.Add(nav);
+                _overlay.Add(box);
+                Ui.Show(_overlay, true);
+                Render(0);
+                close.Focus();
+
+                void Render(int delta)
                 {
+                    index = BulletinIndex(index, delta);
+                    var item = News[index];
+                    date.text = $"{heading.text} · {item.Date} · {index + 1}/{News.Length}";
+                    title.text = headline.text = LocalizationService.Get(item.Key);
+                    tile.tooltip = LocalizationService.Get(item.Key + ".short");
+                    body.text = LocalizationService.Get(item.Key + ".body");
+                    art.MarkDirtyRepaint();
+                    if (index != 0 || PlayerPrefs.GetInt(NewsSeenKey, 0) >= NewsVersion) return;
                     PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
                     PlayerPrefs.Save();
                     RefreshNotifications();
                 }
             }
-            _openLatestBulletin = () =>
-            {
-                index = 0;
-                expanded = true;
-                Render();
-                more.Focus();
-            };
-            void Step(int delta)
-            {
-                expanded = false;
-                index = BulletinIndex(index, delta);
-                Render();
-            }
-            var prev = Ui.Button("‹", () => Step(-1), ButtonKind.Secondary, 18);
-            var next = Ui.Button("›", () => Step(1), ButtonKind.Secondary, 18);
-            prev.tooltip = LocalizationService.Get("menu.news.prev");
-            next.tooltip = LocalizationService.Get("menu.news.next");
-            foreach (var button in new[] { prev, more, next })
-            {
-                Ui.Padding(button, 1, 15);
-                button.style.minHeight = 30;
-                button.style.height = 30;
-                button.style.marginBottom = 0;
-                nav.Add(button);
-            }
-            more.style.flexGrow = 1;
-            _newsBox.Add(nav);
-            Render();
         }
 
         // ------------------------------------------------------------------ Верхняя панель
@@ -1023,9 +1111,9 @@ namespace CityHighways.Presentation
 
         void ConfirmQuit() => ShowHomeDialog(_quitButton, null);
 
-        void ShowHomeDialog(VisualElement origin, SaveFile saved)
+        bool BeginHomeDialog(VisualElement origin)
         {
-            if (_homeDialogOpen || _page != Page.Home) return;
+            if (_homeDialogOpen || _page != Page.Home) return false;
             CancelDeparture();
             if (_bellOpen) ToggleBell();
             if (_settingsPopupOpen) ToggleSettingsPopup();
@@ -1035,7 +1123,14 @@ namespace CityHighways.Presentation
             _topBar.SetEnabled(false);
             _footer.SetEnabled(false);
             _overlay.Clear();
+            return true;
+        }
+
+        void ShowHomeDialog(VisualElement origin, SaveFile saved, bool recover = false)
+        {
+            if (!BeginHomeDialog(origin)) return;
             bool discard = saved != null;
+            var recovery = recover ? SaveSystem.PreviewRecovery() : null;
             var box = Ui.Card(22f);
             box.pickingMode = PickingMode.Position;
             box.style.width = 480f;
@@ -1043,11 +1138,11 @@ namespace CityHighways.Presentation
             box.style.backgroundColor = Theme.Panel;
             Ui.Border(box, 1f, Theme.Line);
             Ui.Shadow(box, 10f, 20f, .6f);
-            var title = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_title" : "menu.main.legacy.046"),
+            var title = Ui.Text(LocalizationService.Get(recover ? "menu.home.restore_title" : discard ? "menu.home.discard_title" : "menu.main.legacy.046"),
                 21f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             box.Add(title);
-            var note = Ui.Text(LocalizationService.Get(discard ? "menu.home.discard_note" : "menu.main.legacy.047"),
+            var note = Ui.Text(LocalizationService.Get(recover ? "menu.home.restore_note" : discard ? "menu.home.discard_note" : "menu.main.legacy.047"),
                 15f, Theme.Text);
             note.style.whiteSpace = WhiteSpace.Normal;
             note.style.marginTop = 8f;
@@ -1056,27 +1151,34 @@ namespace CityHighways.Presentation
             var row = Ui.Row();
             row.style.flexWrap = Wrap.Wrap;
             void Cancel() => CloseHomeDialog(true);
-            var cancel = Ui.Button(LocalizationService.Get(discard ? "menu.home.cancel" : "menu.main.legacy.049"),
+            var cancel = Ui.Button(LocalizationService.Get(discard || recover ? "menu.home.cancel" : "menu.main.legacy.049"),
                 Cancel, ButtonKind.Secondary, 16f);
             cancel.name = "home-confirm-cancel";
             Ui.MarkBack(cancel, Cancel);
             cancel.style.marginRight = 10f;
             row.Add(cancel);
-            var confirm = Ui.Button(LocalizationService.Get(discard ? "menu.main.legacy.063" : "menu.main.legacy.048"),
+            var confirm = Ui.Button(LocalizationService.Get(recover ? "menu.home.restore" : discard ? "menu.main.legacy.063" : "menu.main.legacy.048"),
                 null, ButtonKind.Primary, 16f);
-            confirm.name = discard ? "home-confirm-discard" : "home-confirm-quit";
+            if (recover)
+            {
+                confirm.SetEnabled(recovery != null);
+                note.text = recovery == null ? LocalizationService.Get("menu.home.restore_failed")
+                    : string.Format(note.text, recovery.Preview.game.turnNumber, recovery.Preview.savedAt);
+                note.enableRichText = false;
+            }
+            confirm.name = recover ? "home-confirm-restore" : discard ? "home-confirm-discard" : "home-confirm-quit";
             confirm.clicked += () =>
             {
                 if (!_homeDialogOpen || !_overlay.Contains(box)) return;
-                if (!discard) { Quit(); return; }
+                if (!discard && !recover) { Quit(); return; }
                 confirm.SetEnabled(false);
-                if (SaveSystem.TryDiscardDisplayed(saved))
+                if (recover ? SaveSystem.TryRecover(recovery) : SaveSystem.TryDiscardDisplayed(saved))
                 {
                     CloseHomeDialog(false);
                     _app.ShowMenu();
                     return;
                 }
-                note.text = LocalizationService.Get("menu.home.discard_failed");
+                note.text = LocalizationService.Get(recover ? "menu.home.restore_failed" : "menu.home.discard_failed");
                 cancel.Focus();
             };
             row.Add(confirm);
@@ -1318,6 +1420,9 @@ namespace CityHighways.Presentation
         {
             // Esc — в предыдущий раздел (самая вложенная видимая кнопка «← Назад»).
             var keyboard = Keyboard.current;
+            if (keyboard != null && (keyboard.tabKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
+                keyboard.spaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame))
+                _keyboardNavigation = true;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame &&
                 !GamepadTextEntry.TryExit(Root))
             {
@@ -1334,9 +1439,9 @@ namespace CityHighways.Presentation
             // focus so the inactive controller does not reselect old pages.
             var pad = Gamepad.current;
             var mouse = Mouse.current;
-            if (pad == null || (mouse != null &&
-                UiGamepadFocus.HasMouseIntent(mouse.delta.ReadValue())))
-                _gamepadActive = false;
+            if (mouse != null && UiGamepadFocus.HasMouseIntent(mouse.delta.ReadValue()))
+                _gamepadActive = _keyboardNavigation = false;
+            if (pad == null) _gamepadActive = false;
 
             // Input System already maps UI Navigate / Submit for controllers.
             // Wake initial focus only after a meaningful gamepad action.
@@ -1510,7 +1615,12 @@ namespace CityHighways.Presentation
             out UnityEngine.UIElements.Button timer, out Label hint)
         {
             var page = Ui.Column();
-            page.Add(PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home)));
+            var header = PageTitle(LocalizationService.Get("menu.new_game.title"), () => ShowPage(Page.Home));
+            var modeRules = Ui.Button(LocalizationService.Get("menu.tutorial.025"),
+                () => OpenRules(_modePicker.Selected, Page.NewGame), ButtonKind.Secondary, 15f);
+            modeRules.name = "new-game-rules";
+            header.Add(modeRules);
+            page.Add(header);
             var content = AddMenuViewport(page, "new-game-scroll");
             var modes = Ui.Card(14f);
             modes.style.backgroundColor = Theme.Panel;
@@ -1522,12 +1632,14 @@ namespace CityHighways.Presentation
             _modePicker = new ModePicker(_setup, Refresh);
             modeRow.Add(_modePicker);
             var campaign = Ui.Button(CampaignText.Title, () => ShowPage(Page.Campaign), ButtonKind.Ghost, 16f);
+            campaign.name = "new-game-campaign";
             campaign.style.minHeight = 48f;
             campaign.style.marginBottom = 6f;
             modeRow.Add(campaign);
             modes.Add(modeRow);
             _modeHint = Ui.Text("", 15f, Theme.Text);
             _modeHint.style.marginTop = 4f;
+            _modeHint.style.whiteSpace = WhiteSpace.Normal;
             modes.Add(_modeHint);
             content.Add(modes);
 
@@ -1656,6 +1768,7 @@ namespace CityHighways.Presentation
             var start = Ui.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);
             _launchSummary = Ui.Text("", 15f, Theme.Gold, true);
             _launchSummary.name = "new-game-summary";
+            _launchSummary.style.whiteSpace = WhiteSpace.Normal;
             _launchSummary.style.unityTextAlign = TextAnchor.MiddleCenter;
             _launchSummary.style.backgroundColor = Theme.PanelGlass;
             _launchSummary.style.flexShrink = 0f;
@@ -1798,6 +1911,15 @@ namespace CityHighways.Presentation
                 : (en ? "Try Magnate 2.0 (practice)" : "Попробовать Магнат 2.0 (тестовая партия)");
         }
 
+        VisualElement RecoveryButton()
+        {
+            var button = Ui.Button(LocalizationService.Get("menu.home.restore"), null, ButtonKind.Secondary, 14f);
+            button.name = "home-restore-save";
+            button.tooltip = LocalizationService.Get("menu.home.restore_title");
+            button.clicked += () => ShowHomeDialog(button, null, true);
+            return button;
+        }
+
         VisualElement ContinueCard(SaveFile saved)
         {
             var card = Ui.Row();
@@ -1828,7 +1950,10 @@ namespace CityHighways.Presentation
 
             var resume = Ui.Button(LocalizationService.Get("menu.main.legacy.062"), () => _app.ContinueGame(saved), ButtonKind.Primary, 18f);
             resume.style.marginRight = 10f;
+            card.style.flexWrap = Wrap.Wrap;
+            texts.style.flexBasis = 154f;
             card.Add(resume);
+            if (SaveSystem.HasBackup) card.Add(RecoveryButton());
             var discard = Ui.Button(LocalizationService.Get("menu.main.legacy.063"), null, ButtonKind.Ghost, 14f);
             discard.name = "home-discard-save";
             discard.clicked += () => ShowHomeDialog(discard, saved);
@@ -1851,6 +1976,7 @@ namespace CityHighways.Presentation
 
         void Refresh()
         {
+            int humans = _setup.players.Count(p => !p.isBot);
             RefreshGhostBanner();
             _playersList.Clear();
             for (int i = 0; i < _setup.players.Count; i++) _playersList.Add(PlayerRow(i));
@@ -1871,16 +1997,22 @@ namespace CityHighways.Presentation
                 _mapHint.text = map.DisplayHint;
                 _modePicker.Sync();
                 var rules = _setup.CreateConfig();
-                var magnateRules = new MagnateConfig();
+                var magnateRules = _setup.magnate ? _setup.CreateMagnateConfig() : null;
                 if (_setup.magnate)
                 {
                     _mapButton.text = LocalizationService.Get("menu.new_game.generated_city");
                     _mapHint.text = LocalizationService.Get("menu.new_game.generated_city_hint");
                 }
                 _launchSummary.text = string.Join("   ·   ", _modePicker.SelectedTitle, _mapButton.text,
-                    LocalizationService.Get("menu.new_game.players") + " " + _setup.players.Count);
+                    string.Format(LocalizationService.Get("menu.new_game.seats_summary"), humans, _setup.players.Count - humans));
+                if (magnateRules != null)
+                {
+                    int rounds = magnateRules.Rounds + (magnateRules.OpeningBuildRound ? 1 : 0);
+                    _launchSummary.text += "   ·   " + string.Format(LocalizationService.Get("menu.new_game.total_rounds"), rounds);
+                }
                 _modeHint.text = _setup.magnate
-                    ? string.Format(LocalizationService.Get("menu.new_game.magnate_mode_help"), magnateRules.Rounds)
+                    ? string.Format(LocalizationService.Get(magnateRules.OpeningBuildRound
+                        ? "menu.new_game.magnate_mode_help" : "menu.new_game.magnate_direct_help"), magnateRules.Rounds)
                     : _setup.cooperative
                     ? string.Format(LocalizationService.Get("menu.new_game.coop_mode_help"), rules.CoopOrdersToWin(_setup.players.Count), rules.CoopCrisisMax)
                       + " " + CoopDifficultyText.Hint(_setup.coopDifficulty)
@@ -1921,7 +2053,6 @@ namespace CityHighways.Presentation
             if (_difficultyHint != null) _difficultyHint.text = DifficultyHint(difficulty);
             Ui.Show(_characterHint, classic);
 
-            int humans = _setup.players.Count(p => !p.isBot);
             _hint.text = _setup.magnate
                 ? LocalizationService.Get(humans > 1 ? "menu.new_game.magnate_hotseat_help" : "menu.new_game.magnate_solo_help")
                 : humans == 0

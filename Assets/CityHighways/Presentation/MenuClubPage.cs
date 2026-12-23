@@ -22,6 +22,8 @@ namespace CityHighways.Presentation
 
         readonly CityHighwaysApp _app;
         readonly VisualElement _body;
+        readonly ScrollView _scroll;
+        readonly float[] _offsets = new float[2];
         readonly Label _status;
         readonly Label _pendingReports;
         Tab _tab = Tab.Club;
@@ -43,16 +45,10 @@ namespace CityHighways.Presentation
             _app = app;
             Root = Ui.Column();
 
-            var header = Ui.Row();
-            header.style.alignItems = Align.Center;
-            header.style.marginBottom = 14f;
             var backButton = Ui.Button(LocalizationService.Get("menu.clubs.001"), back, ButtonKind.Ghost, 15f);
-            backButton.style.marginRight = 16f;
             Ui.MarkBack(Root, back);
-            header.Add(backButton);
-            var title = Ui.Text(LocalizationService.Get("menu.clubs.002"), 34f, Theme.Gold, true);
-            title.style.flexGrow = 1f;
-            header.Add(title);
+            var title = Ui.Text(LocalizationService.Get("menu.clubs.002"), 29f, Theme.Gold, true);
+            var header = MenuSectionHeader.Build(backButton, title, MenuIcon.Glyph.Flag);
             var refresh = Ui.Button(LocalizationService.Get("menu.clubs.003"), () =>
             {
                 SocialCloud.RefreshClub();
@@ -63,6 +59,7 @@ namespace CityHighways.Presentation
             Root.Add(header);
 
             var tabs = Ui.Row();
+            tabs.style.flexWrap = Wrap.Wrap;
             tabs.style.marginBottom = 12f;
             AddTab(tabs, LocalizationService.Get("menu.clubs.005"), Tab.Club);
             AddTab(tabs, LocalizationService.Get("menu.clubs.006"), Tab.Friends);
@@ -78,12 +75,9 @@ namespace CityHighways.Presentation
             _pendingReports.style.whiteSpace = WhiteSpace.Normal;
             Root.Add(_pendingReports);
 
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
-            scroll.style.maxHeight = 760f;
-            Ui.StyleScroller(scroll);
+            _scroll = MainMenuView.AddMenuViewport(Root, "clubs-scroll");
             _body = Ui.Column();
-            scroll.Add(_body);
-            Root.Add(scroll);
+            _scroll.Add(_body);
 
             // Облако обновилось — перерисовать, пока страница на экране (подписка снимается, когда меню закрыто).
             Action onChanged = null;
@@ -104,8 +98,15 @@ namespace CityHighways.Presentation
         {
             var button = Ui.Button(caption, () =>
             {
+                if (_tab == tab) return;
+                _offsets[(int)_tab] = _scroll.scrollOffset.y;
                 _tab = tab;
                 Rebuild();
+                _scroll.schedule.Execute(() =>
+                {
+                    if (_tab == tab && _body.panel != null)
+                        _scroll.scrollOffset = new Vector2(0f, _offsets[(int)tab]);
+                });
             }, ButtonKind.Secondary, 15f);
             button.style.marginRight = 8f;
             button.style.minWidth = 170f;
@@ -143,6 +144,11 @@ namespace CityHighways.Presentation
                 _code = "";
                 _newName = "";
                 _newTag = "";
+                _newLogo = ClubLogo.Starters[0];
+                _newOpen = true;
+                Array.Clear(_offsets, 0, _offsets.Length);
+                _scroll.scrollOffset = Vector2.zero;
+                SetStatus("", Theme.TextDim);
             }
             int pending = SocialCloud.PendingReportsForCurrentAccount;
             _pendingReports.text = pending > 0
@@ -367,6 +373,7 @@ namespace CityHighways.Presentation
             var join = Card();
             join.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.033")));
             var joinRow = Ui.Row();
+            joinRow.style.flexWrap = Wrap.Wrap;
             joinRow.style.alignItems = Align.Center;
             var codeField = Field(_code, 8, LocalizationService.Get("menu.clubs.034"));
             codeField.style.width = 220f;
@@ -387,15 +394,31 @@ namespace CityHighways.Presentation
             var find = Card();
             find.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.038")));
             var searchRow = Ui.Row();
+            searchRow.style.flexWrap = Wrap.Wrap;
             searchRow.style.alignItems = Align.Center;
             searchRow.style.marginBottom = 8f;
             var search = Field(_query, 32, LocalizationService.Get("menu.clubs.039"));
             search.style.width = 320f;
+            search.style.maxWidth = Length.Percent(100f);
+            search.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Return && evt.keyCode != KeyCode.KeypadEnter) return;
+                evt.StopPropagation();
+                Search();
+            }, TrickleDown.TrickleDown);
             search.RegisterValueChangedCallback(e => _query = e.newValue);
             searchRow.Add(search);
             var searchButton = Ui.Button(LocalizationService.Get("menu.clubs.040"), Search, ButtonKind.Secondary, 14f);
             searchButton.style.marginLeft = 10f;
             searchRow.Add(searchButton);
+            var clear = Ui.Button(LocalizationService.Get("menu.clubs.clear"), () =>
+            {
+                search.value = "";
+                _query = "";
+                Search();
+            }, ButtonKind.Ghost, 14f);
+            clear.name = "clubs-clear-search";
+            searchRow.Add(clear);
             find.Add(searchRow);
             if (_found == null && !_searching) Search();
             if (_searching) find.Add(Ui.Text(LocalizationService.Get("menu.clubs.041"), 13f, Theme.TextDim));
@@ -431,6 +454,7 @@ namespace CityHighways.Presentation
             var create = Card();
             create.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.043")));
             var fields = Ui.Row();
+            fields.style.flexWrap = Wrap.Wrap;
             fields.style.alignItems = Align.Center;
             var nameField = Field(_newName, 32, LocalizationService.Get("menu.clubs.044"));
             nameField.style.width = 360f;
@@ -458,12 +482,16 @@ namespace CityHighways.Presentation
                 cell.style.marginRight = 6f;
                 cell.style.backgroundColor = logoId == _newLogo ? new Color(1f, 0.8f, 0.3f, 0.22f) : Theme.PanelLight;
                 cell.Add(new ClubLogo(logoId, 48f));
-                cell.RegisterCallback<ClickEvent>(_ =>
+                cell.name = "club-logo-" + logoId;
+                void ChooseLogo()
                 {
                     Ui.ButtonClicked?.Invoke();
                     _newLogo = logoId;
                     Rebuild();
-                });
+                    _body.Q<VisualElement>(cell.name)?.Focus();
+                }
+                cell.RegisterCallback<ClickEvent>(_ => ChooseLogo());
+                GamepadSelectable.Attach(cell, ChooseLogo, () => _scroll.ScrollTo(cell));
                 logosRow.Add(cell);
             }
             create.Add(logosRow);
@@ -489,7 +517,7 @@ namespace CityHighways.Presentation
             int requestId = _searchRevision;
             string owner = SocialCloud.CurrentSteamAccount;
             int generation = SocialCloud.CurrentAccountGeneration;
-            string query = _query;
+            string query = (_query ?? "").Trim();
             _searching = true;
             SocialCloud.ListClubs(query, clubs =>
             {

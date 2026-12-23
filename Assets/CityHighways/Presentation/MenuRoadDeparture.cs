@@ -8,8 +8,14 @@ namespace CityHighways.Presentation
     /// </summary>
     public static class MenuRoadDeparture
     {
-        public const float RoadTop = .755f;
+        // The footer follows the cards instead of growing with ultrawide or tall displays.
+        public const float FooterHeight = 100f;
+        public static float FooterSpace(float height) => Mathf.Min(FooterHeight, height * .114f);
+        public static float RoadTopY(float height) => height * (1f - RoadHeight) - FooterSpace(height);
         public const float RoadHeight = .115f;
+        internal const float ExitStart = .74f, ExitEnd = .84f, ExitRise = 55f;
+        internal static float LaneY(float height, bool towardExit) =>
+            RoadTopY(height) + height * RoadHeight * (towardExit ? .72f : .29f);
         public const float DurationSeconds = 0.85f;
 
         public static float Progress(float elapsed) =>
@@ -19,13 +25,13 @@ namespace CityHighways.Presentation
         public static Vector2 Position(float progress, float width, float height)
         {
             float t = Mathf.Clamp01(progress);
-            float roadTop = height * RoadTop;
-            float lane = roadTop + (height * RoadHeight) * 0.72f;
+            float roadTop = RoadTopY(height);
+            float lane = LaneY(height, true);
             if (t <= 0.55f)
-                return new Vector2(Mathf.Lerp(width * 0.61f, width * 0.74f, t / 0.55f), lane);
+                return new Vector2(Mathf.Lerp(width * 0.61f, width * ExitStart, t / 0.55f), lane);
             float turn = (t - 0.55f) / 0.45f;
-            return new Vector2(Mathf.Lerp(width * 0.74f, width * 0.84f, turn),
-                Mathf.Lerp(lane, roadTop - 55f, turn));
+            return new Vector2(Mathf.Lerp(width * ExitStart, width * ExitEnd, turn),
+                Mathf.Lerp(lane, roadTop - ExitRise, turn));
         }
     }
 }
