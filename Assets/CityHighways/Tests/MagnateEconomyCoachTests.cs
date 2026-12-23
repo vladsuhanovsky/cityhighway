@@ -8,6 +8,57 @@ namespace CityHighways.Tests
 {
     public sealed class MagnateEconomyCoachTests
     {
+        [Test]
+        public void ForecastCountsOnlyOwnedTrafficAboveCapacity()
+        {
+            var game = Match(false);
+            game.FinishBuild();
+            int commands = game.CaptureCommandCheckpoint().commands.Length;
+            int owner = game.CurrentPlayerIndex;
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && game.StepCost(r, owner) <= game.Config.TruckSpeed);
+            int capacity = game.Capacity(road);
+            var fleet = Enumerable.Range(0, capacity + 1).Select(i => new Truck
+            {
+                Id = i, Location = road.A, Owner = i == capacity ? 1 - owner : owner, Route = { road.Id }
+            }).ToArray();
+            Assert.IsEmpty(MagnateView.FleetConflicts(game, fleet, owner));
+            fleet.Last().Owner = owner;
+            var conflict = MagnateView.FleetConflicts(game, fleet, owner).Single();
+            Assert.AreSame(road, conflict.road);
+            Assert.AreEqual(capacity + 1, conflict.load);
+            Assert.IsFalse(conflict.exclusive);
+            CollectionAssert.AreEqual(fleet, conflict.trucks);
+            Assert.AreEqual(commands, game.CaptureCommandCheckpoint().commands.Length);
+            Assert.IsTrue(fleet.All(t => t.Route.Single() == road.Id));
+        }
+
+        [Test]
+        public void ForecastStopsAtUnbuiltRoadAndSpeedLimit()
+        {
+            var game = Match(false);
+            int owner = game.CurrentPlayerIndex;
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id));
+            var missing = game.Map.Roads.First(r => !game.IsBuilt(r.Id));
+            var truck = new Truck { Owner = owner, Location = road.A, Route = { missing.Id, road.Id } };
+            Assert.IsEmpty(game.PlannedRoads(truck));
+            truck.Route = Enumerable.Repeat(road.Id, game.Config.TruckSpeed + 1).ToList();
+            Assert.AreEqual(game.SpeedOf(truck) / game.StepCost(road, owner), game.PlannedRoads(truck).Count);
+        }
+
+        [Test]
+        public void ForecastFlagsPlannedOversizedFreight()
+        {
+            var game = Match(false);
+            int owner = game.CurrentPlayerIndex;
+            var cargo = game.AllCargo.First();
+            cargo.Kind = CargoKind.Oversized;
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && game.StepCost(r, owner) <= game.SpeedOf(cargo.Kind));
+            var first = new Truck { Id = 1, Owner = owner, PlannedCargo = cargo.Id, Route = { road.Id } };
+            var second = new Truck { Id = 2, Owner = owner, Route = { road.Id } };
+            Assert.IsEmpty(MagnateView.FleetConflicts(game, new[] { first }, owner));
+            Assert.IsTrue(MagnateView.FleetConflicts(game, new[] { first, second }, owner).Single().exclusive);
+        }
+
         [TestCase(false, true, true, false, false, MagnatePhase.Build)]
         [TestCase(true, false, true, false, false, MagnatePhase.Build)]
         [TestCase(true, true, false, false, false, MagnatePhase.Build)]

@@ -165,6 +165,7 @@ namespace CityHighways.Presentation
             _roundLabel.tooltip = _roundLabel.text;
             RefreshEventChip();
             RefreshPlayers();
+            if (_popupKind == "forecast" && (!HumanTurn || _game.Phase != MagnatePhase.Plan)) ClosePopup(false);
             if (_popupKind == "truck" && (!HumanTurn || _game.Phase != MagnatePhase.Plan || _selectedTruck < 0)) ClosePopup(false);
             RefreshPopup();
             RefreshHighlights();
@@ -360,6 +361,21 @@ namespace CityHighways.Presentation
             }, ButtonKind.Primary, 14f);
             if (_coachTarget == "done") Highlight(done);
             bottom.Add(done);
+            var conflicts = FleetConflicts(_game, _game.Trucks, player.Index);
+            int idle = _game.Trucks.Count(t => IdleTruck(t, player.Index));
+            var forecast = Ui.Button(string.Format(LocalizationService.Get("magnate.forecast.short"), conflicts.Count, idle),
+                () =>
+                {
+                    if (!HumanTurn || _game.Phase != MagnatePhase.Plan || player.Index != _game.CurrentPlayerIndex) return;
+                    _selectedTruck = -1;
+                    _preview = null;
+                    ClosePopup(false);
+                    OpenPopup("forecast", ContextSection);
+                }, ButtonKind.Secondary, 13);
+            forecast.name = "gamepad-fleet-forecast";
+            forecast.style.marginLeft = 6;
+            if (conflicts.Count > 0) forecast.style.color = Theme.Gold;
+            bottom.Add(forecast);
             var tip = Hint(LocalizationService.Get("magnate.panel.021"));
             tip.style.flexShrink = 1f;
             bottom.Add(tip);
@@ -536,6 +552,7 @@ namespace CityHighways.Presentation
                 case "rules": FillRules(); break;
                 case "menu": FillMenu(); break;
                 case "log": FillLog(); break;
+                case "forecast": FillForecast(); break;
                 case "truck": FillTruck(_game.GetTruck(_selectedTruck)); break;
             }
             if (_cargoFilterFocus != null)
@@ -815,6 +832,70 @@ namespace CityHighways.Presentation
                 .ThenBy(x => game.RouteLength(x.path))
                 .ThenByDescending(x => x.truck.Id == selected)
                 .ThenBy(x => x.truck.Id).ToList();
+        }
+
+        internal static List<(Road road, int load, bool exclusive, List<Truck> trucks)> FleetConflicts(
+            LogisticsGame game, IEnumerable<Truck> fleet, int owner)
+        {
+            var loads = new Dictionary<string, List<Truck>>();
+            foreach (var truck in fleet.Where(t => t.Owner == owner))
+            {
+                foreach (string id in game.PlannedRoads(truck))
+                {
+                    if (!loads.TryGetValue(id, out var users)) loads[id] = users = new List<Truck>();
+                    users.Add(truck);
+                }
+            }
+            var result = new List<(Road, int, bool, List<Truck>)>();
+            foreach (var pair in loads.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                var road = game.Map.GetRoad(pair.Key);
+                var users = pair.Value.Distinct().ToList();
+                bool exclusive = users.Count > 1 && users.Any(t =>
+                    game.GetCargo(t.Cargo ?? t.PlannedCargo)?.Kind == CargoKind.Oversized);
+                if (exclusive || pair.Value.Count > game.Capacity(road))
+                    result.Add((road, pair.Value.Count, exclusive, users));
+            }
+            return result;
+        }
+
+        void FillForecast()
+        {
+            _popupTitle.text = LocalizationService.Get("magnate.forecast.title");
+            if (!HumanTurn || _game.Phase != MagnatePhase.Plan) return;
+            int owner = _game.CurrentPlayerIndex;
+            var fleet = _game.Trucks.Where(t => t.Owner == owner).ToList();
+            var conflicts = FleetConflicts(_game, fleet, owner);
+            _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.forecast.scope"))));
+            if (conflicts.Count == 0)
+                _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.forecast.clear"))));
+
+            void Inspect(Truck truck, string context)
+            {
+                var button = Ui.Button(string.Format(LocalizationService.Get("magnate.fleet.truck"),
+                    TruckNumber(truck), Place(_game.Map.LocationName(truck.Location))) + "  ›",
+                    () => OpenFleetTruck(truck), ButtonKind.Secondary, 13);
+                button.name = "gamepad-forecast-" + context + "-" + truck.Id;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                _popupBody.Add(Pad(button));
+            }
+            foreach (var conflict in conflicts)
+            {
+                var road = conflict.road;
+                string route = Place(_game.Map.LocationName(road.A)) + " — " + Place(_game.Map.LocationName(road.B));
+                var label = Ui.Text(route, 15, Theme.Gold, true);
+                label.style.whiteSpace = WhiteSpace.Normal;
+                _popupBody.Add(Pad(label));
+                string load = string.Format(LocalizationService.Get("magnate.forecast.load"),
+                    conflict.load, _game.Capacity(road));
+                if (conflict.exclusive) load += " " + LocalizationService.Get("magnate.forecast.exclusive");
+                _popupBody.Add(Pad(Hint(load)));
+                foreach (var truck in conflict.trucks) Inspect(truck, road.Id);
+            }
+            var idle = fleet.Where(t => IdleTruck(t, owner)).ToList();
+            if (idle.Count == 0) return;
+            _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.forecast.idle"))));
+            foreach (var truck in idle) Inspect(truck, "idle");
         }
 
         void OpenFleetTruck(Truck truck)
