@@ -6,6 +6,32 @@ namespace CityHighways.Tests
 {
     public sealed class MenuRoadDepartureTests
     {
+        [Test]
+        public void PortraitReturnsToCenterAndRespectsReducedMotion()
+        {
+            Assert.AreEqual(2f, ProfileCard.PortraitOffset(5f, false).x, .001f);
+            Assert.AreEqual(0f, ProfileCard.PortraitOffset(7f, false).x, .001f);
+            Assert.AreEqual(Vector2.zero, ProfileCard.PortraitOffset(5f, true));
+        }
+
+        [Test]
+        public void ApartmentsLightUpInOrderAndSomeRemainDark()
+        {
+            Assert.AreEqual(0f, MenuBackground.WindowPower(0f, 0f));
+            Assert.AreEqual(.5f, MenuBackground.WindowPower(.1f, .26f), .001f);
+            Assert.AreEqual(0f, MenuBackground.WindowPower(.4f, .26f));
+            Assert.AreEqual(1f, MenuBackground.WindowPower(.4f, 1f));
+            Assert.AreEqual(0f, MenuBackground.WindowPower(.7f, 1f));
+        }
+
+        [TestCase(0f, 25f)]
+        [TestCase(50f, 12.5f)]
+        [TestCase(100f, 0f)]
+        public void GlassFacadeFollowsSlopedRoof(float x, float drop)
+        {
+            Assert.AreEqual(drop, MenuBackground.RoofDrop(100f, x));
+        }
+
         [TestCase(0f, 0f)]
         [TestCase(.08f, 0f)]
         [TestCase(.4f, .5f)]
