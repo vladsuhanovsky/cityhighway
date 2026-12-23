@@ -194,6 +194,9 @@ namespace CityHighways.Presentation
                 {
                     var chapter = Ui.SectionTitle(!mission.Coop ? CampaignText.T("I · Competitive missions", "I · Соревновательные миссии")
                         : CampaignText.T("II · Cooperative missions", "II · Кооперативные миссии"));
+                    var tally = CampaignMenuPolicy.ChapterProgress(mission.Coop, completed, medals);
+                    chapter.text += $"   ·   {tally.finished}/{tally.total}   ·   {CampaignText.MedalName(3)} × {tally.gold}";
+                    chapter.style.whiteSpace = WhiteSpace.Normal;
                     chapter.style.marginTop = 8f;
                     scroll.Add(chapter);
                 }
@@ -347,6 +350,17 @@ namespace CityHighways.Presentation
                 : state == CampaignMenuPolicy.MissionState.Locked ? CampaignText.T("Complete the previous missions first.", "Сначала завершите предыдущие миссии.")
                 : CampaignText.StateTitle(state);
             card.Add(CampaignLabel(note, 13, Theme.TextDim));
+            if (readable && !slot && state == CampaignMenuPolicy.MissionState.Locked &&
+                completed >= 0 && completed < CampaignCatalog.All.Count)
+            {
+                var currentMission = CampaignCatalog.All[completed];
+                string nextTitle = CampaignText.MissionTitle(currentMission);
+                var jump = Ui.Button(CampaignText.T($"Current mission · {nextTitle}", $"Текущая миссия · {nextTitle}"),
+                    () => ShowCampaignBriefing(currentMission, owner), ButtonKind.Secondary, 14f);
+                jump.name = "gamepad-campaign-current-briefing";
+                jump.style.whiteSpace = WhiteSpace.Normal;
+                card.Add(jump);
+            }
             var start = Ui.Button(state == CampaignMenuPolicy.MissionState.Completed ? CampaignText.T("Replay mission", "Повторить миссию")
                 : CampaignText.T("Start mission", "Начать миссию"), () =>
             {
@@ -365,7 +379,10 @@ namespace CityHighways.Presentation
             card.Add(start);
             var close = Ui.Button(CampaignText.T("Back", "Назад"), () => Ui.Show(_overlay, false), ButtonKind.Ghost, 14f);
             close.name = "gamepad-campaign-briefing-back";
+            Ui.MarkBack(close, () => Ui.Show(_overlay, false));
             card.Add(close);
+            var focus = launch ? start : card.Q<Button>("gamepad-campaign-current-briefing") ?? close;
+            focus.schedule.Execute(() => focus.Focus());
         }
 
         void ConfirmCampaignSlotAction(string owner, bool recover)

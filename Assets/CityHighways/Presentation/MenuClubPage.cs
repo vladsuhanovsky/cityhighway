@@ -30,6 +30,8 @@ namespace CityHighways.Presentation
         bool _searching;
         int _searchRevision;
         string _query = "";
+        string _friendQuery = "";
+        string _localQuery = "";
         SocialCloud.ClubBrief[] _found;
         string _viewSteamAccount;
         int _viewSteamGeneration = -1;
@@ -139,6 +141,7 @@ namespace CityHighways.Presentation
                 _viewSteamGeneration = generation;
                 unchecked { _searchRevision++; }
                 _found = null;
+                _friendQuery = _localQuery = "";
                 _searching = false;
                 _query = "";
                 _code = "";
@@ -550,14 +553,45 @@ namespace CityHighways.Presentation
                 empty.style.whiteSpace = WhiteSpace.Normal;
                 card.Add(empty);
             }
-            foreach (var group in records.GroupBy(r => (r.mode, r.mapPath, r.ruleCode)).OrderBy(g => g.First().mapName))
+            if (records.Count > 0)
             {
-                var first = group.First();
-                var groupTitle = Ui.Text(RecordTitle(first), 15f, Theme.Gold, true);
-                groupTitle.style.marginTop = 10f;
-                groupTitle.style.marginBottom = 4f;
-                card.Add(groupTitle);
-                foreach (var record in group.OrderByDescending(r => r.score).Take(6)) card.Add(RecordRow(record, "friend"));
+                var results = Ui.Column();
+                MenuSearchBar search = null;
+                search = new MenuSearchBar("friend-record-search", LocalizationService.Get("menu.clubs.find_record"), _friendQuery, Render);
+                card.Add(search);
+                card.Add(results);
+                Render(_friendQuery);
+                void Render(string query)
+                {
+                    _friendQuery = query;
+                    var terms = MenuSearchBar.Terms(query);
+                    var filtered = records.Where(r => MenuSearchBar.Matches($"{r.name} {RecordTitle(r)} {r.date} {r.score}", terms)).ToList();
+                    search.Count(filtered.Count, records.Count);
+                    results.Clear();
+                    if (filtered.Count == 0) results.Add(Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, Theme.TextDim));
+                    foreach (var group in filtered.GroupBy(r => (r.mode, r.mapPath, r.ruleCode)).OrderBy(g => g.First().mapName))
+                    {
+                        var ordered = group.OrderByDescending(r => r.score).ToList();
+                        var heading = Ui.Text(RecordTitle(ordered[0]) + $" · {ordered.Count}", 15f, Theme.Gold, true);
+                        heading.enableRichText = false;
+                        heading.style.whiteSpace = WhiteSpace.Normal;
+                        heading.style.marginTop = 10;
+                        results.Add(heading);
+                        var list = Ui.Column();
+                        results.Add(list);
+                        int shown = 0;
+                        var more = Ui.Button(LocalizationService.Get("menu.clubs.show_more"), null, ButtonKind.Ghost, 13);
+                        more.clicked += Append;
+                        results.Add(more);
+                        void Append()
+                        {
+                            int end = Math.Min(shown + 6, ordered.Count);
+                            while (shown < end) list.Add(RecordRow(ordered[shown++], "friend"));
+                            Ui.Show(more, shown < ordered.Count);
+                        }
+                        Append();
+                    }
+                }
             }
             _body.Add(card);
             BuildLocalRecords();
@@ -573,6 +607,11 @@ namespace CityHighways.Presentation
             if (entries.Count == 0) return;
             var card = Card();
             card.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.056")));
+            var localRows = new List<(VisualElement row, string text)>();
+            var empty = Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, Theme.TextDim);
+            MenuSearchBar search = null;
+            search = new MenuSearchBar("local-record-search", LocalizationService.Get("menu.clubs.find_record"), _localQuery, Filter);
+            card.Add(search);
             foreach (var entry in entries.Take(Replays.Keep))
             {
                 bool self = string.Equals(entry.author, me, StringComparison.OrdinalIgnoreCase);
@@ -581,7 +620,26 @@ namespace CityHighways.Presentation
                     ? LocalizationService.Get("menu.clubs.054") + " · " + CoopDifficultyText.Title(entry.coopDifficulty)
                     : LocalizationService.Get("menu.clubs.055");
                 string scenario = ScenarioMenuLocalization.Title((ScenarioKind)entry.ScenarioId);
-                card.Add(GhostRow(ghost, $"{entry.map} · {mode} · {scenario}"));
+                string title = $"{entry.map} · {mode} · {scenario}";
+                var row = GhostRow(ghost, title);
+                localRows.Add((row, $"{ghost.Name} {title} {ghost.Score} {ghost.Date}"));
+                card.Add(row);
+            }
+            card.Add(empty);
+            Filter(_localQuery);
+            void Filter(string query)
+            {
+                _localQuery = query;
+                var terms = MenuSearchBar.Terms(query);
+                int hits = 0;
+                foreach (var item in localRows)
+                {
+                    bool show = MenuSearchBar.Matches(item.text, terms);
+                    Ui.Show(item.row, show);
+                    if (show) hits++;
+                }
+                search.Count(hits, localRows.Count);
+                Ui.Show(empty, hits == 0);
             }
             _body.Add(card);
         }
@@ -615,8 +673,16 @@ namespace CityHighways.Presentation
             Ui.Padding(row, 6f, 12f);
             var texts = Ui.Column();
             texts.style.flexGrow = 1f;
-            texts.Add(Ui.Text($"{(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.057") : ghost.Name)} — {ghost.Score} очк.{(ghost.Won ? LocalizationService.Get("menu.clubs.058") : "")}", 15f, Theme.Text, true));
-            texts.Add(Ui.Text(where + (string.IsNullOrEmpty(ghost.Date) ? "" : " · " + ShortDate(ghost.Date)), 12f, Theme.TextDim));
+            texts.style.flexShrink = 1;
+            texts.style.minWidth = 0;
+            string player = ghost.Source == "self" ? LocalizationService.Get("menu.clubs.057") : ghost.Name;
+            string points = En ? "pts" : "очк.";
+            var result = Ui.Text($"{player} — {ghost.Score} {points}{(ghost.Won ? LocalizationService.Get("menu.clubs.058") : "")}", 15f, Theme.Text, true);
+            var details = Ui.Text(where + (string.IsNullOrEmpty(ghost.Date) ? "" : " · " + ShortDate(ghost.Date)), 12f, Theme.TextDim);
+            result.enableRichText = details.enableRichText = false;
+            result.style.whiteSpace = details.style.whiteSpace = WhiteSpace.Normal;
+            texts.Add(result);
+            texts.Add(details);
             row.Add(texts);
             var watch = Ui.Button(LocalizationService.Get("menu.clubs.059"), () =>
             {

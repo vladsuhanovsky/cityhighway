@@ -1,6 +1,270 @@
 {
   "entries": [
     {
+      "key": "menu.tutorial.next_lesson",
+      "value": "Следующий урок · {0}"
+    },
+    {
+      "key": "menu.tutorial.resume_step",
+      "value": "Продолжить с шага {0}"
+    },
+    {
+      "key": "profile.style.owned",
+      "value": "в коллекции"
+    },
+    {
+      "key": "profile.style.mastery",
+      "value": "за мастерство"
+    },
+    {
+      "key": "profile.style.collection",
+      "value": "из контейнера"
+    },
+    {
+      "key": "profile.style.price",
+      "value": "{0} влияния"
+    },
+    {
+      "key": "profile.style.total",
+      "value": "К покупке {0} · Не хватает {1}"
+    },
+    {
+      "key": "profile.style.show_preview",
+      "value": "Вернуть примерку"
+    },
+    {
+      "key": "profile.style.reset",
+      "value": "Сбросить примерку"
+    },
+    {
+      "key": "profile.style.rewards",
+      "value": "Награды"
+    },
+    {
+      "key": "profile.style.worn",
+      "value": "Надетые"
+    },
+    {
+      "key": "profile.style.by_price",
+      "value": "По цене ↑"
+    },
+    {
+      "key": "profile.style.by_name",
+      "value": "По названию"
+    },
+    {
+      "key": "profile.style.search",
+      "value": "Название или категория"
+    },
+    {
+      "key": "profile.style.undo",
+      "value": "Убрать из примерки"
+    },
+    {
+      "key": "profile.style.try",
+      "value": "Примерить"
+    },
+    {
+      "key": "profile.style.equipped",
+      "value": "Надето «{0}»"
+    },
+    {
+      "key": "profile.style.bought",
+      "value": "Куплено «{0}»"
+    },
+    {
+      "key": "profile.style.buy",
+      "value": "Купить · {0}"
+    },
+    {
+      "key": "magnate.fleet.assigned",
+      "value": "Назначена фура {0}"
+    },
+    {
+      "key": "magnate.fleet.available",
+      "value": "Выбор фуры · доступно {0} из {1}"
+    },
+    {
+      "key": "magnate.fleet.notice",
+      "value": "Пустая фура едет к хабу без брони груза. Нажмите на занятую фуру, чтобы проверить её маршрут."
+    },
+    {
+      "key": "magnate.fleet.truck",
+      "value": "Фура {0} · {1}"
+    },
+    {
+      "key": "magnate.fleet.blocked",
+      "value": "На хабе · нет пути доставки"
+    },
+    {
+      "key": "magnate.fleet.pickup",
+      "value": "На хабе · взять груз"
+    },
+    {
+      "key": "magnate.fleet.send",
+      "value": "К хабу за ~{0} р. · проезд −{1}"
+    },
+    {
+      "key": "magnate.fleet.loaded",
+      "value": "Везёт груз"
+    },
+    {
+      "key": "magnate.fleet.planned",
+      "value": "Назначена погрузка"
+    },
+    {
+      "key": "magnate.fleet.moving",
+      "value": "Едет к цели"
+    },
+    {
+      "key": "magnate.fleet.unreachable",
+      "value": "Нет пути к хабу"
+    },
+    {
+      "key": "magnate.fleet.idle",
+      "value": "Свободна"
+    },
+    {
+      "key": "magnate.fleet.clear_first",
+      "value": "Чтобы назначить другой груз, сначала отмените текущий маршрут."
+    },
+    {
+      "key": "magnate.fleet.performance",
+      "value": "Доставки {0} · Заказы мэрии {1} · Пробки {2}\nСборы за проезд +{3} / −{4}"
+    },
+    {
+      "key": "menu.pager.previous",
+      "value": "Предыдущая страница"
+    },
+    {
+      "key": "menu.pager.next",
+      "value": "Следующая страница"
+    },
+    {
+      "key": "profile.wallet.find",
+      "value": "Дата, источник, описание или сумма"
+    },
+    {
+      "key": "profile.wallet.selection",
+      "value": "Доход +{0} · Расход −{1} · Итог {2}"
+    },
+    {
+      "key": "menu.rules.results_back",
+      "value": "К результатам"
+    },
+    {
+      "key": "menu.rules.found",
+      "value": "Поиск «{0}» · Найдено {1}"
+    },
+    {
+      "key": "magnate.journal.earlier",
+      "value": "Предыдущий раунд"
+    },
+    {
+      "key": "magnate.journal.later",
+      "value": "Следующий раунд"
+    },
+    {
+      "key": "magnate.journal.all",
+      "value": "Все раунды"
+    },
+    {
+      "key": "magnate.journal.latest",
+      "value": "Последний раунд с записями"
+    },
+    {
+      "key": "magnate.journal.round",
+      "value": "Раунд {0}"
+    },
+    {
+      "key": "menu.save.other_map",
+      "value": "Другая карта"
+    },
+    {
+      "key": "menu.save.current",
+      "value": "Основное сохранение"
+    },
+    {
+      "key": "menu.save.backup",
+      "value": "Резервная копия"
+    },
+    {
+      "key": "menu.save.unavailable",
+      "value": "Предпросмотр недоступен"
+    },
+    {
+      "key": "menu.save.turn_time",
+      "value": "Ход {0} · В игре {1} · {2}"
+    },
+    {
+      "key": "menu.new_game.choose_map",
+      "value": "Выбрать карту"
+    },
+    {
+      "key": "menu.new_game.choose_scenario",
+      "value": "Выбрать сценарий"
+    },
+    {
+      "key": "menu.stats.has_replay",
+      "value": "С повтором"
+    },
+    {
+      "key": "menu.stats.selection_summary",
+      "value": "Партий в выборке: {0} · Время: {1} · Победы выбранного игрока: {2} из {3}"
+    },
+    {
+      "key": "menu.stats.best_replay",
+      "value": "Лучший результат с повтором: {0} очк. · {1} · {2}"
+    },
+    {
+      "key": "menu.settings.search",
+      "value": "Поиск в этом разделе"
+    },
+    {
+      "key": "menu.settings.search_empty",
+      "value": "Здесь нет совпадений. Измените запрос или выберите другой раздел."
+    },
+    {
+      "key": "menu.online.search",
+      "value": "Название лобби"
+    },
+    {
+      "key": "menu.online.free_only",
+      "value": "Только со свободными местами"
+    },
+    {
+      "key": "menu.online.retry",
+      "value": "Повторить поиск"
+    },
+    {
+      "key": "menu.clubs.find_record",
+      "value": "Игрок, карта, режим или счёт"
+    },
+    {
+      "key": "menu.clubs.show_more",
+      "value": "Ещё рекорды"
+    },
+    {
+      "key": "profile.goal.search",
+      "value": "Поиск достижений"
+    },
+    {
+      "key": "profile.goal.next",
+      "value": "Ближайшая цель"
+    },
+    {
+      "key": "menu.news.highways",
+      "value": "Городские магистрали"
+    },
+    {
+      "key": "menu.news.highways.short",
+      "value": "В «Магнате» можно расширять городские дороги."
+    },
+    {
+      "key": "menu.news.highways.body",
+      "value": "После стартовой стройки улучшите городскую дорогу до магистрали за 4 очка стройки. По ней смогут ехать тяжёлые и негабаритные грузы. Проезд останется бесплатным для всех. В списке грузов выберите «Нет пути» и откройте заказ, чтобы узнать, с какого участка начать."
+    },
+    {
       "key": "menu.player_book.intro",
       "value": "Введение"
     },
@@ -14,7 +278,7 @@
     },
     {
       "key": "menu.stats.search",
-      "value": "Карта, игрок или дата"
+      "value": "Карта, игрок, сценарий или дата"
     },
     {
       "key": "menu.stats.clear",

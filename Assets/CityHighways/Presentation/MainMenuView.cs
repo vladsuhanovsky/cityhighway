@@ -650,10 +650,11 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 62;
+        const int NewsVersion = 63;
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            ("menu.news.highways", "23.12.2026", MenuIcon.Glyph.Road),
             ("menu.news.paths", "22.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.traffic", "22.12.2026", MenuIcon.Glyph.Road),
             ("menu.news.districts", "22.12.2026", MenuIcon.Glyph.Skyline)
@@ -761,6 +762,9 @@ namespace CityHighways.Presentation
             copy.style.minWidth = 0;
             var heading = Ui.Text(LocalizationService.Get("menu.home.news").TrimEnd(':', '：'), 20, Theme.Gold, true);
             heading.style.unityTextAlign = TextAnchor.MiddleLeft;
+            string newsLabel = heading.text;
+            if (PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
+                heading.text = newsLabel + " •";
             copy.Add(heading);
             var headline = Ui.Text(LocalizationService.Get(News[index].Key), 16, Theme.Text, true);
             headline.style.unityTextAlign = TextAnchor.MiddleLeft;
@@ -790,9 +794,36 @@ namespace CityHighways.Presentation
                 body.style.whiteSpace = WhiteSpace.Normal;
                 body.style.marginTop = 10;
                 body.style.marginBottom = 18;
-                box.Add(date);
-                box.Add(title);
-                box.Add(body);
+                box.style.maxHeight = Length.Percent(88);
+                var header = Ui.Row();
+                header.style.alignItems = Align.Center;
+                var illustration = new VisualElement { pickingMode = PickingMode.Ignore };
+                illustration.style.width = 84;
+                illustration.style.height = 60;
+                illustration.style.marginRight = 12;
+                illustration.style.flexShrink = 0;
+                illustration.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art);
+                header.Add(illustration);
+                var summary = Ui.Column();
+                summary.style.flexShrink = 1;
+                summary.style.minWidth = 0;
+                summary.Add(date);
+                summary.Add(title);
+                header.Add(summary);
+                box.Add(header);
+                var reader = new ScrollView(ScrollViewMode.Vertical);
+                reader.style.minHeight = 0;
+                reader.style.flexShrink = 1;
+                Ui.StyleScroller(reader);
+                reader.Add(body);
+                box.Add(reader);
+                box.RegisterCallback<KeyDownEvent>(e =>
+                {
+                    if (e.keyCode == KeyCode.PageDown) Render(1);
+                    else if (e.keyCode == KeyCode.PageUp) Render(-1);
+                    else return;
+                    e.StopPropagation();
+                }, TrickleDown.TrickleDown);
                 var nav = Ui.Row();
                 void Close() => CloseHomeDialog(true);
                 var close = Ui.Button(LocalizationService.Get("menu.rules.022"), Close, ButtonKind.Secondary, 16);
@@ -803,6 +834,9 @@ namespace CityHighways.Presentation
                 var next = Ui.Button("›", () => Render(1), ButtonKind.Secondary, 22);
                 prev.tooltip = LocalizationService.Get("menu.news.prev");
                 next.tooltip = LocalizationService.Get("menu.news.next");
+                nav.style.flexShrink = 0;
+                prev.name = "gamepad-news-prev";
+                next.name = "gamepad-news-next";
                 nav.Add(prev);
                 nav.Add(close);
                 nav.Add(next);
@@ -816,12 +850,15 @@ namespace CityHighways.Presentation
                 {
                     index = BulletinIndex(index, delta);
                     var item = News[index];
-                    date.text = $"{heading.text} · {item.Date} · {index + 1}/{News.Length}";
+                    date.text = $"{newsLabel} · {item.Date} · {index + 1}/{News.Length}";
                     title.text = headline.text = LocalizationService.Get(item.Key);
                     tile.tooltip = LocalizationService.Get(item.Key + ".short");
                     body.text = LocalizationService.Get(item.Key + ".body");
                     art.MarkDirtyRepaint();
+                    illustration.MarkDirtyRepaint();
+                    reader.scrollOffset = Vector2.zero;
                     if (index != 0 || PlayerPrefs.GetInt(NewsSeenKey, 0) >= NewsVersion) return;
+                    heading.text = newsLabel;
                     PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
                     PlayerPrefs.Save();
                     RefreshNotifications();
@@ -1105,15 +1142,17 @@ namespace CityHighways.Presentation
             _pageHost.SetEnabled(true);
             _topBar.SetEnabled(true);
             _footer.SetEnabled(true);
-            if (restoreFocus && _page == Page.Home) _dialogOrigin?.Focus();
+            if (restoreFocus && (_page == Page.Home || _page == Page.Tutorial || _page == Page.NewGame)) _dialogOrigin?.Focus();
             _dialogOrigin = null;
         }
 
         void ConfirmQuit() => ShowHomeDialog(_quitButton, null);
 
-        bool BeginHomeDialog(VisualElement origin)
+        bool BeginHomeDialog(VisualElement origin) => BeginMenuDialog(origin, Page.Home);
+
+        bool BeginMenuDialog(VisualElement origin, Page expected)
         {
-            if (_homeDialogOpen || _page != Page.Home) return false;
+            if (_homeDialogOpen || _page != expected) return false;
             CancelDeparture();
             if (_bellOpen) ToggleBell();
             if (_settingsPopupOpen) ToggleSettingsPopup();
@@ -1126,11 +1165,58 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        internal static string SaveMapTitle(GameSetup setup)
+        {
+            var map = Array.Find(GameSetup.Maps, m => string.Equals(m.Path, setup?.mapResourcePath, StringComparison.OrdinalIgnoreCase));
+            return map?.DisplayTitle ?? LocalizationService.Get("menu.save.other_map");
+        }
+
+        internal static string SaveDuration(float seconds)
+        {
+            if (float.IsNaN(seconds) || float.IsInfinity(seconds) || seconds <= 0) return "—";
+            long total = (long)Math.Min(seconds, int.MaxValue);
+            return $"{total / 3600:00}:{total / 60 % 60:00}:{total % 60:00}";
+        }
+
+        static VisualElement SavePreview(SaveFile file, bool backup)
+        {
+            var block = Ui.Card(10);
+            block.style.backgroundColor = Theme.PanelLight;
+            block.style.marginBottom = 8;
+            block.style.flexShrink = 0;
+            var caption = LocalizationService.Get(backup ? "menu.save.backup" : "menu.save.current");
+            block.Add(Ui.Text(caption, 15, Theme.Gold, true));
+            void Detail(string value)
+            {
+                var text = Ui.Text(value, 14, Theme.Text);
+                text.enableRichText = false;
+                text.style.whiteSpace = WhiteSpace.Normal;
+                text.style.marginTop = 3;
+                block.Add(text);
+            }
+            if (file?.setup == null || file.game == null)
+            {
+                Detail(LocalizationService.Get("menu.save.unavailable"));
+                return block;
+            }
+            var setup = file.setup;
+            var game = file.game;
+            string mode = ModeTabs.Title(setup.cooperative ? GameMode.Coop : GameMode.Classic);
+            string scenario = setup.scenario >= 0 && setup.scenario < Scenarios.All.Count
+                ? ScenarioMenuLocalization.Title((ScenarioKind)setup.scenario) : "—";
+            Detail($"{SaveMapTitle(setup)} · {mode} · {scenario}");
+            Detail(string.Format(LocalizationService.Get("menu.save.turn_time"), game.turnNumber, SaveDuration(file.playSeconds), file.savedAt));
+            if (game.players != null)
+                Detail(string.Join(", ", game.players.Select((player, index) =>
+                    (index == game.currentPlayer ? "▶ " : "") + (player?.name ?? "—"))));
+            return block;
+        }
+
         void ShowHomeDialog(VisualElement origin, SaveFile saved, bool recover = false)
         {
             if (!BeginHomeDialog(origin)) return;
             bool discard = saved != null;
-            var recovery = recover ? SaveSystem.PreviewRecovery() : null;
+            var recovery = recover || (discard && SaveSystem.HasBackup) ? SaveSystem.PreviewRecovery() : null;
             var box = Ui.Card(22f);
             box.pickingMode = PickingMode.Position;
             box.style.width = 480f;
@@ -1148,7 +1234,21 @@ namespace CityHighways.Presentation
             note.style.marginTop = 8f;
             note.style.marginBottom = 16f;
             box.Add(note);
+            if (discard || recover)
+            {
+                box.style.width = 560;
+                box.style.maxHeight = Length.Percent(90);
+                var previews = new ScrollView(ScrollViewMode.Vertical);
+                previews.name = "home-save-comparison";
+                previews.style.flexShrink = 1;
+                previews.style.minHeight = 0;
+                Ui.StyleScroller(previews);
+                if (discard || SaveSystem.HasSave) previews.Add(SavePreview(saved ?? SaveSystem.Load(), false));
+                if (recover || SaveSystem.HasBackup) previews.Add(SavePreview(recovery?.Preview, true));
+                box.Add(previews);
+            }
             var row = Ui.Row();
+            row.style.flexShrink = 0;
             row.style.flexWrap = Wrap.Wrap;
             void Cancel() => CloseHomeDialog(true);
             var cancel = Ui.Button(LocalizationService.Get(discard || recover ? "menu.home.cancel" : "menu.main.legacy.049"),
@@ -1931,7 +2031,13 @@ namespace CityHighways.Presentation
 
             var texts = Ui.Column();
             texts.style.flexGrow = 1f;
-            texts.Add(Ui.Text(LocalizationService.Get("menu.main.legacy.061"), 18f, Theme.Gold, true));
+            var heading = Ui.Text(SaveMapTitle(saved.setup) + " · " +
+                ModeTabs.Title(saved.setup.cooperative ? GameMode.Coop : GameMode.Classic), 16f, Theme.Gold, true);
+            heading.tooltip = LocalizationService.Get("menu.main.legacy.061") + " · " + heading.text;
+            heading.style.whiteSpace = WhiteSpace.NoWrap;
+            heading.style.overflow = Overflow.Hidden;
+            heading.style.textOverflow = TextOverflow.Ellipsis;
+            texts.Add(heading);
             texts.style.minWidth = 0f;
             texts.style.flexShrink = 1f;
             texts.style.marginRight = 12f;
@@ -1939,11 +2045,13 @@ namespace CityHighways.Presentation
             names.style.whiteSpace = WhiteSpace.NoWrap;
             names.style.overflow = Overflow.Hidden;
             names.style.textOverflow = TextOverflow.Ellipsis;
+            names.enableRichText = false;
             names.tooltip = names.text;
             texts.Add(names);
             int turn = saved.game != null ? saved.game.turnNumber : 0;
             var when = Ui.Text(LocalizationService.Language == "en"
                 ? $"Turn {turn} · {saved.savedAt}" : $"Ход {turn} · {saved.savedAt}", 13f, Theme.TextDim);
+            when.enableRichText = false;
             when.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(when);
             card.Add(texts);
@@ -2022,6 +2130,7 @@ namespace CityHighways.Presentation
             {
                 var scenario = (ScenarioKind)Mathf.Clamp(_setup.scenario, 0, Scenarios.All.Count - 1);
                 _scenarioButton.text = ScenarioMenuLocalization.Title(scenario);
+                if (!_setup.magnate) _launchSummary.text += "   ·   " + _scenarioButton.text;
                 _scenarioHint.text = scenario == ScenarioKind.Standard
                     ? ScenarioMenuLocalization.Summary(scenario)
                     : string.Join("\n", ScenarioMenuLocalization.Changes(scenario).Select(c => "• " + c));
@@ -2267,7 +2376,7 @@ namespace CityHighways.Presentation
             return (Mathf.Clamp(current, 0, count - 1) + count + step % count) % count;
         }
 
-        static Button AddChoice(VisualElement row, string key, Action<int> move)
+        Button AddChoice(VisualElement row, string key, Action<int> move)
         {
             var group = Ui.Row();
             group.style.flexGrow = 1f;
@@ -2288,7 +2397,8 @@ namespace CityHighways.Presentation
                 return arrow;
             }
             group.Add(Arrow(-1));
-            var value = Ui.Button("", () => move(1), ButtonKind.Secondary, 14f);
+            var value = Ui.Button("", () => OpenSetupChoices(key == "map"), ButtonKind.Secondary, 14f);
+            value.tooltip = LocalizationService.Get(key == "map" ? "menu.new_game.choose_map" : "menu.new_game.choose_scenario");
             value.name = key + "-value";
             value.style.flexBasis = 0f;
             value.style.flexGrow = 1f;
@@ -2300,18 +2410,94 @@ namespace CityHighways.Presentation
             return value;
         }
 
+        internal static bool SelectSetupChoice(GameSetup setup, bool map, int index)
+        {
+            if (setup == null || setup.magnate || index < 0 ||
+                index >= (map ? GameSetup.Maps.Length : Scenarios.All.Count)) return false;
+            if (map) setup.mapResourcePath = GameSetup.Maps[index].Path;
+            else setup.scenario = index;
+            return true;
+        }
+
+        void OpenSetupChoices(bool map)
+        {
+            var origin = map ? _mapButton : _scenarioButton;
+            if (_setup.magnate || !BeginMenuDialog(origin, Page.NewGame)) return;
+            var panel = Ui.Card(18);
+            panel.name = map ? "new-game-maps" : "new-game-scenarios";
+            panel.style.width = 660;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.style.maxHeight = Length.Percent(88);
+            panel.style.backgroundColor = Theme.Panel;
+            panel.Add(Ui.SectionTitle(origin.tooltip));
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            panel.Add(scroll);
+            int count = map ? GameSetup.Maps.Length : Scenarios.All.Count;
+            int current = map ? Array.FindIndex(GameSetup.Maps, m => m.Path == GameSetup.MapOf(_setup.mapResourcePath).Path)
+                : Mathf.Clamp(_setup.scenario, 0, count - 1);
+            Button selected = null;
+            for (int i = 0; i < count; i++)
+            {
+                int index = i;
+                bool active = current == i;
+                var kind = (ScenarioKind)i;
+                string title = map ? GameSetup.Maps[i].DisplayTitle : ScenarioMenuLocalization.Title(kind);
+                string description = map ? GameSetup.Maps[i].DisplayHint : kind == ScenarioKind.Standard
+                    ? ScenarioMenuLocalization.Summary(kind)
+                    : string.Join("\n", ScenarioMenuLocalization.Changes(kind).Select(line => "• " + line));
+                var option = Ui.Button("", () =>
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(panel) || _page != Page.NewGame) return;
+                    if (index != current && SelectSetupChoice(_setup, map, index)) Refresh();
+                    CloseHomeDialog(true);
+                }, active ? ButtonKind.Primary : ButtonKind.Secondary, 15);
+                option.name = panel.name + "-" + i;
+                option.style.flexDirection = FlexDirection.Column;
+                option.style.alignItems = Align.Stretch;
+                option.style.flexShrink = 0;
+                option.style.height = StyleKeyword.Auto;
+                option.style.marginBottom = 6;
+                Ui.Padding(option, 10, 12);
+                var heading = Ui.Text((active ? "✓ " : "") + title, 17, Theme.Text, true);
+                var detail = Ui.Text(description, 14, active ? Theme.Text : Theme.TextDim);
+                heading.style.whiteSpace = detail.style.whiteSpace = WhiteSpace.Normal;
+                heading.style.unityTextAlign = detail.style.unityTextAlign = TextAnchor.MiddleLeft;
+                heading.pickingMode = detail.pickingMode = PickingMode.Ignore;
+                detail.style.marginTop = 4;
+                option.Add(heading);
+                option.Add(detail);
+                option.RegisterCallback<FocusInEvent>(_ => scroll.ScrollTo(option));
+                scroll.Add(option);
+                if (active) selected = option;
+            }
+            void Cancel() => CloseHomeDialog(true);
+            var back = Ui.Button(LocalizationService.Get("menu.main.legacy.001"), Cancel, ButtonKind.Ghost, 15);
+            back.style.flexShrink = 0;
+            Ui.MarkBack(back, Cancel);
+            panel.Add(back);
+            _overlay.Add(panel);
+            Ui.Show(_overlay, true);
+            panel.schedule.Execute(() =>
+            {
+                if (_homeDialogOpen && _overlay.Contains(panel)) (selected ?? back).Focus();
+            });
+        }
+
         void ChangeMap(int step)
         {
             if (_setup.magnate) return; // в магнате город генерируется сам
             int index = System.Array.FindIndex(GameSetup.Maps, m => m.Path == GameSetup.MapOf(_setup.mapResourcePath).Path);
-            _setup.mapResourcePath = GameSetup.Maps[StepChoice(index, GameSetup.Maps.Length, step)].Path;
+            SelectSetupChoice(_setup, true, StepChoice(index, GameSetup.Maps.Length, step));
             Refresh();
         }
 
         void ChangeScenario(int step)
         {
             if (_setup.magnate) return;
-            _setup.scenario = StepChoice(_setup.scenario, Scenarios.All.Count, step);
+            SelectSetupChoice(_setup, false, StepChoice(_setup.scenario, Scenarios.All.Count, step));
             Refresh();
         }
 

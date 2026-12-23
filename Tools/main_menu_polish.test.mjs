@@ -21,6 +21,136 @@ test("tutorial links, history filters and room availability stay wired", () => {
     assert.ok(online.includes("menu.online.full"));
 });
 
+test("profile goals link to filtered achievements and expose localized search", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    assert.ok(page.includes("_achievementQuery = goal.Title"));
+    assert.ok(page.includes("MatchesGoal(item.text, _achievementQuery)"));
+    for (const lang of [ru, en])
+        for (const key of ["profile.goal.next", "profile.goal.search"]) assert.ok(translated(lang, key));
+});
+
+test("news reader supports short windows and keyboard paging", () => {
+    assert.ok(view.includes("reader.scrollOffset = Vector2.zero"));
+    assert.ok(view.includes("KeyCode.PageDown") && view.includes("KeyCode.PageUp"));
+    assert.ok(view.includes("illustration.MarkDirtyRepaint()"));
+});
+
+test("campaign offers a briefing shortcut without bypassing launch checks", () => {
+    const page = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+    assert.ok(page.includes("ShowCampaignBriefing(currentMission, owner)"));
+    assert.ok(page.includes("ChapterProgress(mission.Coop, completed, medals)"));
+    assert.ok(page.includes("Ui.SetEnabled(start, launch)"));
+});
+
+test("settings search keeps each category independent and the theme editor together", () => {
+    const settings = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    assert.ok(settings.includes("_queries.TryGetValue(category"));
+    assert.ok(settings.includes("editor.Add(text)") && settings.includes("editor.Add(actions)"));
+    assert.ok(settings.includes("section.Insert(1, search)"));
+});
+
+test("lobby refresh detaches stale filters and lets players retry", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.match(online, /_applyLobbyFilters = null;[\s\S]*?QueryLobbies[\s\S]*?request != _lobbyRequest/);
+    assert.ok(online.includes("menu.online.retry"));
+    assert.ok(online.includes("MatchesLobby(item.name, item.joinable"));
+});
+
+test("friend search precedes paging and account changes clear record queries", () => {
+    const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+    assert.match(clubs, /records\.Where[\s\S]*?filtered\.GroupBy[\s\S]*?shown \+ 6/);
+    assert.ok(clubs.includes("_friendQuery = _localQuery ="));
+    assert.ok(clubs.includes("result.enableRichText = details.enableRichText = false"));
+});
+
+test("search prompts and empty states have both translations", () => {
+    for (const key of ["menu.settings.search","menu.settings.search_empty","menu.online.search","menu.online.free_only","menu.online.retry","menu.clubs.find_record","menu.clubs.show_more"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+});
+
+test("setup choices keep arrow navigation and return focus to the selected control", () => {
+    assert.ok(view.includes('OpenSetupChoices(key == "map")'));
+    assert.ok(view.includes("BeginMenuDialog(origin, Page.NewGame)"));
+    assert.ok(view.includes("group.Add(Arrow(-1))") && view.includes("group.Add(Arrow(1))"));
+    assert.ok(view.includes("scroll.ScrollTo(option)"));
+    assert.match(view, /_page == Page.NewGame\)\) _dialogOrigin\?\.Focus\(\)/);
+});
+
+test("history uses the filtered selection for replay, results and paging", () => {
+    const stats = get("Assets/CityHighways/Presentation/MenuStatsPage.cs");
+    assert.match(stats, /IncludesGame\(_filter[\s\S]*?MatchesQuery\(game, _historyQuery\)[\s\S]*?mine.total > high/);
+    assert.ok(stats.includes("HistoryFilter.Replay"));
+    assert.ok(stats.includes("ShowPage(0)"));
+});
+
+test("setup and history translations keep matching parameters", () => {
+    for (const key of ["menu.new_game.choose_map","menu.new_game.choose_scenario","menu.stats.has_replay","menu.stats.selection_summary","menu.stats.best_replay"]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const args = labels.map(label => (label.match(/\{\d+\}/g) || []).sort());
+        assert.deepEqual(args[0], args[1], key);
+    }
+});
+
+test("rules search returns to the selected page without truncating matches", () => {
+    const rules = get("Assets/CityHighways/Presentation/MenuRulesPage.cs");
+    assert.ok(rules.includes("OnSearch(query, _returnIndex)"));
+    assert.ok(rules.includes("Math.Max(0, restore) / pageSize"));
+    assert.ok(rules.includes("Select(target, found)"));
+    assert.ok(!rules.includes(".Take(30)"));
+});
+
+test("wallet filters the entire ledger before paging", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    assert.match(profile, /MatchesWallet\(item.entry[\s\S]*?matches.Add\(item\)[\s\S]*?pager.Show\(matches.Count, page\)/);
+    assert.ok(profile.includes("_achievementQuery = _walletQuery ="));
+    assert.ok(profile.includes("note.enableRichText = false"));
+});
+
+test("destructive save dialogs identify primary and backup separately", () => {
+    assert.ok(view.includes("SavePreview(saved ?? SaveSystem.Load(), false)"));
+    assert.ok(view.includes("SavePreview(recovery?.Preview, true)"));
+    assert.ok(view.includes("home-save-comparison"));
+    assert.ok(view.includes("names.enableRichText = false"));
+});
+
+test("journal and wallet pages and save summaries have matching localization arguments", () => {
+    for (const key of ["menu.pager.previous","menu.pager.next","profile.wallet.find","profile.wallet.selection","menu.rules.results_back","menu.rules.found","magnate.journal.earlier","magnate.journal.later","magnate.journal.all","magnate.journal.latest","magnate.journal.round","menu.save.other_map","menu.save.current","menu.save.backup","menu.save.unavailable","menu.save.turn_time"]) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const args = labels.map(label => (label.match(/\{\d+\}/g) || []).sort());
+        assert.deepEqual(args[0], args[1], key);
+    }
+});
+
+test("tutorial shortcuts navigate without starting a match and dialogs isolate input", () => {
+    const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    assert.ok(tutorial.includes("content.ScrollTo(target)"));
+    assert.equal((tutorial.match(/BeginMenuDialog\(_tutorialCards/g) || []).length, 2);
+    assert.ok(tutorial.includes("ShowCoopBriefing(_coopStep)"));
+    assert.ok(tutorial.includes("ShowCoopBriefing(target)"));
+    assert.ok(view.includes("_page == Page.Tutorial || _page == Page.NewGame"));
+});
+
+test("style preview and purchases use distinct actions and reset across profiles", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const preview = profile.slice(profile.indexOf("void Preview()", profile.indexOf("VisualElement StyleCell(")), profile.indexOf("var tryOn = Btn("));
+    assert.ok(preview.includes("ToggleStyle(_stylePreview, item)"));
+    assert.doesNotMatch(preview, /Profiles\.(Buy|EquipStyle)/);
+    assert.match(profile, /_shownProfile != profile[\s\S]*?_stylePreview.Clear\(\)[\s\S]*?_styleQuery = ""/);
+    assert.ok(profile.includes("Profiles.Buy(profile, item)"));
+});
+
+test("tutorial, fleet and style translations have matching placeholders", () => {
+    const keys = ["menu.tutorial.next_lesson","menu.tutorial.resume_step","profile.style.owned","profile.style.mastery","profile.style.collection","profile.style.price","profile.style.total","profile.style.show_preview","profile.style.reset","profile.style.rewards","profile.style.worn","profile.style.by_price","profile.style.by_name","profile.style.search","profile.style.undo","profile.style.try","profile.style.equipped","profile.style.bought","profile.style.buy","magnate.fleet.assigned","magnate.fleet.available","magnate.fleet.notice","magnate.fleet.truck","magnate.fleet.blocked","magnate.fleet.pickup","magnate.fleet.send","magnate.fleet.loaded","magnate.fleet.planned","magnate.fleet.moving","magnate.fleet.unreachable","magnate.fleet.idle","magnate.fleet.clear_first","magnate.fleet.performance"];
+    for (const key of keys) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const args = labels.map(label => (label.match(/\{\d+\}/g) || []).sort());
+        assert.deepEqual(args[0], args[1], key);
+    }
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");
@@ -523,7 +653,7 @@ test("training, rules and online share a header and keep scrollable content", ()
 
 test("recovery requires a preview, confirmation and localized feedback", () => {
   assert.match(home, /saved == null && SaveSystem\.HasBackup/);
-  assert.match(view, /recover \? SaveSystem\.PreviewRecovery\(\) : null/);
+  assert.ok(view.includes("recover || (discard && SaveSystem.HasBackup) ? SaveSystem.PreviewRecovery() : null"));
   assert.match(view, /confirm\.SetEnabled\(recovery != null\)/);
   assert.match(view, /confirm\.clicked[\s\S]*SaveSystem\.TryRecover\(recovery\)/);
   for (const key of ["home.restore", "home.restore_title", "home.restore_note", "home.restore_failed",

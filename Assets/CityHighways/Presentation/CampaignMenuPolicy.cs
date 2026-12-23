@@ -9,6 +9,20 @@ namespace CityHighways.Presentation
     {
         public enum MissionState { Locked, Available, Completed }
 
+        internal static (int finished, int total, int gold) ChapterProgress(bool coop, int completed, int[] medals)
+        {
+            int finished = 0, total = 0, gold = 0;
+            for (int i = 0; i < CampaignCatalog.All.Count; i++)
+            {
+                if (CampaignCatalog.All[i].Coop != coop) continue;
+                total++;
+                if (i >= completed) continue;
+                finished++;
+                if (medals != null && i < medals.Length && medals[i] == 3) gold++;
+            }
+            return (finished, total, gold);
+        }
+
         internal static int MedalCount(int[] medals, int completed, int tier)
         {
             if (medals == null || tier < 1 || tier > 3) return 0;

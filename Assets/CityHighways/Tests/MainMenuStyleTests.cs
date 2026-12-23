@@ -6,6 +6,154 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [Test]
+        public void TutorialShortcutSkipsCompletedModes()
+        {
+            Assert.AreEqual(GameMode.Magnate, MainMenuView.NextLesson(false, true, true));
+            Assert.AreEqual(GameMode.Classic, MainMenuView.NextLesson(true, false, false));
+            Assert.AreEqual(GameMode.Coop, MainMenuView.NextLesson(true, true, false));
+            Assert.IsNull(MainMenuView.NextLesson(true, true, true));
+        }
+
+        [Test]
+        public void StylePreviewCombinesSlotsWithoutSpendingOrEquipping()
+        {
+            var profile = new PlayerProfile { wallet = 25, title = "original" };
+            var picks = new System.Collections.Generic.Dictionary<ShopKind, ShopItem>();
+            var emblem = new ShopItem("badge", ShopKind.Emblem, "Badge", 20);
+            var title = new ShopItem("title", ShopKind.Title, "Title", 15);
+            var frame = new ShopItem("frame", ShopKind.Frame, "Frame", 500, exclusive: true);
+            MenuProfilePage.ToggleStyle(picks, emblem);
+            MenuProfilePage.ToggleStyle(picks, title);
+            MenuProfilePage.ToggleStyle(picks, frame);
+            Assert.AreEqual(3, picks.Count);
+            Assert.AreEqual(35L, MenuProfilePage.StyleCost(profile, picks.Values));
+            var reward = new ShopItem("reward", ShopKind.Title, "Reward", 80, mastery: true);
+            MenuProfilePage.ToggleStyle(picks, reward);
+            Assert.AreSame(reward, picks[ShopKind.Title]);
+            Assert.AreEqual(20L, MenuProfilePage.StyleCost(profile, picks.Values));
+            MenuProfilePage.ToggleStyle(picks, reward);
+            Assert.IsFalse(picks.ContainsKey(ShopKind.Title));
+            Assert.AreSame(emblem, picks[ShopKind.Emblem]);
+            Assert.AreEqual("original", profile.title);
+            Assert.AreEqual(25, profile.wallet);
+            Assert.IsEmpty(profile.owned);
+            Assert.IsEmpty(profile.history);
+        }
+
+        [Test]
+        public void StyleFiltersRespectPriceOwnershipAndRewards()
+        {
+            var profile = new PlayerProfile { wallet = 15 };
+            var item = new ShopItem("one", ShopKind.Title, "Title", 15);
+            var reward = new ShopItem("two", ShopKind.Frame, "Frame", 1, mastery: true);
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Affordable));
+            Assert.IsFalse(MenuProfilePage.MatchesStyle(profile, reward, MenuProfilePage.StyleFilter.Affordable));
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, reward, MenuProfilePage.StyleFilter.Rewards));
+            profile.wallet--;
+            Assert.IsFalse(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Affordable));
+            profile.owned.Add(item.Id);
+            profile.Equip(item.Kind, item.Id);
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Owned));
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Equipped));
+            Assert.AreEqual(0L, MenuProfilePage.StyleCost(profile, new[] { item }));
+        }
+
+        [TestCase(0, 0, 0, 0)]
+        [TestCase(12, 1, 0, 12)]
+        [TestCase(13, 1, 12, 13)]
+        [TestCase(400, int.MaxValue, 396, 400)]
+        [TestCase(400, -1, 0, 12)]
+        public void MenuPageClampsBothEnds(int count, int page, int start, int end)
+        {
+            var window = MenuPager.Window(count, 12, page);
+            Assert.AreEqual(start, window.start);
+            Assert.AreEqual(end, window.end);
+        }
+
+        [Test]
+        public void RuleSearchKeepsAllMatchesAndPrefersExactTitles()
+        {
+            var index = new System.Collections.Generic.List<(int section, string text)>();
+            for (int i = 0; i < 45; i++) index.Add((i, "Route " + i + " through the city"));
+            index.Add((7, "City route"));
+            index.Add((7, "City route"));
+            index.Add((8, "City route"));
+            index.Add((9, "City only"));
+            var hits = RulesView.SearchRules(index, "city ROUTE");
+            Assert.AreEqual(47, hits.Count);
+            Assert.AreEqual(7, hits[0].section);
+            Assert.AreEqual(8, hits[1].section);
+            Assert.AreEqual(44, hits[46].section);
+        }
+
+        [TestCase("all", "2026 125", true)]
+        [TestCase("income", "shop", false)]
+        [TestCase("spent", "SHOP jacket", true)]
+        [TestCase("shop", "23.12", false)]
+        [TestCase("daily", "", false)]
+        public void WalletUsesSourceSignAndSearch(string filter, string query, bool expected)
+        {
+            var entry = new WalletEntry { time = "2026-12-23 09:00", amount = -125, source = "shop" };
+            Assert.AreEqual(expected, MenuProfilePage.MatchesWallet(entry, filter, MenuSearchBar.Terms(query), "Shop", "Jacket"));
+        }
+
+        [TestCase(0f, "—")]
+        [TestCase(-1f, "—")]
+        [TestCase(float.NaN, "—")]
+        [TestCase(float.PositiveInfinity, "—")]
+        [TestCase(3661.9f, "01:01:01")]
+        [TestCase(90000f, "25:00:00")]
+        public void SaveTimeDoesNotWrapAtMidnight(float seconds, string expected) =>
+            Assert.AreEqual(expected, MainMenuView.SaveDuration(seconds));
+
+        [Test]
+        public void UnknownSaveMapIsNotPresentedAsFirstCity()
+        {
+            var setup = new GameSetup { mapResourcePath = "unlisted-map" };
+            Assert.AreNotEqual(GameSetup.Maps[0].DisplayTitle, MainMenuView.SaveMapTitle(setup));
+            setup.mapResourcePath = GameSetup.Maps[1].Path;
+            Assert.AreEqual(GameSetup.Maps[1].DisplayTitle, MainMenuView.SaveMapTitle(setup));
+        }
+
+        [TestCase("Камера и масштаб", " МАСШ кам ", true)]
+        [TestCase("Camera rotation speed", "speed  CAM", true)]
+        [TestCase("Camera rotation speed", "speed music", false)]
+        [TestCase(null, "   ", true)]
+        [TestCase(null, "online", false)]
+        public void SearchRequiresEveryWord(string text, string query, bool expected) =>
+            Assert.AreEqual(expected, MenuSearchBar.Matches(text, MenuSearchBar.Terms(query)));
+
+        [TestCase(true, true, "city", true)]
+        [TestCase(false, true, "city", false)]
+        [TestCase(false, false, "night CITY", true)]
+        [TestCase(true, false, "other", false)]
+        public void LobbyFilterCombinesNameAndAvailability(bool canJoin, bool onlyFree, string query, bool expected) =>
+            Assert.AreEqual(expected, MenuOnlinePage.MatchesLobby("City at night", canJoin, onlyFree, MenuSearchBar.Terms(query)));
+
+        [TestCase("Победа в городе", " ПОБЕДА ", true)]
+        [TestCase("Build a bridge", "BRIDGE", true)]
+        [TestCase("Build a bridge", "tunnel", false)]
+        [TestCase("Build a bridge", "  ", true)]
+        public void GoalSearchIgnoresCaseAndOuterSpaces(string text, string query, bool expected) =>
+            Assert.AreEqual(expected, MenuProfilePage.MatchesGoal(text, query));
+
+        [Test]
+        public void GoalUsesRelativeProgressThenRewardAndSkipsUnlocked()
+        {
+            var profile = new PlayerProfile();
+            var a = new Achievement { Id = "a", Progress = _ => 40, Target = 100, Reward = 20 };
+            var b = new Achievement { Id = "b", Progress = _ => 1, Target = 2, Reward = 1 };
+            var c = new Achievement { Id = "c", Progress = _ => 2, Target = 4, Reward = 2 };
+            var goals = new[] { a, b, c, new Achievement { Id = "single", Reward = 100 } };
+            Assert.AreSame(c, MenuProfilePage.NextGoal(profile, goals));
+            profile.achievements.Add(c.Id);
+            Assert.AreSame(b, MenuProfilePage.NextGoal(profile, goals));
+            profile.achievements.Add(b.Id);
+            profile.achievements.Add(a.Id);
+            Assert.IsNull(MenuProfilePage.NextGoal(profile, goals));
+        }
+
         [TestCase(GameMode.Classic, 1)]
         [TestCase(GameMode.Coop, 2)]
         [TestCase(GameMode.Magnate, 3)]
@@ -27,6 +175,53 @@ namespace CityHighways.Tests
         public void LobbySeatAvailability(int players, int capacity, bool available) =>
             Assert.AreEqual(available, MenuOnlinePage.HasFreeSeat(players, capacity));
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MapAndScenarioChoiceChangeOnlyTheirOwnField(bool cooperative)
+        {
+            var setup = new GameSetup { magnate = false, cooperative = cooperative, scenario = 0 };
+            int last = GameSetup.Maps.Length - 1;
+            Assert.IsTrue(MainMenuView.SelectSetupChoice(setup, true, last));
+            Assert.AreEqual(GameSetup.Maps[last].Path, setup.mapResourcePath);
+            Assert.AreEqual(0, setup.scenario);
+            Assert.IsTrue(MainMenuView.SelectSetupChoice(setup, false, 1));
+            Assert.AreEqual(1, setup.scenario);
+            Assert.AreEqual(GameSetup.Maps[last].Path, setup.mapResourcePath);
+            Assert.AreEqual(cooperative, setup.cooperative);
+        }
+
+        [Test]
+        public void SetupPickerRejectsInvalidAndGeneratedCitySelections()
+        {
+            var setup = new GameSetup { magnate = true, scenario = 2, mapResourcePath = "saved" };
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, true, 0));
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, false, 0));
+            setup.magnate = false;
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, true, GameSetup.Maps.Length));
+            Assert.IsFalse(MainMenuView.SelectSetupChoice(setup, false, -1));
+            Assert.AreEqual(2, setup.scenario);
+            Assert.AreEqual("saved", setup.mapResourcePath);
+        }
+
+        [TestCase(true, true, true, "2026-12-16 12:00", true)]
+        [TestCase(false, true, true, "2026-12-20 12:00", false)]
+        [TestCase(true, false, true, "2026-12-20 12:00", false)]
+        [TestCase(true, true, false, "2026-12-20 12:00", false)]
+        [TestCase(true, true, true, "2026-12-16 11:59", false)]
+        [TestCase(true, true, true, "2026-12-23 12:01", false)]
+        [TestCase(true, true, true, "", false)]
+        public void HistoryIntersectsFilters(bool won, bool online, bool replay, string date, bool expected)
+        {
+            var game = new GameStat { online = online, date = date };
+            var filter = StatsView.HistoryFilter.Wins | StatsView.HistoryFilter.Online |
+                StatsView.HistoryFilter.Week | StatsView.HistoryFilter.Replay;
+            var now = new System.DateTime(2026, 12, 23, 12, 0, 0);
+            Assert.AreEqual(expected, StatsView.IncludesGame(filter, game, won, replay, now));
+            Assert.IsTrue(StatsView.IncludesGame(StatsView.HistoryFilter.All, game, won, replay, now));
+        }
+
+        [TestCase("marina 2026 париж", true)]
+        [TestCase("marina 2025", false)]
         [TestCase("  пАриЖ ", true)]
         [TestCase("ari", true)]
         [TestCase("23.12", true)]

@@ -19,6 +19,17 @@ namespace CityHighways.Presentation
 
         VisualElement _tutorialCards;
         Label _tutorialProgress;
+        Button _nextLesson;
+        int _coopStep;
+        PlayerProfile _briefingProfile;
+
+        internal static GameMode? NextLesson(bool magnate, bool classic, bool coop)
+        {
+            if (!magnate) return GameMode.Magnate;
+            if (!classic) return GameMode.Classic;
+            if (!coop) return GameMode.Coop;
+            return null;
+        }
 
         bool MagnateTutorialDone => GameSetup.Load().magnateTutorialDone;
         bool CoopTrainingDone => Profiles.Active?.coopTrainingCompleted == true;
@@ -42,7 +53,27 @@ namespace CityHighways.Presentation
             book.name = "gamepad-player-book-open";
             book.style.whiteSpace = WhiteSpace.Normal;
             book.style.marginBottom = 12f;
-            content.Add(book);
+            var shortcuts = Ui.Row();
+            shortcuts.style.flexWrap = Wrap.Wrap;
+            book.style.flexGrow = 1;
+            book.style.marginRight = 8;
+            shortcuts.Add(book);
+            _nextLesson = Ui.Button("", null, ButtonKind.Secondary, 15);
+            _nextLesson.name = "gamepad-tutorial-next";
+            _nextLesson.style.marginBottom = 12;
+            _nextLesson.style.flexGrow = 1;
+            _nextLesson.style.whiteSpace = WhiteSpace.Normal;
+            _nextLesson.clicked += () =>
+            {
+                var mode = NextLesson(MagnateTutorialDone, TutorialCoach.IsDone, CoopTrainingDone);
+                if (!mode.HasValue) return;
+                var target = _tutorialCards.Q<Button>("tutorial-start-" + mode.Value);
+                if (target == null) return;
+                target.Focus();
+                content.ScrollTo(target);
+            };
+            shortcuts.Add(_nextLesson);
+            content.Add(shortcuts);
             _tutorialCards = Ui.Row();
             _tutorialCards.style.alignItems = Align.Stretch;
             _tutorialCards.style.flexWrap = Wrap.Wrap;
@@ -62,6 +93,14 @@ namespace CityHighways.Presentation
             int done = (magnate ? 1 : 0) + (classic ? 1 : 0) + (coop ? 1 : 0);
             _tutorialProgress.text = string.Format(LocalizationService.Get("menu.tutorial.progress"), done);
             _tutorialProgress.style.color = done == 3 ? GameColors.Success : Theme.Text;
+            var next = NextLesson(magnate, classic, coop);
+            Ui.Show(_nextLesson, next.HasValue);
+            if (next.HasValue) _nextLesson.text = string.Format(LocalizationService.Get("menu.tutorial.next_lesson"), ModeTabs.Title(next.Value));
+            if (_briefingProfile != Profiles.Active)
+            {
+                _briefingProfile = Profiles.Active;
+                _coopStep = 0;
+            }
 
             _tutorialCards.Add(TutorialCard(GameMode.Magnate, magnate,
                 string.Format(LocalizationService.Get("menu.tutorial.dynamic.magnate"), GameSetup.TutorialMagnateRounds),
@@ -77,7 +116,8 @@ namespace CityHighways.Presentation
             _tutorialCards.Add(TutorialCard(GameMode.Coop, coop,
                 LocalizationService.Get("menu.tutorial.013"),
                 new[] { LocalizationService.Get("menu.tutorial.014"), LocalizationService.Get("menu.tutorial.015"), LocalizationService.Get("menu.tutorial.016"), LocalizationService.Get("menu.tutorial.017") },
-                LocalizationService.Get("menu.tutorial.018"), () => ShowCoopBriefing(0),
+                _coopStep == 0 ? LocalizationService.Get("menu.tutorial.018") :
+                    string.Format(LocalizationService.Get("menu.tutorial.resume_step"), _coopStep + 1), OpenCoopBriefing,
                 LocalizationService.Get("menu.tutorial.019"), StartCoopPractice));
         }
 
@@ -140,12 +180,14 @@ namespace CityHighways.Presentation
             spacer.style.minHeight = 14f;
             card.Add(spacer);
             var start = Ui.Button(done ? primary.Replace(LocalizationService.Get("menu.tutorial.023"), LocalizationService.Get("menu.tutorial.024")) : primary, onPrimary, ButtonKind.Primary, 15f);
+            start.name = "tutorial-start-" + mode;
             start.style.whiteSpace = WhiteSpace.Normal;
             start.style.marginTop = 6f;
             card.Add(start);
             if (secondary != null)
             {
                 var more = Ui.Button(secondary, onSecondary, ButtonKind.Secondary, 14f);
+                more.name = "tutorial-extra-" + mode;
                 more.style.whiteSpace = WhiteSpace.Normal;
                 more.style.marginTop = 6f;
                 card.Add(more);
@@ -175,6 +217,7 @@ namespace CityHighways.Presentation
 
         void ShowMagnateEconomyLesson()
         {
+            if (!BeginMenuDialog(_tutorialCards.Q<Button>("tutorial-extra-" + GameMode.Magnate), Page.Tutorial)) return;
             bool en = LocalizationService.Language == "en";
             _overlay.Clear();
             var card = Ui.Card(18f);
@@ -187,7 +230,7 @@ namespace CityHighways.Presentation
             var header = Ui.Row();
             header.style.justifyContent = Justify.SpaceBetween;
             header.Add(Ui.Text(en ? "Magnate 2.0 · practice lesson" : "Магнат 2.0 · учебные примеры", 20f, Theme.Gold, true));
-            var close = Ui.Button(en ? "Close" : "Закрыть", () => Ui.Show(_overlay, false), ButtonKind.Ghost, 14f);
+            var close = Ui.Button(en ? "Close" : "Закрыть", () => CloseHomeDialog(true), ButtonKind.Ghost, 14f);
             close.name = "gamepad-magnate-lesson-close";
             header.Add(close);
             card.Add(header);
@@ -199,11 +242,12 @@ namespace CityHighways.Presentation
             card.Add(scroll);
             _overlay.Add(card);
             Ui.Show(_overlay, true);
+            close.schedule.Execute(() => close.Focus());
         }
 
         void StartCoopPractice()
         {
-            Ui.Show(_overlay, false);
+            if (_homeDialogOpen) CloseHomeDialog(false);
             _app.StartTraining(GameMode.Coop);
         }
 
@@ -232,15 +276,28 @@ namespace CityHighways.Presentation
             };
         }
 
+        void OpenCoopBriefing()
+        {
+            if (!BeginMenuDialog(_tutorialCards.Q<Button>("tutorial-start-" + GameMode.Coop), Page.Tutorial)) return;
+            ShowCoopBriefing(_coopStep);
+        }
+
         void ShowCoopBriefing(int index)
         {
             var steps = CoopSteps();
             index = Mathf.Clamp(index, 0, steps.Count - 1);
+            _coopStep = index == steps.Count - 1 ? 0 : index;
+            if (_dialogOrigin is Button opener)
+                opener.text = _coopStep > 0 ? string.Format(LocalizationService.Get("menu.tutorial.resume_step"), _coopStep + 1)
+                    : LocalizationService.Get("menu.tutorial.018");
             var (glyph, title, text) = steps[index];
             _overlay.Clear();
             var box = Ui.Card(24f);
             box.pickingMode = PickingMode.Position;
-            box.style.width = 620f;
+            box.name = "coop-briefing";
+            box.style.width = 660f;
+            box.style.maxWidth = Length.Percent(94);
+            box.style.maxHeight = Length.Percent(88);
             box.style.backgroundColor = Theme.Panel;
             Ui.Shadow(box, 10f, 20f, 0.6f);
 
@@ -260,46 +317,56 @@ namespace CityHighways.Presentation
             body.Add(icon);
             var texts = Ui.Column();
             texts.style.flexShrink = 1f;
-            texts.Add(Ui.Text(title, 24f, Theme.Gold, true));
+            var heading = Ui.Text(title, 22f, Theme.Gold, true);
+            heading.style.whiteSpace = WhiteSpace.Normal;
+            texts.Add(heading);
             var label = Ui.Text(text, 15f, Theme.Text);
             label.style.whiteSpace = WhiteSpace.Normal;
             label.style.marginTop = 6f;
             texts.Add(label);
             body.Add(texts);
-            box.Add(body);
+            var reader = new ScrollView(ScrollViewMode.Vertical);
+            reader.style.minHeight = 0;
+            reader.style.flexShrink = 1;
+            Ui.StyleScroller(reader);
+            reader.Add(body);
+            box.Add(reader);
 
-            // Точки шагов.
-            var dots = Ui.Row();
-            dots.style.justifyContent = Justify.Center;
-            dots.style.marginTop = 18f;
+            var stepsRow = Ui.Row();
+            stepsRow.style.flexWrap = Wrap.Wrap;
+            stepsRow.style.justifyContent = Justify.Center;
+            stepsRow.style.marginTop = 12;
+            Button active = null;
             for (int i = 0; i < steps.Count; i++)
             {
-                var dot = Ui.Box();
-                dot.style.width = i == index ? 22f : 8f;
-                dot.style.height = 8f;
-                dot.style.marginLeft = 3f;
-                dot.style.marginRight = 3f;
-                dot.style.backgroundColor = i == index ? Theme.Gold : new Color(1f, 1f, 1f, 0.2f);
-                Ui.Radius(dot, 4f);
-                dots.Add(dot);
+                int target = i;
+                var step = Ui.Button((i + 1).ToString(), () => ShowCoopBriefing(target),
+                    i == index ? ButtonKind.Primary : ButtonKind.Secondary, 14);
+                step.tooltip = steps[i].title;
+                step.name = "gamepad-briefing-step-" + i;
+                step.style.marginRight = 5;
+                stepsRow.Add(step);
+                if (i == index) active = step;
             }
-            box.Add(dots);
+            box.Add(stepsRow);
 
             var buttons = Ui.Row();
             buttons.style.marginTop = 18f;
+            buttons.style.flexWrap = Wrap.Wrap;
             buttons.style.justifyContent = Justify.SpaceBetween;
             var left = Ui.Row();
             if (index > 0) left.Add(Ui.Button(LocalizationService.Get("menu.tutorial.035"), () => ShowCoopBriefing(index - 1), ButtonKind.Ghost, 14f));
-            left.Add(Ui.Button(LocalizationService.Get("menu.tutorial.036"), () => { Ui.Show(_overlay, false); RefreshTutorial(); }, ButtonKind.Ghost, 14f));
+            left.Add(Ui.Button(LocalizationService.Get("menu.tutorial.036"), () => CloseHomeDialog(true), ButtonKind.Ghost, 14f));
             buttons.Add(left);
             var right = Ui.Row();
+            right.style.flexWrap = Wrap.Wrap;
             if (index < steps.Count - 1)
                 right.Add(Ui.Button(LocalizationService.Get("menu.tutorial.037"), () => ShowCoopBriefing(index + 1), ButtonKind.Primary, 15f));
             else
             {
                 PlayerPrefs.SetInt(CoopBriefingKey, 1);
                 PlayerPrefs.Save();
-                var rules = Ui.Button(LocalizationService.Get("menu.tutorial.038"), () => { Ui.Show(_overlay, false); OpenRules(GameMode.Coop, Page.Tutorial); }, ButtonKind.Secondary, 14f);
+                var rules = Ui.Button(LocalizationService.Get("menu.tutorial.038"), () => { CloseHomeDialog(false); OpenRules(GameMode.Coop, Page.Tutorial); }, ButtonKind.Secondary, 14f);
                 rules.style.marginRight = 8f;
                 right.Add(rules);
                 right.Add(Ui.Button(LocalizationService.Get("menu.tutorial.019"), StartCoopPractice, ButtonKind.Primary, 15f));
@@ -309,6 +376,10 @@ namespace CityHighways.Presentation
             _overlay.Add(box);
             Ui.Show(_overlay, true);
             Ui.Appear(box);
+            box.schedule.Execute(() =>
+            {
+                if (_overlay.Contains(box)) (index < steps.Count - 1 ? right.Q<Button>() : active)?.Focus();
+            });
         }
     }
 }

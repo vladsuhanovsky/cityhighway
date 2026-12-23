@@ -64,7 +64,17 @@ namespace CityHighways.Presentation
             return name;
         }
 
-        enum HistoryFilter { All, Wins, Online, Week }
+        [Flags]
+        internal enum HistoryFilter { All = 0, Wins = 1, Online = 2, Week = 4, Replay = 8 }
+
+        internal static bool IncludesGame(HistoryFilter filter, GameStat game, bool won, bool replay, DateTime now)
+        {
+            if (game == null || ((filter & HistoryFilter.Wins) != 0 && !won) ||
+                ((filter & HistoryFilter.Online) != 0 && !game.online) ||
+                ((filter & HistoryFilter.Replay) != 0 && !replay)) return false;
+            if ((filter & HistoryFilter.Week) == 0) return true;
+            return ParseDate(game.date) is DateTime d && d >= now.AddDays(-7) && d <= now;
+        }
 
         readonly Action _rebuild;
         /// <summary>Все партии журнала и партии выбранного режима (по ним строится весь дашборд).</summary>
@@ -756,14 +766,12 @@ namespace CityHighways.Presentation
         {
             if (game == null) return false;
             if (string.IsNullOrWhiteSpace(query)) return true;
-            string term = query.Trim();
-            bool Contains(string value) => value != null && value.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
-            if (Contains(game.map) || Contains(game.date) || Contains(PlaceLabel(game.map)) ||
-                Contains(ShortDate(game.date))) return true;
+            var terms = MenuSearchBar.Terms(query);
+            var fields = new List<string> { game.map, PlaceLabel(game.map), game.date, ShortDate(game.date),
+                game.scenario, game.difficulty, game.ghost };
             if (game.results != null)
-                foreach (var player in game.results)
-                    if (Contains(player?.name)) return true;
-            return false;
+                foreach (var player in game.results) fields.Add(player?.name);
+            return MenuSearchBar.Matches(string.Join(" ", fields), terms);
         }
 
         VisualElement History()
@@ -779,40 +787,30 @@ namespace CityHighways.Presentation
             title.style.flexGrow = 1f;
             title.style.marginBottom = 0f;
             head.Add(title);
-            head.Add(Chip(LocalizationService.Get("menu.stats.063"), _filter == HistoryFilter.All, () => { _filter = HistoryFilter.All; Rebuild(); }));
-            head.Add(Chip(LocalizationService.Get("menu.stats.064"), _filter == HistoryFilter.Wins, () => { _filter = HistoryFilter.Wins; Rebuild(); }));
-            head.Add(Chip(LocalizationService.Get("menu.stats.065"), _filter == HistoryFilter.Online, () => { _filter = HistoryFilter.Online; Rebuild(); }));
-            head.Add(Chip(LocalizationService.Get("menu.stats.066"), _filter == HistoryFilter.Week, () => { _filter = HistoryFilter.Week; Rebuild(); }));
+            var replayable = new HashSet<GameStat>(_games.Where(g => Replays.Exists(g.replay)));
+            var filters = new List<(HistoryFilter flag, Button button, string caption)>();
             card.Add(head);
-
-            // Повтор лучшей партии выбранного игрока в этом режиме (если повтор сохранился).
-            var best = _games.Where(g => Replays.Exists(g.replay) && Mine(g) != null)
-                .OrderByDescending(g => Mine(g).total).FirstOrDefault();
-            if (best != null)
+            var summary = Caption("", 14f, Theme.TextDim, 4f);
+            summary.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(summary);
+            var bestRow = Ui.Row();
+            bestRow.style.alignItems = Align.Center;
+            bestRow.style.marginBottom = 4f;
+            var bestText = Ui.Text("", 13f, Theme.Gold, true);
+            bestText.style.flexGrow = 1;
+            bestText.style.flexShrink = 1;
+            bestText.style.whiteSpace = WhiteSpace.Normal;
+            bestText.enableRichText = false;
+            bestRow.Add(bestText);
+            GameStat best = null;
+            var watch = Ui.Button(LocalizationService.Get("menu.stats.067"), () =>
             {
-                var bestRow = Ui.Row();
-                bestRow.style.alignItems = Align.Center;
-                bestRow.style.marginBottom = 4f;
-                var bestText = Ui.Text((En ? $"Best game: {Mine(best).total} pts · {best.map} · {ShortDate(best.date)}" : $"Лучшая партия: {Mine(best).total} очк. · {best.map} · {ShortDate(best.date)}"), 13f, Theme.Gold, true);
-                bestText.style.flexGrow = 1f;
-                bestRow.Add(bestText);
-                var watch = Ui.Button(LocalizationService.Get("menu.stats.067"), () => Replays.Open(best.replay), ButtonKind.Secondary, 13f);
-                watch.style.minWidth = 170f;
-                bestRow.Add(watch);
-                card.Add(bestRow);
-            }
-
-            var weekAgo = DateTime.Now.AddDays(-7);
-            var filtered = HistoryMatches(_games, g =>
-            {
-                switch (_filter)
-                {
-                    case HistoryFilter.Wins: return Mine(g)?.winner == true;
-                    case HistoryFilter.Online: return g.online;
-                    case HistoryFilter.Week: return ParseDate(g.date) is DateTime d && d >= weekAgo;
-                    default: return true;
-                }
-            });
+                if (best != null && Replays.Exists(best.replay)) Replays.Open(best.replay);
+            }, ButtonKind.Secondary, 13f);
+            watch.style.flexShrink = 0;
+            bestRow.Add(watch);
+            card.Add(bestRow);
+            var filtered = HistoryMatches(_games, _ => true);
             var searchRow = Ui.Row();
             searchRow.style.marginBottom = 8;
             var search = new TextField { name = "stats-history-search", value = _historyQuery, maxLength = 80 };
@@ -877,10 +875,37 @@ namespace CityHighways.Presentation
             void ApplyQuery()
             {
                 list.Clear();
+                var now = DateTime.Now;
+                int played = 0, wins = 0, seconds = 0;
+                best = null;
+                int high = int.MinValue;
                 foreach (var game in filtered)
+                {
+                    var mine = Mine(game);
+                    bool canReplay = replayable.Contains(game);
+                    if (!IncludesGame(_filter, game, mine?.winner == true, canReplay, now)) continue;
                     if (MatchesQuery(game, _historyQuery)) list.Add(game);
-                empty.text = LocalizationService.Get(!string.IsNullOrWhiteSpace(_historyQuery)
-                    ? "menu.stats.no_results" : _filter == HistoryFilter.Online ? "menu.stats.068" : "menu.stats.069");
+                    else continue;
+                    seconds += Math.Max(0, game.seconds);
+                    if (mine == null) continue;
+                    played++;
+                    if (mine.winner) wins++;
+                    if (canReplay && mine.total > high) { high = mine.total; best = game; }
+                }
+                foreach (var item in filters)
+                {
+                    bool active = item.flag == HistoryFilter.All ? _filter == HistoryFilter.All : (_filter & item.flag) != 0;
+                    item.button.text = (active ? "✓ " : "") + item.caption;
+                    item.button.style.color = active ? Theme.Gold : Theme.Text;
+                }
+                summary.text = string.Format(LocalizationService.Get("menu.stats.selection_summary"),
+                    list.Count, Duration(seconds), wins, played);
+                Ui.Show(summary, list.Count > 0);
+                Ui.Show(bestRow, best != null);
+                if (best != null)
+                    bestText.text = string.Format(LocalizationService.Get("menu.stats.best_replay"), high, PlaceLabel(best.map), ShortDate(best.date));
+                empty.text = LocalizationService.Get(_filter != HistoryFilter.All || !string.IsNullOrWhiteSpace(_historyQuery)
+                    ? "menu.stats.no_results" : "menu.stats.069");
                 Ui.Show(empty, list.Count == 0);
                 Ui.Show(pager, list.Count > 0);
                 Ui.Show(newer, list.Count > HistoryPageSize);
@@ -888,6 +913,25 @@ namespace CityHighways.Presentation
                 ShowPage(0);
             }
             IVisualElementScheduledItem pending = null;
+            void AddFilter(HistoryFilter flag, string key)
+            {
+                string caption = LocalizationService.Get(key);
+                var button = Chip(caption, false, () =>
+                {
+                    pending?.Pause();
+                    _filter = flag == HistoryFilter.All ? HistoryFilter.All : _filter ^ flag;
+                    ApplyQuery();
+                });
+                button.name = "gamepad-history-filter-" + flag;
+                filters.Add((flag, button, caption));
+                head.Add(button);
+            }
+            AddFilter(HistoryFilter.All, "menu.stats.063");
+            AddFilter(HistoryFilter.Wins, "menu.stats.064");
+            AddFilter(HistoryFilter.Online, "menu.stats.065");
+            AddFilter(HistoryFilter.Week, "menu.stats.066");
+            if (replayable.Count > 0) AddFilter(HistoryFilter.Replay, "menu.stats.has_replay");
+            else _filter &= ~HistoryFilter.Replay;
             search.RegisterValueChangedCallback(evt =>
             {
                 _historyQuery = evt.newValue ?? "";

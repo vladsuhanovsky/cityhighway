@@ -1,6 +1,270 @@
 {
   "entries": [
     {
+      "key": "menu.tutorial.next_lesson",
+      "value": "Next lesson · {0}"
+    },
+    {
+      "key": "menu.tutorial.resume_step",
+      "value": "Resume at step {0}"
+    },
+    {
+      "key": "profile.style.owned",
+      "value": "owned"
+    },
+    {
+      "key": "profile.style.mastery",
+      "value": "mastery reward"
+    },
+    {
+      "key": "profile.style.collection",
+      "value": "container reward"
+    },
+    {
+      "key": "profile.style.price",
+      "value": "{0} influence"
+    },
+    {
+      "key": "profile.style.total",
+      "value": "Purchasable total {0} · Short by {1}"
+    },
+    {
+      "key": "profile.style.show_preview",
+      "value": "Show preview"
+    },
+    {
+      "key": "profile.style.reset",
+      "value": "Reset preview"
+    },
+    {
+      "key": "profile.style.rewards",
+      "value": "Rewards"
+    },
+    {
+      "key": "profile.style.worn",
+      "value": "Equipped"
+    },
+    {
+      "key": "profile.style.by_price",
+      "value": "Price ↑"
+    },
+    {
+      "key": "profile.style.by_name",
+      "value": "Name A–Z"
+    },
+    {
+      "key": "profile.style.search",
+      "value": "Name or category"
+    },
+    {
+      "key": "profile.style.undo",
+      "value": "Undo preview"
+    },
+    {
+      "key": "profile.style.try",
+      "value": "Try on"
+    },
+    {
+      "key": "profile.style.equipped",
+      "value": "Equipped “{0}”"
+    },
+    {
+      "key": "profile.style.bought",
+      "value": "Purchased “{0}”"
+    },
+    {
+      "key": "profile.style.buy",
+      "value": "Buy · {0}"
+    },
+    {
+      "key": "magnate.fleet.assigned",
+      "value": "Truck {0} assigned"
+    },
+    {
+      "key": "magnate.fleet.available",
+      "value": "Choose truck · {0} of {1} available"
+    },
+    {
+      "key": "magnate.fleet.notice",
+      "value": "Sending an empty truck does not reserve the cargo. Select a busy truck to inspect its route."
+    },
+    {
+      "key": "magnate.fleet.truck",
+      "value": "Truck {0} · {1}"
+    },
+    {
+      "key": "magnate.fleet.blocked",
+      "value": "At hub · delivery route blocked"
+    },
+    {
+      "key": "magnate.fleet.pickup",
+      "value": "At hub · pick up cargo"
+    },
+    {
+      "key": "magnate.fleet.send",
+      "value": "Send to hub · ~{0} rounds · tolls −{1}"
+    },
+    {
+      "key": "magnate.fleet.loaded",
+      "value": "Loaded"
+    },
+    {
+      "key": "magnate.fleet.planned",
+      "value": "Pickup planned"
+    },
+    {
+      "key": "magnate.fleet.moving",
+      "value": "En route"
+    },
+    {
+      "key": "magnate.fleet.unreachable",
+      "value": "No route to hub"
+    },
+    {
+      "key": "magnate.fleet.idle",
+      "value": "Idle"
+    },
+    {
+      "key": "magnate.fleet.clear_first",
+      "value": "Clear this route before choosing another cargo."
+    },
+    {
+      "key": "magnate.fleet.performance",
+      "value": "Deliveries {0} · City orders {1} · Jams {2}\nTolls +{3} / −{4}"
+    },
+    {
+      "key": "menu.pager.previous",
+      "value": "Previous page"
+    },
+    {
+      "key": "menu.pager.next",
+      "value": "Next page"
+    },
+    {
+      "key": "profile.wallet.find",
+      "value": "Date, source, description or amount"
+    },
+    {
+      "key": "profile.wallet.selection",
+      "value": "Income +{0} · Spent −{1} · Net {2}"
+    },
+    {
+      "key": "menu.rules.results_back",
+      "value": "Back to results"
+    },
+    {
+      "key": "menu.rules.found",
+      "value": "Search “{0}” · {1} results"
+    },
+    {
+      "key": "magnate.journal.earlier",
+      "value": "Previous round"
+    },
+    {
+      "key": "magnate.journal.later",
+      "value": "Next round"
+    },
+    {
+      "key": "magnate.journal.all",
+      "value": "All rounds"
+    },
+    {
+      "key": "magnate.journal.latest",
+      "value": "Latest round with entries"
+    },
+    {
+      "key": "magnate.journal.round",
+      "value": "Round {0}"
+    },
+    {
+      "key": "menu.save.other_map",
+      "value": "Other map"
+    },
+    {
+      "key": "menu.save.current",
+      "value": "Current save"
+    },
+    {
+      "key": "menu.save.backup",
+      "value": "Backup"
+    },
+    {
+      "key": "menu.save.unavailable",
+      "value": "Preview unavailable"
+    },
+    {
+      "key": "menu.save.turn_time",
+      "value": "Turn {0} · Played {1} · {2}"
+    },
+    {
+      "key": "menu.new_game.choose_map",
+      "value": "Choose a map"
+    },
+    {
+      "key": "menu.new_game.choose_scenario",
+      "value": "Choose a scenario"
+    },
+    {
+      "key": "menu.stats.has_replay",
+      "value": "With replay"
+    },
+    {
+      "key": "menu.stats.selection_summary",
+      "value": "Matches: {0} · Time: {1} · Selected player wins: {2} of {3}"
+    },
+    {
+      "key": "menu.stats.best_replay",
+      "value": "Best score with replay: {0} pts · {1} · {2}"
+    },
+    {
+      "key": "menu.settings.search",
+      "value": "Search this section"
+    },
+    {
+      "key": "menu.settings.search_empty",
+      "value": "No matches here. Change the search or choose another section."
+    },
+    {
+      "key": "menu.online.search",
+      "value": "Lobby name"
+    },
+    {
+      "key": "menu.online.free_only",
+      "value": "Joinable rooms only"
+    },
+    {
+      "key": "menu.online.retry",
+      "value": "Try again"
+    },
+    {
+      "key": "menu.clubs.find_record",
+      "value": "Player, map, mode or score"
+    },
+    {
+      "key": "menu.clubs.show_more",
+      "value": "Show more records"
+    },
+    {
+      "key": "profile.goal.search",
+      "value": "Search achievements"
+    },
+    {
+      "key": "profile.goal.next",
+      "value": "Next goal"
+    },
+    {
+      "key": "menu.news.highways",
+      "value": "City highways"
+    },
+    {
+      "key": "menu.news.highways.short",
+      "value": "You can widen public roads in Magnate."
+    },
+    {
+      "key": "menu.news.highways.body",
+      "value": "After the opening construction round, spend 4 build points to upgrade a public road to a highway. Heavy and oversized cargo can then travel on it. It stays toll-free for everyone. Select Blocked in the cargo list and open an order to see where to start."
+    },
+    {
       "key": "menu.player_book.intro",
       "value": "Intro"
     },
@@ -14,7 +278,7 @@
     },
     {
       "key": "menu.stats.search",
-      "value": "Map, player or date"
+      "value": "Map, player, scenario or date"
     },
     {
       "key": "menu.stats.clear",

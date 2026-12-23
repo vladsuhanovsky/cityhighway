@@ -46,6 +46,111 @@ namespace CityHighways.Tests
             return new LogisticsGame(CityGenerator.Generate(42), new[] { "A", "B" }, new[] { false, false }, 197, c, true);
         }
 
+        [Test]
+        public void PickupEligibilityRejectsCommittedAndRivalTrucks()
+        {
+            var t = new Truck { Owner = 0 };
+            Assert.IsTrue(MagnateView.IdleTruck(t, 0));
+            Assert.IsFalse(MagnateView.IdleTruck(t, 1));
+            t.Cargo = "loaded";
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+            t.Cargo = null;
+            t.PlannedCargo = "reserved";
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+            Assert.AreSame(t, MagnateView.AssignedPickup(new[] { t }, 0, "reserved"));
+            Assert.IsNull(MagnateView.AssignedPickup(new[] { t }, 1, "reserved"));
+            t.PlannedCargo = null;
+            t.Target = "hub";
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+            t.Target = null;
+            t.Route.Add("link");
+            Assert.IsFalse(MagnateView.IdleTruck(t, 0));
+        }
+
+        [Test]
+        public void PickupComparisonKeepsItineraryAndCommandHistoryIntact()
+        {
+            var game = Match(false);
+            var fleet = game.Trucks.Where(t => t.Owner == game.CurrentPlayerIndex).ToList();
+            var local = fleet.First();
+            var other = fleet.Last();
+            Assert.AreNotSame(local, other);
+            var cargo = new Cargo { Id = "test", From = local.Location, To = other.Location };
+            Assert.IsEmpty(MagnateView.PickupOptions(game, cargo, local.Id));
+            game.FinishBuild();
+            int commands = game.CaptureCommandCheckpoint().commands.Length;
+            other.PlannedCargo = "existing";
+            var options = MagnateView.PickupOptions(game, cargo, other.Id);
+            Assert.AreSame(local, options.First().truck);
+            Assert.IsEmpty(options.First().path);
+            Assert.IsFalse(options.Any(x => x.truck == other));
+            Assert.AreEqual("existing", other.PlannedCargo);
+            local.PlannedCargo = cargo.Id;
+            Assert.IsEmpty(MagnateView.PickupOptions(game, cargo, other.Id));
+            Assert.AreEqual(commands, game.CaptureCommandCheckpoint().commands.Length);
+        }
+
+        [Test]
+        public void JournalRetainsRoundAndUnreadBoundaryWhenFull()
+        {
+            var log = new System.Collections.Generic.List<(int round, string text)>();
+            int seen = 0;
+            for (int i = 0; i < MagnateView.JournalLimit; i++)
+                seen = MagnateView.AppendJournal(log, seen, i / 20 + 1, i.ToString());
+            Assert.AreEqual(0, seen);
+            seen = MagnateView.AppendJournal(log, log.Count, 21, "next");
+            Assert.AreEqual(MagnateView.JournalLimit, log.Count);
+            Assert.AreEqual(1, log.Count - seen);
+            Assert.AreEqual("1", log[0].text);
+            Assert.AreEqual(21, log[seen].round);
+            Assert.AreEqual("next", log[seen].text);
+            Assert.AreEqual(0, MagnateView.AppendJournal(log, 0, 21, "last"));
+        }
+
+        [Test]
+        public void OrderCargoChecksKindAndAvailabilityForEachCompany()
+        {
+            var order = new LogisticsContract { Kind = CargoKind.Heavy };
+            var item = new Cargo { Kind = CargoKind.Regular };
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 0, item));
+            item.Kind = CargoKind.Heavy;
+            Assert.IsTrue(MagnateView.MatchesOrder(order, 0, item));
+            order.Winner = 0;
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 0, item));
+            Assert.IsTrue(MagnateView.MatchesOrder(order, 1, item));
+            order.Second = 1;
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 2, item));
+        }
+
+        [Test]
+        public void AnyKindOrderExcludesCargoAlreadyMoving()
+        {
+            var order = new LogisticsContract();
+            var item = new Cargo { Kind = CargoKind.Perishable, Truck = 0 };
+            Assert.IsFalse(MagnateView.MatchesOrder(order, 1, item));
+            item.Truck = -1;
+            Assert.IsTrue(MagnateView.MatchesOrder(order, 1, item));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CargoFiltersPartitionTheList(bool open)
+        {
+            Assert.IsTrue(MagnateView.MatchesRoute(MagnateView.RouteFilter.All, open));
+            Assert.AreEqual(open, MagnateView.MatchesRoute(MagnateView.RouteFilter.Open, open));
+            Assert.AreEqual(!open, MagnateView.MatchesRoute(MagnateView.RouteFilter.Blocked, open));
+        }
+
+        [Test]
+        public void DeadlineSortKeepsOverdueCargoFirstAndOrdinaryCargoLast()
+        {
+            var cargo = new Cargo { Kind = CargoKind.Perishable, SpawnRound = 2, Norm = 3 };
+            Assert.AreEqual(-1, MagnateView.CargoPriority(cargo, 6));
+            Assert.AreEqual(2, MagnateView.CargoPriority(cargo, 3));
+            cargo.Kind = CargoKind.Regular;
+            Assert.AreEqual(int.MaxValue, MagnateView.CargoPriority(cargo, 6));
+        }
+
         [TestCase(CargoKind.Heavy)]
         [TestCase(CargoKind.Oversized)]
         public void PlannerPricesBothStepsAndSkipsRivalStreets(CargoKind cargo)
@@ -64,6 +169,39 @@ namespace CityHighways.Tests
             Assert.AreNotEqual(player, game.CurrentPlayerIndex);
             var route = MagnateView.ConstructionRoute(game, road.A, road.B, cargo, out _);
             if (route != null) CollectionAssert.DoesNotContain(route, road.Id);
+        }
+
+        [TestCase(CargoKind.Heavy)]
+        [TestCase(CargoKind.Oversized)]
+        public void PlanItemizesBuildingThenWidening(CargoKind kind)
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => !game.IsBuilt(r.Id) && !game.IsWide(r) &&
+                game.GetRoadConstructionBlocker(r) == null && !game.IsClosed(r.Id));
+            var route = new[] { road.Id };
+            int points = game.CurrentPlayer.BuildPoints;
+            var work = MagnateView.ConstructionSteps(game, route, kind).Single();
+            Assert.AreEqual(game.BuildCost(road), work.build);
+            Assert.AreEqual(game.UpgradeCost(road), work.upgrade);
+            Assert.AreEqual(points, game.CurrentPlayer.BuildPoints);
+            Assert.AreEqual(0, MagnateView.ConstructionSteps(game, route, CargoKind.Regular).Single().upgrade);
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.AreEqual(0, MagnateView.ConstructionSteps(game, route, kind).Single().build);
+            Assert.IsEmpty(MagnateView.ConstructionSteps(game, route, CargoKind.Regular));
+        }
+
+        [Test]
+        public void PublicUpgradeLeavesThePlanAfterConstruction()
+        {
+            var game = Match(false);
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            var route = new[] { road.Id };
+            var work = MagnateView.ConstructionSteps(game, route, CargoKind.Heavy).Single();
+            Assert.AreEqual(0, work.build);
+            Assert.AreEqual(4, work.upgrade);
+            Assert.IsNull(game.BuildOrUpgrade(road.Id));
+            Assert.IsEmpty(MagnateView.ConstructionSteps(game, route, CargoKind.Heavy));
+            Assert.IsTrue(game.IsPublic(road.Id));
         }
 
         [Test]
