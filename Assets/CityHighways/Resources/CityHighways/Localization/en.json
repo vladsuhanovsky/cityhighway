@@ -1,6 +1,138 @@
 {
   "entries": [
     {
+      "key": "menu.tutorial.next_lesson",
+      "value": "Next lesson · {0}"
+    },
+    {
+      "key": "menu.tutorial.resume_step",
+      "value": "Resume at step {0}"
+    },
+    {
+      "key": "profile.style.owned",
+      "value": "owned"
+    },
+    {
+      "key": "profile.style.mastery",
+      "value": "mastery reward"
+    },
+    {
+      "key": "profile.style.collection",
+      "value": "container reward"
+    },
+    {
+      "key": "profile.style.price",
+      "value": "{0} influence"
+    },
+    {
+      "key": "profile.style.total",
+      "value": "Purchasable total {0} · Short by {1}"
+    },
+    {
+      "key": "profile.style.show_preview",
+      "value": "Show preview"
+    },
+    {
+      "key": "profile.style.reset",
+      "value": "Reset preview"
+    },
+    {
+      "key": "profile.style.rewards",
+      "value": "Rewards"
+    },
+    {
+      "key": "profile.style.worn",
+      "value": "Equipped"
+    },
+    {
+      "key": "profile.style.by_price",
+      "value": "Price ↑"
+    },
+    {
+      "key": "profile.style.by_name",
+      "value": "Name A–Z"
+    },
+    {
+      "key": "profile.style.search",
+      "value": "Name or category"
+    },
+    {
+      "key": "profile.style.undo",
+      "value": "Undo preview"
+    },
+    {
+      "key": "profile.style.try",
+      "value": "Try on"
+    },
+    {
+      "key": "profile.style.equipped",
+      "value": "Equipped “{0}”"
+    },
+    {
+      "key": "profile.style.bought",
+      "value": "Purchased “{0}”"
+    },
+    {
+      "key": "profile.style.buy",
+      "value": "Buy · {0}"
+    },
+    {
+      "key": "magnate.fleet.assigned",
+      "value": "Truck {0} assigned"
+    },
+    {
+      "key": "magnate.fleet.available",
+      "value": "Choose truck · {0} of {1} available"
+    },
+    {
+      "key": "magnate.fleet.notice",
+      "value": "Sending an empty truck does not reserve the cargo. Select a busy truck to inspect its route."
+    },
+    {
+      "key": "magnate.fleet.truck",
+      "value": "Truck {0} · {1}"
+    },
+    {
+      "key": "magnate.fleet.blocked",
+      "value": "At hub · delivery route blocked"
+    },
+    {
+      "key": "magnate.fleet.pickup",
+      "value": "At hub · pick up cargo"
+    },
+    {
+      "key": "magnate.fleet.send",
+      "value": "Send to hub · ~{0} rounds · tolls −{1}"
+    },
+    {
+      "key": "magnate.fleet.loaded",
+      "value": "Loaded"
+    },
+    {
+      "key": "magnate.fleet.planned",
+      "value": "Pickup planned"
+    },
+    {
+      "key": "magnate.fleet.moving",
+      "value": "En route"
+    },
+    {
+      "key": "magnate.fleet.unreachable",
+      "value": "No route to hub"
+    },
+    {
+      "key": "magnate.fleet.idle",
+      "value": "Idle"
+    },
+    {
+      "key": "magnate.fleet.clear_first",
+      "value": "Clear this route before choosing another cargo."
+    },
+    {
+      "key": "magnate.fleet.performance",
+      "value": "Deliveries {0} · City orders {1} · Jams {2}\nTolls +{3} / −{4}"
+    },
+    {
       "key": "menu.pager.previous",
       "value": "Previous page"
     },

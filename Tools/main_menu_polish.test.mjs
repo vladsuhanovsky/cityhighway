@@ -123,6 +123,34 @@ test("journal and wallet pages and save summaries have matching localization arg
     }
 });
 
+test("tutorial shortcuts navigate without starting a match and dialogs isolate input", () => {
+    const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    assert.ok(tutorial.includes("content.ScrollTo(target)"));
+    assert.equal((tutorial.match(/BeginMenuDialog\(_tutorialCards/g) || []).length, 2);
+    assert.ok(tutorial.includes("ShowCoopBriefing(_coopStep)"));
+    assert.ok(tutorial.includes("ShowCoopBriefing(target)"));
+    assert.ok(view.includes("_page == Page.Tutorial || _page == Page.NewGame"));
+});
+
+test("style preview and purchases use distinct actions and reset across profiles", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const preview = profile.slice(profile.indexOf("void Preview()", profile.indexOf("VisualElement StyleCell(")), profile.indexOf("var tryOn = Btn("));
+    assert.ok(preview.includes("ToggleStyle(_stylePreview, item)"));
+    assert.doesNotMatch(preview, /Profiles\.(Buy|EquipStyle)/);
+    assert.match(profile, /_shownProfile != profile[\s\S]*?_stylePreview.Clear\(\)[\s\S]*?_styleQuery = ""/);
+    assert.ok(profile.includes("Profiles.Buy(profile, item)"));
+});
+
+test("tutorial, fleet and style translations have matching placeholders", () => {
+    const keys = ["menu.tutorial.next_lesson","menu.tutorial.resume_step","profile.style.owned","profile.style.mastery","profile.style.collection","profile.style.price","profile.style.total","profile.style.show_preview","profile.style.reset","profile.style.rewards","profile.style.worn","profile.style.by_price","profile.style.by_name","profile.style.search","profile.style.undo","profile.style.try","profile.style.equipped","profile.style.bought","profile.style.buy","magnate.fleet.assigned","magnate.fleet.available","magnate.fleet.notice","magnate.fleet.truck","magnate.fleet.blocked","magnate.fleet.pickup","magnate.fleet.send","magnate.fleet.loaded","magnate.fleet.planned","magnate.fleet.moving","magnate.fleet.unreachable","magnate.fleet.idle","magnate.fleet.clear_first","magnate.fleet.performance"];
+    for (const key of keys) {
+        const labels = [ru, en].map(lang => translated(lang, key));
+        assert.ok(labels.every(Boolean), key);
+        const args = labels.map(label => (label.match(/\{\d+\}/g) || []).sort());
+        assert.deepEqual(args[0], args[1], key);
+    }
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

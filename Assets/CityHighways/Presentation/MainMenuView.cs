@@ -1142,7 +1142,7 @@ namespace CityHighways.Presentation
             _pageHost.SetEnabled(true);
             _topBar.SetEnabled(true);
             _footer.SetEnabled(true);
-            if (restoreFocus && (_page == Page.Home || _page == Page.NewGame)) _dialogOrigin?.Focus();
+            if (restoreFocus && (_page == Page.Home || _page == Page.Tutorial || _page == Page.NewGame)) _dialogOrigin?.Focus();
             _dialogOrigin = null;
         }
 

@@ -6,6 +6,59 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [Test]
+        public void TutorialShortcutSkipsCompletedModes()
+        {
+            Assert.AreEqual(GameMode.Magnate, MainMenuView.NextLesson(false, true, true));
+            Assert.AreEqual(GameMode.Classic, MainMenuView.NextLesson(true, false, false));
+            Assert.AreEqual(GameMode.Coop, MainMenuView.NextLesson(true, true, false));
+            Assert.IsNull(MainMenuView.NextLesson(true, true, true));
+        }
+
+        [Test]
+        public void StylePreviewCombinesSlotsWithoutSpendingOrEquipping()
+        {
+            var profile = new PlayerProfile { wallet = 25, title = "original" };
+            var picks = new System.Collections.Generic.Dictionary<ShopKind, ShopItem>();
+            var emblem = new ShopItem("badge", ShopKind.Emblem, "Badge", 20);
+            var title = new ShopItem("title", ShopKind.Title, "Title", 15);
+            var frame = new ShopItem("frame", ShopKind.Frame, "Frame", 500, exclusive: true);
+            MenuProfilePage.ToggleStyle(picks, emblem);
+            MenuProfilePage.ToggleStyle(picks, title);
+            MenuProfilePage.ToggleStyle(picks, frame);
+            Assert.AreEqual(3, picks.Count);
+            Assert.AreEqual(35L, MenuProfilePage.StyleCost(profile, picks.Values));
+            var reward = new ShopItem("reward", ShopKind.Title, "Reward", 80, mastery: true);
+            MenuProfilePage.ToggleStyle(picks, reward);
+            Assert.AreSame(reward, picks[ShopKind.Title]);
+            Assert.AreEqual(20L, MenuProfilePage.StyleCost(profile, picks.Values));
+            MenuProfilePage.ToggleStyle(picks, reward);
+            Assert.IsFalse(picks.ContainsKey(ShopKind.Title));
+            Assert.AreSame(emblem, picks[ShopKind.Emblem]);
+            Assert.AreEqual("original", profile.title);
+            Assert.AreEqual(25, profile.wallet);
+            Assert.IsEmpty(profile.owned);
+            Assert.IsEmpty(profile.history);
+        }
+
+        [Test]
+        public void StyleFiltersRespectPriceOwnershipAndRewards()
+        {
+            var profile = new PlayerProfile { wallet = 15 };
+            var item = new ShopItem("one", ShopKind.Title, "Title", 15);
+            var reward = new ShopItem("two", ShopKind.Frame, "Frame", 1, mastery: true);
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Affordable));
+            Assert.IsFalse(MenuProfilePage.MatchesStyle(profile, reward, MenuProfilePage.StyleFilter.Affordable));
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, reward, MenuProfilePage.StyleFilter.Rewards));
+            profile.wallet--;
+            Assert.IsFalse(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Affordable));
+            profile.owned.Add(item.Id);
+            profile.Equip(item.Kind, item.Id);
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Owned));
+            Assert.IsTrue(MenuProfilePage.MatchesStyle(profile, item, MenuProfilePage.StyleFilter.Equipped));
+            Assert.AreEqual(0L, MenuProfilePage.StyleCost(profile, new[] { item }));
+        }
+
         [TestCase(0, 0, 0, 0)]
         [TestCase(12, 1, 0, 12)]
         [TestCase(13, 1, 12, 13)]

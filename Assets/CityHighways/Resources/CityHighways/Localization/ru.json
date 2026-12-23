@@ -1,6 +1,138 @@
 {
   "entries": [
     {
+      "key": "menu.tutorial.next_lesson",
+      "value": "Следующий урок · {0}"
+    },
+    {
+      "key": "menu.tutorial.resume_step",
+      "value": "Продолжить с шага {0}"
+    },
+    {
+      "key": "profile.style.owned",
+      "value": "в коллекции"
+    },
+    {
+      "key": "profile.style.mastery",
+      "value": "за мастерство"
+    },
+    {
+      "key": "profile.style.collection",
+      "value": "из контейнера"
+    },
+    {
+      "key": "profile.style.price",
+      "value": "{0} влияния"
+    },
+    {
+      "key": "profile.style.total",
+      "value": "К покупке {0} · Не хватает {1}"
+    },
+    {
+      "key": "profile.style.show_preview",
+      "value": "Вернуть примерку"
+    },
+    {
+      "key": "profile.style.reset",
+      "value": "Сбросить примерку"
+    },
+    {
+      "key": "profile.style.rewards",
+      "value": "Награды"
+    },
+    {
+      "key": "profile.style.worn",
+      "value": "Надетые"
+    },
+    {
+      "key": "profile.style.by_price",
+      "value": "По цене ↑"
+    },
+    {
+      "key": "profile.style.by_name",
+      "value": "По названию"
+    },
+    {
+      "key": "profile.style.search",
+      "value": "Название или категория"
+    },
+    {
+      "key": "profile.style.undo",
+      "value": "Убрать из примерки"
+    },
+    {
+      "key": "profile.style.try",
+      "value": "Примерить"
+    },
+    {
+      "key": "profile.style.equipped",
+      "value": "Надето «{0}»"
+    },
+    {
+      "key": "profile.style.bought",
+      "value": "Куплено «{0}»"
+    },
+    {
+      "key": "profile.style.buy",
+      "value": "Купить · {0}"
+    },
+    {
+      "key": "magnate.fleet.assigned",
+      "value": "Назначена фура {0}"
+    },
+    {
+      "key": "magnate.fleet.available",
+      "value": "Выбор фуры · доступно {0} из {1}"
+    },
+    {
+      "key": "magnate.fleet.notice",
+      "value": "Пустая фура едет к хабу без брони груза. Нажмите на занятую фуру, чтобы проверить её маршрут."
+    },
+    {
+      "key": "magnate.fleet.truck",
+      "value": "Фура {0} · {1}"
+    },
+    {
+      "key": "magnate.fleet.blocked",
+      "value": "На хабе · нет пути доставки"
+    },
+    {
+      "key": "magnate.fleet.pickup",
+      "value": "На хабе · взять груз"
+    },
+    {
+      "key": "magnate.fleet.send",
+      "value": "К хабу за ~{0} р. · проезд −{1}"
+    },
+    {
+      "key": "magnate.fleet.loaded",
+      "value": "Везёт груз"
+    },
+    {
+      "key": "magnate.fleet.planned",
+      "value": "Назначена погрузка"
+    },
+    {
+      "key": "magnate.fleet.moving",
+      "value": "Едет к цели"
+    },
+    {
+      "key": "magnate.fleet.unreachable",
+      "value": "Нет пути к хабу"
+    },
+    {
+      "key": "magnate.fleet.idle",
+      "value": "Свободна"
+    },
+    {
+      "key": "magnate.fleet.clear_first",
+      "value": "Чтобы назначить другой груз, сначала отмените текущий маршрут."
+    },
+    {
+      "key": "magnate.fleet.performance",
+      "value": "Доставки {0} · Заказы мэрии {1} · Пробки {2}\nСборы за проезд +{3} / −{4}"
+    },
+    {
       "key": "menu.pager.previous",
       "value": "Предыдущая страница"
     },
