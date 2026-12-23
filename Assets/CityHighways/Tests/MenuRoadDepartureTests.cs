@@ -65,6 +65,17 @@ namespace CityHighways.Tests
             Assert.AreEqual(expected, MenuRoadDeparture.Progress(elapsed), 0.001f);
         }
 
+        [TestCase(0f, false, 0f)]
+        [TestCase(12f, false, .5f)]
+        [TestCase(24f, false, -1f)]
+        [TestCase(42f, false, -1f)]
+        [TestCase(43f, false, 0f)]
+        [TestCase(55f, true, -1f)]
+        public void SkyEventsRespectQuietIntervalsAndReducedMotion(float seconds, bool reduced, float expected)
+        {
+            Assert.AreEqual(expected, MenuBackground.SkyEvent(seconds, 43f, 24f, reduced), .00001f);
+        }
+
         [Test]
         public void MenuCycleRepeatsAndCanBeOverridden()
         {
