@@ -239,7 +239,38 @@ namespace CityHighways.Presentation
             public bool Bus;
         }
 
-        readonly Dictionary<string, List<Car>> _cars = new Dictionary<string, List<Car>>();
+        internal struct TrafficSegment
+        {
+            bool _initialized;
+            Vector3 _delta;
+            internal float Length { get; private set; }
+            internal Vector3 Lane { get; private set; }
+            internal Quaternion Outbound { get; private set; }
+            internal Quaternion Return { get; private set; }
+
+            internal bool Prepare(Vector3 delta)
+            {
+                if (_initialized && _delta.Equals(delta)) return false;
+                _initialized = true;
+                _delta = delta;
+                Length = Mathf.Max(.01f, delta.magnitude);
+                var along = delta / Length;
+                Lane = new Vector3(-along.z, 0f, along.x) * .022f;
+                bool valid = along.sqrMagnitude > 1e-8f;
+                Outbound = valid ? Quaternion.LookRotation(along, Vector3.up) : Quaternion.identity;
+                Return = valid ? Quaternion.LookRotation(-along, Vector3.up) : Quaternion.identity;
+                return true;
+            }
+        }
+
+        sealed class RoadTraffic
+        {
+            public readonly List<Car> Cars;
+            public TrafficSegment Segment;
+            public RoadTraffic(int capacity) => Cars = new List<Car>(capacity);
+        }
+
+        readonly Dictionary<string, RoadTraffic> _cars = new Dictionary<string, RoadTraffic>();
         Mesh[] _carMeshes;
         Mesh _busMesh;
         GameObject _carRoot;
@@ -294,18 +325,19 @@ namespace CityHighways.Presentation
                     if (game.IsRushHourRoad(road.Id)) want++;
                     want = Mathf.Min(6, want + game.TrafficOn(road.Id));
                 }
-                _cars.TryGetValue(road.Id, out var cars);
+                _cars.TryGetValue(road.Id, out var traffic);
                 if (want == 0)
                 {
-                    if (cars != null)
+                    if (traffic != null)
                     {
-                        foreach (var car in cars) if (car.Go != null) Destroy(car.Go);
+                        foreach (var car in traffic.Cars) if (car.Go != null) Destroy(car.Go);
                         _cars.Remove(road.Id);
                     }
                     continue;
                 }
                 activeRoads++;
-                if (cars == null) _cars[road.Id] = cars = new List<Car>(want);
+                if (traffic == null) _cars[road.Id] = traffic = new RoadTraffic(want);
+                var cars = traffic.Cars;
                 int seed = road.Id.GetHashCode();
                 while (cars.Count < want) cars.Add(MakeCar(seed, cars.Count));
                 while (cars.Count > want)
@@ -321,20 +353,19 @@ namespace CityHighways.Presentation
                 var start = BoardLayout.World(la.X, la.Y);
                 var end = BoardLayout.World(lb.X, lb.Y);
                 TrimForJunctions(ref start, ref end);
-                var along = end - start;
-                float length = Mathf.Max(0.01f, along.magnitude);
-                along /= length;
-                var across = new Vector3(-along.z, 0f, along.x);
+                // Смещение дороги не меняет полосы и повороты. Проверяем вектор после обрезки.
+                ref var segment = ref traffic.Segment;
+                segment.Prepare(end - start);
                 bool jammed = game.IsJammed(road.Id);
                 foreach (var car in cars)
                 {
-                    float speed = (jammed ? 0.02f : car.Speed) / length;
+                    float speed = (jammed ? 0.02f : car.Speed) / segment.Length;
                     float run = time * speed + car.Phase;
                     float t = TrafficProgress(run, out bool forward);
                     // Правостороннее движение: полоса справа по ходу.
-                    var lane = across * (forward ? -0.022f : 0.022f);
+                    var lane = forward ? -segment.Lane : segment.Lane;
                     var position = Vector3.Lerp(start, end, Mathf.Lerp(0.04f, 0.96f, t)) + lane + Vector3.up * RoadTop;
-                    car.Go.transform.SetPositionAndRotation(position, Quaternion.LookRotation(forward ? along : -along, Vector3.up));
+                    car.Go.transform.SetPositionAndRotation(position, forward ? segment.Outbound : segment.Return);
                 }
             }
             // Машины на закрытых дорогах уже убраны выше. Лишние ключи
@@ -345,7 +376,7 @@ namespace CityHighways.Presentation
                 if (game.Map.GetRoad(pair.Key) == null) _removedTrafficRoads.Add(pair.Key);
             foreach (var id in _removedTrafficRoads)
             {
-                foreach (var car in _cars[id]) if (car.Go != null) Destroy(car.Go);
+                foreach (var car in _cars[id].Cars) if (car.Go != null) Destroy(car.Go);
                 _cars.Remove(id);
             }
             _removedTrafficRoads.Clear();
