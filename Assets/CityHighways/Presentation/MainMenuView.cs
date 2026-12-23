@@ -651,10 +651,11 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 63;
+        const int NewsVersion = 64;
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            ("menu.news.citizens", "23.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.highways", "23.12.2026", MenuIcon.Glyph.Road),
             ("menu.news.paths", "22.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.traffic", "22.12.2026", MenuIcon.Glyph.Road),
@@ -666,7 +667,7 @@ namespace CityHighways.Presentation
         internal static int BulletinIndex(int current, int delta) =>
             (current + delta + News.Length) % News.Length;
 
-        static void DrawBulletin(MeshGenerationContext context, MenuIcon.Glyph scene)
+        static void DrawBulletin(MeshGenerationContext context, MenuIcon.Glyph scene, bool bridge)
         {
             // Пиксельная миниатюра на сетке 28 × 20. Перерисовка при смене новости.
             var p = context.painter2D;
@@ -684,6 +685,32 @@ namespace CityHighways.Presentation
             Color ink = new Color32(23, 40, 65, 255);
             Color blue = new Color32(55, 87, 118, 255);
             Color light = new Color32(255, 230, 160, 255);
+            if (bridge)
+            {
+                // A river, two towers and lit suspension cables at dusk.
+                Box(0, 0, 28, 20, ink);
+                Box(0, 14, 28, 6, blue);
+                for (int x = 1; x < 26; x += 5)
+                    Box(x, 15 + x % 4, 3, 1, new Color32(116, 182, 203, 255));
+                Box(0, 12, 28, 1, light);
+                Box(0, 13, 28, 1, ink);
+                for (int i = 0; i < 2; i++)
+                {
+                    int tower = 6 + 15 * i;
+                    Box(tower, 3, 1, 13, light);
+                    Box(tower - 1, 15, 3, 1, light);
+                    Box(tower, 1, 1, 1, Theme.Gold);
+                    for (int dx = 1; dx <= 7; dx++)
+                    {
+                        int y = 4 + dx * (14 - dx) / 8;
+                        int x = tower + (i == 0 ? dx : -dx);
+                        if (dx % 2 == 0) Box(x, y, 1, 12 - y, blue);
+                        Box(x, y, 1, 1, light);
+                        if (dx <= 6) Box(tower + (i == 0 ? -dx : dx), 4 + dx, 1, 1, light);
+                    }
+                }
+                return;
+            }
             Box(0, 0, 28, 20, new Color32(240, 145, 105, 255));
             Box(19, 3, 5, 5, light);
             Box(18, 4, 7, 3, light);
@@ -754,7 +781,7 @@ namespace CityHighways.Presentation
             art.style.height = 60;
             art.style.flexShrink = 0;
             art.style.marginRight = 12;
-            art.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art);
+            art.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art, News[index].Key == "menu.news.citizens");
             tile.Add(art);
             tile.Add(FooterDivider());
             var copy = Ui.Column();
@@ -803,7 +830,7 @@ namespace CityHighways.Presentation
                 illustration.style.height = 60;
                 illustration.style.marginRight = 12;
                 illustration.style.flexShrink = 0;
-                illustration.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art);
+                illustration.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art, News[index].Key == "menu.news.citizens");
                 header.Add(illustration);
                 var summary = Ui.Column();
                 summary.style.flexShrink = 1;
@@ -817,7 +844,34 @@ namespace CityHighways.Presentation
                 reader.style.flexShrink = 1;
                 Ui.StyleScroller(reader);
                 reader.Add(body);
+                var collection = Ui.Column();
+                var lineup = Ui.Row();
+                lineup.style.justifyContent = Justify.Center;
+                lineup.style.flexWrap = Wrap.Wrap;
+                foreach (string id in new[] { "cyclist", "photographer", "captain", "musician", "astronaut" })
+                {
+                    var look = PixelCitizen.Find(id).Saved(Profiles.Active);
+                    var figure = new CitizenPortrait(42);
+                    figure.Set(look);
+                    figure.style.marginLeft = figure.style.marginRight = 5;
+                    lineup.Add(figure);
+                }
+                collection.Add(lineup);
+                var gallery = Ui.Button(LocalizationService.Get("menu.news.collection"), () =>
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(box) || News[index].Key != "menu.news.citizens") return;
+                    CloseHomeDialog(false);
+                    _profile.OpenCitizenGallery();
+                    ShowPage(Page.Profile);
+                }, ButtonKind.Primary, 16);
+                gallery.name = "gamepad-news-collection";
+                gallery.style.marginTop = gallery.style.marginBottom = 12;
+                gallery.RegisterCallback<FocusInEvent>(_ => reader.ScrollTo(gallery));
+                collection.Add(gallery);
+                reader.Add(collection);
                 box.Add(reader);
+                void Close() => CloseHomeDialog(true);
+                var close = Ui.Button(LocalizationService.Get("menu.rules.022"), Close, ButtonKind.Secondary, 16);
                 box.RegisterCallback<KeyDownEvent>(e =>
                 {
                     if (e.keyCode == KeyCode.PageDown) Render(1);
@@ -826,8 +880,6 @@ namespace CityHighways.Presentation
                     e.StopPropagation();
                 }, TrickleDown.TrickleDown);
                 var nav = Ui.Row();
-                void Close() => CloseHomeDialog(true);
-                var close = Ui.Button(LocalizationService.Get("menu.rules.022"), Close, ButtonKind.Secondary, 16);
                 Ui.MarkBack(close, Close);
                 close.style.flexGrow = 1;
                 close.style.marginLeft = close.style.marginRight = 10;
@@ -854,6 +906,9 @@ namespace CityHighways.Presentation
                     date.text = $"{newsLabel} · {item.Date} · {index + 1}/{News.Length}";
                     title.text = headline.text = LocalizationService.Get(item.Key);
                     tile.tooltip = LocalizationService.Get(item.Key + ".short");
+                    if (item.Key != "menu.news.citizens" && gallery.focusController?.focusedElement == gallery)
+                        close.Focus();
+                    Ui.Show(collection, item.Key == "menu.news.citizens");
                     body.text = LocalizationService.Get(item.Key + ".body");
                     art.MarkDirtyRepaint();
                     illustration.MarkDirtyRepaint();
@@ -2372,12 +2427,11 @@ namespace CityHighways.Presentation
             Ui.StyleScroller(scroll);
             panel.Add(scroll);
             Button selected = null;
-            foreach (var item in PixelCitizen.All)
+            foreach (var item in PixelCitizen.QuickChoices(profile))
             {
-                if (!item.Available(profile)) continue;
-                var look = item.Saved(profile);
+                var look = item;
                 bool active = look == PixelCitizen.Selected(profile);
-                var option = Ui.Button((active ? "✓ " : "") + look.Title, () =>
+                var option = Ui.Button((active ? "✓ " : "") + (look.Favorite(profile) ? "★ " : "") + look.Title, () =>
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(panel) || _page != Page.NewGame) return;
                     string error = Profiles.ChooseCitizen(profile, item.Id, false);

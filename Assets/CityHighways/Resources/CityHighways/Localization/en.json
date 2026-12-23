@@ -1,6 +1,98 @@
 {
   "entries": [
     {
+      "key": "citizen.name.cyclist",
+      "value": "Bike courier"
+    },
+    {
+      "key": "citizen.name.photographer",
+      "value": "Photographer"
+    },
+    {
+      "key": "citizen.name.captain",
+      "value": "Captain"
+    },
+    {
+      "key": "citizen.name.conductor",
+      "value": "Train driver"
+    },
+    {
+      "key": "citizen.name.musician",
+      "value": "Musician"
+    },
+    {
+      "key": "citizen.name.beekeeper",
+      "value": "Beekeeper"
+    },
+    {
+      "key": "citizen.name.diver",
+      "value": "Diver"
+    },
+    {
+      "key": "citizen.name.astronaut",
+      "value": "Astronaut"
+    },
+    {
+      "key": "citizen.favorites",
+      "value": "Favorites"
+    },
+    {
+      "key": "citizen.ready",
+      "value": "Affordable"
+    },
+    {
+      "key": "citizen.star",
+      "value": "☆ Add to favorites"
+    },
+    {
+      "key": "citizen.unstar",
+      "value": "★ Remove favorite"
+    },
+    {
+      "key": "citizen.star_hint",
+      "value": "Unlocked favorites appear first in game setup."
+    },
+    {
+      "key": "citizen.no_stars",
+      "value": "Star a character to see them here. You can also bookmark locked characters."
+    },
+    {
+      "key": "citizen.no_ready",
+      "value": "There are no new characters within your current budget."
+    },
+    {
+      "key": "citizen.previous",
+      "value": "Previous character"
+    },
+    {
+      "key": "citizen.next_look",
+      "value": "Next character"
+    },
+    {
+      "key": "citizen.found",
+      "value": "{0} characters found"
+    },
+    {
+      "key": "citizen.xp_left",
+      "value": "{0} XP to go."
+    },
+    {
+      "key": "menu.news.citizens",
+      "value": "New citizens"
+    },
+    {
+      "key": "menu.news.citizens.short",
+      "value": "Eight new characters and favorites"
+    },
+    {
+      "key": "menu.news.citizens.body",
+      "value": "Meet eight new citizens! Unlock the bike courier, photographer, captain and train driver as you level up. Spend influence to invite the musician, beekeeper, diver or astronaut.\n\nStar your favorites to put unlocked characters at the top of the list in game setup."
+    },
+    {
+      "key": "menu.news.collection",
+      "value": "Open character gallery"
+    },
+    {
       "key": "citizen.color.original",
       "value": "Original"
     },

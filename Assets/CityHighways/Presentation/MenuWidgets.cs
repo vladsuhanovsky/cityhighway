@@ -849,6 +849,15 @@ namespace CityHighways.Presentation
     {
         public const int XpPerGame = 20, XpPerWin = 30, XpPerAchievement = 25, XpPerDaily = 15;
 
+        static int Cost(int level) => 100 + 50 * (level - 1);
+
+        internal static int StartXp(int level)
+        {
+            int xp = 0;
+            for (int i = 1; i < level; i++) xp += Cost(i);
+            return xp;
+        }
+
         public static int Xp(PlayerProfile profile) => profile == null ? 0 :
             profile.games * XpPerGame + profile.wins * XpPerWin
             + (profile.achievements?.Count ?? 0) * XpPerAchievement + profile.dailyTotal * XpPerDaily;
@@ -857,12 +866,12 @@ namespace CityHighways.Presentation
         public static int Of(int xp, out int into, out int need)
         {
             int level = 1;
-            need = 100;
+            need = Cost(level);
             while (xp >= need)
             {
                 xp -= need;
                 level++;
-                need = 100 + 50 * (level - 1);
+                need = Cost(level);
             }
             into = xp;
             return level;

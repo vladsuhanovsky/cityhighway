@@ -1,6 +1,98 @@
 {
   "entries": [
     {
+      "key": "citizen.name.cyclist",
+      "value": "Велокурьер"
+    },
+    {
+      "key": "citizen.name.photographer",
+      "value": "Фотограф"
+    },
+    {
+      "key": "citizen.name.captain",
+      "value": "Капитан"
+    },
+    {
+      "key": "citizen.name.conductor",
+      "value": "Машинист"
+    },
+    {
+      "key": "citizen.name.musician",
+      "value": "Музыкант"
+    },
+    {
+      "key": "citizen.name.beekeeper",
+      "value": "Пчеловод"
+    },
+    {
+      "key": "citizen.name.diver",
+      "value": "Водолаз"
+    },
+    {
+      "key": "citizen.name.astronaut",
+      "value": "Космонавт"
+    },
+    {
+      "key": "citizen.favorites",
+      "value": "Избранное"
+    },
+    {
+      "key": "citizen.ready",
+      "value": "По карману"
+    },
+    {
+      "key": "citizen.star",
+      "value": "☆ В избранное"
+    },
+    {
+      "key": "citizen.unstar",
+      "value": "★ Убрать из избранного"
+    },
+    {
+      "key": "citizen.star_hint",
+      "value": "Открытые герои со звездой идут первыми при настройке партии."
+    },
+    {
+      "key": "citizen.no_stars",
+      "value": "Отметьте звёздочкой героя, которого хотите видеть здесь. Можно добавить и закрытого персонажа."
+    },
+    {
+      "key": "citizen.no_ready",
+      "value": "Сейчас нет новых героев, на которых хватает влияния."
+    },
+    {
+      "key": "citizen.previous",
+      "value": "Предыдущий персонаж"
+    },
+    {
+      "key": "citizen.next_look",
+      "value": "Следующий персонаж"
+    },
+    {
+      "key": "citizen.found",
+      "value": "Найдено героев — {0}"
+    },
+    {
+      "key": "citizen.xp_left",
+      "value": "Осталось набрать {0} XP."
+    },
+    {
+      "key": "menu.news.citizens",
+      "value": "Новые горожане"
+    },
+    {
+      "key": "menu.news.citizens.short",
+      "value": "Восемь новых героев и избранное"
+    },
+    {
+      "key": "menu.news.citizens.body",
+      "value": "Встречайте восемь новых горожан! Велокурьер, фотограф, капитан и машинист открываются с ростом уровня. Музыканта, пчеловода, водолаза и космонавта можно пригласить за влияние.\n\nДобавьте любимых героев в избранное. Открытые персонажи со звездой появятся первыми при настройке партии."
+    },
+    {
+      "key": "menu.news.collection",
+      "value": "Открыть галерею персонажей"
+    },
+    {
       "key": "citizen.color.original",
       "value": "Оригинал"
     },

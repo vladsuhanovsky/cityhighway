@@ -37,16 +37,24 @@ namespace CityHighways.Presentation
             new PixelCitizen("gardener", 0x874631, 0x291F2F, 0x539259, 0xFFDA76),
             new PixelCitizen("driver", 0xF9BB8F, 0x69332F, 0x3F82CA, 0xF6DB85, level: 2),
             new PixelCitizen("surveyor", 0xC77F52, 0x28213C, 0xE2B53A, 0xEDFAFA, level: 3),
+            new PixelCitizen("cyclist", 0xE6A073, 0x4A2A2D, 0x2074BC, 0xADFF50, level: 4),
             new PixelCitizen("engineer", 0xF9BB8F, 0xB44C28, 0x348C9D, 0xEAF6FF, level: 5),
+            new PixelCitizen("photographer", 0x905330, 0x231F33, 0x964B43, 0xFFE599, level: 6),
             new PixelCitizen("pilot", 0x945037, 0x231A32, 0x34507E, 0xFFD567, level: 7),
+            new PixelCitizen("captain", 0xFFD19E, 0xB1AF9A, 0x264878, 0xFFCE55, level: 8),
             new PixelCitizen("architect", 0xDB9263, 0xF1E3D8, 0x8B3F69, 0xFFBD4F, level: 9),
+            new PixelCitizen("conductor", 0xB66D48, 0x4C2921, 0x235D64, 0xFBD978, level: 10),
             new PixelCitizen("mayor", 0xEFA976, 0x574462, 0x2F425D, 0xE34557, level: 12),
             new PixelCitizen("skater", 0xBD7547, 0x332744, 0xD84972, 0x75F2C2, price: 25),
+            new PixelCitizen("musician", 0x864F38, 0x282133, 0x8744AF, 0xFF92B6, price: 30),
             new PixelCitizen("chef", 0x925438, 0x2C1B30, 0xF1E8D4, 0xF04D44, price: 35),
+            new PixelCitizen("beekeeper", 0xEAB48A, 0xA45424, 0xE7AC23, 0xFFF0C3, price: 40),
             new PixelCitizen("medic", 0xFAC195, 0xCD613A, 0xE4FBFB, 0xE4394D, price: 45),
             new PixelCitizen("fire", 0xCE885B, 0x462B32, 0xCB3B31, 0xFFDA43, price: 55),
+            new PixelCitizen("diver", 0xBD704D, 0x23293A, 0x168D9E, 0xFCA742, price: 60),
             new PixelCitizen("ranger", 0xE2A06F, 0x523534, 0x37705B, 0xDBAD64, price: 70),
-            new PixelCitizen("robot", 0x92CEDE, 0x3C5A78, 0x5D79AC, 0x61FCE6, price: 90)
+            new PixelCitizen("robot", 0x92CEDE, 0x3C5A78, 0x5D79AC, 0x61FCE6, price: 90),
+            new PixelCitizen("astronaut", 0xCC8558, 0x372533, 0xDCE2ED, 0xE55642, price: 100)
         };
 
         internal static PixelCitizen Find(string id)
@@ -79,6 +87,19 @@ namespace CityHighways.Presentation
                         return Painted(value.Substring(prefix.Length));
             }
             return Find(Id);
+        }
+
+        internal bool Favorite(PlayerProfile p) => p?.favoriteCitizens?.Contains(Id) == true;
+
+        internal int RemainingXp(PlayerProfile p) =>
+            Math.Max(0, ProfileLevel.StartXp(Level) - ProfileLevel.Xp(p));
+
+        internal static System.Collections.Generic.IEnumerable<PixelCitizen> QuickChoices(PlayerProfile p)
+        {
+            // Stable order within each group, including for old saves and repeated IDs.
+            for (int group = 0; group < 2; group++)
+                foreach (var item in All)
+                    if (item.Favorite(p) == (group == 0) && item.Available(p)) yield return item.Saved(p);
         }
 
         internal static int Rank(PlayerProfile p) => ProfileLevel.Of(ProfileLevel.Xp(p), out _, out _);
@@ -166,6 +187,59 @@ namespace CityHighways.Presentation
             }
             switch (Id)
             {
+                case "cyclist":
+                    R(3, 3, 10, 3, _coat); R(5, 2, 6, 2, _coat);
+                    R(5, 3, 2, 1, ink); R(9, 3, 2, 1, ink);
+                    R(3, 5, 11, 1, _trim); R(4, 6, 1, 4, ink);
+                    R(1, 12, 4, 6, ink); R(1, 13, 3, 4, _trim);
+                    R(5, 14, 6, 1, _trim); break;
+                case "photographer":
+                    R(3, 3, 10, 2, _coat); R(5, 2, 7, 2, _coat);
+                    R(3, 5, 9, 1, ink); R(3, 6, 2, 5, _hair);
+                    R(5, 11, 1, 3, _trim); R(10, 11, 1, 3, _trim);
+                    R(5, 13, 7, 4, ink); R(6, 13, 1, 1, white);
+                    R(8, 14, 3, 2, 0x407595); R(9, 14, 1, 1, white); break;
+                case "captain":
+                    R(3, 2, 10, 3, white); R(5, 1, 6, 1, white);
+                    R(3, 5, 11, 1, ink); R(7, 3, 2, 2, _trim);
+                    R(4, 9, 2, 2, _hair); R(10, 9, 2, 2, _hair);
+                    R(5, 10, 6, 2, _hair); R(6, 12, 4, 1, white);
+                    for (int y = 13; y < 17; y += 2)
+                    { R(6, y, 1, 1, _trim); R(9, y, 1, 1, _trim); }
+                    break;
+                case "conductor":
+                    R(3, 3, 10, 3, _coat); R(4, 2, 8, 1, ink);
+                    R(3, 4, 10, 1, _trim); R(7, 3, 2, 2, white);
+                    R(4, 5, 10, 1, ink); R(3, 6, 2, 6, _hair);
+                    R(6, 11, 4, 2, white); R(7, 12, 2, 3, _trim);
+                    R(9, 14, 2, 1, white); break;
+                case "musician":
+                    R(3, 3, 10, 3, _hair); R(5, 2, 6, 2, _hair);
+                    R(4, 2, 8, 1, _trim); R(3, 3, 1, 4, _trim);
+                    R(12, 3, 1, 4, _trim); R(2, 6, 3, 4, ink);
+                    R(2, 7, 2, 2, _trim); R(12, 6, 2, 4, _trim);
+                    R(8, 12, 1, 4, white); R(8, 12, 2, 1, white);
+                    R(6, 15, 3, 2, white); break;
+                case "beekeeper":
+                    R(3, 3, 10, 2, _trim); R(5, 2, 6, 1, _trim);
+                    R(1, 5, 14, 1, _coat); R(2, 6, 2, 6, _trim);
+                    R(12, 6, 2, 6, _trim); R(3, 11, 10, 1, white);
+                    for (int x = 5; x < 12; x += 2) R(x, 8, 1, 1, white);
+                    R(5, 13, 6, 1, ink); R(5, 15, 6, 1, ink); break;
+                case "diver":
+                    R(4, 3, 8, 3, _coat); R(5, 2, 6, 1, _coat);
+                    R(4, 6, 9, 3, ink); R(5, 7, 7, 1, 0x80DFED);
+                    R(6, 7, 1, 1, white); R(8, 7, 1, 1, ink);
+                    R(2, 2, 1, 8, _trim); R(1, 2, 3, 1, ink);
+                    R(2, 9, 7, 1, _trim); R(7, 9, 3, 2, ink);
+                    R(1, 12, 2, 6, _trim); R(5, 15, 6, 1, ink); break;
+                case "astronaut":
+                    R(4, 2, 8, 10, white); R(2, 4, 12, 6, white);
+                    R(4, 4, 9, 6, ink); R(5, 5, 7, 4, 0x345487);
+                    R(6, 5, 4, 1, 0x85DBFF); R(5, 6, 2, 1, white);
+                    R(2, 6, 2, 3, _trim); R(7, 10, 3, 1, ink);
+                    R(1, 12, 2, 5, white); R(6, 13, 5, 3, ink);
+                    R(7, 14, 1, 1, _trim); R(9, 14, 1, 1, white); break;
                 case "robot":
                     R(7, 2, 1, 3, ink); R(6, 1, 3, 2, _trim);
                     R(4, 6, 9, 4, ink); R(6, 7, 2, 2, _trim); R(10, 7, 2, 2, _trim);

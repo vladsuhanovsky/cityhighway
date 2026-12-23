@@ -259,7 +259,7 @@ test("the profile replaces wardrobe navigation with a searchable citizen gallery
 test("citizen names and unlock conditions use stable localized catalog entries", () => {
     const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
     const ids = [...catalog.matchAll(/new PixelCitizen\("([a-z]+)"/g)].map(m => m[1]);
-    assert.equal(ids.length, 16);
+    assert.equal(ids.length, 24);
     assert.equal(new Set(ids).size, ids.length);
     for (const id of ids)
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen.name." + id), id);
@@ -287,7 +287,9 @@ test("all six colors and preview controls have translations", () => {
 
 test("setup only offers unlocked citizens and cannot authorize purchases", () => {
     const dialog = view.slice(view.indexOf("void OpenSeatCitizen("), view.indexOf("static void AddSeatPortrait("));
-    assert.ok(dialog.includes("if (!item.Available(profile)) continue;"));
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    assert.ok(dialog.includes("PixelCitizen.QuickChoices(profile)"));
+    assert.ok(catalog.includes("&& item.Available(p)) yield return item.Saved(p)"));
     assert.ok(dialog.includes("Profiles.ChooseCitizen(profile, item.Id, false)"));
     assert.ok(view.includes("if (owner && citizen != null"));
     assert.ok(view.includes("_highway.BetweenCards = _page == Page.Home"));
@@ -301,6 +303,26 @@ test("classic and magnate portraits follow the local pedestrian policy", () => {
         assert.ok(source.includes("portrait.Set(citizen)"));
     }
     assert.ok(game.includes("MatchPortrait(winner.PlayerIndex"));
+});
+
+test("citizen filters and bookmarks have localized labels and empty states", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    for (const key of ["favorites", "ready", "star", "unstar", "star_hint", "xp_left", "no_ready", "no_stars", "next_look", "previous", "found"]) {
+        assert.ok(gallery.includes('"' + key + '"'));
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+    }
+    assert.ok(gallery.includes("Profiles.SetCitizenFavorite("));
+    assert.ok(gallery.includes("matches[target].Saved(profile)"));
+});
+
+test("citizen bulletin opens the profile gallery and only previews catalog IDs", () => {
+    const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
+    const panel = view.slice(view.indexOf("var lineup = Ui.Row()"), view.indexOf("reader.Add(collection)"));
+    assert.ok(panel.includes("_profile.OpenCitizenGallery()"));
+    const ids = [...panel.matchAll(/"([a-z]+)"/g)].map(m => m[1]);
+    assert.ok(ids.length >= 5);
+    for (const id of ids) assert.ok(catalog.includes('new PixelCitizen("' + id + '"'));
+    for (const lang of [ru, en]) assert.ok(translated(lang, "menu.news.collection"));
 });
 
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");

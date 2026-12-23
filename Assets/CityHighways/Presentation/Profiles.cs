@@ -16,6 +16,7 @@ namespace CityHighways.Presentation
         /// <summary>Влияние в кошельке: остаток с конца партий минус покупки.</summary>
         public int wallet;
         public string pixelCitizen = "";
+        public List<string> favoriteCitizens = new List<string>();
         public List<string> citizenPaints = new List<string>();
         public int earnedTotal;
         public int games;
@@ -563,6 +564,7 @@ namespace CityHighways.Presentation
             int wallet = profile.wallet, opened = profile.containersOpened;
             string emblem = profile.emblem, title = profile.title, frame = profile.frame, outfit = profile.outfit;
             string alternate = profile.outfitAlt, citizen = profile.pixelCitizen;
+            var favorites = profile.favoriteCitizens;
             var paints = profile.citizenPaints;
             bool committed = false;
             try
@@ -589,6 +591,7 @@ namespace CityHighways.Presentation
                     profile.outfit = outfit;
                     profile.outfitAlt = alternate;
                     profile.pixelCitizen = citizen;
+                    profile.favoriteCitizens = favorites;
                     profile.citizenPaints = paints;
                 }
             }
@@ -600,6 +603,24 @@ namespace CityHighways.Presentation
                 : "Не удалось сохранить покупку. Влияние не списано.";
             if (persist == null) CloudProfiles.MarkDirty();
             return null;
+        }
+
+        // A bookmark may also be a wishlist entry. It never grants ownership.
+        internal static string SetCitizenFavorite(PlayerProfile profile, string id, bool favorite,
+            Func<bool> persist = null)
+        {
+            var item = PixelCitizen.Find(id);
+            if (item == null || profile == null || profile.cloudBanned ||
+                (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null)))
+                return LocalizationService.Get("citizen.unavailable");
+            if (item.Favorite(profile) == favorite) return null;
+            return CommitChange(profile, () =>
+            {
+                var next = new List<string>();
+                foreach (var candidate in PixelCitizen.All)
+                    if (candidate == item ? favorite : candidate.Favorite(profile)) next.Add(candidate.Id);
+                profile.favoriteCitizens = next;
+            }, persist);
         }
 
         internal static string ChooseCitizen(PlayerProfile profile, string id, bool confirmPurchase,

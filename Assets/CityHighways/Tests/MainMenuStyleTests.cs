@@ -7,6 +7,100 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void FavoritesNeverUnlockOrCharge()
+        {
+            var p = new PlayerProfile { wallet = 100, pixelCitizen = "builder" };
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "astronaut", true, () => true));
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "astronaut", true, () => false));
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "unknown", true, () => true));
+            Assert.AreEqual(100, p.wallet);
+            Assert.AreEqual("builder", p.pixelCitizen);
+            Assert.IsFalse(PixelCitizen.Find("astronaut").Available(p));
+            Assert.IsTrue(MenuProfilePage.MatchesFilter(PixelCitizen.Find("astronaut"), p, 4));
+            CollectionAssert.AreEqual(new[] { "astronaut" }, p.favoriteCitizens);
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "astronaut", false, () => true));
+            Assert.AreEqual(0, p.favoriteCitizens.Count);
+        }
+
+        [Test]
+        public void FailedFavoriteRestoresOldSave()
+        {
+            var p = new PlayerProfile { favoriteCitizens = null };
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "diver", true, () => false));
+            Assert.IsNull(p.favoriteCitizens);
+            Assert.IsNull(Profiles.SetCitizenFavorite(p, "diver", true, () => true));
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "diver", false, () => false));
+            CollectionAssert.AreEqual(new[] { "diver" }, p.favoriteCitizens);
+            p.cloudBanned = true;
+            Assert.IsNotNull(Profiles.SetCitizenFavorite(p, "diver", false, () => true));
+        }
+
+        [Test]
+        public void SetupListsUnlockedStarsFirstWithTheirColors()
+        {
+            var p = new PlayerProfile();
+            p.favoriteCitizens.AddRange(new[] { "robot", "gardener", "gardener", "lost", "mayor" });
+            Assert.IsNull(Profiles.ChooseCitizen(p, "gardener", false, () => true, "forest"));
+            var choices = new System.Collections.Generic.List<PixelCitizen>(PixelCitizen.QuickChoices(p));
+            Assert.AreEqual(4, choices.Count);
+            Assert.AreEqual("gardener", choices[0].Id);
+            Assert.AreEqual("forest", choices[0].ColorKey);
+            Assert.AreEqual("builder", choices[1].Id);
+            Assert.IsTrue(choices.TrueForAll(c => c.Available(p)));
+        }
+
+        [Test]
+        public void AffordableFilterExcludesOwnedAndLevelRewards()
+        {
+            var p = new PlayerProfile { wallet = 29 };
+            var musician = PixelCitizen.Find("musician");
+            Assert.IsFalse(MenuProfilePage.MatchesFilter(musician, p, 5));
+            p.wallet = 30;
+            Assert.IsTrue(MenuProfilePage.MatchesFilter(musician, p, 5));
+            Assert.IsFalse(MenuProfilePage.MatchesFilter(PixelCitizen.Find("captain"), p, 5));
+            Assert.IsNull(Profiles.ChooseCitizen(p, musician.Id, true, () => true));
+            p.wallet = 100;
+            Assert.IsFalse(MenuProfilePage.MatchesFilter(musician, p, 5));
+            Assert.IsTrue(MenuProfilePage.MatchesFilter(musician, p, 1));
+        }
+
+        [Test]
+        public void LevelGoalsUseActualXpThresholds()
+        {
+            var p = new PlayerProfile { games = 4 };
+            Assert.AreEqual(20, PixelCitizen.Find("driver").RemainingXp(p));
+            p.games++;
+            Assert.AreEqual(0, PixelCitizen.Find("driver").RemainingXp(p));
+            for (int level = 2; level <= 12; level++)
+            {
+                int xp = ProfileLevel.StartXp(level);
+                Assert.AreEqual(level - 1, ProfileLevel.Of(xp - 1, out _, out _));
+                Assert.AreEqual(level, ProfileLevel.Of(xp, out _, out _));
+            }
+        }
+
+        [Test]
+        public void AllCitizenVariantsHaveUniqueFrontSprites()
+        {
+            var seen = new System.Collections.Generic.HashSet<string>();
+            foreach (var item in PixelCitizen.All)
+            foreach (var color in PixelCitizen.Colors)
+            {
+                var painted = item.Painted(color.key);
+                var bytes = new System.Collections.Generic.List<byte>();
+                foreach (var pixel in painted.Pixels(-1))
+                {
+                    bytes.Add(pixel.r);
+                    bytes.Add(pixel.g);
+                    bytes.Add(pixel.b);
+                    bytes.Add(pixel.a);
+                }
+                Assert.IsTrue(seen.Add(System.Convert.ToBase64String(bytes.ToArray())), item.Id + "/" + color.key);
+            }
+            Assert.AreEqual(144, seen.Count);
+        }
+
+        [Test]
         public void ColorsFollowEachCitizenAndNeverChargeTwice()
         {
             var p = new PlayerProfile { wallet = 25 };
@@ -172,8 +266,8 @@ namespace CityHighways.Tests
                 CollectionAssert.AreNotEqual(citizen.Pixels(0), citizen.Pixels(2));
             }
             Assert.AreEqual(4, free);
-            Assert.AreEqual(6, levels);
-            Assert.AreEqual(6, paid);
+            Assert.AreEqual(10, levels);
+            Assert.AreEqual(10, paid);
         }
 
         [Test]
