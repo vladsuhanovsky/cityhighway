@@ -9449,6 +9449,50 @@
       "value": "Предпросмотр улучшения"
     },
     {
+      "key": "menu.weather_motion.title",
+      "value": "Анимация погоды"
+    },
+    {
+      "key": "menu.weather_motion.hint",
+      "value": "«Авто» учитывает настройку «Меньше анимаций». Выберите «Вкл.», чтобы дождь, снег и листья двигались даже при остановленных машинах и герое."
+    },
+    {
+      "key": "menu.weather_motion.auto_on",
+      "value": "Осадки · Авто (вкл.)"
+    },
+    {
+      "key": "menu.weather_motion.auto_off",
+      "value": "Осадки · Авто (выкл.)"
+    },
+    {
+      "key": "menu.weather_motion.on",
+      "value": "Осадки · Вкл."
+    },
+    {
+      "key": "menu.weather_motion.off",
+      "value": "Осадки · Выкл."
+    },
+    {
+      "key": "profile.goal.pin",
+      "value": "Закрепить в профиле"
+    },
+    {
+      "key": "profile.goal.unpin",
+      "value": "Открепить цель"
+    },
+    {
+      "key": "profile.goal.pinned",
+      "value": "Моя цель"
+    },
+    {
+      "key": "profile.goal.exhibit",
+      "value": "На выставку · {0}"
+    },
+    {
+      "key": "profile.goal.failed",
+      "value": "Не удалось сохранить цель. Проверьте профиль и повторите попытку."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

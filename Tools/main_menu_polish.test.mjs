@@ -512,7 +512,9 @@ test("street weather follows the scene clock and does not change profile data", 
     const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
     const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));
     assert.ok(street.includes("float t = frozen ? 0 : time"));
-    assert.ok(street.includes("WeatherPoint(i, w, t, weather)"));
+    assert.ok(street.includes("WeatherPoint(i, w, time, weather)"));
+    assert.ok(street.includes("animateWeather && i <"));
+    assert.ok(street.includes("if (!frozen || (WeatherMoving"));
     assert.ok(street.includes("_previewCitizen = outfit"));
     assert.doesNotMatch(street, /Random\.|Time\.time|ChooseCitizen\(/);
 });
@@ -530,7 +532,10 @@ test("weather follows menu settings across pages and stays behind controls", () 
     assert.ok(view.includes("_highway.Weather = _display.menuWeather"));
     assert.ok(view.includes("target.menuWeather = MenuHighwayOverlay.NormalizeWeather(Weather)"));
     assert.ok(view.includes('Choice("weather", options.NextWeather)'));
-    assert.ok(road.includes("_still ? 0f : _weatherClock"));
+    assert.ok(road.includes("if (WeatherMoving) DrawWeather(_mesh, r.width, r.height, _weatherClock"));
+    assert.ok(road.includes("previous != _weatherClock"));
+    assert.ok(road.includes("AdvanceWeather(previous, dt, WeatherMoving, WeatherFor(Weather, Citizen))"));
+    assert.doesNotMatch(road, /_still \? 0f : _weatherClock/);
     assert.ok(road.includes("WeatherFor(Weather, Citizen)"));
     assert.ok(road.includes("WeatherOnPavement(_mesh"));
     assert.ok(view.indexOf("Root.Add(_highway)") < view.indexOf("Root.Add(_legibility)"));
@@ -662,6 +667,32 @@ test("menu pages share action styles and rules provide accessible section links"
     assert.ok(modes.includes("GamepadSelectable.Attach(tab, Choose)"));
     for (const entries of [ru, en])
         assert.doesNotMatch(translated(entries, "menu.rules.detail.013"), /flip|перевернуть/i);
+});
+
+test("weather motion can be previewed, saved and changed separately from traffic", () => {
+    const settings = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    const street = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const district = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
+    assert.ok(settings.includes("_display.menuWeatherMotion = i"));
+    assert.ok(view.includes("_highway.WeatherMotion = options.WeatherMotion"));
+    assert.ok(view.includes("_highway.WeatherMotion = _display.menuWeatherMotion"));
+    assert.ok(street.includes('MenuHighwayOverlay.WeatherFor("outfit", look)'));
+    assert.ok(street.includes("gamepad-street-motion"));
+    assert.ok(district.includes("MenuHighwayOverlay.DrawWeather("));
+    for (const entries of [ru, en])
+        for (const key of ["title", "hint", "on", "off", "auto_on", "auto_off"])
+            assert.ok(translated(entries, "menu.weather_motion." + key));
+});
+
+test("exhibition links to achievement goals with a localized pin and recovery path", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const exhibition = get("Assets/CityHighways/Presentation/MenuProfilePage.Exhibition.cs");
+    assert.ok(exhibition.includes("OpenGoal(goal)"));
+    assert.ok(exhibition.includes("DrawExhibit(mesh, art.contentRect, id)"));
+    assert.ok(page.includes("Profiles.SetAchievementGoal(profile, pinned ? null : achievement.Id)"));
+    for (const entries of [ru, en])
+        for (const key of ["pin", "unpin", "pinned", "exhibit", "failed"])
+            assert.ok(translated(entries, "profile.goal." + key));
 });
 
 test("mastery cards wrap and show missing prerequisites at full contrast", () => {

@@ -19,6 +19,7 @@ namespace CityHighways.Presentation
         public List<string> citizenPresets = new List<string>();
         public string citizenGreeting;
         public string citizenGoal;
+        public string pinnedAchievement;
         public List<string> favoriteCitizens = new List<string>();
         public List<string> citizenPaints = new List<string>();
         public int earnedTotal;
@@ -654,6 +655,27 @@ namespace CityHighways.Presentation
                 return LocalizationService.Get("citizen.unavailable");
             if (profile.citizenGreeting == key) return null;
             return CommitChange(profile, () => profile.citizenGreeting = key, persist);
+        }
+
+        internal static bool SetAchievementGoal(PlayerProfile profile, string id, Func<bool> persist = null)
+        {
+            if (profile == null || profile.cloudBanned ||
+                (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null))) return false;
+            if (id != null && !Achievements.All.Any(a => a.Id == id && !Achievements.Unlocked(profile, a))) return false;
+            string previous = profile.pinnedAchievement;
+            if (id == previous) return true;
+            bool saved = false;
+            try
+            {
+                profile.pinnedAchievement = id;
+                saved = persist == null ? TrySaveLocal() : persist();
+            }
+            finally
+            {
+                if (!saved) profile.pinnedAchievement = previous;
+            }
+            if (saved && persist == null) CloudProfiles.MarkDirty();
+            return saved;
         }
 
         internal static string SetCitizenGoal(PlayerProfile profile, string id, Func<bool> persist = null)

@@ -9449,6 +9449,50 @@
       "value": "Upgrade preview"
     },
     {
+      "key": "menu.weather_motion.title",
+      "value": "Weather animation"
+    },
+    {
+      "key": "menu.weather_motion.hint",
+      "value": "Auto follows Reduced Motion. Choose On to animate rain, snow and leaves even when traffic and the character are still."
+    },
+    {
+      "key": "menu.weather_motion.auto_on",
+      "value": "Weather effects · Auto (on)"
+    },
+    {
+      "key": "menu.weather_motion.auto_off",
+      "value": "Weather effects · Auto (off)"
+    },
+    {
+      "key": "menu.weather_motion.on",
+      "value": "Weather effects · On"
+    },
+    {
+      "key": "menu.weather_motion.off",
+      "value": "Weather effects · Off"
+    },
+    {
+      "key": "profile.goal.pin",
+      "value": "Pin to profile"
+    },
+    {
+      "key": "profile.goal.unpin",
+      "value": "Unpin goal"
+    },
+    {
+      "key": "profile.goal.pinned",
+      "value": "My goal"
+    },
+    {
+      "key": "profile.goal.exhibit",
+      "value": "Exhibit · {0}"
+    },
+    {
+      "key": "profile.goal.failed",
+      "value": "Could not save your goal. Check the profile and try again."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

@@ -8,6 +8,11 @@ namespace CityHighways.Presentation
     {
         internal System.Action<PixelCitizen> CitizenChanged;
         internal System.Func<string> ReadMenuWeather;
+        internal System.Func<int> ReadWeatherMotion;
+        internal System.Action NextWeatherMotion;
+        internal System.Func<bool> TrafficPaused;
+        bool WeatherMoving => DisplaySettings.WeatherMoves(ReadWeatherMotion?.Invoke() ?? 0, Ui.ReducedMotion);
+        bool _followOutfit;
         internal System.Action<string> SetMenuWeather;
         CitizenPortrait _walkingPreview, _comparisonPreview;
         bool _showPresets, _showGreetings, _showProgress;
@@ -30,8 +35,9 @@ namespace CityHighways.Presentation
         internal static (int x, int y) WeatherPoint(int seed, int width, float time, string weather)
         {
             bool rain = weather == "rain";
-            float speed = rain ? 58 + seed % 9 : weather == "snow" ? 9 + seed % 5 : 14 + seed % 4;
-            float drift = rain ? -12 * time : 6 * time + 5 * Mathf.Sin(seed + time * 1.7f);
+            float speed = rain ? 69 + seed % 9 * 5 : weather == "snow" ? 12 + seed % 5 * 2 : 18 + seed % 4 * 3;
+            float drift = rain ? -.19f * speed * time : 6 * time + 5 * Mathf.Sin(seed + time * 1.7f) +
+                (weather == "autumn" ? 12 : 4) * Mathf.Sin(time * .92f);
             return (Mathf.FloorToInt(Mathf.Repeat(seed * 37 + seed % 7 * 9 + drift, Mathf.Max(1, width))),
                 Mathf.FloorToInt(Mathf.Repeat(seed * 23 + time * speed, 78)));
         }
@@ -61,8 +67,9 @@ namespace CityHighways.Presentation
         {
             if (_streetPreview == null) return;
             bool frozen = Ui.ReducedMotion || _portraitStill;
-            if (!frozen) _streetClock += dt;
-            int frame = Mathf.FloorToInt(_streetClock * 10);
+            // A standing pose freezes the character, not the season.
+            if (!frozen || (WeatherMoving && _weather != "clear")) _streetClock += dt;
+            int frame = Mathf.FloorToInt(_streetClock * 25);
             if (_streetFrame == frame && frozen == _streetFrozen) return;
             _streetFrame = frame;
             _streetFrozen = frozen;
@@ -71,6 +78,7 @@ namespace CityHighways.Presentation
 
         VisualElement StreetPreview(PixelCitizen look, string greeting, System.Func<bool> current, System.Action<string> refresh)
         {
+            if (_followOutfit) _weather = MenuHighwayOverlay.WeatherFor("outfit", look);
             var card = Card(8);
             card.style.marginBottom = 8;
             var controls = Ui.Row();
@@ -82,7 +90,8 @@ namespace CityHighways.Presentation
                 string target = "gamepad-street-" + weather;
                 var chip = Chip(CitizenText("weather." + weather), weather == _weather, () =>
                 {
-                    if (!current() || weather == _weather) return;
+                    if (!current() || (weather == _weather && !_followOutfit)) return;
+                    _followOutfit = false;
                     _weather = weather;
                     refresh(target);
                 });
@@ -119,7 +128,7 @@ namespace CityHighways.Presentation
                 float width = scene.contentRect.width;
                 if (!(width > 0)) return;
                 mesh.Clear();
-                DrawPromenade(mesh, width, light, look, _pendingGreeting ?? greeting, _streetFrame * .1f, _streetFrozen, _weather);
+                DrawPromenade(mesh, width, light, look, _pendingGreeting ?? greeting, _streetFrame / 25f, _streetFrozen, _weather, WeatherMoving);
                 mesh.Flush(ctx);
             };
             card.Add(scene);
@@ -138,10 +147,11 @@ namespace CityHighways.Presentation
                 void Setting(string mode, string key)
                 {
                     string id = "gamepad-street-menu-" + key;
-                    var choose = Chip(CitizenText("weather." + key), mode == active, () =>
+                    var choose = Chip(CitizenText("weather." + key), mode == active && (mode != "outfit" || _followOutfit), () =>
                     {
-                        if (!current() || ReadMenuWeather() == mode) return;
-                        SetMenuWeather(mode);
+                        if (!current()) return;
+                        _followOutfit = mode == "outfit";
+                        if (ReadMenuWeather() != mode) SetMenuWeather(mode);
                         refresh(id);
                     });
                     choose.name = id;
@@ -150,6 +160,19 @@ namespace CityHighways.Presentation
                 }
                 Setting(_weather, "apply");
                 Setting("outfit", "outfit");
+                if (NextWeatherMotion != null && ReadWeatherMotion != null)
+                {
+                    const string id = "gamepad-street-motion";
+                    var motion = Chip(DisplaySettings.WeatherMotionLabel(ReadWeatherMotion(), Ui.ReducedMotion), WeatherMoving, () =>
+                    {
+                        if (!current()) return;
+                        NextWeatherMotion();
+                        refresh(id);
+                    });
+                    motion.name = id;
+                    motion.tooltip = LocalizationService.Get("menu.weather_motion.hint");
+                    actions.Add(motion);
+                }
             }
             var note = Ui.Text(look.OutfitLabel + " · " + CitizenText("street_hint"), 13, Theme.TextDim);
             note.style.whiteSpace = WhiteSpace.Normal;
@@ -159,7 +182,7 @@ namespace CityHighways.Presentation
         }
 
         static void DrawPromenade(ColorMesh mesh, float width, int light, PixelCitizen look,
-            string greeting, float time, bool frozen, string weather)
+            string greeting, float time, bool frozen, string weather, bool animateWeather)
         {
             const int scale = 2;
             int w = Mathf.CeilToInt(width / scale);
@@ -274,18 +297,26 @@ namespace CityHighways.Presentation
                     {
                         Box(x, 70, 19, 2, 0x49627E);
                         Box(x + 5, 69, 10, 1, 0x49627E);
-                        Box(x + 3 + (int)(t * 6) % 5, 70, 7, 1, lit ? 0xE5C17E : 0xAACFE6);
+                        int phase = animateWeather ? (int)(time * 9 + x) % 7 : 0;
+                    Box(x + 3 + phase, 70, 7, 1, lit ? 0xE5C17E : 0xAACFE6);
+                    if (animateWeather && phase < 4)
+                    {
+                        Box(x + 8 - phase, 69 - phase, 1, 1, 0xC2EAFF);
+                        Box(x + 10 + phase, 69 - phase, 1, 1, 0xC2EAFF);
+                    }
                     }
                 }
-                for (int i = 0; i < w / (leaves ? 9 : 3); i++)
+                if (leaves)
+                    for (int x = 7; x < w; x += 39) Box(x, 71 + x % 6, 4, 2, 0xDA783A);
+                for (int i = 0; animateWeather && i < w / (leaves ? 9 : 3); i++)
                 {
-                    var p = WeatherPoint(i, w, t, weather);
+                    var p = WeatherPoint(i, w, time, weather);
                     if (leaves)
                     {
                         int color = i % 3 == 0 ? 0xFFCA48 : i % 3 == 1 ? 0xE75A29 : 0xAB3D22;
-                        int y = i % 3 == 0 ? 70 + i % 7 : p.y;
-                        int x = i % 3 == 0 ? i * 31 % w : p.x;
-                        Box(x, y, 3, 1, color); Box(x + 1, y - 1, 1, 2, color);
+                        int tilt = Mathf.RoundToInt(Mathf.Sin(i + time * 5));
+                        Box(p.x, p.y, 3, 1, color);
+                        Box(p.x + 1 + tilt, p.y - 1, 1, 2, color);
                     }
                     else if (snow)
                         Box(p.x, p.y, i % 5 == 0 ? 2 : 1, i % 5 == 0 ? 2 : 1, 0xF5FBFF);
@@ -317,6 +348,7 @@ namespace CityHighways.Presentation
         {
             _citizenFilter = 0;
             _customize = false;
+            _followOutfit = false;
             _showStreet = _showLooks = false;
             _weather = "clear";
             _streetClock = _streetFrame = 0;
@@ -1071,6 +1103,12 @@ namespace CityHighways.Presentation
                 {
                     if (!Current()) return;
                     _showStreet = !_showStreet;
+                    if (_showStreet)
+                    {
+                        string mode = ReadMenuWeather?.Invoke() ?? "clear";
+                        _followOutfit = mode == "outfit";
+                        _weather = MenuHighwayOverlay.WeatherFor(mode, look);
+                    }
                     _streetClock = _streetFrame = 0;
                     Update("gamepad-citizen-street");
                 }, _showStreet ? ButtonKind.Primary : ButtonKind.Ghost, 13);

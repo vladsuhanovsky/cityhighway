@@ -278,7 +278,8 @@ namespace CityHighways.Presentation
                 _citizenFilter = 0;
                 _portraitStill = _portraitLeft = _comparePortraits = false;
                 _stageLight = 0;
-                _showStreet = false;
+                _showStreet = _followOutfit = false;
+                _districtClock = _districtFrame = 0;
                 _weather = "clear";
                 _streetClock = _streetFrame = 0;
                 _showPresets = _showGreetings = _showProgress = _progressShop = _showLooks = false;
@@ -322,7 +323,7 @@ namespace CityHighways.Presentation
             Ui.Show(_statusLabel, !string.IsNullOrEmpty(_status));
             StyleTabs();
             _walkingPreview = _comparisonPreview = null;
-            _streetPreview = null;
+            _streetPreview = _districtArt = null;
             _content.Clear();
             _frames.Clear();
             _pulsing.Clear();
@@ -347,8 +348,10 @@ namespace CityHighways.Presentation
         {
             if (_tab == Tab.Overview && !ReferenceEquals(_visibleConflict, CloudProfiles.ConflictFor(_shownProfile)))
                 Rebuild();
+            if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             _time += dt;
             TickStreet(dt);
+            TickDistrict(dt);
             if (_previewGreeting != null && _time - _greetingStart < PixelCitizen.GreetingDuration &&
                 _tab == Tab.Wardrobe && !Ui.ReducedMotion)
             {
@@ -396,7 +399,9 @@ namespace CityHighways.Presentation
             top.style.alignItems = Align.Stretch;
             top.style.marginBottom = 12f;
             var summary = Card(14f);
-            summary.style.width = 300f;
+            top.style.flexWrap = Wrap.Wrap;
+            summary.style.flexBasis = 300;
+            summary.style.marginBottom = 6;
             summary.style.marginRight = 12f;
             summary.Add(Ui.Text((IsEnglish ? $"Unlocked {done} of {Achievements.All.Count}" : $"Открыто {done} из {Achievements.All.Count}"), 20f, Theme.Text, true));
             var bar = new ProgressBar(260f, 8f, GameColors.Accent);
@@ -410,9 +415,13 @@ namespace CityHighways.Presentation
             bool todayDone = profile.dailyDone == Achievements.DateKey(DateTime.Now);
             var daily = Card(14f);
             daily.style.flexGrow = 1f;
+            daily.style.flexBasis = 300;
+            daily.style.marginBottom = 6;
             Ui.Border(daily, 2f, todayDone ? Theme.Line : GameColors.Accent);
             daily.Add(Ui.Text(LocalizationService.Get("menu.profile.032"), 13f, GameColors.Accent, true));
-            daily.Add(Ui.Text(task.Title, 17f, Theme.Text, true));
+            var challenge = Ui.Text(task.Title, 17f, Theme.Text, true);
+            challenge.style.whiteSpace = WhiteSpace.Normal;
+            daily.Add(challenge);
             daily.Add(Caption(todayDone ? LocalizationService.Get("menu.profile.033") : (IsEnglish ? $"Reward: +{Achievements.DailyReward} influence · completed: {profile.dailyTotal}" : $"Награда: +{Achievements.DailyReward} влияния · выполнено всего: {profile.dailyTotal}"),
                 13f, todayDone ? GameColors.Success : Theme.TextDim, 0f, 4f));
             top.Add(daily);
@@ -436,7 +445,9 @@ namespace CityHighways.Presentation
             var tools = Ui.Row();
             tools.style.alignItems = Align.Center;
             tools.style.marginBottom = 8f;
+            tools.style.flexWrap = Wrap.Wrap;
             var query = Field(_achievementQuery, 96);
+            query.style.flexBasis = 275;
             query.name = "achievement-search";
             query.label = LocalizationService.Get("profile.goal.search");
             query.style.flexGrow = 1;
@@ -508,6 +519,8 @@ namespace CityHighways.Presentation
             }
             query.RegisterValueChangedCallback(e =>
             {
+                if (!_content.Contains(query) || Profiles.Active != profile) return;
+                _scroll.scrollOffset = Vector2.zero;
                 _achievementQuery = e.newValue ?? "";
                 FilterGoals();
             });
@@ -533,8 +546,49 @@ namespace CityHighways.Presentation
             (text ?? "").IndexOf((query ?? "").Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
 
         internal static Achievement NextGoal(PlayerProfile profile, IEnumerable<Achievement> goals) =>
-            goals.Where(a => a.Cumulative && a.Target > 0 && !Achievements.Unlocked(profile, a))
-                .OrderByDescending(a => Fraction(profile, a)).ThenByDescending(a => a.Reward).FirstOrDefault();
+            goals.Where(a => (a.Id == profile.pinnedAchievement || (a.Cumulative && a.Target > 0)) &&
+                              !Achievements.Unlocked(profile, a))
+                .OrderByDescending(a => a.Id == profile.pinnedAchievement)
+                .ThenByDescending(a => Fraction(profile, a)).ThenByDescending(a => a.Reward).FirstOrDefault();
+
+        void OpenGoal(Achievement goal)
+        {
+            _achievementFilter = AchievementFilter.Active;
+            _achievementQuery = goal.Title;
+            _tabOffsets[Tab.Achievements] = 0;
+            Navigate(Tab.Achievements);
+        }
+
+        void GoalButton(VisualElement parent, PlayerProfile profile, Achievement achievement)
+        {
+            bool pinned = profile.pinnedAchievement == achievement.Id;
+            string id = "gamepad-goal-pin-" + achievement.Id;
+            var pin = Btn(LocalizationService.Get(pinned ? "profile.goal.unpin" : "profile.goal.pin"), () =>
+            {
+                if (!_content.Contains(parent) || Profiles.Active != profile || _shownProfile != profile) return;
+                if (!Profiles.SetAchievementGoal(profile, pinned ? null : achievement.Id))
+                {
+                    _status = LocalizationService.Get("profile.goal.failed");
+                    Rebuild();
+                    return;
+                }
+                _status = "";
+                var offset = _scroll.scrollOffset;
+                Rebuild();
+                var button = _content.Q<Button>(id);
+                button?.schedule.Execute(() =>
+                {
+                    if (button.panel == null || !_content.Contains(button)) return;
+                    _scroll.scrollOffset = offset;
+                    button.Focus();
+                    _scroll.ScrollTo(button);
+                });
+            }, pinned ? ButtonKind.Primary : ButtonKind.Secondary, 14);
+            pin.name = id;
+            pin.style.marginTop = 8;
+            pin.style.whiteSpace = WhiteSpace.Normal;
+            parent.Add(pin);
+        }
 
         static float Fraction(PlayerProfile profile, Achievement achievement)
         {
@@ -600,7 +654,9 @@ namespace CityHighways.Presentation
             int progress = unlocked ? target : achievement.Cumulative ? Achievements.ProgressOf(profile, achievement) : 0;
             var progressRow = Ui.Row();
             progressRow.style.marginTop = 8f;
-            var bar = new ProgressBar(180f, 6f, unlocked ? GameColors.Success : GameColors.Accent);
+            var bar = new ProgressBar(140f, 6f, unlocked ? GameColors.Success : GameColors.Accent);
+            bar.style.flexShrink = 1;
+            bar.style.flexGrow = 1;
             bar.Set(progress / (float)Mathf.Max(1, target));
             progressRow.Add(bar);
             var count = Ui.Number($"{progress}/{target}", 12f, unlocked ? GameColors.Success : Theme.TextDim, true);
@@ -608,6 +664,17 @@ namespace CityHighways.Presentation
             progressRow.Add(count);
             card.Add(progressRow);
             if (unlocked) card.Add(Caption(LocalizationService.Get("menu.profile.041"), 11f, GameColors.Success, 0f, 4f));
+            else
+            {
+                var exhibit = ProfileExhibition.All.FirstOrDefault(e => e.Achievement == achievement.Id);
+                if (exhibit != null)
+                    card.Add(Caption(string.Format(LocalizationService.Get("profile.goal.exhibit"),
+                        LocalizationService.Get("profile.exhibit.item." + exhibit.Id)), 14, Theme.Gold, 0, 5));
+                var space = Ui.Box();
+                space.style.flexGrow = 1;
+                card.Add(space);
+                GoalButton(card, profile, achievement);
+            }
             return card;
         }
 
@@ -1426,7 +1493,8 @@ namespace CityHighways.Presentation
             if (goal != null)
             {
                 var target = Card(12f);
-                target.Add(Ui.Text(LocalizationService.Get("profile.goal.next"), 14, Theme.Gold, true));
+                bool pinned = goal.Id == profile.pinnedAchievement;
+                target.Add(Ui.Text(LocalizationService.Get(pinned ? "profile.goal.pinned" : "profile.goal.next"), 14, Theme.Gold, true));
                 var label = Ui.Text(goal.Title, 16, Theme.Text, true);
                 label.style.whiteSpace = WhiteSpace.Normal;
                 target.Add(label);
@@ -1434,12 +1502,9 @@ namespace CityHighways.Presentation
                 var meter = new ProgressBar(180f, 6f, GameColors.Accent);
                 meter.Set(Mathf.Clamp01(Fraction(profile, goal)));
                 target.Add(meter);
-                var jump = Btn($"{Achievements.ProgressOf(profile, goal)} / {goal.Target}   ·   +{goal.Reward}   ›", () =>
+                var jump = Btn($"{Achievements.ProgressOf(profile, goal)} / {(goal.Cumulative ? goal.Target : 1)}   ·   +{goal.Reward}   ›", () =>
                 {
-                    _achievementFilter = AchievementFilter.Active;
-                    _achievementQuery = goal.Title;
-                    _tabOffsets[Tab.Achievements] = 0;
-                    Navigate(Tab.Achievements);
+                    if (Profiles.Active == profile && _content.Contains(target)) OpenGoal(goal);
                 }, ButtonKind.Secondary, 14f);
                 jump.name = "gamepad-profile-next-goal";
                 jump.tooltip = goal.Title;

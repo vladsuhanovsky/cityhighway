@@ -828,6 +828,15 @@ namespace CityHighways.Presentation
                         _display.menuTrafficMode = i;
                         Save();
                     })));
+            s.Add(Row(LocalizationService.Get("menu.weather_motion.title"), LocalizationService.Get("menu.weather_motion.hint"),
+                new Segmented(new[] { LocalizationService.Get("menu.traffic.auto"),
+                    LocalizationService.Get("menu.traffic.on"), LocalizationService.Get("menu.traffic.off") },
+                    DisplaySettings.WeatherMode(_display.menuWeatherMotion), i =>
+                    {
+                        _display.menuWeatherMotion = i;
+                        Save();
+                        _backgroundChanged?.Invoke();
+                    })));
             AddSceneryButton(s);
             var scales = DisplaySettings.UiScales;
             int index = DisplaySettings.UiScaleIndex(_display.uiScale);

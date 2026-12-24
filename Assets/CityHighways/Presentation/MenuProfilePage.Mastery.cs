@@ -12,6 +12,22 @@ namespace CityHighways.Presentation
         CharacterKind _masteryKind = CharacterKind.None;
 
         bool _masteryActiveOnly, _masteryRoles;
+        VisualElement _districtArt;
+        float _districtClock;
+        int _districtFrame;
+        string _districtWeather;
+
+        void TickDistrict(float dt)
+        {
+            if (_districtArt == null) return;
+            if ((TrafficPaused?.Invoke() ?? Ui.ReducedMotion) && Ui.ReducedMotion &&
+                (!WeatherMoving || _districtWeather == "clear")) return;
+            _districtClock += dt;
+            int frame = Mathf.FloorToInt(_districtClock * 24);
+            if (frame == _districtFrame) return;
+            _districtFrame = frame;
+            _districtArt.MarkDirtyRepaint();
+        }
 
         void MasteryTab(PlayerProfile profile)
         {
@@ -100,6 +116,10 @@ namespace CityHighways.Presentation
             art.style.marginTop = art.style.marginBottom = 8;
             var mesh = new ColorMesh();
             var hero = PixelCitizen.Selected(profile);
+            _districtArt = art;
+            art.style.overflow = Overflow.Hidden;
+            _districtWeather = MenuHighwayOverlay.WeatherFor(ReadMenuWeather?.Invoke(), hero);
+            string gesture = PixelCitizen.Greeting(profile);
             art.RegisterCallback<GeometryChangedEvent>(e =>
             {
                 if (e.newRect.width > 0 && e.newRect.width != e.oldRect.width)
@@ -109,7 +129,15 @@ namespace CityHighways.Presentation
             {
                 if (!(art.contentRect.width > 0)) return;
                 mesh.Clear();
-                DrawDistrict(mesh, levels, selected, hero, art.contentRect.width / DistrictWidth);
+                float t = _districtFrame / 24f;
+                float greetingTime = Mathf.Repeat(t, 7f);
+                int pose = Ui.ReducedMotion || gesture == "off" || greetingTime >= PixelCitizen.GreetingDuration
+                    ? -1 : PixelCitizen.GreetingFrame(gesture, greetingTime, false);
+                float scale = art.contentRect.width / DistrictWidth;
+                DrawDistrict(mesh, levels, selected, hero, scale,
+                    (TrafficPaused?.Invoke() ?? Ui.ReducedMotion) ? 0f : t, pose);
+                if (WeatherMoving && _districtWeather != "clear")
+                    MenuHighwayOverlay.DrawWeather(mesh, art.contentRect.width, art.contentRect.height, t * .46f, _districtWeather);
                 mesh.Flush(ctx);
             };
             card.Add(art);
@@ -202,7 +230,7 @@ namespace CityHighways.Presentation
         const int DistrictWidth = 320, DistrictHeight = 68;
 
         // Все четыре участка, тротуар и герой используют одну пиксельную сетку.
-        internal static void DrawDistrict(ColorMesh mesh, int[] levels, int selected, PixelCitizen hero, float scale)
+        internal static void DrawDistrict(ColorMesh mesh, int[] levels, int selected, PixelCitizen hero, float scale, float trafficTime = 0, int pose = -1)
         {
             const int ink = 0x09172C, light = 0xFFF4BC, gold = 0xFFBD43, steel = 0x527394;
             void B(int x, int y, int w, int h, int color)
@@ -355,15 +383,21 @@ namespace CityHighways.Presentation
                 {
                     B(x - 8, 54, 76, 2, gold);
                     B(x + 48, 51, 18, 2, ink);
-                    hero.Draw(mesh, (x + 57) * scale, 28 * scale, scale, 0);
+                    hero.Draw(mesh, (x + 57) * scale, 28 * scale, scale, pose);
                     B(x + 52, 19, 10, 1, ink);
                     for (int j = 0; j < 5; j++) B(x + 52 + j, 20 + j, 10 - j * 2, 1, ink);
                     for (int j = 0; j < 4; j++) B(x + 53 + j, 20 + j, 8 - j * 2, 1, gold);
                 }
                 else Pine(x + 57, 50);
             }
-            Car(16, 60, 0xFF615D); Car(94, 62, gold); Car(202, 60, 0x52D6D9); Car(284, 62, 0xB7D1FF);
+            Car(DistrictCar(16, trafficTime), 60, 0xFF615D);
+            Car(DistrictCar(94, trafficTime), 62, gold);
+            Car(DistrictCar(202, trafficTime), 60, 0x52D6D9);
+            Car(DistrictCar(284, trafficTime), 62, 0xB7D1FF);
         }
+
+        internal static int DistrictCar(int start, float time) =>
+            Mathf.FloorToInt(Mathf.Repeat(start + 16 + 32 * time, DistrictWidth + 16)) - 16;
 
         static Color AccentOf(CharacterKind kind) => Avatar3DCatalog.For(kind)?.accent ?? GameColors.Accent;
 
