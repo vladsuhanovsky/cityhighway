@@ -8,7 +8,9 @@ namespace CityHighways.Presentation
     {
         internal System.Action<PixelCitizen> CitizenChanged;
         CitizenPortrait _walkingPreview, _comparisonPreview;
-        bool _showPresets;
+        bool _showPresets, _showGreetings;
+        string _previewGreeting;
+        float _greetingStart;
         bool _comparePortraits;
         int _stageLight;
         PixelCitizen _previewCitizen, _confirmCitizen;
@@ -245,6 +247,50 @@ namespace CityHighways.Presentation
             return shelf;
         }
 
+        VisualElement GreetingShelf(PlayerProfile profile, System.Func<bool> current, System.Action<string> refresh)
+        {
+            var shelf = Card(10);
+            shelf.name = "citizen-greetings";
+            shelf.style.marginBottom = 8;
+            var help = Caption(CitizenText(Ui.ReducedMotion ? "greeting_still" : "greeting_help"),
+                13, Theme.TextDim, 0, 5);
+            help.style.whiteSpace = WhiteSpace.Normal;
+            shelf.Add(help);
+            var choices = Ui.Row();
+            choices.style.flexWrap = Wrap.Wrap;
+            shelf.Add(choices);
+            string active = PixelCitizen.Greeting(profile);
+            string pending = active;
+            var controls = new System.Collections.Generic.List<Button>();
+            var apply = Btn(CitizenText("greeting_save"), () =>
+            {
+                if (!current() || pending == active) return;
+                _status = Profiles.SetGreeting(profile, pending) ?? CitizenText("greeting_saved");
+                refresh("gamepad-greeting-" + pending);
+            }, ButtonKind.Primary, 14);
+            apply.name = "gamepad-greeting-apply";
+            Ui.SetEnabled(apply, false);
+            foreach (string key in PixelCitizen.Greetings)
+            {
+                Button button = null;
+                button = Btn((active == key ? "✓ " : "") + CitizenText("greeting." + key), () =>
+                {
+                    if (!current()) return;
+                    pending = key;
+                    _greetingStart = _time;
+                    _previewGreeting = Ui.ReducedMotion ? null : key;
+                    foreach (var choice in controls) Ui.Border(choice, 2, choice == button ? Theme.Gold : Theme.Line);
+                    Ui.SetEnabled(apply, pending != active);
+                }, ButtonKind.Secondary, 14);
+                button.name = "gamepad-greeting-" + key;
+                button.style.marginRight = button.style.marginBottom = 5;
+                controls.Add(button);
+                choices.Add(button);
+            }
+            choices.Add(apply);
+            return shelf;
+        }
+
         void CitizenGallery(PlayerProfile profile)
         {
             var matches = new System.Collections.Generic.List<PixelCitizen>();
@@ -464,10 +510,23 @@ namespace CityHighways.Presentation
             }
             if (!confirming)
             {
+                var greetings = Btn(CitizenText("greetings"), () =>
+                {
+                    if (!Current()) return;
+                    _showGreetings = !_showGreetings;
+                    _showPresets = false;
+                    _previewGreeting = null;
+                    _status = "";
+                    Update("gamepad-citizen-greetings");
+                }, _showGreetings ? ButtonKind.Primary : ButtonKind.Ghost, 13);
+                greetings.name = "gamepad-citizen-greetings";
+                actions.Add(greetings);
                 var presets = Btn(CitizenText(_showPresets ? "preset_hide" : "presets"), () =>
                 {
                     if (!Current()) return;
                     _showPresets = !_showPresets;
+                    _showGreetings = false;
+                    _previewGreeting = null;
                     _status = "";
                     Update("gamepad-citizen-presets");
                 }, ButtonKind.Ghost, 13);
@@ -518,6 +577,7 @@ namespace CityHighways.Presentation
             }
             page.Add(banner);
             if (_showPresets && !confirming) page.Add(PresetShelf(profile, look, Current, Update));
+            if (_showGreetings && !confirming) page.Add(GreetingShelf(profile, Current, Update));
 
             var browse = Ui.Row();
             browse.style.alignItems = Align.Center;

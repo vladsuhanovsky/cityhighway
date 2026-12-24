@@ -392,6 +392,7 @@ namespace CityHighways.Presentation
             _background.SkylineLevel = level;
             _background.Awards = player.achievements?.Count ?? 0;
             _highway.Citizen = PixelCitizen.Selected(player);
+            _highway.Greeting = PixelCitizen.Greeting(player);
             _highway.FleetColor = CompanyIdentity.Paint(CompanyIdentity.Read(Profiles.Book, player).Primary);
             _highway.Paver = FleetLivery.Read(Profiles.Book, player, "paver");
             _highway.Festive = _display.menuFestive;

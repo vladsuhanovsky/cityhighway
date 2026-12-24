@@ -346,6 +346,66 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ComparingLinksCountsEachWaitingShipmentOncePerAction()
+        {
+            var city = CityGenerator.Generate(42);
+            city.PublicRoads.Clear();
+            var config = MagnateEconomyLesson.PreviewConfig();
+            config.OpeningBuildRound = false;
+            var game = new LogisticsGame(city, new[] { "A", "B" }, new[] { false, false }, 197, config, true);
+            game.CurrentPlayer.BuildPoints = 30;
+            var roads = game.Map.Roads.Where(r => !game.IsBuilt(r.Id) && new MagnateView.LinkQuote(game, r).Valid(game));
+            var first = roads.First();
+            var second = roads.First(r => r.A != first.A && r.B != first.A && r.A != first.B && r.B != first.B);
+            var cargo = new[]
+            {
+                new Cargo { Id = "a", From = first.A, To = first.B, Kind = CargoKind.Regular, Value = 9 },
+                new Cargo { Id = "b", From = first.B, To = first.A, Kind = CargoKind.Regular, Value = 6 },
+                new Cargo { Id = "c", From = second.A, To = second.B, Kind = CargoKind.Perishable,
+                    SpawnRound = game.Round, Norm = 1, Value = 5 },
+                new Cargo { Id = "d", From = second.A, To = second.B, Truck = 2, Value = 100 }
+            };
+            var links = MagnateView.CompareLinks(game, new[] { first, second, first }, "c", cargo);
+            Assert.AreEqual(2, links.Count);
+            Assert.AreEqual(2, links[0].Count);
+            Assert.AreEqual(15, links[0].Value);
+            Assert.IsFalse(links[0].OpensSelected);
+            Assert.AreEqual(1, links[1].UrgentCount);
+            Assert.AreEqual(5, links[1].Value);
+            Assert.IsTrue(links[1].OpensSelected);
+            Assert.AreEqual(first.Id, MagnateView.RankLinks(links, MagnateView.LinkOrder.Reach).First().Quote.Id);
+            Assert.AreEqual(second.Id, MagnateView.RankLinks(links, MagnateView.LinkOrder.Urgent).First().Quote.Id);
+            Assert.AreEqual(links.Min(x => x.Quote.Cost),
+                MagnateView.RankLinks(links, MagnateView.LinkOrder.Cost).First().Quote.Cost);
+            Assert.AreEqual(30, game.CurrentPlayer.BuildPoints);
+            Assert.IsFalse(game.IsBuilt(first.Id));
+            Assert.IsFalse(game.IsBuilt(second.Id));
+        }
+
+        [Test]
+        public void ComparisonRespectsOpeningLimitsAndKeepsRouteOrderForTies()
+        {
+            var game = Match(true);
+            game.CurrentPlayer.BuildPoints = 30;
+            var locked = game.Map.Roads.First(r => game.IsPublic(r.Id) && !game.IsWide(r));
+            var available = game.Map.Roads.First(r => !game.IsBuilt(r.Id) && new MagnateView.LinkQuote(game, r).Valid(game));
+            var links = MagnateView.CompareLinks(game, new[] { locked, available }, "a", new Cargo[0]);
+            foreach (MagnateView.LinkOrder order in System.Enum.GetValues(typeof(MagnateView.LinkOrder)))
+            {
+                var result = MagnateView.RankLinks(links, order).ToList();
+                Assert.IsTrue(result[0].Available);
+                Assert.IsFalse(result[1].Available);
+                Assert.AreEqual(0, result[1].Value);
+                Assert.AreEqual(2, result[0].Position);
+            }
+            var quote = links[1].Quote;
+            var tied = new[] { new MagnateView.LinkImpact(quote, 2, true, null, new Cargo[0], game.Round),
+                new MagnateView.LinkImpact(quote, 1, true, null, new Cargo[0], game.Round) };
+            Assert.AreEqual(1, MagnateView.RankLinks(tied, MagnateView.LinkOrder.Cost).First().Position);
+            Assert.AreEqual(locked.Id, links[0].Quote.Id);
+        }
+
+        [Test]
         public void ConstructionImpactMatchesActualRoutesAfterOneAction()
         {
             // Compare the preview with the normal route finder, including reverse travel,

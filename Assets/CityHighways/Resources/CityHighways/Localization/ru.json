@@ -1,6 +1,86 @@
 {
   "entries": [
     {
+      "key": "citizen.greetings",
+      "value": "Приветствие"
+    },
+    {
+      "key": "citizen.greeting.wave",
+      "value": "Помахать"
+    },
+    {
+      "key": "citizen.greeting.bow",
+      "value": "Поклон"
+    },
+    {
+      "key": "citizen.greeting.cheer",
+      "value": "Ура!"
+    },
+    {
+      "key": "citizen.greeting.off",
+      "value": "Без жеста"
+    },
+    {
+      "key": "citizen.greeting_help",
+      "value": "Выберите жест для примерки. После сохранения герой будет приветствовать вас на тротуаре главного меню. Выбор общий для всех образов этого профиля."
+    },
+    {
+      "key": "citizen.greeting_still",
+      "value": "Снижение движения включено. Жест можно сохранить, но он появится только после включения анимации."
+    },
+    {
+      "key": "citizen.greeting_save",
+      "value": "Сохранить жест"
+    },
+    {
+      "key": "citizen.greeting_saved",
+      "value": "Приветствие сохранено для всех образов профиля."
+    },
+    {
+      "key": "magnate.compare.show",
+      "value": "Сравнить участки"
+    },
+    {
+      "key": "magnate.compare.route",
+      "value": "Вернуть порядок маршрута"
+    },
+    {
+      "key": "magnate.compare.help",
+      "value": "Каждая строка показывает результат одного действия. Одни и те же грузы могут встречаться в нескольких строках. Указана ценность грузов до вычета расходов. Выберите участок для проверки и подтверждения."
+    },
+    {
+      "key": "magnate.compare.reach",
+      "value": "Больше грузов"
+    },
+    {
+      "key": "magnate.compare.cost",
+      "value": "Дешевле"
+    },
+    {
+      "key": "magnate.compare.urgent",
+      "value": "Срочные"
+    },
+    {
+      "key": "magnate.compare.upgrade",
+      "value": "{0}. {1} · магистраль за {2}"
+    },
+    {
+      "key": "magnate.compare.build",
+      "value": "{0}. {1} · постройка за {2}"
+    },
+    {
+      "key": "magnate.compare.result",
+      "value": "Откроется грузов — {0} · срочных — {1} · ценность — {2} очк."
+    },
+    {
+      "key": "magnate.compare.selected",
+      "value": "Откроется путь выбранному грузу"
+    },
+    {
+      "key": "magnate.compare.locked",
+      "value": "Сейчас недоступно · нажмите для подробностей"
+    },
+    {
       "key": "menu.news.accessories",
       "value": "Детали образа"
     },

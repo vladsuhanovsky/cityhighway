@@ -7,6 +7,98 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void GreetingPreferenceIsIndependentOfEquipmentAndWallet()
+        {
+            var profile = new PlayerProfile { wallet = 25, pixelCitizen = "builder" };
+            Assert.AreEqual("wave", PixelCitizen.Greeting(profile));
+            Assert.IsNull(Profiles.SetGreeting(profile, "bow", () => true));
+            Assert.IsNotNull(Profiles.SetGreeting(profile, "cheer", () => false));
+            Assert.AreEqual("bow", PixelCitizen.Greeting(profile));
+            Assert.IsNotNull(Profiles.SetGreeting(profile, "bad", () => true));
+            Assert.AreEqual("builder", profile.pixelCitizen);
+            Assert.AreEqual(25, profile.wallet);
+            Assert.IsEmpty(profile.owned);
+            Assert.IsNull(Profiles.ChooseCitizen(profile, "student", false, () => true, "ice", "lantern"));
+            Assert.AreEqual("bow", PixelCitizen.Greeting(profile));
+            Assert.IsNull(Profiles.SetGreeting(profile, "off", () => true));
+            Assert.AreEqual("off", PixelCitizen.Greeting(profile));
+            profile.cloudBanned = true;
+            Assert.IsNotNull(Profiles.SetGreeting(profile, "wave", () => true));
+            Assert.AreEqual("off", PixelCitizen.Greeting(profile));
+            Assert.AreEqual("wave", PixelCitizen.Greeting(new PlayerProfile { citizenGreeting = "old" }));
+        }
+
+        [Test]
+        public void GreetingTimelinesReturnToRestAndHonorReducedMotion()
+        {
+            var poses = new System.Collections.Generic.HashSet<int>();
+            foreach (string key in PixelCitizen.Greetings)
+            {
+                Assert.AreEqual(-1, PixelCitizen.GreetingFrame(key, 0, false));
+                Assert.AreEqual(-1, PixelCitizen.GreetingFrame(key, PixelCitizen.GreetingDuration, false));
+                Assert.AreEqual(-1, PixelCitizen.GreetingFrame(key, float.NaN, false));
+                Assert.AreEqual(-1, PixelCitizen.GreetingFrame(key, float.PositiveInfinity, false));
+                for (int i = 0; i < 120; i++)
+                {
+                    Assert.AreEqual(-1, PixelCitizen.GreetingFrame(key, i / 100f, true));
+                    int frame = PixelCitizen.GreetingFrame(key, i / 100f, false);
+                    if (key == "off") Assert.AreEqual(-1, frame);
+                    if (frame < -1) poses.Add(frame);
+                }
+            }
+            Assert.AreEqual(9, poses.Count);
+            Assert.AreEqual(-1, PixelCitizen.GreetingFrame("unknown", .4f, false));
+        }
+
+        [Test]
+        public void EveryGreetingFitsEveryAccessoryAndLeavesTheWalkFramesUntouched()
+        {
+            foreach (var item in PixelCitizen.All)
+            foreach (var paint in PixelCitizen.Colors)
+            foreach (string gear in PixelCitizen.Accessories)
+            {
+                var look = item.Painted(paint.key).WithAccessory(gear);
+                var rest = look.Pixels(-1);
+                var walk = look.Pixels(0);
+                for (int pose = -2; pose >= -10; pose--)
+                {
+                    var image = look.PortraitPixels(pose);
+                    Assert.AreEqual(PixelCitizen.Width * PixelCitizen.Height, image.Length);
+                    Assert.AreSame(image, look.PortraitPixels(pose));
+                    Assert.IsFalse(System.Linq.Enumerable.SequenceEqual(rest, image), look.StyleKey);
+                }
+                Assert.AreSame(rest, look.PortraitPixels(-1));
+                Assert.AreSame(walk, look.PortraitPixels(PixelCitizen.Frames));
+            }
+        }
+
+        [Test]
+        public void SidewalkGesturesOnlyPlayAtRest()
+        {
+            int waves = 0;
+            bool playing = false;
+            float last = -1;
+            for (int i = 0; i < 1200; i++)
+            {
+                float unit = 3;
+                bool still = false;
+                float center = MenuHighwayOverlay.HomeWalker(1920, 1080, 385, i / 60f, ref unit,
+                    ref still, out bool reverse, out float time);
+                if (time >= 0)
+                {
+                    Assert.IsTrue(still);
+                    Assert.IsFalse(reverse);
+                    Assert.Less(time, PixelCitizen.GreetingDuration + .001f);
+                    if (!playing) waves++;
+                    else Assert.AreEqual(last, center, .001f);
+                }
+                last = center;
+                playing = time >= 0;
+            }
+            Assert.That(waves, Is.InRange(2, 5));
+        }
+
+        [Test]
         public void AccessoryFramesFitTheCityAtlasAndAreCached()
         {
             foreach (var item in PixelCitizen.All)

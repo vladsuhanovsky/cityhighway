@@ -1,6 +1,86 @@
 {
   "entries": [
     {
+      "key": "citizen.greetings",
+      "value": "Greeting"
+    },
+    {
+      "key": "citizen.greeting.wave",
+      "value": "Wave"
+    },
+    {
+      "key": "citizen.greeting.bow",
+      "value": "Bow"
+    },
+    {
+      "key": "citizen.greeting.cheer",
+      "value": "Cheer"
+    },
+    {
+      "key": "citizen.greeting.off",
+      "value": "No gesture"
+    },
+    {
+      "key": "citizen.greeting_help",
+      "value": "Choose a gesture to preview it. Save it to greet you on the main menu sidewalk. The greeting applies to every look in this profile."
+    },
+    {
+      "key": "citizen.greeting_still",
+      "value": "Reduced motion is on. You can save a greeting now and see it when motion is enabled."
+    },
+    {
+      "key": "citizen.greeting_save",
+      "value": "Save greeting"
+    },
+    {
+      "key": "citizen.greeting_saved",
+      "value": "Greeting saved for every look in this profile."
+    },
+    {
+      "key": "magnate.compare.show",
+      "value": "Compare links"
+    },
+    {
+      "key": "magnate.compare.route",
+      "value": "Show route order"
+    },
+    {
+      "key": "magnate.compare.help",
+      "value": "Each row previews one action. The same shipment can appear in multiple rows. Values exclude expenses. Choose a link to review and confirm the work."
+    },
+    {
+      "key": "magnate.compare.reach",
+      "value": "Most shipments"
+    },
+    {
+      "key": "magnate.compare.cost",
+      "value": "Lowest cost"
+    },
+    {
+      "key": "magnate.compare.urgent",
+      "value": "Urgent first"
+    },
+    {
+      "key": "magnate.compare.upgrade",
+      "value": "{0}. {1} · upgrade for {2}"
+    },
+    {
+      "key": "magnate.compare.build",
+      "value": "{0}. {1} · build for {2}"
+    },
+    {
+      "key": "magnate.compare.result",
+      "value": "Newly reachable — {0} · urgent — {1} · value — {2} pts"
+    },
+    {
+      "key": "magnate.compare.selected",
+      "value": "Opens a route for the selected cargo"
+    },
+    {
+      "key": "magnate.compare.locked",
+      "value": "Unavailable now · select for details"
+    },
+    {
       "key": "menu.news.accessories",
       "value": "Finishing touches"
     },

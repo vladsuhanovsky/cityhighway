@@ -17,6 +17,7 @@ namespace CityHighways.Presentation
         public int wallet;
         public string pixelCitizen = "";
         public List<string> citizenPresets = new List<string>();
+        public string citizenGreeting;
         public string citizenGoal;
         public List<string> favoriteCitizens = new List<string>();
         public List<string> citizenPaints = new List<string>();
@@ -567,6 +568,7 @@ namespace CityHighways.Presentation
             string emblem = profile.emblem, title = profile.title, frame = profile.frame, outfit = profile.outfit;
             string alternate = profile.outfitAlt, citizen = profile.pixelCitizen;
             var presets = profile.citizenPresets;
+            string greeting = profile.citizenGreeting;
             string goal = profile.citizenGoal;
             var favorites = profile.favoriteCitizens;
             var paints = profile.citizenPaints;
@@ -596,6 +598,7 @@ namespace CityHighways.Presentation
                     profile.outfitAlt = alternate;
                     profile.pixelCitizen = citizen;
                     profile.citizenPresets = presets;
+                    profile.citizenGreeting = greeting;
                     profile.citizenGoal = goal;
                     profile.favoriteCitizens = favorites;
                     profile.citizenPaints = paints;
@@ -642,6 +645,15 @@ namespace CityHighways.Presentation
             if (expected == null || PixelCitizen.Preset(profile, slot) != expected)
                 return LocalizationService.Get("citizen.preset_changed");
             return ChooseCitizen(profile, expected.Id, false, persist, expected.ColorKey, expected.AccessoryKey);
+        }
+
+        internal static string SetGreeting(PlayerProfile profile, string key, Func<bool> persist = null)
+        {
+            if (profile == null || profile.cloudBanned || Array.IndexOf(PixelCitizen.Greetings, key) < 0 ||
+                (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null)))
+                return LocalizationService.Get("citizen.unavailable");
+            if (profile.citizenGreeting == key) return null;
+            return CommitChange(profile, () => profile.citizenGreeting = key, persist);
         }
 
         internal static string SetCitizenGoal(PlayerProfile profile, string id, Func<bool> persist = null)

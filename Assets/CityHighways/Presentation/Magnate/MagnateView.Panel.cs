@@ -1741,6 +1741,63 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal enum LinkOrder { Reach, Cost, Urgent }
+
+        internal readonly struct LinkImpact
+        {
+            internal readonly LinkQuote Quote;
+            internal readonly int Position, Count, UrgentCount, Value;
+            internal readonly bool Available, OpensSelected;
+
+            internal LinkImpact(LinkQuote quote, int position, bool available, string selected,
+                IEnumerable<Cargo> affected, int round)
+            {
+                Quote = quote;
+                Position = position;
+                Available = available;
+                Count = UrgentCount = Value = 0;
+                OpensSelected = false;
+                if (!available) return;
+                foreach (var cargo in affected)
+                {
+                    Count++;
+                    Value += cargo.Value;
+                    if (cargo.Id == selected) OpensSelected = true;
+                    if (CargoPriority(cargo, round) <= 1) UrgentCount++;
+                }
+            }
+        }
+
+        // Compare one action at a time against the same board. Never sum two rows:
+        // two different links may unlock the very same delivery.
+        internal static List<LinkImpact> CompareLinks(LogisticsGame game, IEnumerable<Road> links,
+            string selected, IEnumerable<Cargo> waiting)
+        {
+            var candidates = waiting.Where(c => c != null && c.Truck < 0).ToList();
+            var result = new List<LinkImpact>();
+            var seen = new HashSet<string>();
+            foreach (var road in links)
+            {
+                if (road == null || !seen.Add(road.Id)) continue;
+                var quote = new LinkQuote(game, road);
+                bool allowed = quote.Valid(game);
+                var affected = allowed ? NewlyConnectedCargo(game, quote, candidates) : null;
+                result.Add(new LinkImpact(quote, result.Count + 1, allowed, selected, affected, game.Round));
+            }
+            return result;
+        }
+
+        internal static IEnumerable<LinkImpact> RankLinks(IEnumerable<LinkImpact> links, LinkOrder order)
+        {
+            var ranked = links.OrderByDescending(item => item.Available);
+            if (order == LinkOrder.Cost) ranked = ranked.ThenBy(item => item.Quote.Cost);
+            if (order == LinkOrder.Urgent) ranked = ranked.ThenByDescending(item => item.UrgentCount);
+            return ranked.ThenByDescending(item => item.Count)
+                .ThenByDescending(item => item.OpensSelected)
+                .ThenBy(item => item.Quote.Cost)
+                .ThenBy(item => item.Position);
+        }
+
         void AddConstructionSteps(string cargoId, List<(Road road, int build, int upgrade)> work)
         {
             if (_inspectedLink != null && !work.Any(w => w.road.Id == _inspectedLink)) _inspectedLink = null;
@@ -1798,6 +1855,16 @@ namespace CityHighways.Presentation
                 confirm.style.marginTop = 4;
                 action.Add(confirm);
             }
+            var comparison = Ui.Column();
+            var choices = Ui.Row();
+            choices.style.flexWrap = Wrap.Wrap;
+            var rows = Ui.Column();
+            var rankedButtons = new List<(Button button, string id, string label)>();
+            var orderButtons = new List<(Button button, LinkOrder order)>();
+            List<LinkImpact> impacts = null;
+            bool comparing = false;
+            LinkOrder order = LinkOrder.Reach;
+            Button compare = null;
             void Update()
             {
                 bool expanded = _planCargo == cargoId;
@@ -1805,6 +1872,14 @@ namespace CityHighways.Presentation
                 Ui.Show(details, expanded);
                 Inspect();
                 foreach (var item in buttons)
+                {
+                    Ui.Show(item.button, !comparing);
+                    item.button.text = (item.id == _inspectedLink ? "✓ " : "") + item.label;
+                }
+                if (compare == null) return;
+                compare.text = LocalizationService.Get(comparing ? "magnate.compare.route" : "magnate.compare.show");
+                Ui.Show(comparison, comparing);
+                foreach (var item in rankedButtons)
                     item.button.text = (item.id == _inspectedLink ? "✓ " : "") + item.label;
             }
             void Repaint()
@@ -1819,6 +1894,80 @@ namespace CityHighways.Presentation
                 _inspectedLink = null;
                 Repaint();
             };
+            void SelectLink(string id)
+            {
+                if (!_popupBody.Contains(group) || _popupCargo != cargoId || _planCargo != cargoId) return;
+                _inspectedLink = _inspectedLink == id ? null : id;
+                Repaint();
+                if (_inspectedLink == id && action.childCount > 0)
+                    action.schedule.Execute(() =>
+                    {
+                        if (action.panel != null && _popupBody.Contains(action) && _inspectedLink == id)
+                            _popupScroll.ScrollTo(action[0]);
+                    });
+            }
+            void SortLinks(LinkOrder next)
+            {
+                order = next;
+                if (impacts == null)
+                    impacts = CompareLinks(_game, work.Select(w => w.road), cargoId,
+                        _game.AllCargo.Where(c => _game.HubAt(c.From) != null));
+                rows.Clear();
+                rankedButtons.Clear();
+                foreach (var pair in orderButtons)
+                    Ui.Border(pair.button, 2, order == pair.order ? Theme.Gold : Theme.Line);
+                foreach (var item in RankLinks(impacts, order))
+                {
+                    var quote = item.Quote;
+                    var road = _game.Map.GetRoad(quote.Id);
+                    string name = Place(_game.Map.LocationName(road.A)) + " — " + Place(_game.Map.LocationName(road.B));
+                    string title = string.Format(LocalizationService.Get(quote.Upgrade
+                        ? "magnate.compare.upgrade" : "magnate.compare.build"), item.Position, name, quote.Cost);
+                    if (item.Available)
+                    {
+                        title += "\n" + string.Format(LocalizationService.Get("magnate.compare.result"),
+                            item.Count, item.UrgentCount, item.Value);
+                        if (item.OpensSelected) title += "\n" + LocalizationService.Get("magnate.compare.selected");
+                    }
+                    else title += "\n" + LocalizationService.Get("magnate.compare.locked");
+                    var option = Ui.Button(title, () => SelectLink(quote.Id), ButtonKind.Secondary, 13);
+                    option.name = "gamepad-route-compare-" + quote.Id;
+                    option.style.whiteSpace = WhiteSpace.Normal;
+                    option.style.height = StyleKeyword.Auto;
+                    option.style.minHeight = 48;
+                    option.style.marginTop = 4;
+                    option.style.unityTextAlign = TextAnchor.MiddleLeft;
+                    option.RegisterCallback<FocusInEvent>(_ => _popupScroll.ScrollTo(option));
+                    rows.Add(option);
+                    rankedButtons.Add((option, quote.Id, title));
+                }
+                Repaint();
+            }
+            if (work.Count > 1 && HumanTurn && _game.Phase == MagnatePhase.Build)
+            {
+                compare = Ui.Button("", () =>
+                {
+                    comparing = !comparing;
+                    if (comparing) SortLinks(order);
+                    else Repaint();
+                }, ButtonKind.Secondary, 13);
+                compare.name = "gamepad-compare-links";
+                details.Add(compare);
+                comparison.Add(Hint(LocalizationService.Get("magnate.compare.help")));
+                foreach (LinkOrder sort in Enum.GetValues(typeof(LinkOrder)))
+                {
+                    string key = sort.ToString().ToLowerInvariant();
+                    var chip = Ui.Button(LocalizationService.Get("magnate.compare." + key),
+                        () => SortLinks(sort), ButtonKind.Secondary, 12);
+                    chip.name = "gamepad-compare-sort-" + key;
+                    chip.style.marginRight = chip.style.marginTop = 4;
+                    choices.Add(chip);
+                    orderButtons.Add((chip, sort));
+                }
+                comparison.Add(choices);
+                comparison.Add(rows);
+                details.Add(comparison);
+            }
             foreach (var step in work)
             {
                 var road = step.road;
@@ -1828,17 +1977,9 @@ namespace CityHighways.Presentation
                 if (step.upgrade > 0) costs.Add((En ? "Upgrade " : "Расширение ") + step.upgrade);
                 label += "\n" + string.Join(" + ", costs);
                 if (_game.IsPublic(road.Id)) label += En ? " · toll-free" : " · без платы за проезд";
-                var button = Ui.Button("", () =>
-                {
-                    _inspectedLink = _inspectedLink == road.Id ? null : road.Id;
-                    Repaint();
-                    if (_inspectedLink == road.Id && action.childCount > 0)
-                        action.schedule.Execute(() =>
-                        {
-                            if (action.panel != null && _popupBody.Contains(action) && _inspectedLink == road.Id)
-                                _popupScroll.ScrollTo(action[0]);
-                        });
-                }, ButtonKind.Secondary, 13);
+                var button = Ui.Button("", () => SelectLink(road.Id), ButtonKind.Secondary, 13);
+                button.style.height = StyleKeyword.Auto;
+                button.style.minHeight = 44;
                 button.name = "gamepad-route-link-" + road.Id;
                 button.style.whiteSpace = WhiteSpace.Normal;
                 button.style.unityTextAlign = TextAnchor.MiddleLeft;

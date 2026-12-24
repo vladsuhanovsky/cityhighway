@@ -423,6 +423,30 @@ test("road impact preview does not edit the game or include loaded cargo", () =>
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.impact." + key), key);
 });
 
+test("profile previews gestures separately from purchases and updates the home walker", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const shelf = gallery.slice(gallery.indexOf("VisualElement GreetingShelf("), gallery.indexOf("void CitizenGallery("));
+    assert.ok(shelf.includes("Profiles.SetGreeting(profile, pending)"));
+    assert.ok(shelf.includes("_previewGreeting = Ui.ReducedMotion ? null : key"));
+    assert.doesNotMatch(shelf, /ChooseCitizen|Purchase\(/);
+    assert.ok(view.includes("_highway.Greeting = PixelCitizen.Greeting(player)"));
+    assert.ok(road.includes("GreetingFrame(Greeting, greetingTime, Ui.ReducedMotion)"));
+    for (const key of ["greetings", "greeting.wave", "greeting.bow", "greeting.cheer", "greeting.off",
+        "greeting_help", "greeting_still", "greeting_save", "greeting_saved"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("road comparison is opt-in and delegates selection without spending points", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    const compare = panel.slice(panel.indexOf("void SortLinks("), panel.indexOf("foreach (var step in work)", panel.indexOf("void SortLinks(")));
+    assert.ok(compare.includes("work.Count > 1 && HumanTurn && _game.Phase == MagnatePhase.Build"));
+    assert.ok(compare.includes("CompareLinks(_game, work.Select"));
+    assert.ok(compare.includes("SelectLink(quote.Id)"));
+    assert.doesNotMatch(compare, /BuildOrUpgrade\(/);
+    for (const key of ["show", "route", "help", "reach", "cost", "urgent", "upgrade", "build", "result", "selected", "locked"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.compare." + key), key);
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");
