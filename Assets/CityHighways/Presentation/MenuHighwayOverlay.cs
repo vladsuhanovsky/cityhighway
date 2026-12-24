@@ -24,6 +24,7 @@ namespace CityHighways.Presentation
                 MarkDirtyRepaint();
             }
         }
+        internal string Greeting = "wave";
         internal float NewsWidth = 360f;
         bool _betweenCards;
         internal bool BetweenCards
@@ -258,8 +259,13 @@ namespace CityHighways.Presentation
 
         // Card transforms scale around the footer centre. Keep both swinging arms visible.
         internal static float HomeWalker(float width, float screenHeight, float news, float time, ref float unit,
-            ref bool still, out bool reverse)
+            ref bool still, out bool reverse) =>
+            HomeWalker(width, screenHeight, news, time, ref unit, ref still, out reverse, out _);
+
+        internal static float HomeWalker(float width, float screenHeight, float news, float time, ref float unit,
+            ref bool still, out bool reverse, out float greetingTime)
         {
+            greetingTime = -1;
             float scale = MainMenuView.FooterScale(width, screenHeight, news);
             float cards = MainMenuView.ProfileWidth + news;
             float gap = (MainMenuView.FooterWidth(width / scale, news) - cards) * scale;
@@ -267,15 +273,21 @@ namespace CityHighways.Presentation
             unit = Mathf.Min(unit, Mathf.Max(.25f, (gap - 4) / PixelCitizen.Width));
             float radius = (gap - unit * PixelCitizen.Width - 4) / 2;
             reverse = false;
-            if (still || radius < 3) { still = true; return middle; }
+            if (still || radius < 3)
+            {
+                if (!still) greetingTime = time % 7;
+                still = true;
+                return middle;
+            }
 
             float crossing = Mathf.Max(1.15f, radius * 2 / 32);
             const float pause = .55f;
-            float leg = crossing + pause;
-            float phase = (time + crossing / 2) % (2 * leg);
+            float leg = crossing + PixelCitizen.GreetingDuration;
+            float phase = (time + crossing / 2) % (leg + crossing + pause);
             reverse = phase >= leg;
             if (reverse) phase -= leg;
             still = phase >= crossing;
+            if (still && !reverse) greetingTime = phase - crossing;
             float offset = radius * (2 * Mathf.Min(1, phase / crossing) - 1);
             return middle + (reverse ? -offset : offset);
         }
@@ -321,13 +333,26 @@ namespace CityHighways.Presentation
             bool still = Ui.ReducedMotion;
             float unit = Mathf.Max(1f, Mathf.Floor(height * .76f / PixelCitizen.Height));
             bool reverse;
+            float greetingTime = -1;
             float center = Mathf.Round(BetweenCards
-                ? HomeWalker(width, contentRect.height, NewsWidth, _walkTime, ref unit, ref still, out reverse)
+                ? HomeWalker(width, contentRect.height, NewsWidth, _walkTime, ref unit, ref still, out reverse, out greetingTime)
                 : WalkerCenter(width, _walkTime, still, out reverse));
             float feet = Mathf.Round(top + height * .91f);
             _mesh.Rect(new Rect(center - unit*7, feet-2, unit*14, 4), new Color(.05f,.06f,.1f,.42f));
-            Citizen.Draw(_mesh, center, feet - unit * PixelCitizen.Height, unit,
-                still ? -1 : PixelCitizen.Step(_walkTime), reverse);
+            int frame = still ? -1 : PixelCitizen.Step(_walkTime);
+            if (greetingTime >= 0)
+                frame = PixelCitizen.GreetingFrame(Greeting, greetingTime, Ui.ReducedMotion);
+            if (Citizen.AccessoryKey == "lantern" && Darkness > 0)
+            {
+                float hand = center + (reverse ? -4 : 4) * unit;
+                for (int ring = 3; ring > 0; ring--)
+                {
+                    float reach = unit * (3 + ring * 2);
+                    _mesh.Rect(new Rect(hand - reach, feet - 5 * unit - reach * .6f, reach * 2, reach * 1.2f),
+                        new Color(1f, .68f, .16f, Darkness * .12f));
+                }
+            }
+            Citizen.Draw(_mesh, center, feet - unit * PixelCitizen.Height, unit, frame, reverse);
         }
 
         void Draw(MeshGenerationContext context)

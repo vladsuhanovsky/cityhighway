@@ -392,6 +392,7 @@ namespace CityHighways.Presentation
             _background.SkylineLevel = level;
             _background.Awards = player.achievements?.Count ?? 0;
             _highway.Citizen = PixelCitizen.Selected(player);
+            _highway.Greeting = PixelCitizen.Greeting(player);
             _highway.FleetColor = CompanyIdentity.Paint(CompanyIdentity.Read(Profiles.Book, player).Primary);
             _highway.Paver = FleetLivery.Read(Profiles.Book, player, "paver");
             _highway.Festive = _display.menuFestive;
@@ -670,11 +671,13 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 65;
-        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories";
+        const int NewsVersion = 66;
+        const string GreetingNews = "menu.news.greetings";
+        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories" || key == GreetingNews;
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            ("menu.news.greetings", "24.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.accessories", "23.12.2026", MenuIcon.Glyph.Palette),
             ("menu.news.citizens", "23.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.highways", "23.12.2026", MenuIcon.Glyph.Road),
@@ -812,6 +815,100 @@ namespace CityHighways.Presentation
             return line;
         }
 
+        internal static bool MatchesBulletin(string headline, string summary, string body, string date,
+            string[] terms, bool pinned, bool pinnedOnly)
+        {
+            if (pinnedOnly && !pinned) return false;
+            return MenuSearchBar.Matches(headline + " " + summary + " " + body + " " + date, terms);
+        }
+
+        static string BookmarkKey(string key) => "CityHighways.Bookmark." + key;
+
+        VisualElement BulletinArchive(int current, Action<int> select)
+        {
+            var archive = Ui.Column();
+            archive.name = "news-archive";
+            archive.style.minHeight = 0;
+            archive.style.flexShrink = 1;
+            var filters = Ui.Row();
+            filters.style.flexWrap = Wrap.Wrap;
+            archive.Add(filters);
+            bool pinnedOnly = false;
+            string query = "";
+            var entries = new List<(Button button, bool pinned, string key, string date)>();
+            var empty = Ui.Text("", 14, Theme.TextDim);
+            empty.style.whiteSpace = WhiteSpace.Normal;
+            MenuSearchBar search = null;
+            Button all = null, saved = null;
+            void Filter(string value)
+            {
+                query = value;
+                var terms = MenuSearchBar.Terms(query);
+                int hits = 0;
+                foreach (var item in entries)
+                {
+                    bool match = MatchesBulletin(LocalizationService.Get(item.key), LocalizationService.Get(item.key + ".short"),
+                        LocalizationService.Get(item.key + ".body"), item.date, terms, item.pinned, pinnedOnly);
+                    Ui.Show(item.button, match);
+                    if (match) hits++;
+                }
+                Ui.Border(all, 2, pinnedOnly ? Theme.Line : Theme.Gold);
+                Ui.Border(saved, 2, pinnedOnly ? Theme.Gold : Theme.Line);
+                search?.Count(hits, entries.Count);
+                empty.text = LocalizationService.Get(pinnedOnly && terms.Length == 0 ? "menu.news.no_marks" : "menu.news.no_hits");
+                Ui.Show(empty, hits == 0);
+            }
+            all = Ui.Button(LocalizationService.Get("menu.news.all"), () => { pinnedOnly = false; Filter(query); },
+                ButtonKind.Secondary, 14);
+            saved = Ui.Button(LocalizationService.Get("menu.news.saved"), () => { pinnedOnly = true; Filter(query); },
+                ButtonKind.Secondary, 14);
+            all.name = "gamepad-news-all";
+            saved.name = "gamepad-news-saved";
+            all.style.marginRight = 6;
+            filters.Add(all);
+            filters.Add(saved);
+            search = new MenuSearchBar("news-search", LocalizationService.Get("menu.news.search"), "", Filter);
+            search.style.marginTop = 8;
+            archive.Add(search);
+            archive.Add(empty);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            archive.Add(scroll);
+            for (int i = 0; i < News.Length; i++)
+            {
+                int index = i;
+                var item = News[i];
+                bool pinned = PlayerPrefs.GetInt(BookmarkKey(item.Key), 0) != 0;
+                string label = (pinned ? "★ " : "") + LocalizationService.Get(item.Key) + "\n" + item.Date;
+                var button = Ui.Button(label, () => select(index),
+                    current == i ? ButtonKind.Primary : ButtonKind.Secondary, 14);
+                button.name = "gamepad-news-story-" + i;
+                button.tooltip = LocalizationService.Get(item.Key + ".short");
+                button.style.height = StyleKeyword.Auto;
+                button.style.minHeight = 72;
+                button.style.flexShrink = 0;
+                button.style.marginBottom = 5;
+                button.style.paddingLeft = 104;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.style.unityTextAlign = TextAnchor.MiddleLeft;
+                var art = new VisualElement { pickingMode = PickingMode.Ignore };
+                art.style.position = Position.Absolute;
+                art.style.left = 7;
+                art.style.top = 4;
+                art.style.width = 84;
+                art.style.height = 60;
+                art.generateVisualContent += ctx => DrawBulletin(ctx, item.Art, item.Key == "menu.news.citizens");
+                button.Add(art);
+                button.RegisterCallback<FocusInEvent>(_ => scroll.ScrollTo(button));
+                scroll.Add(button);
+                entries.Add((button, pinned, item.Key, item.Date));
+            }
+            Filter("");
+            return archive;
+        }
+
         void BuildBulletins()
         {
             int index = 0;
@@ -893,25 +990,55 @@ namespace CityHighways.Presentation
                 Ui.StyleScroller(reader);
                 reader.Add(body);
                 var collection = Ui.Column();
-                var samples = new List<(CitizenPortrait portrait, PixelCitizen citizen)>();
+                var samples = new List<(Button button, CitizenPortrait portrait, PixelCitizen citizen, Label label)>();
+                var offered = new List<PixelCitizen>();
+                var trial = Ui.Text("", 13, Theme.TextDim);
+                trial.style.whiteSpace = WhiteSpace.Normal;
+                collection.Add(trial);
+                void TryLook(int slot)
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(box) || slot >= offered.Count ||
+                        !HasCitizenGallery(News[index].Key)) return;
+                    var look = offered[slot];
+                    bool greeting = News[index].Key == GreetingNews;
+                    CloseHomeDialog(false);
+                    _profile.TryNewsLook(look, greeting ? PixelCitizen.Greetings[slot] : null);
+                    ShowPage(Page.Profile);
+                }
                 var lineup = Ui.Row();
                 lineup.style.justifyContent = Justify.Center;
                 lineup.style.flexWrap = Wrap.Wrap;
                 foreach (string id in new[] { "cyclist", "photographer", "captain", "musician", "astronaut" })
                 {
                     var look = PixelCitizen.Find(id).Saved(Profiles.Active);
+                    int slot = samples.Count;
+                    var entry = Ui.Button("", () => TryLook(slot), ButtonKind.Ghost, 12);
+                    entry.name = "gamepad-news-look-" + slot;
+                    Ui.Padding(entry, 0, 0);
+                    entry.style.width = 62;
+                    entry.style.height = 76;
+                    entry.style.alignItems = Align.Center;
+                    entry.style.justifyContent = Justify.Center;
+                    entry.RegisterCallback<FocusInEvent>(_ => reader.ScrollTo(entry));
                     var figure = new CitizenPortrait(42);
                     figure.Set(look);
                     figure.style.marginLeft = figure.style.marginRight = 5;
-                    samples.Add((figure, look));
-                    lineup.Add(figure);
+                    var gestureName = Ui.Text("", 12, Theme.Text, true);
+                    gestureName.pickingMode = PickingMode.Ignore;
+                    entry.style.flexDirection = FlexDirection.Column;
+                    samples.Add((entry, figure, look, gestureName));
+                    entry.Add(figure);
+                    entry.Add(gestureName);
+                    lineup.Add(entry);
                 }
                 collection.Add(lineup);
                 var gallery = Ui.Button(LocalizationService.Get("menu.news.collection"), () =>
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(box) || !HasCitizenGallery(News[index].Key)) return;
                     CloseHomeDialog(false);
-                    _profile.OpenCitizenGallery();
+                    if (News[index].Key == GreetingNews)
+                        _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), PixelCitizen.Greeting(Profiles.Active));
+                    else _profile.OpenCitizenGallery();
                     ShowPage(Page.Profile);
                 }, ButtonKind.Primary, 16);
                 gallery.name = "gamepad-news-collection";
@@ -919,11 +1046,19 @@ namespace CityHighways.Presentation
                 gallery.RegisterCallback<FocusInEvent>(_ => reader.ScrollTo(gallery));
                 collection.Add(gallery);
                 reader.Add(collection);
+                var tools = Ui.Row();
+                tools.style.flexWrap = Wrap.Wrap;
+                tools.style.marginTop = tools.style.marginBottom = 8;
+                tools.style.flexShrink = 0;
+                box.Add(tools);
                 box.Add(reader);
+                VisualElement archive = null;
+                Button contents = null, mark = null;
                 void Close() => CloseHomeDialog(true);
                 var close = Ui.Button(LocalizationService.Get("menu.rules.022"), Close, ButtonKind.Secondary, 16);
                 box.RegisterCallback<KeyDownEvent>(e =>
                 {
+                    if (archive != null) return;
                     if (e.keyCode == KeyCode.PageDown) Render(1);
                     else if (e.keyCode == KeyCode.PageUp) Render(-1);
                     else return;
@@ -943,6 +1078,56 @@ namespace CityHighways.Presentation
                 nav.Add(prev);
                 nav.Add(close);
                 nav.Add(next);
+                void MarkLabel()
+                {
+                    bool pinned = PlayerPrefs.GetInt(BookmarkKey(News[index].Key), 0) != 0;
+                    mark.text = LocalizationService.Get(pinned ? "menu.news.unmark" : "menu.news.mark");
+                    mark.tooltip = LocalizationService.Get("menu.news.bookmark_hint");
+                }
+                void ToggleArchive()
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(box)) return;
+                    if (archive == null)
+                    {
+                        archive = BulletinArchive(index, chosen =>
+                        {
+                            if (archive == null || !_overlay.Contains(box)) return;
+                            ToggleArchive();
+                            index = chosen;
+                            Render(0);
+                        });
+                        box.Insert(box.IndexOf(nav), archive);
+                        contents.text = LocalizationService.Get("menu.news.resume");
+                        archive.Q<Button>("gamepad-news-all")?.Focus();
+                    }
+                    else
+                    {
+                        archive.RemoveFromHierarchy();
+                        archive = null;
+                        contents.text = LocalizationService.Get("menu.news.archive");
+                        contents.Focus();
+                    }
+                    Ui.Show(reader, archive == null);
+                    Ui.Show(header, archive == null);
+                    Ui.Show(mark, archive == null);
+                    Ui.Show(prev, archive == null);
+                    Ui.Show(next, archive == null);
+                }
+                contents = Ui.Button(LocalizationService.Get("menu.news.archive"), ToggleArchive, ButtonKind.Secondary, 14);
+                contents.name = "gamepad-news-archive";
+                contents.style.marginRight = 5;
+                tools.Add(contents);
+                mark = Ui.Button("", () =>
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(box) || archive != null) return;
+                    string key = BookmarkKey(News[index].Key);
+                    if (PlayerPrefs.GetInt(key, 0) != 0) PlayerPrefs.DeleteKey(key);
+                    else PlayerPrefs.SetInt(key, 1);
+                    PlayerPrefs.Save();
+                    MarkLabel();
+                }, ButtonKind.Secondary, 14);
+                mark.name = "gamepad-news-mark";
+                tools.Add(mark);
                 box.Add(nav);
                 _overlay.Add(box);
                 Ui.Show(_overlay, true);
@@ -951,7 +1136,10 @@ namespace CityHighways.Presentation
 
                 void Render(int delta)
                 {
+                    if (archive != null) return;
                     index = BulletinIndex(index, delta);
+                    MarkLabel();
+                    offered.Clear();
                     var item = News[index];
                     date.text = $"{newsLabel} · {item.Date} · {index + 1}/{News.Length}";
                     title.text = headline.text = LocalizationService.Get(item.Key);
@@ -962,11 +1150,26 @@ namespace CityHighways.Presentation
                     if (HasCitizenGallery(item.Key))
                     {
                         var active = PixelCitizen.Selected(Profiles.Active);
+                        bool greeting = item.Key == GreetingNews;
+                        trial.text = LocalizationService.Get(greeting ? "menu.news.try_gesture" : "menu.news.try_look");
                         for (int i = 0; i < samples.Count; i++)
                         {
-                            var look = item.Key == "menu.news.accessories" && i < PixelCitizen.Accessories.Length
+                            bool visible = !greeting || i < PixelCitizen.Greetings.Length - 1;
+                            Ui.Show(samples[i].button, visible);
+                            if (!visible) continue;
+                            var look = greeting ? active : item.Key == "menu.news.accessories" && i < PixelCitizen.Accessories.Length
                                 ? active.WithAccessory(PixelCitizen.Accessories[i]) : samples[i].citizen;
+                            offered.Add(look);
+                            samples[i].button.tooltip = greeting
+                                ? LocalizationService.Get("citizen.greeting." + PixelCitizen.Greetings[i]) : look.OutfitLabel;
+                            samples[i].button.style.width = greeting ? 95 : 62;
+                            samples[i].button.style.height = greeting ? 93 : 76;
+                            Ui.Show(samples[i].label, greeting);
+                            if (greeting) samples[i].label.text = samples[i].button.tooltip;
                             samples[i].portrait.Set(look);
+                            if (greeting && !Ui.ReducedMotion)
+                                samples[i].portrait.Greet(PixelCitizen.Greetings[i], .35f);
+                            else samples[i].portrait.Greet("off", 0);
                         }
                     }
                     body.text = LocalizationService.Get(item.Key + ".body");

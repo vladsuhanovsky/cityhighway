@@ -177,6 +177,43 @@ namespace CityHighways.Presentation
             return (choice != null && choice.Available(p) ? choice : All[0]).Saved(p);
         }
 
+        // Greetings are a profile preference. They never change the purchased look
+        // or the indices of the city's eight walking frames.
+        internal static readonly string[] Greetings = { "wave", "bow", "cheer", "off" };
+        internal const float GreetingDuration = 1.2f;
+        const int Poses = 3;
+        static readonly int[] Wave = { 0, 1, 2, 3, 2, 3, 2, 3, 2, 1, 0, 0 };
+        static readonly int[] Bow = { 0, 1, 2, 3, 3, 3, 3, 2, 2, 1, 0, 0 };
+        static readonly int[] Cheer = { 0, 1, 2, 3, 3, 2, 1, 2, 3, 2, 1, 0 };
+        Color32[][] _greetingPixels;
+
+        internal static string Greeting(PlayerProfile profile)
+        {
+            string key = profile?.citizenGreeting;
+            return Array.IndexOf(Greetings, key) >= 0 ? key : "wave";
+        }
+
+        // -1 is the usual standing frame. More negative values are reserved for poses.
+        internal static int GreetingFrame(string key, float elapsed, bool reduced)
+        {
+            if (reduced || !(elapsed >= 0 && elapsed < GreetingDuration)) return -1;
+            int group = Array.IndexOf(Greetings, key);
+            if (group < 0 || group > 2) return -1;
+            int tick = Math.Min(11, (int)(elapsed * 10));
+            int pose = (group == 0 ? Wave : group == 1 ? Bow : Cheer)[tick];
+            return pose == 0 ? -1 : -1 - group * Poses - pose;
+        }
+
+        internal Color32[] PortraitPixels(int frame)
+        {
+            if (frame >= -1) return Pixels(frame);
+            if (frame < -1 - 3 * Poses) return Pixels(-1);
+            int index = -2 - frame;
+            if (_greetingPixels == null) _greetingPixels = new Color32[3 * Poses][];
+            return _greetingPixels[index] ?? (_greetingPixels[index] =
+                Bake(Frames, Greetings[index / Poses], 1 + index % Poses));
+        }
+
         internal const int Width = 16, Height = 24, Frames = 8;
         readonly Color32[][] _pixels = new Color32[Frames + 1][];
         internal static int Step(float seconds) => Mathf.FloorToInt(Mathf.Repeat(seconds * 10, Frames));
@@ -187,7 +224,7 @@ namespace CityHighways.Presentation
         }
 
         // Coordinates start at the top left. The walk alternates planted feet and lifted heels.
-        Color32[] Bake(int frame)
+        Color32[] Bake(int frame, string greeting = null, int pose = 0)
         {
             const int ink = 0x172037, white = 0xFFFAE9, denim = 0x37476B;
             var pixels = new Color32[Width * Height];
@@ -209,7 +246,9 @@ namespace CityHighways.Presentation
                 Box(x, 22 - lift, 4, 2, ink);
                 Box(x + 1, 22 - lift, 3, 1, Id == "skater" ? _trim : _hair);
             }
-            void R(int x, int y, int w, int h, int color) => Box(x, y - bounce, w, h, color);
+            int dip = greeting == "bow" ? pose : 0;
+            void R(int x, int y, int w, int h, int color) =>
+                Box(x, y - bounce + (y < 11 ? dip : 0), w, h, color);
             R(4, 11, 8, 8, ink);
             R(5, 11, 6, 6, _coat);
             R(5, 11, 6, 1, _trim);
@@ -217,6 +256,24 @@ namespace CityHighways.Presentation
             R(8, 17, 2, 1, _trim);
             for (int side = -1; side <= 1; side += 2)
             {
+                bool freeHand = side > 0 ? AccessoryKey != "lantern" :
+                    AccessoryKey != "flag" && AccessoryKey != "case";
+                bool waveHand = side == (AccessoryKey == "lantern" ? -1 : 1);
+                if (freeHand && (greeting == "cheer" || greeting == "wave" && waveHand))
+                {
+                    // Mirror the arm around the shoulder, keeping props in the other hand.
+                    void Arm(int x, int y, int w, int h, int color) =>
+                        R(side > 0 ? x : Width - x - w, y, w, h, color);
+                    Arm(11, 12, 4, 3, ink);
+                    Arm(11, 13, 3, 1, _coat);
+                    int wrist = pose == 1 ? 12 : greeting == "wave" && pose == 2 ? 9 : 7;
+                    int palm = pose == 3 ? 12 : 13;
+                    Arm(13, wrist, 3, 14 - wrist, ink);
+                    Arm(14, wrist + 1, 1, 12 - wrist, _coat);
+                    Arm(palm, wrist - 1, 3, 3, ink);
+                    Arm(palm + 1, wrist - 1, 2, 2, _skin);
+                    continue;
+                }
                 int x = (side < 0 ? 2 : 11) - side * stride;
                 R(x, 12, 3, 6, ink);
                 R(x + 1, 12, 1, 4, _coat);
@@ -328,6 +385,7 @@ namespace CityHighways.Presentation
             }
             // The hand follows the arm swing. Upright props are clipped to the sprite grid
             // by construction so all frames can share the existing city atlas.
+            dip = 0;
             int hand = 12 - stride;
             switch (AccessoryKey)
             {
@@ -368,12 +426,20 @@ namespace CityHighways.Presentation
                     R(pole, 15, 2, 2, _skin);
                     break;
             }
+            if (greeting == "cheer" && pose > 1)
+            {
+                int y = pose == 3 ? 1 : 3;
+                R(13, y, 3, 1, 0xFFE277);
+                R(14, y - 1, 1, 3, 0xFFE277);
+                R(14, y, 1, 1, white);
+                if (AccessoryKey != "flag") R(1, y + 1, 2, 1, _trim);
+            }
             return pixels;
         }
 
         internal void Draw(ColorMesh mesh, float center, float top, float unit, int frame, bool flip = false, int rows = Height)
         {
-            var pixels = Pixels(frame);
+            var pixels = PortraitPixels(frame);
             for (int y = 0; y < rows; y++)
             {
                 int start = (Height - 1 - y) * Width;
@@ -422,9 +488,14 @@ namespace CityHighways.Presentation
         internal void SetHatLift(float value) { _lift = value; MarkDirtyRepaint(); }
         internal bool FaceLeft;
         internal bool Standing;
-        internal void Walk(float time)
+        internal void Walk(float time) =>
+            ShowFrame(Standing || Ui.ReducedMotion ? -1 : PixelCitizen.Step(time));
+
+        internal void Greet(string key, float elapsed) =>
+            ShowFrame(PixelCitizen.GreetingFrame(key, elapsed, Ui.ReducedMotion));
+
+        void ShowFrame(int frame)
         {
-            int frame = Standing || Ui.ReducedMotion ? -1 : PixelCitizen.Step(time);
             if (_frame == frame) return;
             _frame = frame;
             MarkDirtyRepaint();

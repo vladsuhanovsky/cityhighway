@@ -216,7 +216,8 @@ namespace CityHighways.Presentation
                 _citizenFilter = 0;
                 _portraitStill = _portraitLeft = _comparePortraits = false;
                 _stageLight = 0;
-                _showPresets = false;
+                _showPresets = _showGreetings = _showProgress = _progressShop = false;
+                _previewGreeting = null;
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();
@@ -277,8 +278,18 @@ namespace CityHighways.Presentation
             if (_tab == Tab.Overview && !ReferenceEquals(_visibleConflict, CloudProfiles.ConflictFor(_shownProfile)))
                 Rebuild();
             _time += dt;
-            _walkingPreview?.Walk(_time);
-            _comparisonPreview?.Walk(_time);
+            if (_previewGreeting != null && _time - _greetingStart < PixelCitizen.GreetingDuration &&
+                _tab == Tab.Wardrobe && !Ui.ReducedMotion)
+            {
+                _walkingPreview?.Greet(_previewGreeting, _time - _greetingStart);
+                _comparisonPreview?.Greet(_previewGreeting, _time - _greetingStart);
+            }
+            else
+            {
+                _previewGreeting = null;
+                _walkingPreview?.Walk(_time);
+                _comparisonPreview?.Walk(_time);
+            }
             if (_tab == Tab.Collection) TickContainers(dt);
             foreach (var frame in _frames) frame.Tick(dt);
             float pulse = 1f + 0.03f * Mathf.Sin(_time * 5f);
@@ -1247,6 +1258,16 @@ namespace CityHighways.Presentation
                 meter.Set(citizenGoal.GoalProgress(profile) / (float)Mathf.Max(1, citizenGoal.GoalCost));
                 left.Add(meter);
             }
+            var track = Btn(CitizenText("track"), () =>
+            {
+                if (Profiles.Active != profile) return;
+                OpenCitizenGallery();
+                _showProgress = true;
+                _progressShop = false;
+                Rebuild();
+            }, ButtonKind.Ghost, 14);
+            track.name = "gamepad-profile-track";
+            left.Add(track);
             var next = PixelCitizen.All.FirstOrDefault(c => c.Level > PixelCitizen.Rank(profile));
             if (next != null && next != citizenGoal)
                 left.Add(Caption(string.Format(LocalizationService.Get("citizen.next"), next.Level, next.Title),
