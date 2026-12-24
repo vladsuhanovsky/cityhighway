@@ -4,200 +4,128 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
-    /// <summary>
-    /// Значок персонажа, нарисованный кодом (Painter2D): круг цвета игрока и эмблема.
-    /// Везунчик — клевер, Прораб — каска, Страховщик — щит, Сборщик пошлин — шлагбаум,
-    /// Чиновник — здание с колоннами, Мостовик — арочный мост.
-    /// Если у персонажа есть картинка 3D-героя (Avatar3DCatalog), вместо эмблемы в круге — его лицо.
-    /// </summary>
+    // Round shared edges, so adjacent pixels meet at fractional UI scales too.
+    internal readonly struct PixelGrid
+    {
+        readonly ColorMesh _mesh;
+        readonly float _scale, _x, _y;
+
+        internal PixelGrid(ColorMesh mesh, Rect bounds, int width, int height)
+        {
+            _mesh = mesh;
+            _scale = Mathf.Min(bounds.width / width, bounds.height / height);
+            _x = bounds.x + (bounds.width - width * _scale) * .5f;
+            _y = bounds.y + (bounds.height - height * _scale) * .5f;
+        }
+
+        internal void Box(int x, int y, int w, int h, int rgb) =>
+            Box(x, y, w, h, new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255));
+
+        internal void Box(int x, int y, int w, int h, Color32 color)
+        {
+            float left = Mathf.Round(_x + x * _scale), top = Mathf.Round(_y + y * _scale);
+            float width = Mathf.Round(_x + (x + w) * _scale) - left;
+            float height = Mathf.Round(_y + (y + h) * _scale) - top;
+            if (width > 0 && height > 0) _mesh.Rect(new Rect(left, top, width, height), color);
+        }
+    }
+
+    /// <summary>Знак игровой роли. Цвет рамки принадлежит игроку.</summary>
     public sealed class CharacterIcon : VisualElement
     {
-        // Доля картинки героя (2:3, голова вверху по центру), которая видна в круге: квадрат ~360 из 1024 px сверху — лицо крупно.
-        const float FaceScaleX = 1024f / 360f, FaceScaleY = 1536f / 360f;
-
+        readonly ColorMesh _mesh = new ColorMesh();
         CharacterKind _kind;
         Color _color;
-        readonly VisualElement _face, _faceImage;
-        bool _hasFace;
 
         public CharacterIcon(float size, CharacterKind kind = CharacterKind.None, Color? color = null)
         {
             pickingMode = PickingMode.Ignore;
-            style.width = size;
-            style.height = size;
-            style.flexShrink = 0f;
-            _kind = kind;
-            _color = color ?? Theme.Gold;
-            generateVisualContent += Draw;
-
-            // Лицо героя: круг внутри цветного кольца, картинка увеличена так, чтобы в круг попала голова.
-            float inner = size * 0.84f;
-            _face = new VisualElement { pickingMode = PickingMode.Ignore };
-            _face.style.position = Position.Absolute;
-            _face.style.left = (size - inner) / 2f;
-            _face.style.top = (size - inner) / 2f;
-            _face.style.width = inner;
-            _face.style.height = inner;
-            _face.style.overflow = Overflow.Hidden;
-            Ui.Radius(_face, inner / 2f);
-            _faceImage = new VisualElement { pickingMode = PickingMode.Ignore };
-            _faceImage.style.position = Position.Absolute;
-            _faceImage.style.width = inner * FaceScaleX;
-            _faceImage.style.height = inner * FaceScaleY;
-            _faceImage.style.left = (inner - inner * FaceScaleX) / 2f;
-            _faceImage.style.top = -inner * 0.04f;
-            _face.Add(_faceImage);
-            Add(_face);
-            UpdateFace();
+            style.width = style.height = size;
+            style.flexShrink = 0;
+            Set(kind, color ?? Theme.Gold);
+            generateVisualContent += ctx =>
+            {
+                _mesh.Clear();
+                DrawRole(_mesh, contentRect, _kind, _color);
+                _mesh.Flush(ctx);
+            };
         }
 
         public void Set(CharacterKind kind, Color color)
         {
             _kind = kind;
             _color = color;
-            UpdateFace();
             MarkDirtyRepaint();
         }
 
-        void UpdateFace()
+        internal static void DrawRole(ColorMesh mesh, Rect bounds, CharacterKind kind, Color32 rim)
         {
-            var portrait = _kind == CharacterKind.None ? null : Avatar3DCatalog.Portrait(_kind);
-            _hasFace = portrait != null;
-            Ui.Show(_face, _hasFace);
-            _faceImage.style.backgroundImage = _hasFace ? new StyleBackground(portrait) : new StyleBackground(StyleKeyword.None);
-            _face.style.backgroundColor = new Color(0.62f, 0.66f, 0.72f);
-        }
-
-        void Draw(MeshGenerationContext context)
-        {
-            var p = context.painter2D;
-            var rect = contentRect;
-            float s = Mathf.Min(rect.width, rect.height);
-            if (s <= 0f) return;
-            var c = rect.center;
-            float r = s / 2f;
-
-            // Подложка: круг цвета игрока с тёмной серединой.
-            p.fillColor = _color;
-            Circle(p, c, r);
-            p.Fill();
-            p.fillColor = new Color(0.10f, 0.11f, 0.14f);
-            Circle(p, c, r * 0.84f);
-            p.Fill();
-
-            var ink = _color;
-            p.fillColor = ink;
-            p.strokeColor = ink;
-            p.lineWidth = Mathf.Max(1.2f, s * 0.07f);
-            p.lineCap = LineCap.Round;
-            p.lineJoin = LineJoin.Round;
-            float u = r * 0.84f; // радиус внутренней части — от него считаем эмблему
-            if (_hasFace) return; // вместо эмблемы — лицо героя (дочерний элемент)
-
-            switch (_kind)
+            var g = new PixelGrid(mesh, bounds, 24, 24);
+            void B(int x, int y, int w, int h, int c) => g.Box(x, y, w, h, c);
+            const int ink = 0x091728, white = 0xFFF4DC, gold = 0xFFC346, red = 0xFF515B, sky = 0x76DCFF;
+            g.Box(3, 0, 18, 24, rim);
+            g.Box(0, 3, 24, 18, rim);
+            g.Box(1, 1, 22, 22, rim);
+            B(2, 4, 20, 16, ink); B(4, 2, 16, 20, ink); B(3, 3, 18, 18, ink);
+            B(4, 3, 16, 9, 0x1C3954); B(3, 5, 18, 6, 0x1C3954);
+            switch (kind)
             {
                 case CharacterKind.Lucky:
-                    // Клевер: четыре круга-листа и стебель.
-                    foreach (var d in new[] { new Vector2(0, -1), new Vector2(1, 0), new Vector2(0, 1), new Vector2(-1, 0) })
-                    {
-                        Circle(p, c + d * u * 0.30f + new Vector2(0, -u * 0.08f), u * 0.27f);
-                        p.Fill();
-                    }
-                    Line(p, c + new Vector2(0, u * 0.25f), c + new Vector2(u * 0.22f, u * 0.65f));
-                    break;
-
-                case CharacterKind.Foreman:
-                    // Каска: купол и поля.
-                    p.BeginPath();
-                    p.Arc(c + new Vector2(0, u * 0.18f), u * 0.52f, Angle.Degrees(180f), Angle.Degrees(360f));
-                    p.ClosePath();
-                    p.Fill();
-                    p.BeginPath();
-                    p.MoveTo(c + new Vector2(-u * 0.72f, u * 0.22f));
-                    p.LineTo(c + new Vector2(u * 0.72f, u * 0.22f));
-                    p.LineTo(c + new Vector2(u * 0.72f, u * 0.36f));
-                    p.LineTo(c + new Vector2(-u * 0.72f, u * 0.36f));
-                    p.ClosePath();
-                    p.Fill();
-                    break;
-
-                case CharacterKind.Insurer:
-                    // Щит.
-                    p.BeginPath();
-                    p.MoveTo(c + new Vector2(0, -u * 0.62f));
-                    p.LineTo(c + new Vector2(u * 0.52f, -u * 0.40f));
-                    p.LineTo(c + new Vector2(u * 0.44f, u * 0.18f));
-                    p.LineTo(c + new Vector2(0, u * 0.66f));
-                    p.LineTo(c + new Vector2(-u * 0.44f, u * 0.18f));
-                    p.LineTo(c + new Vector2(-u * 0.52f, -u * 0.40f));
-                    p.ClosePath();
-                    p.Fill();
-                    break;
-
-                case CharacterKind.Tollman:
-                {
-                    // Шлагбаум: стойка и полосатая стрела.
-                    Line(p, c + new Vector2(-u * 0.50f, u * 0.60f), c + new Vector2(-u * 0.50f, -u * 0.10f));
-                    var a = c + new Vector2(-u * 0.50f, -u * 0.18f);
-                    var b = c + new Vector2(u * 0.65f, -u * 0.18f);
-                    float w = p.lineWidth;
-                    p.lineWidth = u * 0.22f;
-                    p.lineCap = LineCap.Butt;
+                    B(12, 12, 2, 7, 0x269E71); B(14, 18, 3, 2, 0x62E394);
                     for (int i = 0; i < 4; i++)
                     {
-                        p.strokeColor = i % 2 == 0 ? ink : Color.white;
-                        Line(p, Vector2.Lerp(a, b, i / 4f), Vector2.Lerp(a, b, (i + 1) / 4f));
+                        int x = i % 2 == 0 ? 5 : 12, y = i < 2 ? 4 : 11;
+                        B(x + 1, y, 4, 6, 0x2BB978); B(x, y + 1, 6, 4, 0x4CDA76);
+                        B(x + 1, y, 3, 2, 0xBDFA6C); B(x + 1, y + 5, 4, 1, 0x16865F);
                     }
-                    p.lineWidth = w;
+                    B(10, 9, 3, 3, gold);
                     break;
-                }
-
+                case CharacterKind.Foreman:
+                    B(5, 10, 14, 6, 0xF58324); B(7, 7, 10, 7, gold);
+                    B(10, 5, 4, 9, 0xDE631C); B(10, 5, 2, 8, 0xFFE873);
+                    B(6, 10, 2, 4, 0xFFE873); B(8, 8, 2, 2, white);
+                    B(4, 15, 16, 3, 0xD7581F); B(4, 15, 16, 1, 0xFFF18B);
+                    B(6, 18, 12, 1, gold);
+                    break;
+                case CharacterKind.Insurer:
+                    B(5, 6, 14, 8, sky); B(8, 5, 8, 2, sky); B(10, 4, 4, 1, white);
+                    for (int i = 0; i < 3; i++) B(6 + 2 * i, 14 + i * 2, 12 - i * 4, 2, sky);
+                    B(7, 8, 10, 6, 0x2374D2); B(9, 7, 6, 9, 0x2374D2); B(11, 16, 2, 2, 0x2374D2);
+                    B(8, 11, 2, 2, white); B(10, 13, 2, 2, white);
+                    for (int i = 0; i < 3; i++) B(11 + i * 2, 12 - i * 2, 2, 2, white);
+                    break;
+                case CharacterKind.Tollman:
+                    B(5, 9, 4, 10, 0xED7344); B(4, 17, 7, 2, white);
+                    B(5, 6, 4, 3, red); B(6, 5, 2, 2, gold);
+                    B(5, 9, 15, 3, white);
+                    for (int i = 0; i < 3; i++) B(6 + i * 5, 9, 3, 3, red);
+                    B(13, 13, 5, 7, 0xD27B22); B(12, 14, 7, 5, gold);
+                    B(14, 15, 3, 3, 0xE88C22); B(14, 14, 2, 1, white);
+                    break;
                 case CharacterKind.Official:
-                    // Здание мэрии: фронтон, три колонны, ступень.
-                    p.BeginPath();
-                    p.MoveTo(c + new Vector2(-u * 0.62f, -u * 0.22f));
-                    p.LineTo(c + new Vector2(0, -u * 0.62f));
-                    p.LineTo(c + new Vector2(u * 0.62f, -u * 0.22f));
-                    p.ClosePath();
-                    p.Fill();
-                    for (int i = -1; i <= 1; i++)
-                        Line(p, c + new Vector2(i * u * 0.38f, -u * 0.10f), c + new Vector2(i * u * 0.38f, u * 0.40f));
-                    Line(p, c + new Vector2(-u * 0.62f, u * 0.56f), c + new Vector2(u * 0.62f, u * 0.56f));
+                    for (int i = 0; i < 4; i++) B(10 - 2 * i, 4 + i, 4 + 4 * i, 1, gold);
+                    B(4, 8, 16, 2, white);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        B(5 + i * 4, 10, 2, 7, 0x95AECE); B(5 + i * 4, 10, 1, 6, white);
+                    }
+                    B(5, 17, 14, 1, white); B(4, 18, 16, 2, gold);
                     break;
-
                 case CharacterKind.Bridger:
-                    // Арочный мост над водой.
-                    Line(p, c + new Vector2(-u * 0.70f, -u * 0.12f), c + new Vector2(u * 0.70f, -u * 0.12f));
-                    p.BeginPath();
-                    p.Arc(c + new Vector2(0, u * 0.40f), u * 0.45f, Angle.Degrees(180f), Angle.Degrees(360f));
-                    p.Stroke();
-                    Line(p, c + new Vector2(-u * 0.45f, -u * 0.12f), c + new Vector2(-u * 0.45f, u * 0.40f));
-                    Line(p, c + new Vector2(u * 0.45f, -u * 0.12f), c + new Vector2(u * 0.45f, u * 0.40f));
-                    p.strokeColor = new Color(0.45f, 0.70f, 1f);
-                    Line(p, c + new Vector2(-u * 0.55f, u * 0.62f), c + new Vector2(u * 0.55f, u * 0.62f));
+                    for (int i = 0; i < 4; i++)
+                    {
+                        B(7 + i, 6 + i, 2, 2, white); B(15 - i, 6 + i, 2, 2, white);
+                        B(4 + i * 5, 10, 1, 4, gold);
+                    }
+                    B(6, 5, 2, 13, red); B(16, 5, 2, 13, red);
+                    B(4, 13, 16, 2, gold); B(4, 13, 16, 1, white);
+                    B(4, 18, 6, 1, sky); B(11, 19, 3, 1, sky); B(15, 18, 5, 1, sky);
                     break;
-
                 default:
-                    // Без персонажа — просто точка.
-                    Circle(p, c, u * 0.22f);
-                    p.Fill();
+                    B(8, 6, 8, 2, white); B(7, 8, 2, 2, white); B(15, 8, 2, 4, white);
+                    B(11, 11, 5, 2, white); B(11, 13, 2, 2, white); B(11, 17, 2, 2, gold);
                     break;
             }
-        }
-
-        static void Circle(Painter2D p, Vector2 center, float radius)
-        {
-            p.BeginPath();
-            p.Arc(center, radius, Angle.Degrees(0f), Angle.Degrees(360f));
-            p.ClosePath();
-        }
-
-        static void Line(Painter2D p, Vector2 a, Vector2 b)
-        {
-            p.BeginPath();
-            p.MoveTo(a);
-            p.LineTo(b);
-            p.Stroke();
         }
     }
 }

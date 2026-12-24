@@ -632,6 +632,38 @@ test("district buildings and progress are localized in both languages", () => {
     }
 });
 
+test("portrait stays icon-only after a quick change and the road supply stepper stays together", () => {
+    assert.ok(view.includes('choose = MenuSkin.Button("", () => changeCitizen(choose)'));
+    assert.ok(view.includes('origin.Q<CitizenPortrait>().Set(chosen)'));
+    assert.doesNotMatch(view, /origin\.text\s*=\s*chosen\.Title/);
+    for (const part of ["minus", "piecesValue", "plus"]) assert.ok(view.includes("stepper.Add(" + part + ")"));
+});
+
+test("six role emblems and five resource illustrations reach the shared match UI", () => {
+    const icons = get("Assets/CityHighways/Presentation/CharacterIcon.cs");
+    const cards = get("Assets/CityHighways/Presentation/CardView.cs");
+    const hud = get("Assets/CityHighways/Presentation/HudWidgets.cs");
+    const game = get("Assets/CityHighways/Presentation/GameView.cs");
+    const picker = get("Assets/CityHighways/Presentation/MainMenuView.CharacterPicker.cs");
+    for (const id of ["Lucky", "Foreman", "Insurer", "Tollman", "Official", "Bridger"])
+        assert.ok(icons.includes("case CharacterKind." + id + ":"));
+    for (const id of ["Asphalt", "Concrete", "Steel", "Gravel", "Machinery"])
+        assert.ok(cards.includes("case Core.Resource." + id + ":"));
+    assert.doesNotMatch(icons + picker, /Avatar3DCatalog\.Portrait/);
+    assert.doesNotMatch(cards + hud, /CardArt\.Get/);
+    assert.ok(hud.includes("new CardView("));
+    assert.ok(game.includes("new ResourceChip(") && game.includes("new CardView("));
+});
+
+test("menu pages share action styles and rules provide accessible section links", () => {
+    for (const name of ["MainMenuView", "MainMenuView.Tutorial", "MenuRulesPage", "MenuOnlinePage", "MenuClubPage", "MenuSettingsPage"])
+        assert.ok(get("Assets/CityHighways/Presentation/" + name + ".cs").includes("MenuSkin.Button("), name);
+    const modes = get("Assets/CityHighways/Presentation/ModeTabs.cs");
+    assert.ok(modes.includes("GamepadSelectable.Attach(tab, Choose)"));
+    for (const entries of [ru, en])
+        assert.doesNotMatch(translated(entries, "menu.rules.detail.013"), /flip|перевернуть/i);
+});
+
 test("mastery cards wrap and show missing prerequisites at full contrast", () => {
     const mastery = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
     assert.ok(mastery.includes("node.Requires.Contains(n.Id)"));

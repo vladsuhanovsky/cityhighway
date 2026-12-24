@@ -38,51 +38,60 @@ namespace CityHighways.Presentation
         public static VisualElement Build(GameMode current, Action<GameMode> onSelect, Func<GameMode, string> note = null)
         {
             var row = Ui.Row();
-            row.style.marginBottom = 14f;
+            row.style.marginBottom = 6f;
+            row.style.flexWrap = Wrap.Wrap;
             foreach (GameMode mode in Enum.GetValues(typeof(GameMode)))
             {
                 bool active = mode == current;
                 var tab = Ui.Row();
                 tab.pickingMode = PickingMode.Position;
                 tab.style.flexGrow = 1f;
-                tab.style.flexBasis = 0f;
+                tab.name = "gamepad-mode-tab-" + Key(mode);
+                tab.style.flexBasis = 225;
+                tab.style.marginBottom = 6;
                 tab.style.alignItems = Align.Center;
                 tab.style.marginRight = mode == GameMode.Coop ? 0f : 10f;
-                tab.style.backgroundColor = active ? new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.16f) : Theme.Panel;
-                Ui.Radius(tab, 12f);
+                tab.style.backgroundColor = active ? MenuSkin.Blue : MenuSkin.Surface;
+                Ui.Radius(tab, 3f);
                 Ui.Padding(tab, 10f, 14f);
                 Ui.Border(tab, active ? 2f : 1f, active ? Theme.Gold : Theme.Line);
                 Ui.Transitions(tab, "background-color", "translate");
-                var icon = new MenuIcon(Glyph(mode), 26f, active ? Theme.Gold : Theme.TextDim);
+                var icon = new MenuIcon(Glyph(mode), 26f, active ? Theme.Gold : MenuSkin.Muted);
                 icon.style.marginRight = 12f;
                 icon.pickingMode = PickingMode.Ignore;
                 tab.Add(icon);
                 var texts = Ui.Column();
                 texts.pickingMode = PickingMode.Ignore;
                 texts.style.flexShrink = 1f;
-                texts.Add(Ui.Text(Title(mode), 16f, active ? Theme.Gold : Theme.Text, true));
-                var line = Ui.Text(note?.Invoke(mode) ?? Tagline(mode), 12f, Theme.TextDim);
+                var title = Ui.Text(Title(mode), 16f, active ? Theme.Gold : Theme.Text, true);
+                title.style.whiteSpace = WhiteSpace.Normal;
+                texts.Add(title);
+                var line = Ui.Text(note?.Invoke(mode) ?? Tagline(mode), 12f, MenuSkin.Muted);
                 line.style.whiteSpace = WhiteSpace.Normal;
                 texts.Add(line);
                 tab.Add(texts);
                 var chosen = mode;
                 tab.RegisterCallback<PointerEnterEvent>(_ =>
                 {
-                    if (!active) tab.style.backgroundColor = Theme.PanelHover;
-                    tab.style.translate = new Translate(new Length(0f), new Length(-2f));
+                    if (!active) tab.style.backgroundColor = MenuSkin.Hover;
+                    if (!Ui.ReducedMotion) tab.style.translate = new Translate(new Length(0f), new Length(-2f));
                     Ui.Hovered?.Invoke();
                 });
                 tab.RegisterCallback<PointerLeaveEvent>(_ =>
                 {
-                    if (!active) tab.style.backgroundColor = Theme.Panel;
+                    if (!active) tab.style.backgroundColor = MenuSkin.Surface;
                     tab.style.translate = new Translate(new Length(0f), new Length(0f));
                 });
-                tab.RegisterCallback<ClickEvent>(_ =>
+                void Choose()
                 {
-                    if (active) return;
+                    if (active || tab.panel == null) return;
+                    var host = row.parent;
                     Ui.ButtonClicked?.Invoke();
                     onSelect(chosen);
-                });
+                    host?.Q<VisualElement>(tab.name)?.Focus();
+                }
+                tab.RegisterCallback<ClickEvent>(_ => Choose());
+                GamepadSelectable.Attach(tab, Choose);
                 row.Add(tab);
             }
             return row;

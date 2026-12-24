@@ -57,17 +57,11 @@ namespace CityHighways.Presentation
             Ui.Radius(this, 8f);
             style.backgroundColor = new Color(0f, 0f, 0f, 0.18f);
             _color = Palette.Card(resource);
-            tooltip = ResourceInfo.RussianName(resource);
+            tooltip = Palette.CardTitle(resource);
 
-            var art = Ui.Box();
-            art.style.width = 20f;
-            art.style.height = 28f;
+            var art = new CardView(20f, 28f, false) { pickingMode = PickingMode.Ignore };
+            art.Set(resource);
             art.style.marginRight = 6f;
-            Ui.Radius(art, 3f);
-            var texture = CardArt.Get(resource);
-            if (texture != null) art.style.backgroundImage = new StyleBackground(texture);
-            else art.style.backgroundColor = _color;
-            Ui.Border(art, 1f, new Color(0f, 0f, 0f, 0.4f));
             Add(art);
 
             var column = Ui.Column();

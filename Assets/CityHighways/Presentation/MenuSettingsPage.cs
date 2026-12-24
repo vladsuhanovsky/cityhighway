@@ -61,10 +61,10 @@ namespace CityHighways.Presentation
             Root.style.flexShrink = 1f;
             Root.style.minHeight = 0f;
 
-            var backButton = Ui.Button(LocalizationService.Get("menu.settings.back"), back, ButtonKind.Ghost, 15f);
+            var backButton = MenuSkin.Button(LocalizationService.Get("menu.settings.back"), back, ButtonKind.Ghost, 15f);
             var title = Ui.Text(LocalizationService.Get("menu.settings.title"), 29f, Theme.Gold, true);
             var header = MenuSectionHeader.Build(backButton, title, MenuIcon.Glyph.Gear);
-            _reset = Ui.Button(LocalizationService.Get("menu.settings.reset"), ResetAll, ButtonKind.Ghost, 14f);
+            _reset = MenuSkin.Button(LocalizationService.Get("menu.settings.reset"), ResetAll, ButtonKind.Ghost, 14f);
             header.Add(_reset);
             Root.Add(header);
 
@@ -103,8 +103,8 @@ namespace CityHighways.Presentation
             navigation.style.marginRight = 14f;
             Ui.StyleScroller(navigation);
             _nav.style.flexShrink = 0f;
-            _nav.style.backgroundColor = Theme.Panel;
-            Ui.Radius(_nav, 12f);
+            _nav.style.backgroundColor = MenuSkin.Surface;
+            Ui.Radius(_nav, 3f);
             Ui.Padding(_nav, 8f, 8f);
             navigation.Add(_nav);
             body.Add(navigation);
@@ -133,8 +133,8 @@ namespace CityHighways.Presentation
             _content.style.minHeight = 0f;
             _content.style.alignSelf = Align.Stretch;
             _content.style.marginRight = 14f;
-            _content.style.backgroundColor = Theme.Panel;
-            Ui.Radius(_content, 12f);
+            _content.style.backgroundColor = MenuSkin.Surface;
+            Ui.Radius(_content, 3f);
             Ui.Padding(_content.contentContainer, 18f, 18f);
             Ui.StyleScroller(_content);
             body.Add(_content);
@@ -143,8 +143,8 @@ namespace CityHighways.Presentation
             _previewCard = previewCard;
             previewCard.style.width = InterfaceLayout.SettingsPreviewWidth;
             previewCard.style.flexShrink = 0f;
-            previewCard.style.backgroundColor = Theme.Panel;
-            Ui.Radius(previewCard, 12f);
+            previewCard.style.backgroundColor = MenuSkin.Surface;
+            Ui.Radius(previewCard, 3f);
             Ui.Padding(previewCard, 14f, 14f);
             previewCard.Add(Ui.SectionTitle(LocalizationService.Get("menu.settings.preview")));
             _preview = new SettingsPreview(312f, 175.5f);
@@ -159,7 +159,7 @@ namespace CityHighways.Presentation
             formats.style.marginBottom = 8f;
             previewCard.Add(formats);
             previewCard.Add(_preview);
-            _previewNote = Ui.Text("", 12f, Theme.TextDim);
+            _previewNote = Ui.Text("", 12f, MenuSkin.Muted);
             _previewNote.style.whiteSpace = WhiteSpace.Normal;
             _previewNote.style.marginTop = 8f;
             previewCard.Add(_previewNote);
@@ -194,9 +194,9 @@ namespace CityHighways.Presentation
             foreach (var pair in _items)
             {
                 bool active = pair.Key == _category;
-                pair.Value.item.style.backgroundColor = active ? new Color(GameColors.Accent.r, GameColors.Accent.g, GameColors.Accent.b, 0.16f) : Color.clear;
-                pair.Value.icon.SetColor(active ? GameColors.Accent : Theme.TextDim);
-                pair.Value.label.style.color = active ? GameColors.Accent : Theme.Text;
+                pair.Value.item.style.backgroundColor = active ? MenuSkin.Blue : Color.clear;
+                pair.Value.icon.SetColor(active ? Theme.Gold : MenuSkin.Muted);
+                pair.Value.label.style.color = active ? Theme.Gold : Theme.Text;
             }
             _content.Clear();
             var section = Ui.Column();
@@ -245,6 +245,7 @@ namespace CityHighways.Presentation
 
             void Apply(string query)
             {
+                if (_content.Contains(section)) _content.scrollOffset = Vector2.zero;
                 _queries[category] = query ?? "";
                 string[] terms = MenuSearchBar.Terms(query);
                 foreach (var group in headings) Ui.Show(group, false);
@@ -272,9 +273,9 @@ namespace CityHighways.Presentation
             item.style.flexShrink = 0f;
             item.style.marginBottom = 4f;
             Ui.Padding(item, 0f, 14f);
-            Ui.Radius(item, 10f);
+            Ui.Radius(item, 3f);
             Ui.Transitions(item, "background-color", "translate");
-            var icon = new MenuIcon(glyph, 28f, Theme.TextDim);
+            var icon = new MenuIcon(glyph, 28f, MenuSkin.Muted);
             icon.style.marginRight = 12f;
             item.Add(icon);
             var label = Ui.Text(caption, 17f, Theme.Text, true);
@@ -341,8 +342,8 @@ namespace CityHighways.Presentation
                 bool selected = MatchesPreset(_display, pair.Key);
                 var item = pair.Value;
                 Ui.Show(item.mark, selected);
-                item.title.style.color = selected ? GameColors.Accent : Theme.Text;
-                Ui.Border(item.card, 1f, selected ? GameColors.Accent : Theme.Line);
+                item.title.style.color = selected ? Theme.Gold : Theme.Text;
+                Ui.Border(item.card, 1f, selected ? Theme.Gold : Theme.Line);
             }
         }
 
@@ -357,8 +358,8 @@ namespace CityHighways.Presentation
             card.style.flexBasis = 0f;
             card.style.alignItems = Align.Center;
             card.style.marginRight = 10f;
-            card.style.backgroundColor = Theme.Panel;
-            Ui.Radius(card, 12f);
+            card.style.backgroundColor = MenuSkin.Surface;
+            Ui.Radius(card, 3f);
             Ui.Border(card, 1f, Theme.Line);
             Ui.Padding(card, 10f, 14f);
             Ui.Transitions(card, "background-color", "translate");
@@ -373,7 +374,7 @@ namespace CityHighways.Presentation
             var title = Ui.Text(DisplaySettings.PresetTitle(preset), 15f, Theme.Text, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(title);
-            var hint = Ui.Text(DisplaySettings.PresetHint(preset), 11f, Theme.TextDim);
+            var hint = Ui.Text(DisplaySettings.PresetHint(preset), 11f, MenuSkin.Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(hint);
             card.Add(texts);
@@ -385,13 +386,13 @@ namespace CityHighways.Presentation
             card.RegisterCallback<FocusInEvent>(_ => UpdatePreview(card.tooltip));
             card.RegisterCallback<PointerEnterEvent>(_ =>
             {
-                card.style.backgroundColor = Theme.PanelHover;
+                card.style.backgroundColor = MenuSkin.Hover;
                 if (!Ui.ReducedMotion) card.style.translate = new Translate(0f, -2f);
                 Ui.Hovered?.Invoke();
             });
             card.RegisterCallback<PointerLeaveEvent>(_ =>
             {
-                card.style.backgroundColor = Theme.Panel;
+                card.style.backgroundColor = MenuSkin.Surface;
                 card.style.translate = new Translate(new Length(0f), new Length(0f));
             });
             void ApplyPreset()
@@ -416,7 +417,7 @@ namespace CityHighways.Presentation
         {
             if (_showScenery == null) return;
             Button open = null;
-            open = Ui.Button(LocalizationService.Get("menu.scenery.preview"), () => _showScenery(open),
+            open = MenuSkin.Button(LocalizationService.Get("menu.scenery.preview"), () => _showScenery(open),
                 ButtonKind.Secondary, 14);
             open.name = SceneryButton;
             open.style.marginTop = 6;
@@ -609,7 +610,7 @@ namespace CityHighways.Presentation
             var test = Ui.Row();
             foreach (var (caption, sfx) in new[] { (LocalizationService.Get("menu.settings.detail.035"), Sfx.Card), (LocalizationService.Get("menu.settings.detail.036"), Sfx.Coin), (LocalizationService.Get("menu.settings.detail.037"), Sfx.Bell), (LocalizationService.Get("menu.settings.detail.038"), Sfx.Fanfare) })
             {
-                var button = Ui.Button(caption, () => _app.Sound.Play(sfx), ButtonKind.Secondary, 13f);
+                var button = MenuSkin.Button(caption, () => _app.Sound.Play(sfx), ButtonKind.Secondary, 13f);
                 button.style.marginRight = 6f;
                 test.Add(button);
             }
@@ -652,7 +653,7 @@ namespace CityHighways.Presentation
                 Save();
                 UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.054") : LocalizationService.Get("menu.settings.detail.055"));
             })));
-            var tutorial = Ui.Button(LocalizationService.Get("menu.settings.detail.056"), () => { }, ButtonKind.Secondary, 13f);
+            var tutorial = MenuSkin.Button(LocalizationService.Get("menu.settings.detail.056"), () => { }, ButtonKind.Secondary, 13f);
             tutorial.clicked += () =>
             {
                 PlayerPrefs.DeleteKey(GameView.TutorialPrefsKey);
@@ -663,7 +664,7 @@ namespace CityHighways.Presentation
             s.Add(Row(LocalizationService.Get("menu.settings.detail.058"), LocalizationService.Get("menu.settings.detail.059"), tutorial));
             if (_openBook != null)
             {
-                var book = Ui.Button(LocalizationService.Get("menu.settings.open_book"), _openBook, ButtonKind.Secondary, 14f);
+                var book = MenuSkin.Button(LocalizationService.Get("menu.settings.open_book"), _openBook, ButtonKind.Secondary, 14f);
                 book.name = "gamepad-settings-open-book";
                 s.Add(Row(LocalizationService.Get("menu.settings.book_preview"), LocalizationService.Get("menu.settings.book_preview_hint"), book));
             }
@@ -776,7 +777,7 @@ namespace CityHighways.Presentation
                 fields.Add(action, field);
                 section.Add(Row(caption, null, field));
             }
-            section.Add(Ui.Button(LocalizationService.Get("menu.settings.camera_key.reset"), () =>
+            section.Add(MenuSkin.Button(LocalizationService.Get("menu.settings.camera_key.reset"), () =>
             {
                 _display.ResetCameraKeys();
                 foreach (var pair in fields)
@@ -802,7 +803,7 @@ namespace CityHighways.Presentation
             Ui.Radius(key, 6f);
             Ui.Padding(key, 4f, 8f);
             row.Add(key);
-            var text = Ui.Text(action, 13f, Theme.TextDim);
+            var text = Ui.Text(action, 13f, MenuSkin.Muted);
             text.style.whiteSpace = WhiteSpace.Normal;
             text.style.flexShrink = 1f;
             row.Add(text);
@@ -885,14 +886,14 @@ namespace CityHighways.Presentation
             editor.Add(text);
             section.Add(editor);
             var actions = Ui.Row();
-            var copy = Ui.Button(LocalizationService.Get("menu.settings.theme.copy"), () =>
+            var copy = MenuSkin.Button(LocalizationService.Get("menu.settings.theme.copy"), () =>
             {
                 GUIUtility.systemCopyBuffer = InterfaceThemeProfile.Export(_display);
                 UpdatePreview(LocalizationService.Get("menu.settings.theme.copied"));
             }, ButtonKind.Secondary, 13f);
             copy.style.marginRight = 6f;
             actions.Add(copy);
-            actions.Add(Ui.Button(LocalizationService.Get("menu.settings.theme.apply"), () =>
+            actions.Add(MenuSkin.Button(LocalizationService.Get("menu.settings.theme.apply"), () =>
             {
                 if (!InterfaceThemeProfile.TryApply(text.value, _display))
                 {
@@ -931,7 +932,7 @@ namespace CityHighways.Presentation
 
         static Label Note(string text)
         {
-            var label = Ui.Text(text, 12f, Theme.TextDim);
+            var label = Ui.Text(text, 12f, MenuSkin.Muted);
             label.style.whiteSpace = WhiteSpace.Normal;
             label.style.marginTop = 12f;
             return label;
@@ -942,22 +943,30 @@ namespace CityHighways.Presentation
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
-            row.style.paddingTop = 10f;
-            row.style.paddingBottom = 10f;
+            row.style.flexWrap = Wrap.Wrap;
+            row.style.backgroundColor = MenuSkin.Inset;
+            row.style.marginBottom = 5;
+            Ui.Padding(row, 9, 10);
+            Ui.Radius(row, 3);
             row.style.borderBottomWidth = 1f;
             row.style.borderBottomColor = Theme.Line;
             var texts = Ui.Column();
             texts.style.flexGrow = 1f;
             texts.style.flexShrink = 1f;
             texts.style.marginRight = 14f;
-            texts.Add(Ui.Text(caption, 16f, Theme.Text, true));
+            texts.style.flexBasis = 190;
+            texts.style.marginBottom = 4;
+            var title = Ui.Text(caption, 16f, Theme.Text, true);
+            title.style.whiteSpace = WhiteSpace.Normal;
+            texts.Add(title);
             if (!string.IsNullOrEmpty(hint))
             {
-                var label = Ui.Text(hint, 12f, Theme.TextDim);
+                var label = Ui.Text(hint, 12f, MenuSkin.Muted);
                 label.style.whiteSpace = WhiteSpace.Normal;
                 texts.Add(label);
             }
             row.Add(texts);
+            control.style.maxWidth = Length.Percent(100);
             control.style.flexShrink = 0f;
             row.Add(control);
             return row;
@@ -971,10 +980,12 @@ namespace CityHighways.Presentation
             var label = Ui.Number("", 15f, Theme.Text, true);
             label.style.width = 150f;
             label.style.unityTextAlign = TextAnchor.MiddleCenter;
-            int current = Mathf.Clamp(index, 0, values.Count - 1);
+            int current = values.Count == 0 ? 0 : Mathf.Clamp(index, 0, values.Count - 1);
             void Show() => label.text = values.Count > 0 ? values[current] : "—";
             var left = ArrowButton(2, () => { current = (current - 1 + values.Count) % values.Count; Show(); Ui.Changed?.Invoke(); changed(current); });
             var right = ArrowButton(0, () => { current = (current + 1) % values.Count; Show(); Ui.Changed?.Invoke(); changed(current); });
+            Ui.SetEnabled(left, values.Count > 1);
+            Ui.SetEnabled(right, values.Count > 1);
             row.Add(left);
             row.Add(label);
             row.Add(right);
@@ -985,7 +996,7 @@ namespace CityHighways.Presentation
         /// <summary>Кнопка со стрелкой-шевроном (level 2 — влево, 0 — вправо).</summary>
         static UnityEngine.UIElements.Button ArrowButton(int level, Action onClick)
         {
-            var button = Ui.Button("", onClick, ButtonKind.Secondary, 14f);
+            var button = MenuSkin.Button("", onClick, ButtonKind.Secondary, 14f);
             button.style.width = 40f;
             button.style.alignItems = Align.Center;
             button.style.justifyContent = Justify.Center;

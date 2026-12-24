@@ -1,11 +1,63 @@
 using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SetupKeepsCitizenPortraitSeparateFromRole(bool cooperative)
+        {
+            var setup = new GameSetup { magnate = false, cooperative = cooperative };
+            setup.players.Add(new PlayerSlot("Owner", false));
+            var seat = MainMenuView.PlayerCard(setup, 0, _ => { }, _ => { }, PixelCitizen.Find("builder"), _ => { });
+            var portrait = seat.Q<Button>("seat-citizen-0");
+            Assert.IsNotNull(portrait);
+            Assert.IsTrue(string.IsNullOrEmpty(portrait.text));
+            Assert.IsNotNull(portrait.Q<CitizenPortrait>());
+            Assert.IsNotEmpty(portrait.tooltip);
+            Assert.IsNotNull(seat.Q<Button>("seat-character-0").Q<CharacterIcon>());
+        }
+
+        [Test]
+        public void ResourceCardsClearLabelsAndCountsOnConcealment()
+        {
+            var card = new CardView(78, 108, true);
+            foreach (CityHighways.Core.Resource resource in System.Enum.GetValues(typeof(CityHighways.Core.Resource)))
+            {
+                card.Set(resource, 18, true);
+                Assert.AreEqual(resource, card.Resource);
+                var labels = card.Query<Label>().ToList();
+                Assert.IsTrue(labels.Exists(label => label.text == Palette.CardTitle(resource)));
+                Assert.IsTrue(labels.Exists(label => label.text == "18"));
+                card.ShowBack();
+                Assert.IsNull(card.Resource);
+                Assert.IsTrue(labels.TrueForAll(label => string.IsNullOrEmpty(label.text)));
+                card.Set(resource);
+                Assert.IsFalse(labels.Exists(label => label.text == "18"));
+                card.Set(null);
+                Assert.IsNull(card.Resource);
+                Assert.IsTrue(labels.TrueForAll(label => string.IsNullOrEmpty(label.text)));
+            }
+        }
+
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        [TestCase(GameMode.Magnate)]
+        public void MatchRulesStartWithForwardNavigationAndNoModeSwitch(GameMode mode)
+        {
+            var config = new CityHighways.Core.GameConfig();
+            if (mode == GameMode.Coop) config = config.MakeCooperative();
+            var root = MenuRulesPage.BuildForGame(config, () => { }, mode);
+            Assert.IsNull(root.Q<VisualElement>("rules-mode-tabs"));
+            Assert.IsNotNull(root.Q<Button>("gamepad-rules-next"));
+            Assert.IsNull(root.Q<Button>("gamepad-rules-previous"));
+            Assert.IsNotNull(root.Q<VisualElement>("gamepad-rules-section-0"));
+        }
+
         [Test]
         public void GreetingPreviewDoesNotOverwriteProfileUntilConfirmed()
         {

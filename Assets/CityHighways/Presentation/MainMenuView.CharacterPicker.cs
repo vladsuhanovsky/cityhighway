@@ -8,7 +8,7 @@ namespace CityHighways.Presentation
 {
     /// <summary>
     /// «Новая игра» (соревнование и кооператив): окно выбора персонажа для игрока. Слева — крупный герой в фирменном
-    /// цвете (картинка Avatars3D/<id>_portrait.png) и сложность игры им (5 делений), справа — имя, девиз, способность с подсказкой
+    /// цвете (пиксельный знак роли) и сложность игры им (5 делений), справа — имя, девиз, способность с подсказкой
     /// и статистика побед этим персонажем. Сверху — лента из шести героев, стрелки ‹ › и клавиши ←/→ листают.
     /// Внизу: «Выбрать этого персонажа», «Случайный выбор», а также «Выбор из двух в начале» и «Без персонажа».
     /// Esc или клик мимо окна — закрыть без изменений.
@@ -125,7 +125,7 @@ namespace CityHighways.Presentation
             var panel = Ui.Column();
             panel.style.width = 820f;
             panel.style.maxWidth = Length.Percent(96f);
-            panel.style.backgroundColor = Theme.Panel;
+            panel.style.backgroundColor = MenuSkin.Surface;
             Ui.Radius(panel, 16f);
             Ui.Border(panel, 1f, new Color(accent.r, accent.g, accent.b, 0.55f));
             Ui.Padding(panel, 16f, 20f);
@@ -135,7 +135,7 @@ namespace CityHighways.Presentation
             var head = Ui.Row();
             head.style.alignItems = Align.Center;
             head.style.marginBottom = 12f;
-            var back = Ui.Button(LocalizationService.Get("menu.characters.002"), CloseCharacterPicker, ButtonKind.Ghost, 14f);
+            var back = MenuSkin.Button(LocalizationService.Get("menu.characters.002"), CloseCharacterPicker, ButtonKind.Ghost, 14f);
             back.style.marginRight = 12f;
             head.Add(back);
             var title = Ui.Text(LocalizationService.Get("menu.characters.003"), 20f, Theme.Text, true);
@@ -159,11 +159,11 @@ namespace CityHighways.Presentation
                 cell.style.alignItems = Align.Center;
                 cell.style.width = 96f;
                 Ui.Padding(cell, 6f, 4f);
-                Ui.Radius(cell, 10f);
-                cell.style.backgroundColor = selected ? Theme.PanelHover : new Color(0f, 0f, 0f, 0f);
-                var face = new CharacterIcon(selected ? 48f : 42f, k, selected ? accent : Theme.TextDim);
+                Ui.Radius(cell, 3f);
+                cell.style.backgroundColor = selected ? MenuSkin.Hover : new Color(0f, 0f, 0f, 0f);
+                var face = new CharacterIcon(selected ? 48f : 42f, k, selected ? accent : MenuSkin.Muted);
                 cell.Add(face);
-                var label = Ui.Text(CharacterLocalization.Title(k), 11f, selected ? Theme.Text : Theme.TextDim, selected);
+                var label = Ui.Text(CharacterLocalization.Title(k), 11f, selected ? Theme.Text : MenuSkin.Muted, selected);
                 label.style.unityTextAlign = TextAnchor.MiddleCenter;
                 label.style.marginTop = 4f;
                 label.pickingMode = PickingMode.Ignore;
@@ -189,7 +189,7 @@ namespace CityHighways.Presentation
             left.style.alignItems = Align.Center;
             left.style.marginRight = 14f;
             Ui.Padding(left, 12f, 12f);
-            Ui.Radius(left, 14f);
+            Ui.Radius(left, 3f);
             left.style.backgroundColor = new Color(accent.r * 0.45f, accent.g * 0.45f, accent.b * 0.45f, 0.9f);
             Ui.Border(left, 1f, new Color(accent.r, accent.g, accent.b, 0.7f));
             left.Add(HeroPicture(kind, accent));
@@ -218,8 +218,8 @@ namespace CityHighways.Presentation
             right.style.flexGrow = 1f;
             right.style.flexShrink = 1f;
             Ui.Padding(right, 14f, 16f);
-            Ui.Radius(right, 14f);
-            right.style.backgroundColor = Theme.PanelLight;
+            Ui.Radius(right, 3f);
+            right.style.backgroundColor = MenuSkin.Inset;
 
             var nameRow = Ui.Row();
             nameRow.style.alignItems = Align.Center;
@@ -228,7 +228,7 @@ namespace CityHighways.Presentation
             nameRow.Add(icon);
             nameRow.Add(Ui.Text(CharacterLocalization.Title(kind).ToUpperInvariant(), 24f, Theme.Text, true));
             right.Add(nameRow);
-            var quote = Ui.Text($"«{CharacterLocalization.Quote(kind)}»", 15f, Theme.TextDim);
+            var quote = Ui.Text($"«{CharacterLocalization.Quote(kind)}»", 15f, MenuSkin.Muted);
             quote.style.unityFontStyleAndWeight = FontStyle.Italic;
             quote.style.whiteSpace = WhiteSpace.Normal;
             quote.style.marginTop = 6f;
@@ -240,7 +240,7 @@ namespace CityHighways.Presentation
             ability.style.whiteSpace = WhiteSpace.Normal;
             ability.style.marginTop = 4f;
             right.Add(ability);
-            var hint = Ui.Text(CharacterLocalization.Hint(kind), 13f, Theme.TextDim);
+            var hint = Ui.Text(CharacterLocalization.Hint(kind), 13f, MenuSkin.Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             hint.style.marginTop = 6f;
             right.Add(hint);
@@ -288,55 +288,38 @@ namespace CityHighways.Presentation
             foot.style.alignItems = Align.Center;
             foot.style.marginTop = 16f;
             bool chosen = slot.character == (int)kind;
-            var choose = Ui.Button(chosen ? LocalizationService.Get("menu.characters.007") : LocalizationService.Get("menu.characters.008"), () => PickCharacter((int)kind), ButtonKind.Primary, 15f);
+            var choose = MenuSkin.Button(chosen ? LocalizationService.Get("menu.characters.007") : LocalizationService.Get("menu.characters.008"), () => PickCharacter((int)kind), ButtonKind.Primary, 15f);
             choose.style.marginRight = 10f;
             foot.Add(choose);
-            var random = Ui.Button(LocalizationService.Get("menu.characters.009"), () => PickCharacter(PlayerSlot.RandomCharacter),
+            var random = MenuSkin.Button(LocalizationService.Get("menu.characters.009"), () => PickCharacter(PlayerSlot.RandomCharacter),
                 slot.character == PlayerSlot.RandomCharacter ? ButtonKind.Primary : ButtonKind.Secondary, 15f);
             random.style.marginRight = 10f;
             foot.Add(random);
             var spacer = new VisualElement();
             spacer.style.flexGrow = 1f;
             foot.Add(spacer);
-            var draft = Ui.Button(LocalizationService.Get("menu.characters.010"), () => PickCharacter(PlayerSlot.DraftCharacter),
+            var draft = MenuSkin.Button(LocalizationService.Get("menu.characters.010"), () => PickCharacter(PlayerSlot.DraftCharacter),
                 slot.character == PlayerSlot.DraftCharacter ? ButtonKind.Secondary : ButtonKind.Ghost, 13f);
             draft.style.marginRight = 6f;
             foot.Add(draft);
-            foot.Add(Ui.Button(LocalizationService.Get("menu.characters.011"), () => PickCharacter(0), slot.character == 0 ? ButtonKind.Secondary : ButtonKind.Ghost, 13f));
+            foot.Add(MenuSkin.Button(LocalizationService.Get("menu.characters.011"), () => PickCharacter(0), slot.character == 0 ? ButtonKind.Secondary : ButtonKind.Ghost, 13f));
             panel.Add(foot);
 
             Root.Add(overlay);
             overlay.schedule.Execute(() => overlay.Focus());
         }
 
-        /// <summary>Картинка героя для карточки (Avatars3D/&lt;id&gt;_portrait.png) — с лёгким появлением; нет картинки — значок.</summary>
         static VisualElement HeroPicture(CharacterKind kind, Color accent)
         {
-            var portrait = Avatar3DCatalog.Portrait(kind);
-            if (portrait == null)
-            {
-                var box = new VisualElement();
-                box.style.width = 236f;
-                box.style.height = 300f;
-                box.style.alignItems = Align.Center;
-                box.style.justifyContent = Justify.Center;
-                box.Add(new CharacterIcon(160f, kind, accent));
-                Ui.PopIn(box);
-                return box;
-            }
-            var picture = new VisualElement { pickingMode = PickingMode.Ignore };
-            picture.style.width = 236f;
-            picture.style.height = 330f;
-            picture.style.backgroundImage = new StyleBackground(portrait);
-            picture.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
-            // Аватар «выпрыгивает»: 0 → 1,1 → 1.
+            var picture = new CharacterIcon(192f, kind, accent);
+            picture.style.alignSelf = Align.Center;
             Ui.PopIn(picture);
             return picture;
         }
 
         static VisualElement Arrow(string glyph, System.Action action)
         {
-            var arrow = Ui.Button(glyph, () => action(), ButtonKind.Ghost, 28f);
+            var arrow = MenuSkin.Button(glyph, () => action(), ButtonKind.Ghost, 28f);
             arrow.style.width = 40f;
             arrow.style.alignSelf = Align.Center;
             arrow.style.marginLeft = 2f;
