@@ -21,11 +21,27 @@ namespace CityHighways.Presentation
         float _spinTime, _spinDuration, _spinJitter;
         int _spinTicked = -1;
         VisualElement _spinWindow, _spinStrip;
-        CrateIcon _spinCrate;
+        VisualElement _spinCrate;
 
         void ContainersTab(PlayerProfile profile)
         {
-            var intro = Card(16f);
+            ProfileSections(profile, true, "cases", "inventory", "exhibition", "garage");
+            if (_collectionPane == 2) { _content.Add(ExhibitionCard(profile)); return; }
+            if (_collectionPane == 3) { _content.Add(GarageCard(profile)); return; }
+            if (_collectionPane == 1)
+            {
+                _content.Add(CollectionCard(profile));
+                RewardGrid(profile, null);
+                return;
+            }
+            if (_casePreview != null)
+            {
+                RewardGrid(profile, _casePreview);
+                return;
+            }
+            if (_spinActive && _spinItems != null) _content.Add(SpinWindow(profile));
+            if (!_spinActive && _lastResult != null) _content.Add(ResultCard(profile, _lastResult));
+            var intro = Card(12f);
             intro.style.flexDirection = FlexDirection.Row;
             intro.style.alignItems = Align.Center;
             intro.style.marginBottom = 12f;
@@ -37,7 +53,7 @@ namespace CityHighways.Presentation
             intro.Add(texts);
             var numbers = Ui.Column();
             numbers.style.alignItems = Align.FlexEnd;
-            numbers.Add(Ui.Text(string.Format(LocalizationService.Get("profile.containers.wallet"), profile.wallet), 15f, GameColors.Accent, true));
+
             numbers.Add(Caption(string.Format(LocalizationService.Get("profile.containers.opened"), profile.containersOpened), 12f, Theme.TextDim, 0f, 4f));
             intro.Add(numbers);
             _content.Add(intro);
@@ -49,23 +65,187 @@ namespace CityHighways.Presentation
             foreach (var kind in Containers.Kinds) row.Add(ContainerCard(profile, kind));
             _content.Add(row);
 
-            if (_spinItems != null) _content.Add(SpinWindow(profile));
-            if (!_spinActive && _lastResult != null) _content.Add(ResultCard(profile, _lastResult));
-            _content.Add(CollectionCard(profile));
-            _content.Add(ExhibitionCard(profile));
-            _content.Add(GarageCard(profile));
+        }
+
+        static string CaseText(string key) => LocalizationService.Get("profile.case." + key);
+
+        void InspectCase(ContainerKind kind)
+        {
+            if (_spinActive) return;
+            _casePreview = kind;
+            _caseTier = System.Array.FindIndex(kind.Odds, weight => weight > 0);
+            _status = "";
+            RefreshProfileSection("gamepad-case-tier-" + _caseTier);
+        }
+
+        void RewardGrid(PlayerProfile profile, ContainerKind kind)
+        {
+            var pool = Containers.Pool(profile);
+            var card = Card(14);
+            _content.Add(card);
+            bool Current() => _content.Contains(card) && Profiles.Active == profile && _casePreview == kind;
+            if (kind != null)
+            {
+                var head = Ui.Row();
+                head.style.flexWrap = Wrap.Wrap;
+                head.style.alignItems = Align.Center;
+                var back = Btn(CaseText("back"), () =>
+                {
+                    if (!Current()) return;
+                    _casePreview = null;
+                    RefreshProfileSection("gamepad-case-" + kind.Id);
+                }, ButtonKind.Ghost, 14);
+                back.name = "gamepad-case-back";
+                head.Add(back);
+                var title = Ui.Text(kind.DisplayName, 20, Theme.Gold, true);
+                title.style.flexGrow = 1;
+                title.style.marginLeft = 8;
+                head.Add(title);
+                var buy = Btn(string.Format(LocalizationService.Get("profile.containers.open"), kind.Price), () =>
+                {
+                    if (!Current()) return;
+                    OpenContainer(profile, kind);
+                });
+                buy.name = "gamepad-case-buy";
+                Ui.SetEnabled(buy, profile.wallet >= kind.Price);
+                head.Add(buy);
+                card.Add(head);
+                card.Add(Caption(CaseText("rules"), 14, ProfileMuted, 0, 8));
+            }
+            var tiers = Ui.Row();
+            tiers.style.flexWrap = Wrap.Wrap;
+            tiers.style.marginTop = 12;
+            for (int i = 0; i < 4; i++)
+            {
+                if (kind != null && kind.Odds[i] <= 0) continue;
+                int index = i;
+                string id = "gamepad-case-tier-" + i;
+                string label = LocalizationService.GetOrFallback("rarity.plural." + i, Containers.RarityNames[i]);
+                if (kind != null) label += "  " + kind.Odds[i] + "%";
+                var tier = Chip(label, _caseTier == i, () =>
+                {
+                    if (!Current()) return;
+                    _caseTier = index;
+                    RefreshProfileSection(id);
+                });
+                tier.name = id;
+                tiers.Add(tier);
+            }
+            card.Add(tiers);
+            var candidates = Containers.Candidates(profile, pool, _caseTier);
+            var items = pool.Where(x => (int)x.Level == _caseTier).OrderBy(x => Containers.Owns(profile, x))
+                .ThenBy(x => x.DisplayName).ToList();
+            var grid = Ui.Row();
+            grid.style.flexWrap = Wrap.Wrap;
+            grid.style.marginTop = 8;
+            foreach (var item in items)
+            {
+                var cell = Ui.Column();
+                cell.style.width = 146;
+                cell.style.marginRight = cell.style.marginBottom = 8;
+                cell.Add(LootCard(profile, item, 144));
+                bool owned = Containers.Owns(profile, item);
+                string info = owned ? CaseText("owned") : item.KindTitle;
+                if (kind != null && candidates.Contains(item))
+                {
+                    double chance = kind.Odds[_caseTier] / (double)candidates.Count;
+                    info = string.Format(CaseText("chance"), chance.ToString("0.##"));
+                    if (owned) info += "  ·  +" + Containers.RefundFor(kind, item);
+                }
+                var detail = Caption(info, 14, owned ? Theme.Gold : ProfileMuted, 0, 4);
+                detail.style.unityTextAlign = TextAnchor.MiddleCenter;
+                cell.Add(detail);
+                if (kind == null && owned)
+                {
+                    bool equipped = Containers.IsEquipped(profile, item);
+                    var use = Btn(LocalizationService.Get(equipped ? "profile.containers.equipped" :
+                        "profile.containers.equip"), () =>
+                    {
+                        if (!Current() || !AppearanceSaved(Containers.Equip(profile, item))) return;
+                        if (item.Citizen != null) CitizenChanged?.Invoke(PixelCitizen.Selected(profile));
+                        _setupChanged?.Invoke();
+                        Rebuild();
+                    }, ButtonKind.Secondary, 14);
+                    use.name = "gamepad-inventory-" + item.Id;
+                    Ui.SetEnabled(use, !equipped);
+                    cell.Add(use);
+                }
+                grid.Add(cell);
+            }
+            card.Add(grid);
+        }
+
+        static VisualElement CaseIcon(ContainerKind kind)
+        {
+            var art = new VisualElement { pickingMode = PickingMode.Ignore };
+            art.style.width = 120;
+            art.style.height = 88;
+            var mesh = new ColorMesh();
+            art.generateVisualContent += ctx =>
+            {
+                mesh.Clear();
+                DrawCase(mesh, kind.Id);
+                mesh.Flush(ctx);
+            };
+            return art;
+        }
+
+        internal static void DrawCase(ColorMesh mesh, string id)
+        {
+            const int edge = 0x091426, silver = 0xD0EBFC, yellow = 0xFFCE49;
+            void B(int x, int y, int w, int h, int color) =>
+                mesh.Rect(new Rect(x * 4, y * 4, w * 4, h * 4),
+                    new Color32((byte)(color >> 16), (byte)(color >> 8), (byte)color, 255));
+            B(2, 19, 26, 2, edge);
+            if (id == "box_foreman")
+            {
+                B(10, 2, 10, 5, edge); B(11, 3, 8, 2, 0x8FAFC2);
+                B(3, 5, 24, 15, edge); B(4, 6, 22, 5, 0xFF9730);
+                B(5, 6, 20, 1, 0xFFDB72); B(4, 12, 22, 7, 0xBC4931);
+                B(4, 12, 22, 2, 0xE96032);
+                for (int x = 6; x <= 22; x += 16)
+                {
+                    B(x, 9, 3, 6, edge); B(x + 1, 10, 1, 4, silver);
+                }
+                B(11, 13, 8, 4, edge); B(12, 14, 6, 2, yellow);
+                B(14, 14, 2, 2, edge);
+            }
+            else if (id == "box_mayor")
+            {
+                B(5, 2, 20, 18, edge); B(6, 3, 18, 15, 0x478AC4);
+                B(6, 3, 18, 1, silver); B(7, 5, 16, 12, 0x183A65);
+                B(8, 6, 14, 10, 0x28629A);
+                B(11, 9, 8, 4, edge); B(13, 7, 4, 8, edge);
+                B(12, 10, 6, 2, silver); B(14, 8, 2, 6, silver);
+                B(14, 10, 2, 2, yellow);
+                B(21, 6, 3, 3, silver); B(21, 13, 3, 3, silver);
+            }
+            else
+            {
+                B(3, 6, 24, 14, edge); B(5, 4, 20, 3, edge);
+                B(4, 7, 22, 4, yellow); B(6, 5, 18, 3, 0xFFE992);
+                B(4, 12, 22, 7, 0xA94C22); B(5, 12, 20, 5, 0xF09D26);
+                B(6, 6, 2, 13, 0xFFE67E); B(22, 6, 2, 13, 0xFFE67E);
+                B(11, 10, 8, 5, edge); B(13, 9, 4, 7, edge);
+                B(12, 11, 6, 3, 0x5C50BB); B(14, 10, 2, 5, 0xB68AFF);
+                B(14, 11, 2, 1, silver);
+                B(24, 3, 5, 1, yellow); B(26, 1, 1, 5, yellow);
+                B(2, 2, 3, 1, silver); B(3, 1, 1, 3, silver);
+            }
         }
 
         VisualElement ContainerCard(PlayerProfile profile, ContainerKind kind)
         {
             var card = Card(14f);
-            card.style.width = 296f;
+            card.style.flexBasis = 258f;
+            card.style.flexGrow = 1;
+            card.style.minWidth = 232;
             card.style.marginRight = 10f;
             card.style.marginBottom = 10f;
             card.style.alignItems = Align.Center;
             card.style.borderTopWidth = 4f;
             card.style.borderTopColor = kind.Color;
-            var crate = new CrateIcon(116f, kind.Color);
+            var crate = CaseIcon(kind);
             if (_spinActive && _lastResult != null && _lastResult.Container == kind) _spinCrate = crate;
             card.Add(crate);
             var name = Ui.Text(kind.DisplayName, 18f, Theme.Text, true);
@@ -93,26 +273,33 @@ namespace CityHighways.Presentation
                 Ui.Radius(dot, 4.5f);
                 dot.style.marginRight = 6f;
                 line.Add(dot);
-                var label = Ui.Text(LocalizationService.GetOrFallback("rarity.plural." + i, Containers.RarityNames[i]), 12f, Theme.Text);
+                var label = Ui.Text(LocalizationService.GetOrFallback("rarity.plural." + i, Containers.RarityNames[i]), 14f, Theme.Text);
                 label.style.flexGrow = 1f;
                 line.Add(label);
-                line.Add(Ui.Text($"{kind.Odds[i]}%", 12f, color, true));
+                line.Add(Ui.Text($"{kind.Odds[i]}%", 14f, color, true));
                 odds.Add(line);
             }
             card.Add(odds);
 
-            var open = Btn(string.Format(LocalizationService.Get("profile.containers.open"), kind.Price), () => OpenContainer(profile, kind), ButtonKind.Primary, 14f);
+            odds.style.flexGrow = 1;
+            var open = Btn(CaseText("inspect") + "  ·  " + kind.Price, () =>
+            {
+                if (_content.Contains(card) && Profiles.Active == profile) InspectCase(kind);
+            }, ButtonKind.Secondary, 14f);
+            open.name = "gamepad-case-" + kind.Id;
             open.style.marginTop = 10f;
             open.style.alignSelf = Align.Stretch;
-            Ui.SetEnabled(open, !_spinActive && profile.wallet >= kind.Price);
-            if (profile.wallet < kind.Price) open.tooltip = string.Format(LocalizationService.Get("profile.containers.insufficient"), kind.Price - profile.wallet);
+            Ui.SetEnabled(open, !_spinActive);
+            if (profile.wallet < kind.Price)
+                card.Add(Caption(string.Format(LocalizationService.Get("profile.containers.insufficient"),
+                    kind.Price - profile.wallet), 14, Theme.Gold, 0, 5));
             card.Add(open);
             return card;
         }
 
         void OpenContainer(PlayerProfile profile, ContainerKind kind)
         {
-            if (_spinActive) return;
+            if (_spinActive || Profiles.Active != profile || _casePreview != kind || _tab != ProfileSection.Collection) return;
             var error = Containers.Open(profile, kind, out var result);
             if (error != null)
             {
@@ -120,6 +307,8 @@ namespace CityHighways.Presentation
                 Rebuild();
                 return;
             }
+            _casePreview = null;
+            _scroll.scrollOffset = Vector2.zero;
             // Лента: случайные вещи по шансам этого контейнера, выигрыш — на своём месте ближе к концу.
             var random = new System.Random();
             var pool = Containers.Pool(profile);
@@ -131,8 +320,9 @@ namespace CityHighways.Presentation
             _spinTicked = -1;
             _spinJitter = (float)(random.NextDouble() - 0.5) * SpinCard * 0.7f;
             bool calm = DisplaySettings.Active != null && DisplaySettings.Active.reducedMotion;
-            _spinDuration = calm ? 0.8f : 5.2f;
-            _status = $"Открываем «{kind.DisplayName}»…";
+            _spinDuration = 2.2f;
+            if (calm) FinishSpin(false);
+            if (!calm) _status = kind.DisplayName + "…";
             _setupChanged?.Invoke();
             Rebuild();
         }
@@ -223,9 +413,7 @@ namespace CityHighways.Presentation
             if (!_spinActive) return;
             _spinActive = false;
             if (_lastResult != null)
-                _status = _lastResult.Duplicate
-                    ? $"Дубликат «{_lastResult.Item.Name}» — вернули {_lastResult.Refund} влияния."
-                    : $"Выпало: {_lastResult.Item.Name}!";
+                _status = "";
             Ui.ButtonClicked?.Invoke();
             if (rebuild) Rebuild();
         }
@@ -241,10 +429,11 @@ namespace CityHighways.Presentation
             Ui.Border(card, 2f, color);
             var big = LootCard(profile, item, 150f);
             big.style.marginRight = 16f;
-            _pulsing.Add(big);
+            if (!Ui.ReducedMotion) _pulsing.Add(big);
             card.Add(big);
 
             var side = Ui.Column();
+            side.style.minWidth = 0;
             side.style.flexGrow = 1f;
             side.style.flexShrink = 1f;
             side.Add(Ui.Text(LocalizationService.Get(result.Duplicate ? "profile.containers.duplicate" : "profile.containers.received"), 14f, Theme.TextDim, true));
@@ -267,14 +456,16 @@ namespace CityHighways.Presentation
                 side.Add(Caption(string.Format(LocalizationService.Get("profile.containers.refund"), result.Refund), 13f, GameColors.Accent, 0f, 6f));
 
             var buttons = Ui.Row();
+            buttons.style.flexWrap = Wrap.Wrap;
             buttons.style.marginTop = 10f;
             if (Containers.Owns(profile, item))
             {
                 bool worn = Containers.IsEquipped(profile, item);
                 var wear = Btn(LocalizationService.Get(worn ? "profile.containers.equipped" : "profile.containers.equip"), () =>
                 {
-                    if (!AppearanceSaved(Containers.Equip(profile, item))) return;
-                    _status = $"Надето: {item.DisplayName}.";
+                    if (!_content.Contains(card) || Profiles.Active != profile || !AppearanceSaved(Containers.Equip(profile, item))) return;
+                    if (item.Citizen != null) CitizenChanged?.Invoke(PixelCitizen.Selected(profile));
+                    _status = item.DisplayName;
                     _setupChanged?.Invoke();
                     Rebuild();
                 }, ButtonKind.Secondary, 14f);
@@ -282,8 +473,10 @@ namespace CityHighways.Presentation
                 wear.style.marginRight = 8f;
                 buttons.Add(wear);
             }
-            var again = Btn(string.Format(LocalizationService.Get("profile.containers.open_again"), result.Container.Price), () => OpenContainer(profile, result.Container), ButtonKind.Primary, 14f);
-            Ui.SetEnabled(again, profile.wallet >= result.Container.Price);
+            var again = Btn(CaseText("inspect"), () =>
+            {
+                if (_content.Contains(card) && Profiles.Active == profile) InspectCase(result.Container);
+            }, ButtonKind.Secondary, 14);
             buttons.Add(again);
             side.Add(buttons);
             card.Add(side);
@@ -306,7 +499,7 @@ namespace CityHighways.Presentation
                 box.style.width = 150f;
                 box.style.marginRight = 10f;
                 box.style.marginBottom = 6f;
-                box.Add(Ui.Text(caption, 12f, color, true));
+                box.Add(Ui.Text(caption, 14f, color, true));
                 box.Add(Ui.Text(string.Format(LocalizationService.Get("profile.containers.out_of"), have, total), 16f, Theme.Text, true));
                 var bar = Ui.Box();
                 bar.style.height = 6f;
@@ -345,8 +538,8 @@ namespace CityHighways.Presentation
             card.style.flexShrink = 0f;
             card.style.alignItems = Align.Center;
             card.style.justifyContent = Justify.SpaceBetween;
-            card.style.backgroundColor = GameColors.Button;
-            Ui.Radius(card, 10f);
+            card.style.backgroundColor = ProfileBlue;
+            Ui.Radius(card, 3f);
             Ui.Padding(card, 6f, 4f);
             Ui.Border(card, 1f, new Color(color.r, color.g, color.b, 0.7f));
             card.style.borderTopWidth = 5f;
@@ -356,12 +549,11 @@ namespace CityHighways.Presentation
             art.style.flexGrow = 1f;
             art.style.justifyContent = Justify.Center;
             art.style.alignItems = Align.Center;
-            if (item.Clothing != null)
+            if (item.Citizen != null)
             {
-                string slot = item.Clothing.slot;
-                var view = new CharacterView(width * 0.5f, slot == "hat" || slot == "hair" || slot == "body");
-                view.Set(profile.Outfit.With(slot, item.Id));
-                art.Add(view);
+                var figure = new CitizenPortrait(width * .43f);
+                figure.Set(item.Citizen.Saved(profile));
+                art.Add(figure);
             }
             else if (item.Style.Kind == ShopKind.Emblem)
             {

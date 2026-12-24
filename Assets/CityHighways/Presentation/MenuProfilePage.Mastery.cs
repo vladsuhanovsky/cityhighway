@@ -6,16 +6,12 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
-    /// <summary>
-    /// Вкладка профиля «Мастерство»: древо прокачки каждого персонажа. Сверху — шесть персонажей с числом
-    /// открытых узлов, ниже — древо выбранного: пять карточек-узлов, соединённых линиями (знакомство → ученик →
-    /// подмастерье и победитель → мастер). У карточки — цель, полоска прогресса и награда.
-    /// </summary>
+    /// <summary>Прогресс ролей и условия открытия наград.</summary>
     public sealed partial class MenuProfilePage
     {
         CharacterKind _masteryKind = CharacterKind.None;
 
-        const float NodeWidth = 214f, NodeHeight = 118f, ColumnStep = 238f, RowStep = 96f;
+        bool _masteryActiveOnly;
 
         void MasteryTab(PlayerProfile profile)
         {
@@ -41,8 +37,7 @@ namespace CityHighways.Presentation
             var intro = Card(14f);
             intro.style.marginBottom = 12f;
             intro.Add(Ui.Text(LocalizationService.Get("mastery.header"), 18f, Theme.Text, true));
-            intro.Add(Caption(LocalizationService.Get("mastery.description"),
-                12f, Theme.TextDim, 0f, 4f));
+
             var chips = Ui.Row();
             chips.style.flexWrap = Wrap.Wrap;
             chips.style.marginTop = 10f;
@@ -63,11 +58,14 @@ namespace CityHighways.Presentation
             var chip = Ui.Row();
             chip.pickingMode = PickingMode.Position;
             chip.style.alignItems = Align.Center;
-            chip.style.width = 168f;
+            chip.style.flexBasis = 242;
+            chip.style.flexGrow = 1;
+            chip.style.minHeight = 58;
+            chip.name = "gamepad-mastery-" + kind;
             chip.style.marginRight = 8f;
             chip.style.marginBottom = 8f;
-            chip.style.backgroundColor = selected ? new Color(accent.r * 0.35f, accent.g * 0.35f, accent.b * 0.35f, 0.95f) : GameColors.Button;
-            Ui.Radius(chip, 10f);
+            chip.style.backgroundColor = selected ? ProfileBlue : (Color)new Color32(11, 28, 48, 255);
+            Ui.Radius(chip, 3f);
             Ui.Border(chip, selected ? 2f : 1f, selected ? accent : Theme.Line);
             Ui.Padding(chip, 6f, 8f);
             var icon = new CharacterIcon(32f, kind, selected ? accent : Theme.TextDim);
@@ -77,7 +75,7 @@ namespace CityHighways.Presentation
             var texts = Ui.Column();
             texts.pickingMode = PickingMode.Ignore;
             texts.style.flexGrow = 1f;
-            var name = Ui.Text(CharacterLocalization.Title(kind), 13f, selected ? Theme.Text : Theme.TextDim, true);
+            var name = Ui.Text(CharacterLocalization.Title(kind), 15f, selected ? Theme.Gold : Theme.Text, true);
             name.pickingMode = PickingMode.Ignore;
             texts.Add(name);
             var bar = Ui.Box();
@@ -99,13 +97,15 @@ namespace CityHighways.Presentation
             count.pickingMode = PickingMode.Ignore;
             count.style.marginLeft = 6f;
             chip.Add(count);
-            chip.RegisterCallback<ClickEvent>(_ =>
+            void SelectRole()
             {
-                if (_masteryKind == kind) return;
+                if (_masteryKind == kind || Profiles.Active != profile || !_content.Contains(chip)) return;
                 Ui.ButtonClicked?.Invoke();
                 _masteryKind = kind;
-                Rebuild();
-            });
+                RefreshProfileSection(chip.name);
+            }
+            chip.RegisterCallback<ClickEvent>(_ => SelectRole());
+            GamepadSelectable.Attach(chip, SelectRole);
             return chip;
         }
 
@@ -137,38 +137,44 @@ namespace CityHighways.Presentation
                 stat.style.alignItems = Align.Center;
                 stat.style.marginLeft = 18f;
                 stat.Add(Ui.Text(value.ToString(), 22f, accent, true));
-                stat.Add(Ui.Text(label, 11f, Theme.TextDim));
+                stat.Add(Ui.Text(label, 14f, ProfileMuted));
                 head.Add(stat);
             }
             card.Add(head);
 
-            // Древо: линии под карточками, карточки — по колонкам и рядам.
             var nodes = CharacterMastery.Tree(kind);
-            var area = new VisualElement();
-            area.style.width = ColumnStep * 3f + NodeWidth;
-            area.style.height = RowStep * 2f + NodeHeight;
-            area.style.alignSelf = Align.Center;
-            area.style.marginTop = 18f;
-            area.style.marginBottom = 4f;
-            Vector2 TopLeft(MasteryNode n) => new Vector2(n.Column * ColumnStep, (n.Row + 1) * RowStep);
-            var lines = new TreeLines();
-            foreach (var node in nodes)
-                foreach (var required in node.Requires)
+            var active = nodes.Where(n => CharacterMastery.Available(profile, n) && !CharacterMastery.Done(profile, n)).ToList();
+            var filters = Ui.Row();
+            filters.style.flexWrap = Wrap.Wrap;
+            filters.style.marginTop = 14;
+            void Filter(string key, bool only)
+            {
+                string id = "gamepad-mastery-" + key;
+                var chip = Chip(LocalizationService.Get("profile.nav." + key), _masteryActiveOnly == only, () =>
                 {
-                    var from = nodes.First(n => n.Id == required);
-                    var a = TopLeft(from) + new Vector2(NodeWidth, NodeHeight / 2f);
-                    var b = TopLeft(node) + new Vector2(0f, NodeHeight / 2f);
-                    bool lit = CharacterMastery.Done(profile, from);
-                    lines.Links.Add((a, b, lit ? accent : new Color(1f, 1f, 1f, 0.16f)));
-                }
-            area.Add(lines);
+                    if (!_content.Contains(card) || Profiles.Active != profile) return;
+                    _masteryActiveOnly = only;
+                    RefreshProfileSection(id);
+                });
+                chip.name = id;
+                filters.Add(chip);
+            }
+            Filter("stages", false);
+            Filter("available", true);
+            card.Add(filters);
+            if (active.Count == 0 && nodes.All(n => CharacterMastery.Done(profile, n)))
+                card.Add(Caption(LocalizationService.Get("profile.nav.mastered"), 16, Theme.Gold, 0, 6));
+            var area = Ui.Row();
+            area.style.flexWrap = Wrap.Wrap;
             foreach (var node in nodes)
             {
+                if (_masteryActiveOnly && !active.Contains(node)) continue;
                 var box = MasteryNodeCard(profile, node, progress, accent);
-                var at = TopLeft(node);
-                box.style.position = Position.Absolute;
-                box.style.left = at.x;
-                box.style.top = at.y;
+                var missing = nodes.Where(n => node.Requires.Contains(n.Id) && !CharacterMastery.Done(profile, n))
+                    .Select(n => n.Title).ToArray();
+                if (missing.Length > 0)
+                    box.Add(Caption(string.Format(LocalizationService.Get("profile.nav.requires"),
+                        string.Join(", ", missing)), 14, ProfileMuted, 0, 6));
                 area.Add(box);
             }
             card.Add(area);
@@ -181,22 +187,29 @@ namespace CityHighways.Presentation
             bool open = CharacterMastery.Available(profile, node);
             int current = Mathf.Min(node.Current(progress), node.Target);
             var box = Ui.Column();
-            box.style.width = NodeWidth;
-            box.style.height = NodeHeight;
-            box.style.backgroundColor = done ? new Color(accent.r * 0.28f, accent.g * 0.28f, accent.b * 0.28f, 0.98f) : GameColors.Button;
-            Ui.Radius(box, 12f);
+            box.style.flexBasis = 360;
+            box.style.flexGrow = 1;
+            box.style.marginRight = box.style.marginBottom = 8;
+            box.style.minHeight = 126;
+            box.style.backgroundColor = done ? new Color(accent.r * 0.28f, accent.g * 0.28f, accent.b * 0.28f, 0.98f) : (Color)new Color32(11, 28, 48, 255);
+            Ui.Radius(box, 3f);
             Ui.Border(box, done ? 2f : 1f, done ? accent : open ? new Color(1f, 1f, 1f, 0.35f) : Theme.Line);
             Ui.Padding(box, 9f, 11f);
-            if (!open && !done) box.style.opacity = 0.55f;
+            if (open && !done)
+            {
+                box.style.borderLeftWidth = 4;
+                box.style.borderLeftColor = Theme.Gold;
+            }
 
             var top = Ui.Row();
             top.style.alignItems = Align.Center;
-            var title = Ui.Text(node.Title, 15f, done ? accent : Theme.Text, true);
+            top.style.flexWrap = Wrap.Wrap;
+            var title = Ui.Text(node.Title, 17f, done ? accent : Theme.Text, true);
             title.style.flexGrow = 1f;
             top.Add(title);
-            top.Add(Ui.Text(LocalizationService.Get(done ? "mastery.status.done" : open ? "mastery.status.progress" : "mastery.status.locked"), 11f, done ? GameColors.Accent : Theme.TextDim, done));
+            top.Add(Ui.Text(LocalizationService.Get(done ? "mastery.status.done" : open ? "mastery.status.progress" : "mastery.status.locked"), 14f, done ? GameColors.Accent : ProfileMuted, done));
             box.Add(top);
-            var goal = Ui.Text(node.Goal, 12f, Theme.TextDim);
+            var goal = Ui.Text(node.Goal, 15f, Theme.Text);
             goal.style.whiteSpace = WhiteSpace.Normal;
             goal.style.marginTop = 3f;
             goal.style.flexGrow = 1f;
@@ -216,11 +229,11 @@ namespace CityHighways.Presentation
             Ui.Radius(fill, 3f);
             bar.Add(fill);
             barRow.Add(bar);
-            var numbers = Ui.Text(done ? $"{node.Target}/{node.Target}" : $"{current}/{node.Target}", 11f, Theme.TextDim, true);
+            var numbers = Ui.Text(done ? $"{node.Target}/{node.Target}" : $"{current}/{node.Target}", 14f, ProfileMuted, true);
             numbers.style.marginLeft = 6f;
             barRow.Add(numbers);
             box.Add(barRow);
-            var reward = Ui.Text(string.Format(LocalizationService.Get("mastery.reward.label"), CharacterMastery.RewardText(node)), 11f, done ? GameColors.Warning : Theme.Text, done);
+            var reward = Ui.Text(string.Format(LocalizationService.Get("mastery.reward.label"), CharacterMastery.RewardText(node)), 14f, done ? GameColors.Warning : Theme.Text, done);
             reward.style.marginTop = 4f;
             reward.style.whiteSpace = WhiteSpace.Normal;
             box.Add(reward);
@@ -228,35 +241,5 @@ namespace CityHighways.Presentation
             return box;
         }
 
-        /// <summary>Линии древа: плавные кривые от правого края одного узла к левому краю следующего.</summary>
-        sealed class TreeLines : VisualElement
-        {
-            public readonly List<(Vector2 a, Vector2 b, Color color)> Links = new List<(Vector2, Vector2, Color)>();
-
-            public TreeLines()
-            {
-                pickingMode = PickingMode.Ignore;
-                style.position = Position.Absolute;
-                style.left = 0f;
-                style.top = 0f;
-                style.right = 0f;
-                style.bottom = 0f;
-                generateVisualContent += context =>
-                {
-                    var p = context.painter2D;
-                    p.lineWidth = 3f;
-                    p.lineCap = LineCap.Round;
-                    foreach (var (a, b, color) in Links)
-                    {
-                        p.strokeColor = color;
-                        p.BeginPath();
-                        p.MoveTo(a);
-                        float mid = (a.x + b.x) / 2f;
-                        p.BezierCurveTo(new Vector2(mid, a.y), new Vector2(mid, b.y), b);
-                        p.Stroke();
-                    }
-                };
-            }
-        }
     }
 }

@@ -28,7 +28,8 @@ namespace CityHighways.Presentation
             {
                 int index = slot;
                 var pedestal = Card(10f);
-                pedestal.style.width = 224f;
+                pedestal.style.flexBasis = 224f;
+                pedestal.style.flexGrow = 1;
                 pedestal.style.marginRight = 8f;
                 pedestal.style.marginBottom = 8f;
                 pedestal.Add(Ui.Text(string.Format(LocalizationService.Get("profile.exhibit.slot"), slot + 1), 14f, Theme.Text, true));
@@ -82,7 +83,7 @@ namespace CityHighways.Presentation
                     title.style.flexGrow = 1f;
                     item.Add(title);
                     item.Add(Ui.Text(LocalizationService.Get(exhibit.IsUnlocked(profile) ?
-                        "profile.exhibit.unlocked" : "profile.exhibit.locked"), 12f, Theme.TextDim));
+                        "profile.exhibit.unlocked" : "profile.exhibit.locked"), 14f, ProfileMuted));
                     card.Add(item);
                     if (!exhibit.IsUnlocked(profile))
                     {

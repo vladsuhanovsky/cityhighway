@@ -5,23 +5,26 @@ using UnityEngine;
 
 namespace CityHighways.Presentation
 {
-    /// <summary>Вещь, которая может выпасть из контейнера: одежда персонажа или предмет оформления.</summary>
+    /// <summary>Вещь, которая может выпасть из контейнера: пиксельный персонаж или оформление.</summary>
     public sealed class LootItem
     {
         public string Id;
         public string Name;
-        public string DisplayName => Clothing != null ? Clothing.DisplayName : Style != null ? Style.DisplayName : Name;
+        internal PixelCitizen Citizen;
+        public string DisplayName => Citizen != null ? Citizen.Title : Clothing != null ? Clothing.DisplayName : Style != null ? Style.DisplayName : Name;
         /// <summary>Ценность в влиянии: по ней редкость и возврат за дубликат.</summary>
         public int Value;
         public CharacterItem Clothing;
         public ShopItem Style;
 
         /// <summary>Редкость: у одежды — её собственная (может быть задана в catalog.json), у оформления — по цене.</summary>
-        public Rarity.Level Level => Clothing != null ? Clothing.Level : Rarity.Of(Value);
+        public Rarity.Level Level => Citizen != null ? Citizen.Price <= 30 ? Rarity.Level.Common :
+            Citizen.Price <= 45 ? Rarity.Level.Rare : Citizen.Price <= 70 ? Rarity.Level.Epic : Rarity.Level.Legendary :
+            Clothing != null ? Clothing.Level : Rarity.Of(Value);
         public bool Exclusive => Style != null && Style.Exclusive;
 
         /// <summary>Что это за вещь, коротко: «Головной убор», «Титул»…</summary>
-        public string KindTitle => Clothing != null ? CharacterCatalog.SlotTitle(Clothing.slot)
+        public string KindTitle => Citizen != null ? LocalizationService.Get("profile.case.citizen") : Clothing != null ? CharacterCatalog.SlotTitle(Clothing.slot)
             : Style.Kind == ShopKind.Emblem ? "Эмблема" : Style.Kind == ShopKind.Title ? "Титул" : "Рамка";
     }
 
@@ -48,7 +51,7 @@ namespace CityHighways.Presentation
     }
 
     /// <summary>
-    /// Контейнеры профиля: открываются за влияние из кошелька, внутри — одежда персонажа (своего пола) и оформление,
+    /// Контейнеры профиля: открываются за влияние из кошелька, внутри — герои за влияние и оформление,
     /// в том числе вещи, которых нет в продаже. Сначала по шансам контейнера выбирается редкость, затем случайная вещь
     /// этой редкости, которой у игрока ещё нет. Если всё такой редкости уже собрано — выпадает дубликат, и половина
     /// его ценности возвращается влиянием. Шансы показываются у каждого контейнера.
@@ -78,14 +81,14 @@ namespace CityHighways.Presentation
 
         static readonly System.Random Random = new System.Random();
 
-        /// <summary>Всё, что может выпасть этому игроку: платная одежда его пола и всё оформление.</summary>
+        /// <summary>Всё, что может выпасть этому игроку: герои за влияние и оформление без наград мастерства.</summary>
         public static List<LootItem> Pool(PlayerProfile profile)
         {
-            string gender = profile.Outfit.Gender;
             var list = new List<LootItem>();
-            foreach (var slot in CharacterCatalog.Slots)
-                foreach (var item in CharacterCatalog.ItemsIn(slot, gender))
-                    if (item.price > 0) list.Add(new LootItem { Id = item.id, Name = item.name, Value = item.price, Clothing = item });
+            foreach (var citizen in PixelCitizen.All)
+                if (citizen.Price > 0)
+                    list.Add(new LootItem { Id = citizen.Ownership, Name = citizen.Title,
+                        Value = citizen.Price, Citizen = citizen });
             foreach (var item in Profiles.Catalog.Where(i => !i.Mastery))
                 list.Add(new LootItem { Id = item.Id, Name = item.Name, Value = item.Price, Style = item });
             return list;
@@ -93,6 +96,16 @@ namespace CityHighways.Presentation
 
         public static bool Owns(PlayerProfile profile, LootItem item) =>
             item.Clothing != null ? profile.HasClothing(item.Clothing) : profile.Owns(item.Id);
+
+        internal static List<LootItem> Candidates(PlayerProfile profile, List<LootItem> pool, int tier)
+        {
+            var same = pool.Where(x => (int)x.Level == tier).ToList();
+            var fresh = same.Where(x => !Owns(profile, x)).ToList();
+            return fresh.Count > 0 ? fresh : same;
+        }
+
+        internal static int RefundFor(ContainerKind kind, LootItem item) =>
+            item.Citizen == null ? Math.Max(2, item.Value / 2) : Math.Min(kind.Price, Math.Max(2, item.Value / 2));
 
         /// <summary>Случайная вещь по шансам контейнера (для ленты рулетки — без учёта того, что уже есть).</summary>
         public static LootItem RollAny(List<LootItem> pool, ContainerKind kind, System.Random random)
@@ -128,9 +141,7 @@ namespace CityHighways.Presentation
             var pool = Pool(profile);
             if (pool.Count == 0) return "В контейнерах пока пусто.";
             int tier = RollTier(pool, kind, Random);
-            var sameTier = pool.Where(i => (int)i.Level == tier).ToList();
-            var fresh = sameTier.Where(i => !Owns(profile, i)).ToList();
-            var candidates = fresh.Count > 0 ? fresh : sameTier;
+            var candidates = Candidates(profile, pool, tier);
             return CommitDrop(profile, kind, candidates[Random.Next(candidates.Count)], null, out result);
         }
 
@@ -146,7 +157,7 @@ namespace CityHighways.Presentation
                 item == null || string.IsNullOrWhiteSpace(item.Id) || item.Value < 0 ||
                 profile.containersOpened == int.MaxValue) return InvalidDrop();
             var drop = new ContainerResult { Container = kind, Item = item, Duplicate = Owns(profile, item) };
-            if (drop.Duplicate) drop.Refund = Mathf.Max(2, item.Value / 2);
+            if (drop.Duplicate) drop.Refund = RefundFor(kind, item);
             if ((long)profile.wallet - kind.Price + drop.Refund > int.MaxValue) return InvalidDrop();
             string error = Profiles.Purchase(profile, () =>
             {
@@ -168,6 +179,9 @@ namespace CityHighways.Presentation
         public static string Equip(PlayerProfile profile, LootItem item)
         {
             if (profile == null || item == null || string.IsNullOrEmpty(item.Id)) return Profiles.UnavailableLook;
+            if (item.Citizen != null)
+                return item.Id == item.Citizen.Ownership && Owns(profile, item)
+                    ? Profiles.ChooseCitizen(profile, item.Citizen.Id, false) : Profiles.UnavailableLook;
             if (item.Clothing != null)
                 return item.Clothing.id == item.Id ? Profiles.Wear(profile, item.Clothing.slot, item.Id) : Profiles.UnavailableLook;
             if (item.Style == null || item.Style.Id != item.Id) return Profiles.UnavailableLook;
@@ -175,6 +189,7 @@ namespace CityHighways.Presentation
         }
 
         public static bool IsEquipped(PlayerProfile profile, LootItem item) =>
+            item.Citizen != null ? PixelCitizen.Selected(profile).Id == item.Citizen.Id :
             item.Clothing != null ? profile.Outfit.Get(item.Clothing.slot) == item.Id : profile.Equipped(item.Style.Kind) == item.Id;
     }
 }
