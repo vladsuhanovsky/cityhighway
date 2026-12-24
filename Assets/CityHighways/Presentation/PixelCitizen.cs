@@ -206,12 +206,16 @@ namespace CityHighways.Presentation
 
         // Greetings are a profile preference. They never change the purchased look
         // or the indices of the city's eight walking frames.
-        internal static readonly string[] Greetings = { "wave", "bow", "cheer", "off" };
+        internal static readonly string[] Greetings = { "wave", "bow", "cheer", "salute", "heart", "off" };
         internal const float GreetingDuration = 1.2f;
         const int Poses = 3;
         static readonly int[] Wave = { 0, 1, 2, 3, 2, 3, 2, 3, 2, 1, 0, 0 };
         static readonly int[] Bow = { 0, 1, 2, 3, 3, 3, 3, 2, 2, 1, 0, 0 };
         static readonly int[] Cheer = { 0, 1, 2, 3, 3, 2, 1, 2, 3, 2, 1, 0 };
+        static readonly int[] Salute = { 0, 1, 2, 3, 3, 3, 3, 3, 2, 1, 0, 0 };
+        static readonly int[] Heart = { 0, 1, 1, 2, 2, 3, 3, 3, 2, 1, 0, 0 };
+        static readonly int[][] Timelines = { Wave, Bow, Cheer, Salute, Heart };
+        internal static int GreetingPoseCount => Timelines.Length * Poses;
         Color32[][] _greetingPixels;
 
         internal static string Greeting(PlayerProfile profile)
@@ -225,18 +229,18 @@ namespace CityHighways.Presentation
         {
             if (reduced || !(elapsed >= 0 && elapsed < GreetingDuration)) return -1;
             int group = Array.IndexOf(Greetings, key);
-            if (group < 0 || group > 2) return -1;
+            if (group < 0 || group >= Timelines.Length) return -1;
             int tick = Math.Min(11, (int)(elapsed * 10));
-            int pose = (group == 0 ? Wave : group == 1 ? Bow : Cheer)[tick];
+            int pose = Timelines[group][tick];
             return pose == 0 ? -1 : -1 - group * Poses - pose;
         }
 
         internal Color32[] PortraitPixels(int frame)
         {
             if (frame >= -1) return Pixels(frame);
-            if (frame < -1 - 3 * Poses) return Pixels(-1);
+            if (frame < -1 - GreetingPoseCount) return Pixels(-1);
             int index = -2 - frame;
-            if (_greetingPixels == null) _greetingPixels = new Color32[3 * Poses][];
+            if (_greetingPixels == null) _greetingPixels = new Color32[GreetingPoseCount][];
             return _greetingPixels[index] ?? (_greetingPixels[index] =
                 Bake(Frames, Greetings[index / Poses], 1 + index % Poses));
         }
@@ -286,6 +290,8 @@ namespace CityHighways.Presentation
                 bool freeHand = side > 0 ? AccessoryKey != "lantern" :
                     AccessoryKey != "flag" && AccessoryKey != "case";
                 bool waveHand = side == (AccessoryKey == "lantern" ? -1 : 1);
+                if (freeHand && waveHand && (greeting == "salute" || greeting == "heart"))
+                    continue; // Draw in front of headwear after the accessory pass.
                 if (freeHand && (greeting == "cheer" || greeting == "wave" && waveHand))
                 {
                     // Mirror the arm around the shoulder, keeping props in the other hand.
@@ -531,6 +537,36 @@ namespace CityHighways.Presentation
                     R(pole + 3, stride > 0 ? 3 : 4, 1, 2, 0xFFCD4A);
                     R(pole, 15, 2, 2, _skin);
                     break;
+            }
+            if (greeting == "salute" || greeting == "heart")
+            {
+                // Leave the lantern, suitcase and flag in their original hands.
+                bool mirror = AccessoryKey == "lantern";
+                void Hand(int x, int y, int w, int h, int color) =>
+                    R(mirror ? Width - x - w : x, y, w, h, color);
+                Hand(11, 12, 4, 3, ink);
+                Hand(11, 13, 3, 1, _coat);
+                if (greeting == "salute")
+                {
+                    int wrist = pose == 1 ? 11 : pose == 2 ? 8 : 6;
+                    Hand(13, wrist, 3, 14 - wrist, ink);
+                    Hand(14, wrist + 1, 1, 12 - wrist, _coat);
+                    Hand(11, wrist - 1, 4, 3, ink);
+                    Hand(11, wrist, 4, 1, _skin);
+                    Hand(13, wrist - 1, 2, 1, _skin);
+                }
+                else
+                {
+                    Hand(12, 10, 4, 3, ink);
+                    Hand(13, 10, 2, 2, _skin);
+                    int y = 8 - pose * 2;
+                    Hand(10, y, 2, 1, 0xFF597D);
+                    Hand(13, y, 2, 1, 0xFF597D);
+                    Hand(10, y + 1, 5, 1, 0xFC3562);
+                    Hand(11, y + 2, 3, 1, 0xE72250);
+                    Hand(12, y + 3, 1, 1, 0xBD1648);
+                    Hand(11, y, 1, 1, 0xFFE0DE);
+                }
             }
             if (greeting == "cheer" && pose > 1)
             {

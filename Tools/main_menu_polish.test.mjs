@@ -555,6 +555,36 @@ test("capacity mode checks the live truck plan again before sending", () => {
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.capacity." + key), key);
 });
 
+test("gesture drafts survive the clip and can be reverted", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    assert.ok(gallery.includes("GreetingChoice(profile, _pendingGreeting)"));
+    assert.ok(gallery.includes("pending = _pendingGreeting = key"));
+    assert.ok(gallery.includes("gamepad-greeting-reset"));
+    assert.ok(gallery.includes("_pendingGreeting ?? greeting"));
+    assert.ok(view.includes("_profile.GreetingChanged = greeting => _highway.Greeting = greeting"));
+    for (const key of ["greeting.salute", "greeting.heart", "gesture_current", "gesture_pending",
+        "gesture_reset", "gesture_replay"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("quick gesture replay is optional and cannot change the equipped look", () => {
+    const replay = view.slice(view.indexOf("float replayAt ="), view.indexOf("var entries =", view.indexOf("float replayAt =")));
+    assert.ok(replay.includes("if (!Ui.ReducedMotion)"));
+    assert.ok(replay.includes('if (greeting != "off")'));
+    assert.ok(replay.includes("figure.Greet(greeting, elapsed)"));
+    assert.doesNotMatch(replay, /ChooseCitizen|SetGreeting|Purchase/);
+});
+
+test("comparing fleet priorities never issues a dispatch command", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    const comparison = panel.slice(panel.indexOf("if (_comparePlans)"), panel.indexOf("var proposed = new Dictionary<int, Truck>()"));
+    assert.ok(comparison.includes("FleetChoices(feasible, mode, AtHub)"));
+    assert.ok(comparison.includes("Resolve(alternatives, FleetPlan(alternatives, Slack, mode), mode)"));
+    assert.doesNotMatch(comparison, /AssignCargo|PlanTruck/);
+    for (const key of ["value", "local", "urgent", "compare", "hint", "metrics", "none"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.priority." + key), key);
+});
+
 test("street preview uses the same outfit and pauses the entire scene", () => {
     const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
     const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));
