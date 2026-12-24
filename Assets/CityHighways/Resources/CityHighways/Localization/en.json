@@ -1,6 +1,130 @@
 {
   "entries": [
     {
+      "key": "menu.news.greetings",
+      "value": "City greetings"
+    },
+    {
+      "key": "menu.news.greetings.short",
+      "value": "Choose a greeting for the menu pedestrian"
+    },
+    {
+      "key": "menu.news.greetings.body",
+      "value": "Wave, bow or cheer? Preview a greeting and save it in your profile. Your character will use it on the main menu sidewalk.\n\nThe greeting applies to all your looks. With reduced motion enabled, your character stays still."
+    },
+    {
+      "key": "menu.news.all",
+      "value": "All news"
+    },
+    {
+      "key": "menu.news.saved",
+      "value": "Bookmarks"
+    },
+    {
+      "key": "menu.news.search",
+      "value": "Topic, text or date"
+    },
+    {
+      "key": "menu.news.no_marks",
+      "value": "Use the star in a story to bookmark it."
+    },
+    {
+      "key": "menu.news.no_hits",
+      "value": "No results. Try a different search or open all news."
+    },
+    {
+      "key": "menu.news.archive",
+      "value": "Browse news"
+    },
+    {
+      "key": "menu.news.resume",
+      "value": "Back to story"
+    },
+    {
+      "key": "menu.news.mark",
+      "value": "☆ Bookmark"
+    },
+    {
+      "key": "menu.news.unmark",
+      "value": "★ Remove"
+    },
+    {
+      "key": "menu.news.bookmark_hint",
+      "value": "Bookmarks are shared across profiles on this device."
+    },
+    {
+      "key": "menu.news.try_gesture",
+      "value": "Select a gesture to preview it in your profile."
+    },
+    {
+      "key": "menu.news.try_look",
+      "value": "Select a character to preview the look for free."
+    },
+    {
+      "key": "citizen.track",
+      "value": "Collection progress"
+    },
+    {
+      "key": "citizen.track_balance",
+      "value": "Balance — {0} influence"
+    },
+    {
+      "key": "citizen.track_rank",
+      "value": "Level {0} · {1} XP total"
+    },
+    {
+      "key": "citizen.track_help",
+      "value": "Select a character for a preview. A gold border marks your goal."
+    },
+    {
+      "key": "citizen.track_ready",
+      "value": "Within budget"
+    },
+    {
+      "key": "citizen.track_short",
+      "value": "{0} more influence needed"
+    },
+    {
+      "key": "magnate.timing.unreachable",
+      "value": "A road costs more movement than the truck has in a round."
+    },
+    {
+      "key": "magnate.timing.expires",
+      "value": "Pickup in round {0} would be too late. Last chance — round {1}."
+    },
+    {
+      "key": "magnate.timing.blocked",
+      "value": "Pickup in round {0} requires a passable delivery route."
+    },
+    {
+      "key": "magnate.timing.end",
+      "value": "Delivery in round {0} falls after the final round ({1})."
+    },
+    {
+      "key": "magnate.timing.rounds",
+      "value": "Pickup in round {0} · delivery in round {1}"
+    },
+    {
+      "key": "magnate.timing.late",
+      "value": "{0} rounds late"
+    },
+    {
+      "key": "magnate.timing.truck",
+      "value": "Truck {0} · estimate without delays"
+    },
+    {
+      "key": "magnate.timing.sent",
+      "value": "Truck {0} is heading to {1}. The cargo is not reserved."
+    },
+    {
+      "key": "magnate.timing.notice",
+      "value": "Estimates exclude future jams, events and rivals’ actions."
+    },
+    {
+      "key": "magnate.timing.route",
+      "value": "Delivery route in gold · {0} segments · {1} rounds · toll −{2} · congested roads — {3}."
+    },
+    {
       "key": "citizen.greetings",
       "value": "Greeting"
     },

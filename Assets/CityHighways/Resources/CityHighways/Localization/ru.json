@@ -1,6 +1,130 @@
 {
   "entries": [
     {
+      "key": "menu.news.greetings",
+      "value": "Город приветствует"
+    },
+    {
+      "key": "menu.news.greetings.short",
+      "value": "Выберите жест для пешехода в меню"
+    },
+    {
+      "key": "menu.news.greetings.body",
+      "value": "Помахать рукой, поклониться или вскинуть руки от радости? Примерьте жест и сохраните его в профиле. Герой повторит его на тротуаре главного меню.\n\nЖест действует для всех ваших образов. При снижении движения герой останется на месте."
+    },
+    {
+      "key": "menu.news.all",
+      "value": "Все новости"
+    },
+    {
+      "key": "menu.news.saved",
+      "value": "Закладки"
+    },
+    {
+      "key": "menu.news.search",
+      "value": "Тема, текст или дата"
+    },
+    {
+      "key": "menu.news.no_marks",
+      "value": "Сохраните новость с помощью звёздочки в статье."
+    },
+    {
+      "key": "menu.news.no_hits",
+      "value": "Ничего не найдено. Измените запрос или откройте все новости."
+    },
+    {
+      "key": "menu.news.archive",
+      "value": "К списку новостей"
+    },
+    {
+      "key": "menu.news.resume",
+      "value": "Вернуться к статье"
+    },
+    {
+      "key": "menu.news.mark",
+      "value": "☆ В закладки"
+    },
+    {
+      "key": "menu.news.unmark",
+      "value": "★ Убрать"
+    },
+    {
+      "key": "menu.news.bookmark_hint",
+      "value": "Закладки общие для профилей на этом устройстве."
+    },
+    {
+      "key": "menu.news.try_gesture",
+      "value": "Нажмите на жест, чтобы примерить его в профиле."
+    },
+    {
+      "key": "menu.news.try_look",
+      "value": "Нажмите на героя для примерки. Влияние не спишется."
+    },
+    {
+      "key": "citizen.track",
+      "value": "Прогресс коллекции"
+    },
+    {
+      "key": "citizen.track_balance",
+      "value": "В запасе {0} влияния"
+    },
+    {
+      "key": "citizen.track_rank",
+      "value": "Уровень {0} · всего {1} XP"
+    },
+    {
+      "key": "citizen.track_help",
+      "value": "Выберите героя для примерки. Золотая рамка отмечает вашу цель."
+    },
+    {
+      "key": "citizen.track_ready",
+      "value": "Хватает влияния"
+    },
+    {
+      "key": "citizen.track_short",
+      "value": "Не хватает {0} влияния"
+    },
+    {
+      "key": "magnate.timing.unreachable",
+      "value": "Один из участков длиннее хода фуры."
+    },
+    {
+      "key": "magnate.timing.expires",
+      "value": "Погрузка в раунде {0} уже невозможна. Последний шанс — раунд {1}."
+    },
+    {
+      "key": "magnate.timing.blocked",
+      "value": "Погрузка возможна в раунде {0}, если откроется путь доставки."
+    },
+    {
+      "key": "magnate.timing.end",
+      "value": "Доставка в раунде {0} выходит за пределы партии. Последний раунд — {1}."
+    },
+    {
+      "key": "magnate.timing.rounds",
+      "value": "Погрузка в раунде {0} · доставка в раунде {1}"
+    },
+    {
+      "key": "magnate.timing.late",
+      "value": "Опоздание на {0} р."
+    },
+    {
+      "key": "magnate.timing.truck",
+      "value": "Фура {0} · прогноз без задержек"
+    },
+    {
+      "key": "magnate.timing.sent",
+      "value": "Фура {0} направлена к хабу «{1}». Груз не забронирован."
+    },
+    {
+      "key": "magnate.timing.notice",
+      "value": "Прогноз не учитывает будущие пробки, события и действия соперников."
+    },
+    {
+      "key": "magnate.timing.route",
+      "value": "Путь доставки выделен золотым. Участков — {0}, раундов — {1}, проезд −{2}, перегруженных дорог — {3}."
+    },
+    {
       "key": "citizen.greetings",
       "value": "Приветствие"
     },

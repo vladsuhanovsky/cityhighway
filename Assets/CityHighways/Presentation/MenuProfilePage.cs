@@ -216,7 +216,7 @@ namespace CityHighways.Presentation
                 _citizenFilter = 0;
                 _portraitStill = _portraitLeft = _comparePortraits = false;
                 _stageLight = 0;
-                _showPresets = _showGreetings = false;
+                _showPresets = _showGreetings = _showProgress = _progressShop = false;
                 _previewGreeting = null;
                 ++_scrollRevision;
                 _restoringTab = false;
@@ -1258,6 +1258,16 @@ namespace CityHighways.Presentation
                 meter.Set(citizenGoal.GoalProgress(profile) / (float)Mathf.Max(1, citizenGoal.GoalCost));
                 left.Add(meter);
             }
+            var track = Btn(CitizenText("track"), () =>
+            {
+                if (Profiles.Active != profile) return;
+                OpenCitizenGallery();
+                _showProgress = true;
+                _progressShop = false;
+                Rebuild();
+            }, ButtonKind.Ghost, 14);
+            track.name = "gamepad-profile-track";
+            left.Add(track);
             var next = PixelCitizen.All.FirstOrDefault(c => c.Level > PixelCitizen.Rank(profile));
             if (next != null && next != citizenGoal)
                 left.Add(Caption(string.Format(LocalizationService.Get("citizen.next"), next.Level, next.Title),

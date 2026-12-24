@@ -8,7 +8,8 @@ namespace CityHighways.Presentation
     {
         internal System.Action<PixelCitizen> CitizenChanged;
         CitizenPortrait _walkingPreview, _comparisonPreview;
-        bool _showPresets, _showGreetings;
+        bool _showPresets, _showGreetings, _showProgress;
+        bool _progressShop;
         string _previewGreeting;
         float _greetingStart;
         bool _comparePortraits;
@@ -27,12 +28,28 @@ namespace CityHighways.Presentation
         internal void OpenCitizenGallery(PixelCitizen target = null)
         {
             _citizenFilter = 0;
+            _showProgress = _showPresets = _showGreetings = false;
+            _previewGreeting = null;
             _citizenQuery = _status = "";
             _tabOffsets[ProfileSection.Wardrobe] = 0;
             Navigate(ProfileSection.Wardrobe);
             if (target == null || Profiles.Active == null) return;
             _previewCitizen = target.Saved(Profiles.Active);
             _confirmCitizen = null;
+            Rebuild();
+            _scroll.scrollOffset = Vector2.zero;
+        }
+
+        internal void TryNewsLook(PixelCitizen look, string greeting)
+        {
+            if (look == null || Profiles.Active == null) return;
+            OpenCitizenGallery(look);
+            _previewCitizen = look;
+            _confirmCitizen = null;
+            _showPresets = false;
+            _showGreetings = greeting != null;
+            _previewGreeting = Ui.ReducedMotion ? null : greeting;
+            _greetingStart = _time;
             Rebuild();
             _scroll.scrollOffset = Vector2.zero;
         }
@@ -247,6 +264,102 @@ namespace CityHighways.Presentation
             return shelf;
         }
 
+        internal static PixelCitizen[] ProgressTrack(PlayerProfile profile, bool shop)
+        {
+            // Completed milestones stay visible so their unlock conditions can be reviewed.
+            return PixelCitizen.All.Where(c => shop ? c.Price > 0 : c.Level > 1)
+                .OrderBy(c => c.Available(profile) ? 1 : 0)
+                .ThenBy(c => shop ? c.Price : c.Level)
+                .ThenBy(c => c.Id, System.StringComparer.Ordinal).ToArray();
+        }
+
+        VisualElement ProgressShelf(PlayerProfile profile, System.Func<bool> current, System.Action<string> refresh)
+        {
+            var shelf = Card(10);
+            shelf.name = "citizen-progress";
+            shelf.style.marginBottom = 8;
+            var tabs = Ui.Row();
+            tabs.style.flexWrap = Wrap.Wrap;
+            shelf.Add(tabs);
+            foreach (bool shop in new[] { false, true })
+            {
+                string key = shop ? "shop" : "levels";
+                string id = "gamepad-progress-" + key;
+                var track = ProgressTrack(profile, shop);
+                var tab = Chip(CitizenText(key) + $"  {track.Count(c => c.Available(profile))}/{track.Length}",
+                    _progressShop == shop, () =>
+                    {
+                        if (!current()) return;
+                        _progressShop = shop;
+                        refresh(id);
+                    });
+                tab.name = id;
+                tabs.Add(tab);
+            }
+            string summary = _progressShop ? string.Format(CitizenText("track_balance"), profile.wallet)
+                : string.Format(CitizenText("track_rank"), PixelCitizen.Rank(profile), ProfileLevel.Xp(profile));
+            shelf.Add(Caption(summary, 14, Theme.Gold, 4, 6));
+            var note = Caption(CitizenText("track_help"), 13, Theme.TextDim, 0, 5);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            shelf.Add(note);
+            var milestones = Ui.Row();
+            milestones.style.flexWrap = Wrap.Wrap;
+            shelf.Add(milestones);
+            foreach (var item in ProgressTrack(profile, _progressShop))
+            {
+                bool open = item.Available(profile);
+                int left = item.GoalCost - item.GoalProgress(profile);
+                string requirement = string.Format(CitizenText(_progressShop ? "price" : "level"),
+                    _progressShop ? item.Price : item.Level);
+                string remaining = open ? CitizenText("owned") : left == 0 ? CitizenText("track_ready") :
+                    string.Format(CitizenText(_progressShop ? "track_short" : "xp_left"), left);
+                var card = Btn("", () =>
+                {
+                    if (!current()) return;
+                    _showProgress = false;
+                    _previewCitizen = item.Saved(profile);
+                    _confirmCitizen = null;
+                    _status = "";
+                    refresh("gamepad-citizen-color-" + _previewCitizen.ColorKey);
+                }, ButtonKind.Secondary, 13);
+                card.name = "gamepad-progress-" + item.Id;
+                card.style.width = 224;
+                card.style.height = StyleKeyword.Auto;
+                card.style.minHeight = 90;
+                card.style.flexGrow = 1;
+                card.style.marginRight = card.style.marginBottom = 5;
+                card.style.flexDirection = FlexDirection.Row;
+                card.style.alignItems = Align.Center;
+                Ui.Padding(card, 6, 8);
+                var figure = new CitizenPortrait(36);
+                figure.Set(item.Saved(profile));
+                figure.style.marginRight = 8;
+                card.Add(figure);
+                var info = Ui.Column();
+                info.pickingMode = PickingMode.Ignore;
+                info.style.flexShrink = 1;
+                info.style.minWidth = 0;
+                var name = Ui.Text((item.Favorite(profile) ? "★ " : "") + item.Title, 14, Theme.Text, true);
+                name.style.whiteSpace = WhiteSpace.Normal;
+                info.Add(name);
+                info.Add(Ui.Text(requirement, 12, Theme.TextDim));
+                var meter = new ProgressBar(132, 5, open ? GameColors.Success : Theme.Gold);
+                meter.Set(item.GoalProgress(profile) / (float)item.GoalCost);
+                info.Add(meter);
+                var state = Ui.Text(remaining, 12, open ? GameColors.Success : Theme.Gold);
+                state.style.whiteSpace = WhiteSpace.Normal;
+                info.Add(state);
+                card.Add(info);
+                if (PixelCitizen.Goal(profile) == item) Ui.Border(card, 2, Theme.Gold);
+                card.RegisterCallback<FocusInEvent>(_ =>
+                {
+                    if (current() && card.panel != null) _scroll.ScrollTo(card);
+                });
+                milestones.Add(card);
+            }
+            return shelf;
+        }
+
         VisualElement GreetingShelf(PlayerProfile profile, System.Func<bool> current, System.Action<string> refresh)
         {
             var shelf = Card(10);
@@ -260,7 +373,7 @@ namespace CityHighways.Presentation
             choices.style.flexWrap = Wrap.Wrap;
             shelf.Add(choices);
             string active = PixelCitizen.Greeting(profile);
-            string pending = active;
+            string pending = _previewGreeting ?? active;
             var controls = new System.Collections.Generic.List<Button>();
             var apply = Btn(CitizenText("greeting_save"), () =>
             {
@@ -269,7 +382,7 @@ namespace CityHighways.Presentation
                 refresh("gamepad-greeting-" + pending);
             }, ButtonKind.Primary, 14);
             apply.name = "gamepad-greeting-apply";
-            Ui.SetEnabled(apply, false);
+            Ui.SetEnabled(apply, pending != active);
             foreach (string key in PixelCitizen.Greetings)
             {
                 Button button = null;
@@ -283,6 +396,7 @@ namespace CityHighways.Presentation
                     Ui.SetEnabled(apply, pending != active);
                 }, ButtonKind.Secondary, 14);
                 button.name = "gamepad-greeting-" + key;
+                if (key == pending) Ui.Border(button, 2, Theme.Gold);
                 button.style.marginRight = button.style.marginBottom = 5;
                 controls.Add(button);
                 choices.Add(button);
@@ -487,7 +601,7 @@ namespace CityHighways.Presentation
                         _previewCitizen = null;
                         if (_citizenQuery.Length > 0) _citizenQuery = "";
                     }
-                    Update(_citizenFilter == 5 && look.Available(profile)
+                    Update(_showProgress ? "gamepad-citizen-progress" : _citizenFilter == 5 && look.Available(profile)
                         ? "gamepad-citizen-filter-5" : "gamepad-citizen-" + look.Id);
                 }, ButtonKind.Primary, 14);
                 choose.name = "gamepad-citizen-choose";
@@ -502,7 +616,7 @@ namespace CityHighways.Presentation
                     if (!Current()) return;
                     _previewCitizen = _confirmCitizen = null;
                     _status = "";
-                    Update(_citizenFilter == 5 && look.Available(profile)
+                    Update(_showProgress ? "gamepad-citizen-progress" : _citizenFilter == 5 && look.Available(profile)
                         ? "gamepad-citizen-filter-5" : "gamepad-citizen-" + look.Id);
                 }, ButtonKind.Ghost, 14);
                 cancel.name = "gamepad-citizen-cancel";
@@ -510,10 +624,22 @@ namespace CityHighways.Presentation
             }
             if (!confirming)
             {
+                var progress = Btn(CitizenText("track"), () =>
+                {
+                    if (!Current()) return;
+                    _showProgress = !_showProgress;
+                    _showPresets = _showGreetings = false;
+                    _previewGreeting = null;
+                    _status = "";
+                    Update("gamepad-citizen-progress");
+                }, _showProgress ? ButtonKind.Primary : ButtonKind.Ghost, 13);
+                progress.name = "gamepad-citizen-progress";
+                actions.Add(progress);
                 var greetings = Btn(CitizenText("greetings"), () =>
                 {
                     if (!Current()) return;
                     _showGreetings = !_showGreetings;
+                    _showProgress = false;
                     _showPresets = false;
                     _previewGreeting = null;
                     _status = "";
@@ -525,6 +651,7 @@ namespace CityHighways.Presentation
                 {
                     if (!Current()) return;
                     _showPresets = !_showPresets;
+                    _showProgress = false;
                     _showGreetings = false;
                     _previewGreeting = null;
                     _status = "";
@@ -578,6 +705,11 @@ namespace CityHighways.Presentation
             page.Add(banner);
             if (_showPresets && !confirming) page.Add(PresetShelf(profile, look, Current, Update));
             if (_showGreetings && !confirming) page.Add(GreetingShelf(profile, Current, Update));
+            if (_showProgress && !confirming)
+            {
+                page.Add(ProgressShelf(profile, Current, Update));
+                return;
+            }
 
             var browse = Ui.Row();
             browse.style.alignItems = Align.Center;

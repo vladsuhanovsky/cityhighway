@@ -7,6 +7,66 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void BulletinSearchMatchesDatesAndTextAcrossFields()
+        {
+            bool Match(string query, bool saved, bool only) => MainMenuView.MatchesBulletin(
+                "Город приветствует", "Жест героя", "Выберите поклон или взмах", "24.12.2026",
+                MenuSearchBar.Terms(query), saved, only);
+            Assert.IsTrue(Match("  ГОРОД   24.12   поклон ", false, false));
+            Assert.IsTrue(Match("жест взмах", true, true));
+            Assert.IsTrue(Match("", false, false));
+            Assert.IsFalse(Match("город", false, true));
+            Assert.IsFalse(Match("город 25.12", true, true));
+            Assert.IsFalse(Match("abc", false, false));
+        }
+
+        [Test]
+        public void CollectionTracksCoverAllNonStarterCharactersOnce()
+        {
+            var profile = new PlayerProfile();
+            var levels = MenuProfilePage.ProgressTrack(profile, false);
+            var shop = MenuProfilePage.ProgressTrack(profile, true);
+            var ids = new System.Collections.Generic.HashSet<string>();
+            int last = 0;
+            foreach (var look in levels)
+            {
+                Assert.Greater(look.Level, 1);
+                Assert.AreEqual(0, look.Price);
+                Assert.GreaterOrEqual(look.Level, last);
+                last = look.Level;
+                Assert.IsTrue(ids.Add(look.Id));
+            }
+            last = 0;
+            foreach (var look in shop)
+            {
+                Assert.Greater(look.Price, 0);
+                Assert.GreaterOrEqual(look.Price, last);
+                last = look.Price;
+                Assert.IsTrue(ids.Add(look.Id));
+            }
+            foreach (var look in PixelCitizen.All)
+                Assert.AreEqual(look.Price > 0 || look.Level > 1, ids.Contains(look.Id));
+        }
+
+        [Test]
+        public void CollectionProgressUsesBalanceWithoutAutoPurchasing()
+        {
+            var p = new PlayerProfile { wallet = 25, games = 5, pixelCitizen = "builder" };
+            var shop = MenuProfilePage.ProgressTrack(p, true);
+            Assert.AreEqual("skater", shop[0].Id);
+            Assert.AreEqual(0, shop[0].GoalCost - shop[0].GoalProgress(p));
+            Assert.IsFalse(shop[0].Available(p));
+            Assert.AreEqual(25, p.wallet);
+            Assert.AreEqual("builder", p.pixelCitizen);
+            Assert.AreEqual("surveyor", MenuProfilePage.ProgressTrack(p, false)[0].Id);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", true, () => true));
+            shop = MenuProfilePage.ProgressTrack(p, true);
+            Assert.AreEqual("musician", shop[0].Id);
+            Assert.AreEqual("skater", shop[shop.Length - 1].Id);
+            Assert.AreEqual(30, shop[0].GoalCost - shop[0].GoalProgress(p));
+        }
+
+        [Test]
         public void GreetingPreferenceIsIndependentOfEquipmentAndWallet()
         {
             var profile = new PlayerProfile { wallet = 25, pixelCitizen = "builder" };

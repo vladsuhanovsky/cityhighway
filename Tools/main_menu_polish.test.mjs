@@ -447,6 +447,37 @@ test("road comparison is opt-in and delegates selection without spending points"
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.compare." + key), key);
 });
 
+test("archive searches the full article and keeps bookmarks under stable story keys", () => {
+    const archive = view.slice(view.indexOf("VisualElement BulletinArchive("), view.indexOf("void BuildBulletins("));
+    assert.ok(archive.includes('LocalizationService.Get(item.key + ".body")'));
+    assert.ok(archive.includes("BookmarkKey(item.Key)"));
+    assert.ok(view.includes("if (archive != null) return;"));
+    for (const key of ["all", "saved", "search", "no_marks", "no_hits", "archive", "resume", "mark", "unmark",
+        "bookmark_hint", "try_gesture", "try_look"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "menu.news." + key), key);
+});
+
+test("news samples and collection milestones can preview but cannot authorize a purchase", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const trial = gallery.slice(gallery.indexOf("internal void TryNewsLook("), gallery.indexOf("static string CitizenText"));
+    const track = gallery.slice(gallery.indexOf("VisualElement ProgressShelf("), gallery.indexOf("VisualElement GreetingShelf("));
+    assert.ok(trial.includes("_previewCitizen = look") && trial.includes("_confirmCitizen = null"));
+    assert.ok(track.includes("item.GoalProgress(profile)") && track.includes("_previewCitizen = item.Saved(profile)"));
+    assert.doesNotMatch(trial + track, /ChooseCitizen|Purchase\(|SetGreeting\(/);
+    for (const key of ["track", "track_ready", "track_balance", "track_rank", "track_help", "track_short"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("pickup estimates use indivisible road costs and only show viable delivery values", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    const forecast = panel.slice(panel.indexOf("static PickupTiming ForecastPickup("), panel.indexOf("int TruckNumber("));
+    assert.ok(forecast.includes("TravelRounds(game, approach, owner, null)"));
+    assert.ok(forecast.includes("TravelRounds(game, delivery, owner, cargo.Kind)"));
+    assert.ok(forecast.includes("if (timing.InTime)") && forecast.includes("ValueIfDelivered("));
+    for (const key of ["route", "truck", "notice", "unreachable", "expires", "blocked", "end", "rounds", "late", "sent"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.timing." + key), key);
+});
+
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");
 const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
 const rhythm = get("Assets/CityHighways/Presentation/MenuHomeActionLayout.cs");

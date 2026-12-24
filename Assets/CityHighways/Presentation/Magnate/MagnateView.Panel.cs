@@ -907,7 +907,7 @@ namespace CityHighways.Presentation
                 var path = game.FindRoute(owner, truck.Location, cargo.From, null);
                 if (path != null) options.Add((truck, path));
             }
-            return options.OrderBy(x => x.path.Count == 0 ? 0 : game.RouteRounds(x.path))
+            return options.OrderBy(x => TravelRounds(game, x.path, owner, null) ?? int.MaxValue)
                 .ThenBy(x => game.RouteTolls(owner, x.path))
                 .ThenBy(x => game.RouteLength(x.path))
                 .ThenByDescending(x => x.truck.Id == selected)
@@ -1151,6 +1151,49 @@ namespace CityHighways.Presentation
             OpenPopup("truck", ContextSection);
         }
 
+        // Loading is resolved before movement. A truck arriving empty can first
+        // request the cargo at the start of the following planning round.
+        internal readonly struct PickupTiming
+        {
+            internal readonly int? Pickup, Delivery;
+            internal readonly int LastPickup, LastRound, Late;
+            internal bool Expires => Pickup.HasValue && Pickup.Value > LastPickup;
+            internal bool TooLate => Delivery.HasValue && Delivery.Value > LastRound;
+            internal bool InTime => Delivery.HasValue && !Expires && !TooLate;
+
+            internal PickupTiming(Cargo cargo, int round, int lastRound, int lifetime, int? approach, int? trip)
+            {
+                LastRound = lastRound;
+                LastPickup = Math.Min(lastRound, cargo.SpawnRound + lifetime);
+                Pickup = approach.HasValue && approach.Value >= 0 ? round + approach : null;
+                Delivery = Pickup.HasValue && trip.HasValue && trip.Value > 0 ? Pickup + trip - 1 : null;
+                Late = cargo.Kind == CargoKind.Perishable && Delivery.HasValue
+                    ? Math.Max(0, Delivery.Value - cargo.SpawnRound - cargo.Norm) : 0;
+            }
+        }
+
+        static PickupTiming ForecastPickup(LogisticsGame game, Cargo cargo, int owner,
+            List<string> approach, List<string> delivery)
+        {
+            return new PickupTiming(cargo, game.Round, game.TotalRounds, game.Config.CargoLifetime,
+                approach == null ? (int?)null : TravelRounds(game, approach, owner, null),
+                delivery == null ? (int?)null : TravelRounds(game, delivery, owner, cargo.Kind));
+        }
+
+        static string TimingText(PickupTiming timing)
+        {
+            if (!timing.Pickup.HasValue) return LocalizationService.Get("magnate.timing.unreachable");
+            if (timing.Expires)
+                return string.Format(LocalizationService.Get("magnate.timing.expires"), timing.Pickup, timing.LastPickup);
+            if (!timing.Delivery.HasValue)
+                return string.Format(LocalizationService.Get("magnate.timing.blocked"), timing.Pickup);
+            if (timing.TooLate)
+                return string.Format(LocalizationService.Get("magnate.timing.end"), timing.Delivery, timing.LastRound);
+            string result = string.Format(LocalizationService.Get("magnate.timing.rounds"), timing.Pickup, timing.Delivery);
+            if (timing.Late > 0) result += " · " + string.Format(LocalizationService.Get("magnate.timing.late"), timing.Late);
+            return result;
+        }
+
         void AddPickupOptions(Cargo cargo, List<(Truck truck, List<string> path)> options, List<string> delivery)
         {
             var fleet = _game.Trucks.Where(t => t.Owner == _game.CurrentPlayerIndex).ToList();
@@ -1178,18 +1221,36 @@ namespace CityHighways.Presentation
             block.Add(toggle);
             block.Add(rows);
             rows.Add(Hint(LocalizationService.Get("magnate.fleet.notice")));
+            if (options.Count > 0) rows.Add(Hint(LocalizationService.Get("magnate.timing.notice")));
             foreach (var option in options)
             {
                 var candidate = option.truck;
                 bool here = option.path.Count == 0;
-                int approach = here ? 0 : _game.RouteRounds(option.path);
+                var timing = ForecastPickup(_game, cargo, candidate.Owner, option.path, delivery);
+                int approach = timing.Pickup.GetValueOrDefault(_game.Round) - _game.Round;
                 int toll = _game.RouteTolls(candidate.Owner, option.path);
                 string caption = string.Format(LocalizationService.Get("magnate.fleet.truck"), TruckNumber(candidate),
                     Place(_game.Map.LocationName(candidate.Location)));
-                caption += "\n" + (here ? LocalizationService.Get(delivery == null ? "magnate.fleet.blocked" : "magnate.fleet.pickup")
+                if (timing.Pickup.HasValue)
+                    caption += "\n" + (here ? LocalizationService.Get(delivery == null ? "magnate.fleet.blocked" : "magnate.fleet.pickup")
                     : string.Format(LocalizationService.Get("magnate.fleet.send"), approach, toll));
+                caption += "\n" + TimingText(timing);
+                if (timing.InTime)
+                {
+                    int rounds = timing.Delivery.Value - _game.Round + 1;
+                    int value = _game.ValueIfDelivered(cargo, rounds, candidate.Owner);
+                    var hub = _game.HubAt(cargo.From);
+                    int fee = hub != null && hub.Owner >= 0 && hub.Owner != candidate.Owner ? _game.Config.HubFee : 0;
+                    caption += "\n" + MagnateLesson.Estimate(En, value, toll,
+                        _game.RouteTolls(candidate.Owner, delivery), fee);
+                }
                 var pick = Ui.Button(caption, () => AssignCargo(cargo, candidate.Id), ButtonKind.Secondary, 13);
                 pick.name = "gamepad-pickup-truck-" + candidate.Id;
+                pick.style.height = StyleKeyword.Auto;
+                pick.style.minHeight = 50;
+                pick.style.unityTextAlign = TextAnchor.MiddleLeft;
+                if (!timing.InTime || timing.Late > 0) Ui.Border(pick, 1, Theme.Gold);
+                pick.RegisterCallback<FocusInEvent>(_ => _popupScroll.ScrollTo(pick));
                 pick.style.marginTop = 5;
                 pick.style.whiteSpace = WhiteSpace.Normal;
                 Ui.SetEnabled(pick, !here || delivery != null);
@@ -1257,7 +1318,13 @@ namespace CityHighways.Presentation
             else
             {
                 error = _game.PlanTruck(truck.Id, null, cargo.From);
-                if (error == null) Toast(En ? $"Truck {TruckNumber(truck)} heads to {Place(_game.Map.LocationName(cargo.From))} (~{_game.RouteRounds(toHub)} rounds). It will collect cargo on arrival if still available." : $"Фура {TruckNumber(truck)} едет за грузом на {_game.Map.LocationName(cargo.From)} (~{_game.RouteRounds(toHub)} р.). Груз возьмёте, когда доедете, если его не заберут раньше.", 4f);
+                if (error == null)
+                {
+                    var estimate = ForecastPickup(_game, cargo, truck.Owner, toHub,
+                        _game.FindRoute(truck.Owner, cargo.From, cargo.To, cargo.Kind));
+                    Toast(string.Format(LocalizationService.Get("magnate.timing.sent"), TruckNumber(truck),
+                        Place(_game.Map.LocationName(cargo.From))) + " " + TimingText(estimate), 4f);
+                }
             }
             if (error != null) { Toast(error); _app.Sound.Play(Sfx.Error, 0.5f); return; }
             _app.Sound.Play(Sfx.Card, 0.6f);
@@ -1322,8 +1389,10 @@ namespace CityHighways.Presentation
             if (delivery != null)
             {
                 _popupPreview = delivery;
-                lines.Add(En ? $"Delivery route (gold on map): {_game.RouteLength(delivery)} segments, ~{_game.RouteRounds(delivery, cargo.Kind)} rounds, toll −{_game.RouteTolls(_game.CurrentPlayerIndex, delivery)}, congested roads: {_game.RouteRisk(delivery)}" : $"Путь доставки (золотой на карте): {_game.RouteLength(delivery)} участков, ~{_game.RouteRounds(delivery, cargo.Kind)} р., " +
-                          $"проезд −{_game.RouteTolls(_game.CurrentPlayerIndex, delivery)}, забитых дорог: {_game.RouteRisk(delivery)}");
+                int? journey = TravelRounds(_game, delivery, _game.CurrentPlayerIndex, cargo.Kind);
+                lines.Add(string.Format(LocalizationService.Get("magnate.timing.route"), _game.RouteLength(delivery),
+                    journey?.ToString() ?? "—", _game.RouteTolls(_game.CurrentPlayerIndex, delivery), _game.RouteRisk(delivery)));
+                if (!journey.HasValue) lines.Add(LocalizationService.Get("magnate.timing.unreachable"));
                 if (cargo.Kind == CargoKind.Hazard && _game.RouteEntersBribeZone(cargo.From, delivery))
                     lines.Add(En ? $"Route crosses the Centre: pay {_game.Config.HazardBribe} influence or cargo will be confiscated" : $"Путь идёт через Центр: взятка {_game.Config.HazardBribe} влияния, иначе конфискация");
             }
@@ -1384,11 +1453,9 @@ namespace CityHighways.Presentation
                 // Довезти пока нельзя (крупногабарит и тяжеловес — только по широким дорогам), но доехать до хаба
                 // пустой фурой можно: пока она едет, достройте широкий путь.
                 bool here = truck.Location == cargo.From;
-                var info = Hint(here
-                    ? (En ? $"Truck {TruckNumber(truck)} is at the hub. Pickup requires an open delivery route."
-                        : $"Фура {TruckNumber(truck)} уже на хабе. Для погрузки нужен открытый маршрут доставки.")
-                    : (En ? $"Truck {TruckNumber(truck)} can reach the hub empty in ~{_game.RouteRounds(toHub)} rounds."
-                        : $"Пустая фура {TruckNumber(truck)} доедет до хаба примерно за {_game.RouteRounds(toHub)} р."));
+                var timing = ForecastPickup(_game, cargo, truck.Owner, toHub, null);
+                var info = Hint(string.Format(LocalizationService.Get("magnate.timing.truck"), TruckNumber(truck)) +
+                    "\n" + TimingText(timing));
                 info.style.color = Theme.Gold;
                 info.style.marginTop = 8f;
                 _popupBody.Add(Pad(info));
@@ -1402,13 +1469,13 @@ namespace CityHighways.Presentation
             }
             else if (truck != null && delivery != null)
             {
-                int rounds = MagnateLesson.DeliveryRounds(truck.Location == cargo.From,
-                    _game.RouteRounds(toHub), _game.RouteRounds(delivery, cargo.Kind));
-                int value = _game.ValueIfDelivered(cargo, rounds, truck.Owner);
-                string who = truck.Location == cargo.From
-                    ? (En ? $"Truck {TruckNumber(truck)} is at the hub: ~{rounds} rounds to deliver for ~{value} pts." : $"Фура {TruckNumber(truck)} уже на хабе: привезёт за ~{rounds} р. и получит ~{value} очк.")
-                    : (En ? $"Closest available truck: {TruckNumber(truck)}, ~{_game.RouteRounds(toHub)} rounds to the hub, ~{rounds} rounds including delivery, ~{value} pts." : $"Ближайшая свободная — фура {TruckNumber(truck)}: до хаба ~{_game.RouteRounds(toHub)} р., с доставкой ~{rounds} р., ~{value} очк.");
+                var timing = ForecastPickup(_game, cargo, truck.Owner, toHub, delivery);
+                string who = string.Format(LocalizationService.Get("magnate.timing.truck"), TruckNumber(truck)) +
+                    "\n" + TimingText(timing);
+                if (timing.InTime)
                 {
+                    int rounds = timing.Delivery.Value - _game.Round + 1;
+                    int value = _game.ValueIfDelivered(cargo, rounds, truck.Owner);
                     var hub = _game.HubAt(cargo.From);
                     int fee = hub != null && hub.Owner >= 0 && hub.Owner != truck.Owner ? _game.Config.HubFee : 0;
                     who += "\n" + MagnateLesson.Estimate(En, value, _game.RouteTolls(truck.Owner, toHub),

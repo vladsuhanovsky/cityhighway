@@ -346,6 +346,68 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PickupForecastUsesNextPlanningRoundAfterEmptyApproach()
+        {
+            var cargo = new Cargo { SpawnRound = 1, Kind = CargoKind.Regular };
+            var here = new MagnateView.PickupTiming(cargo, 3, 20, 6, 0, 1);
+            Assert.AreEqual(3, here.Pickup);
+            Assert.AreEqual(3, here.Delivery);
+            var empty = new MagnateView.PickupTiming(cargo, 3, 20, 6, 2, 3);
+            Assert.AreEqual(5, empty.Pickup);
+            Assert.AreEqual(7, empty.Delivery);
+            Assert.IsTrue(empty.InTime);
+            Assert.AreEqual(0, empty.Late);
+        }
+
+        [Test]
+        public void WaitingCargoExpiresOnlyAfterItsFinalPickupRound()
+        {
+            var cargo = new Cargo { SpawnRound = 4, Kind = CargoKind.Regular };
+            var last = new MagnateView.PickupTiming(cargo, 8, 20, 6, 2, 4);
+            Assert.AreEqual(10, last.LastPickup);
+            Assert.AreEqual(13, last.Delivery);
+            Assert.IsTrue(last.InTime);
+            var missed = new MagnateView.PickupTiming(cargo, 8, 20, 6, 3, 1);
+            Assert.IsTrue(missed.Expires);
+            Assert.IsFalse(missed.InTime);
+            var zero = new MagnateView.PickupTiming(cargo, 4, 20, 0, 0, 2);
+            Assert.IsTrue(zero.InTime);
+        }
+
+        [Test]
+        public void PerishablePenaltyAndMatchEndAreIndependent()
+        {
+            var cargo = new Cargo { SpawnRound = 14, Norm = 4, Kind = CargoKind.Perishable };
+            var timely = new MagnateView.PickupTiming(cargo, 16, 20, 6, 0, 3);
+            Assert.AreEqual(0, timely.Late);
+            var final = new MagnateView.PickupTiming(cargo, 16, 20, 6, 1, 4);
+            Assert.AreEqual(20, final.Delivery);
+            Assert.AreEqual(2, final.Late);
+            Assert.IsTrue(final.InTime);
+            var missed = new MagnateView.PickupTiming(cargo, 16, 20, 6, 1, 5);
+            Assert.IsTrue(missed.TooLate);
+            Assert.IsFalse(missed.Expires);
+            Assert.IsFalse(missed.InTime);
+        }
+
+        [Test]
+        public void PickupForecastDoesNotInventArrivalForBlockedRoads()
+        {
+            var cargo = new Cargo { SpawnRound = 1 };
+            var blocked = new MagnateView.PickupTiming(cargo, 1, 20, 6, 2, null);
+            Assert.AreEqual(3, blocked.Pickup);
+            Assert.IsNull(blocked.Delivery);
+            Assert.IsFalse(blocked.InTime);
+            var noApproach = new MagnateView.PickupTiming(cargo, 1, 20, 6, null, 2);
+            Assert.IsNull(noApproach.Pickup);
+            Assert.IsNull(noApproach.Delivery);
+            Assert.IsFalse(noApproach.InTime);
+            var longRoad = MagnateView.TravelRounds(new[] { 4, 4, 4 }, 6);
+            var estimate = new MagnateView.PickupTiming(cargo, 2, 20, 6, longRoad, 1);
+            Assert.AreEqual(5, estimate.Delivery);
+        }
+
+        [Test]
         public void ComparingLinksCountsEachWaitingShipmentOncePerAction()
         {
             var city = CityGenerator.Generate(42);
