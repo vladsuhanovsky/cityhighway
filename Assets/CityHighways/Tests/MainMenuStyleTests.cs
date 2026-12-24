@@ -1152,6 +1152,91 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void MissionFiltersSeparateProgressFromSearch()
+        {
+            var unlocked = CampaignMenuPolicy.MissionState.Available;
+            var locked = CampaignMenuPolicy.MissionState.Locked;
+            var finished = CampaignMenuPolicy.MissionState.Completed;
+            bool Match(MainMenuView.MissionFilter filter, CampaignMenuPolicy.MissionState state, int medal,
+                string query = "") => MainMenuView.MatchesMission(filter, state, medal,
+                    "02 Amsterdam Через каналы Across the canals Кооператив", MenuSearchBar.Terms(query));
+
+            Assert.IsTrue(Match(MainMenuView.MissionFilter.All, locked, 0, "  КАНАЛЫ    amsterdam "));
+            Assert.IsFalse(Match(MainMenuView.MissionFilter.All, finished, 2, "каналы Москва"));
+            Assert.IsTrue(Match(MainMenuView.MissionFilter.Playable, unlocked, 0));
+            Assert.IsTrue(Match(MainMenuView.MissionFilter.Playable, finished, 3));
+            Assert.IsFalse(Match(MainMenuView.MissionFilter.Playable, locked, 0));
+            Assert.IsTrue(Match(MainMenuView.MissionFilter.Locked, locked, 0, "02"));
+            Assert.IsFalse(Match(MainMenuView.MissionFilter.Locked, unlocked, 0));
+            Assert.IsFalse(Match(MainMenuView.MissionFilter.Improve, unlocked, 0));
+            Assert.IsFalse(Match(MainMenuView.MissionFilter.Improve, locked, 0));
+            Assert.IsFalse(Match(MainMenuView.MissionFilter.Improve, finished, 3));
+            Assert.IsTrue(Match(MainMenuView.MissionFilter.Improve, finished, 2, "Across AMSTERDAM"));
+            Assert.IsTrue(Match(MainMenuView.MissionFilter.Improve, finished, 1));
+            Assert.IsFalse(Match((MainMenuView.MissionFilter)100, finished, 1));
+        }
+
+        [Test]
+        public void DailySummaryIgnoresMissingScoresButIncludesZeroAndKeepsNewestTie()
+        {
+            var empty = MainMenuView.WeekSummary(null);
+            Assert.AreEqual(0, empty.played);
+            Assert.AreEqual(-1, empty.bestIndex);
+            var results = MainMenuView.WeekSummary(new int?[] { null, -1, 0, null, 0, -5, null });
+            Assert.AreEqual(4, results.played);
+            Assert.AreEqual(2, results.bestIndex);
+            Assert.AreEqual(-6L, results.total);
+            var negative = MainMenuView.WeekSummary(new int?[] { null, -100, -11 });
+            Assert.AreEqual(2, negative.bestIndex);
+            var large = MainMenuView.WeekSummary(new int?[] { int.MaxValue, int.MaxValue, null });
+            Assert.AreEqual(2L * int.MaxValue, large.total);
+            Assert.AreEqual(0, large.bestIndex);
+        }
+
+        [Test]
+        public void BookReferenceOnlyExistsForModeChapters()
+        {
+            foreach (GameMode mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+                Assert.AreEqual(mode, PlayerBookView.ChapterMode(PlayerBookView.LessonPage(mode)));
+            Assert.IsNull(PlayerBookView.ChapterMode(-1));
+            Assert.IsNull(PlayerBookView.ChapterMode(0));
+            Assert.IsNull(PlayerBookView.ChapterMode(PlayerBookView.PageCount - 1));
+            Assert.IsNull(PlayerBookView.ChapterMode(PlayerBookView.PageCount));
+        }
+
+        [Test]
+        public void TutorialDeckMaintainsSelectedCardAcrossWidthAndProfileChanges()
+        {
+            var cards = new VisualElement();
+            var deck = new MainMenuView.TutorialDeck(cards);
+            var classic = new VisualElement { userData = GameMode.Classic };
+            var coop = new VisualElement { userData = GameMode.Coop };
+            var magnate = new VisualElement { userData = GameMode.Magnate };
+            cards.Add(classic);
+            cards.Add(coop);
+            cards.Add(magnate);
+            deck.Update(true, false, false, true);
+            deck.Resize(939);
+            Assert.IsTrue(deck.Compact);
+            Assert.AreEqual(GameMode.Classic, deck.Selected);
+            Assert.AreEqual(DisplayStyle.Flex, classic.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, coop.style.display.value);
+            deck.Select(GameMode.Coop);
+            Assert.AreEqual(DisplayStyle.Flex, coop.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, classic.style.display.value);
+            deck.Resize(940);
+            Assert.IsFalse(deck.Compact);
+            Assert.AreEqual(DisplayStyle.Flex, classic.style.display.value);
+            Assert.AreEqual(DisplayStyle.Flex, magnate.style.display.value);
+            deck.Resize(720);
+            Assert.AreEqual(GameMode.Coop, deck.Selected);
+            Assert.AreSame(coop, cards[1]);
+            deck.Update(false, false, false, true);
+            Assert.AreEqual(GameMode.Magnate, deck.Selected);
+            Assert.AreEqual(DisplayStyle.None, coop.style.display.value);
+        }
+
+        [Test]
         public void MenuSizingUsesPanelUnitsAndKeepsHomeCentered()
         {
             foreach (var (w, h) in new[] { (1280, 720), (1280, 800), (1920, 1080), (2560, 1080), (3440, 1440) })

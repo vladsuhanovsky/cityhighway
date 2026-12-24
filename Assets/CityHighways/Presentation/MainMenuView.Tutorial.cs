@@ -35,6 +35,81 @@ namespace CityHighways.Presentation
         bool CoopTrainingDone => Profiles.Active?.coopTrainingCompleted == true;
         bool AnyTutorialDone => TutorialCoach.IsDone || MagnateTutorialDone || CoopTrainingDone;
 
+        TutorialDeck _lessons;
+
+        // The three full cards need 304 units each plus two gutters. Keep the same instances
+        // across width changes so the active action can keep keyboard or controller focus.
+        internal sealed class TutorialDeck
+        {
+            readonly VisualElement _cards;
+            internal readonly VisualElement Tabs = Ui.Column();
+            internal GameMode Selected { get; private set; } = GameMode.Magnate;
+            internal bool Compact { get; private set; }
+            bool _magnate, _classic, _coop;
+
+            internal TutorialDeck(VisualElement cards)
+            {
+                _cards = cards;
+                Tabs.name = "tutorial-mode-tabs";
+                Tabs.style.flexShrink = 0;
+                Ui.Show(Tabs, false);
+                cards.RegisterCallback<GeometryChangedEvent>(evt => Resize(evt.newRect.width));
+            }
+
+            internal void Resize(float width)
+            {
+                if (!(width > 0) || Compact == (width < 304 * 3 + 14 * 2)) return;
+                var focused = Tabs.panel?.focusController?.focusedElement as VisualElement;
+                bool onTab = focused != null && Tabs.Contains(focused);
+                Compact = !Compact;
+                Layout();
+                if (onTab && !Compact)
+                {
+                    var mode = Selected;
+                    _cards.schedule.Execute(() =>
+                    {
+                        if (!Compact && mode == Selected) _cards.Q<Button>("tutorial-start-" + mode)?.Focus();
+                    });
+                }
+                MenuViewport.RevealFocus(_cards);
+            }
+
+            internal void Update(bool magnate, bool classic, bool coop, bool reset)
+            {
+                _magnate = magnate;
+                _classic = classic;
+                _coop = coop;
+                if (reset) Selected = NextLesson(magnate, classic, coop) ?? GameMode.Magnate;
+                Layout();
+            }
+
+            internal void Select(GameMode mode)
+            {
+                if (Selected == mode) return;
+                Selected = mode;
+                if (Compact) Layout();
+            }
+
+            string Status(GameMode mode)
+            {
+                bool done = mode == GameMode.Magnate ? _magnate : mode == GameMode.Classic ? _classic : _coop;
+                return LocalizationService.Get(done ? "menu.tutorial.020" : "menu.tutorial.021");
+            }
+
+            void Layout()
+            {
+                Tabs.Clear();
+                Ui.Show(Tabs, Compact);
+                if (Compact) Tabs.Add(ModeTabs.Build(Selected, Select, Status));
+                foreach (var card in _cards.Children())
+                {
+                    if (!(card.userData is GameMode mode)) continue;
+                    Ui.Show(card, !Compact || mode == Selected);
+                    card.style.marginRight = Compact || mode == GameMode.Coop ? 0f : 14f;
+                }
+            }
+        }
+
         VisualElement BuildTutorial()
         {
             var page = Ui.Column();
@@ -70,10 +145,15 @@ namespace CityHighways.Presentation
             {
                 var mode = NextLesson(MagnateTutorialDone, TutorialCoach.IsDone, CoopTrainingDone);
                 if (!mode.HasValue) return;
+                _lessons.Select(mode.Value);
                 var target = _tutorialCards.Q<Button>("tutorial-start-" + mode.Value);
                 if (target == null) return;
-                target.Focus();
-                content.ScrollTo(target);
+                target.schedule.Execute(() =>
+                {
+                    if (_page != Page.Tutorial || _lessons.Selected != mode.Value || _homeDialogOpen || !content.Contains(target)) return;
+                    target.Focus();
+                    content.ScrollTo(target);
+                });
             };
             shortcuts.Add(_nextLesson);
             guide.Add(shortcuts);
@@ -81,6 +161,8 @@ namespace CityHighways.Presentation
             _tutorialCards.style.alignItems = Align.Stretch;
             _tutorialCards.style.flexWrap = Wrap.Wrap;
             _tutorialCards.style.flexShrink = 0f;
+            _lessons = new TutorialDeck(_tutorialCards);
+            content.Add(_lessons.Tabs);
             content.Add(_tutorialCards);
             RefreshTutorial();
             return page;
@@ -99,7 +181,8 @@ namespace CityHighways.Presentation
             var next = NextLesson(magnate, classic, coop);
             Ui.Show(_nextLesson, next.HasValue);
             if (next.HasValue) _nextLesson.text = string.Format(LocalizationService.Get("menu.tutorial.next_lesson"), ModeTabs.Title(next.Value));
-            if (_briefingProfile != Profiles.Active)
+            bool reset = _briefingProfile != Profiles.Active;
+            if (reset)
             {
                 _briefingProfile = Profiles.Active;
                 _coopStep = 0;
@@ -122,11 +205,15 @@ namespace CityHighways.Presentation
                 _coopStep == 0 ? LocalizationService.Get("menu.tutorial.018") :
                     string.Format(LocalizationService.Get("menu.tutorial.resume_step"), _coopStep + 1), OpenCoopBriefing,
                 LocalizationService.Get("menu.tutorial.019"), StartCoopPractice));
+            _lessons.Update(magnate, classic, coop, reset);
         }
 
         VisualElement TutorialCard(GameMode mode, bool done, string text, string[] learn, string primary, Action onPrimary, string secondary, Action onSecondary)
         {
             var card = MenuSkin.Card(18f);
+            card.name = "tutorial-card-" + ModeTabs.Key(mode);
+            card.userData = mode;
+            card.RegisterCallback<FocusInEvent>(_ => _lessons.Select(mode));
             card.style.flexGrow = 1f;
             card.style.flexBasis = 304f;
             card.style.maxWidth = Length.Percent(100f);
@@ -215,6 +302,7 @@ namespace CityHighways.Presentation
         void OpenRules(GameMode? mode, Page from)
         {
             _tutorialRulesMode = from == Page.Tutorial ? mode : null;
+            if (_tutorialRulesMode.HasValue) _lessons.Select(_tutorialRulesMode.Value);
             _rulesReturn = from;
             if (mode.HasValue) _rules.SetMode(mode.Value);
             ShowPage(Page.Rules);

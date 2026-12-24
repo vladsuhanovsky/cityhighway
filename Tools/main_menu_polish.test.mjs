@@ -902,6 +902,55 @@ test("settings expose a two-way shortcut when preview moves below controls", () 
         assert.ok(translated(entries, "menu.settings.preview_return"));
 });
 
+test("campaign filters do not change launch permissions and briefing maps reuse the preview cache", () => {
+    const page = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+    assert.ok(page.includes("map.ShowCity(mission.Map, _previewMaps)"));
+    assert.ok(page.includes("MatchesMission(_missionFilter"));
+    assert.ok(page.includes("Ui.Show(result.card, show)"));
+    assert.ok(page.includes("MenuSearchBar.Terms(_missionQuery)"));
+    assert.ok(page.includes("owner != _campaignScrollOwner"));
+    assert.match(page, /CampaignDialogActive\(card\)\) return;\s*if \(!CampaignStorage.TryRead[\s\S]*?!CampaignMenuPolicy.CanLaunch[\s\S]*?_app.StartGame\(mission.CreateSetup/);
+});
+
+test("checkpoint prompts isolate navigation and give cancel the first focus", () => {
+    const page = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+    assert.equal((page.match(/BeginMenuDialog\(origin, Page.Campaign\)/g) || []).length, 2);
+    assert.ok(page.includes("if (CampaignDialogActive(card)) cancel.Focus()"));
+    assert.ok(page.includes("if (CampaignDialogActive(card)) CloseHomeDialog(true)"));
+    assert.ok(!page.includes("Ui.Show(_overlay, false)"));
+    assert.ok(view.includes("_campaignBody.Contains(_dialogOrigin)"));
+});
+
+test("campaign translations cover filters, time periods and navigation with matching placeholders", () => {
+    const keys = ["retry","progress","hide_week","show_week","week_summary","no_scores","empty","search","all","unlocked","improve","locked","reset","missions","previous","next","to_save"];
+    for (const suffix of keys) {
+        const key = "menu.campaign." + suffix;
+        const values = [ru, en].map(entries => translated(entries, key));
+        for (const value of values) assert.ok(value?.trim(), key);
+        const slots = value => (value.match(/\{\d+(?::[^}]+)?\}/g) || []).sort();
+        assert.deepEqual(slots(values[0]), slots(values[1]), key);
+    }
+});
+
+test("book opens a scoped reference and keeps its interactive chapter attached", () => {
+    const book = get("Assets/CityHighways/Presentation/PlayerBookView.cs");
+    const rules = get("Assets/CityHighways/Presentation/MenuRulesPage.cs");
+    assert.ok(book.includes("Ui.Show(chapter, false)"));
+    assert.ok(book.includes("_reference.BackWithinReader()"));
+    assert.ok(book.includes("_positions[CurrentPage]"));
+    assert.ok(book.includes("Array.Clear(_positions, 0, _positions.Length)"));
+    assert.ok(view.includes("if (!_playerBook.BackFromReference()) ClosePlayerBook(true)"));
+    assert.ok(rules.includes("Ui.MarkBack(close, CloseSandbox)"));
+    assert.ok(rules.includes("foreach (var child in _blockedBySandbox) child.SetEnabled(true)"));
+});
+
+test("narrow tutorial exposes the selected lesson before moving keyboard focus", () => {
+    const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    assert.ok(tutorial.includes("ModeTabs.Build(Selected, Select, Status)"));
+    assert.match(tutorial, /_lessons.Select\(mode.Value\);[\s\S]*?target.Focus\(\);\s*content.ScrollTo\(target\)/);
+    assert.ok(tutorial.includes("_lessons.Select(_tutorialRulesMode.Value)"));
+});
+
 test("mastery cards wrap and show missing prerequisites at full contrast", () => {
     const mastery = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
     assert.ok(mastery.includes("node.Requires.Contains(n.Id)"));
@@ -1160,7 +1209,7 @@ test("reduced motion skips delays and avoids animating unrelated pages", () => {
   assert.match(view, /if \(page != Page\.Home\) CancelDeparture\(\);/);
   assert.match(view, /void CancelDeparture\(\)\s*\{\s*_newGameTransition = -1f;\s*_highway\.CancelDeparture\(\);/);
   assert.match(road, /void CancelDeparture\(\)[^}]*_departing = false;[^}]*MarkDirtyRepaint\(\);/);
-  assert.equal((view.match(/else if \(_newGameTransition >= 0f\) CancelDeparture\(\);/g) || []).length, 2);
+  assert.match(view, /if \(back && !GamepadTextEntry\.TryExit\(Root\)\)[\s\S]*?else if \(_newGameTransition >= 0f\) CancelDeparture\(\);/);
   assert.match(road, /if \(!reducedMotion\) _trafficTime \+= dt \* _trafficSpeed;/);
 });
 
@@ -1447,7 +1496,7 @@ test("notification list can scroll, follows focus and restores the bell", () => 
   assert.match(view, /_bellScroll\.ScrollTo\(row\)/);
   assert.match(view, /_bellButton\?\.Focus\(\)/);
   assert.match(view, /_bellOpen \? _bellPanel/);
-  assert.equal((view.match(/else if \(_bellOpen\) ToggleBell\(\);/g) || []).length, 2);
+  assert.match(view, /if \(back && !GamepadTextEntry\.TryExit\(Root\)\)[\s\S]*?else if \(_bellOpen\) ToggleBell\(\);/);
 });
 
 test("menu tiles keep a static focus outline when motion is reduced", () => {
@@ -1476,7 +1525,10 @@ test("home discard is explicitly confirmed and cancel receives focus first", () 
   assert.match(confirm, /Ui\.MarkBack\(cancel, Cancel\)/);
   assert.match(view, /discard\.clicked \+= \(\) => ShowHomeDialog\(discard, saved\)/);
   assert.doesNotMatch(view, /SaveSystem\.Delete\(/);
-  assert.equal((view.match(/else if \(_homeDialogOpen\) CloseHomeDialog\(true\);/g) || []).length, 2);
+  assert.match(view, /bool back = keyboard != null && keyboard\.escapeKey\.wasPressedThisFrame/);
+  assert.match(view, /if \(pad\.buttonEast\.wasPressedThisFrame\)\s*\{\s*_gamepadActive = true;\s*back = true;/);
+  assert.match(view, /if \(back && !GamepadTextEntry\.TryExit\(Root\)\)/);
+  assert.equal((view.match(/else if \(_homeDialogOpen\) CloseHomeDialog\(true\);/g) || []).length, 1);
   for (const key of ["discard_title", "discard_note", "discard_failed", "cancel"])
     for (const lang of [ru, en]) assert.ok(translated(lang, "menu.home." + key));
 });

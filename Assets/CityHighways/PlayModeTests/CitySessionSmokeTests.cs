@@ -145,6 +145,81 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ModeReferenceReturnsToLiveLessonWithoutFinishingTheBook()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Book and rule navigation");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            bool oldMotion = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = true;
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var profile = new PlayerProfile { name = "Reader" };
+                var book = new PlayerBookPage(root, () => Assert.Fail("Unexpected dismissal"),
+                    _ => Assert.Fail("Unexpected launch"));
+                book.Open(profile, 1);
+                yield return null;
+                yield return null;
+                var chapter = root.Q("player-book");
+                var status = chapter.Q<Label>("book-lesson-status");
+                string initial = status.text;
+                Submit(chapter.Q<Button>("gamepad-book-jump-example"));
+                Submit(chapter.Q<Button>("gamepad-book-lesson-road-1"));
+                Assert.AreNotEqual(initial, status.text);
+                string solved = status.text;
+                Submit(chapter.Q<Button>("gamepad-player-book-rules"));
+                yield return null;
+                yield return null;
+                var reader = root.Q("rules-page-classic");
+                Assert.IsNotNull(reader);
+                Assert.IsNull(reader.Q("rules-mode-tabs"));
+                Assert.IsFalse(chapter.enabledInHierarchy);
+                Assert.AreEqual(DisplayStyle.None, chapter.style.display.value);
+                Assert.IsTrue(book.BackFromReference());
+                yield return null;
+                yield return null;
+                Assert.IsTrue(book.IsOpen);
+                Assert.AreEqual(1, book.CurrentPage);
+                Assert.IsFalse(book.BackFromReference());
+                Assert.IsTrue(chapter.enabledInHierarchy);
+                Assert.AreSame(status, root.Q<Label>("book-lesson-status"));
+                Assert.AreEqual(solved, status.text);
+                Assert.IsTrue(PlayerBookView.NeedsIntroduction(profile));
+                Submit(chapter.Q<Button>("player-book-chapter-2"));
+                yield return null;
+                Submit(root.Q<Button>("gamepad-player-book-rules"));
+                yield return null;
+                Assert.IsNotNull(root.Q("rules-page-coop"));
+                book.Close();
+                Assert.IsFalse(book.BackFromReference());
+                Assert.IsNull(root.Q("rules-page-coop"));
+                Assert.IsTrue(PlayerBookView.NeedsIntroduction(profile));
+            }
+            finally
+            {
+                Ui.ReducedMotion = oldMotion;
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+
+            static void Submit(Button target)
+            {
+                Assert.IsNotNull(target);
+                Assert.IsTrue(target.enabledInHierarchy);
+                using var submit = NavigationSubmitEvent.GetPooled();
+                submit.target = target;
+                target.SendEvent(submit);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PlayerBookPageFirstRunBlocksBackgroundAndReopensForAnotherProfile()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
