@@ -671,14 +671,17 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 68;
+        const int NewsVersion = 69;
+        static readonly string[] FeaturedGear = { "phones", "camera", "satchel" };
+        const string GearNews = "menu.news.street_gear";
         const string WalkNews = "menu.news.street_preview";
         const string TeamNews = "menu.news.city_team";
         const string GreetingNews = "menu.news.greetings";
-        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories" || key == GreetingNews || key == TeamNews || key == WalkNews;
+        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories" || key == GreetingNews || key == TeamNews || key == WalkNews || key == GearNews;
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            (GearNews, "24.12.2026", MenuIcon.Glyph.Palette),
             (WalkNews, "24.12.2026", MenuIcon.Glyph.Skyline),
             (TeamNews, "24.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.greetings", "24.12.2026", MenuIcon.Glyph.Person),
@@ -1022,15 +1025,18 @@ namespace CityHighways.Presentation
                     var look = offered[slot];
                     bool greeting = News[index].Key == GreetingNews;
                     CloseHomeDialog(false);
-                    _profile.TryNewsLook(look, greeting ? PixelCitizen.Greetings[slot] : null, News[index].Key == WalkNews);
+                    _profile.TryNewsLook(look, greeting ? PixelCitizen.Greetings[slot] : null, News[index].Key == WalkNews || News[index].Key == GearNews);
                     ShowPage(Page.Profile);
                 }
                 var lineup = Ui.Row();
                 lineup.style.justifyContent = Justify.Center;
                 lineup.style.flexWrap = Wrap.Wrap;
-                foreach (string id in new[] { "cyclist", "photographer", "captain", "musician", "astronaut" })
+                var featured = new[] { "cyclist", "photographer", "captain", "musician", "astronaut" };
+                int capacity = Math.Max(featured.Length, Math.Max(PixelCitizen.CityTeam.Length,
+                    Math.Max(PixelCitizen.Looks.Length, PixelCitizen.Accessories.Length)));
+                for (int i = 0; i < capacity; i++)
                 {
-                    var look = PixelCitizen.Find(id).Saved(Profiles.Active);
+                    var look = PixelCitizen.Find(featured[i % featured.Length]).Saved(Profiles.Active);
                     int slot = samples.Count;
                     var entry = Ui.Button("", () => TryLook(slot), ButtonKind.Ghost, 12);
                     entry.name = "gamepad-news-look-" + slot;
@@ -1056,7 +1062,7 @@ namespace CityHighways.Presentation
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(box) || !HasCitizenGallery(News[index].Key)) return;
                     CloseHomeDialog(false);
-                    if (News[index].Key == WalkNews)
+                    if (News[index].Key == WalkNews || News[index].Key == GearNews)
                         _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), null, true);
                     else if (News[index].Key == TeamNews)
                         _profile.OpenCitizenGallery(PixelCitizen.Find(PixelCitizen.CityTeam[0]));
@@ -1186,12 +1192,16 @@ namespace CityHighways.Presentation
                         trial.text = LocalizationService.Get(greeting ? "menu.news.try_gesture" : "menu.news.try_look");
                         for (int i = 0; i < samples.Count; i++)
                         {
-                            bool visible = item.Key == WalkNews ? i < PixelCitizen.Looks.Length :
+                            bool visible = item.Key == GearNews ? i < FeaturedGear.Length :
+                                item.Key == "menu.news.citizens" ? i < featured.Length :
+                                item.Key == "menu.news.accessories" ? i < PixelCitizen.Accessories.Length :
+                                item.Key == WalkNews ? i < PixelCitizen.Looks.Length :
                                 item.Key == TeamNews ? i < PixelCitizen.CityTeam.Length :
                                 !greeting || i < PixelCitizen.Greetings.Length - 1;
                             Ui.Show(samples[i].button, visible);
                             if (!visible) continue;
                             var look = item.Key == WalkNews ? active.TryLook(i) :
+                                item.Key == GearNews ? active.WithAccessory(FeaturedGear[i]) :
                                 item.Key == TeamNews ? PixelCitizen.Find(PixelCitizen.CityTeam[i]) :
                                 greeting ? active : item.Key == "menu.news.accessories" && i < PixelCitizen.Accessories.Length
                                 ? active.WithAccessory(PixelCitizen.Accessories[i]) : samples[i].citizen;
@@ -2756,7 +2766,7 @@ namespace CityHighways.Presentation
                 float started = Time.unscaledTime;
                 figure.schedule.Execute(() => figure.Walk(Time.unscaledTime - started)).Every(80);
             }
-            var entries = new List<(Button button, PixelCitizen look, int slot)>();
+            var entries = new List<(Button button, PixelCitizen look, int slot, int style)>();
             var filterBar = Ui.Row();
             filterBar.style.flexWrap = Wrap.Wrap;
             filterBar.style.marginBottom = 5;
@@ -2772,27 +2782,32 @@ namespace CityHighways.Presentation
                 query = value;
                 Preview(equipped);
                 var words = MenuSearchBar.Terms(value);
-                int hits = 0;
+                int hits = 0, total = 0;
                 foreach (var entry in entries)
                 {
-                    bool match = QuickMatch(profile, entry.look, entry.slot, group, words);
+                    if ((group == 3) == (entry.style >= 0)) total++;
+                    bool match = QuickMatch(profile, entry.look, entry.slot, group, words, entry.style);
                     Ui.Show(entry.button, match);
                     if (match) hits++;
                 }
                 for (int i = 0; i < filters.Count; i++)
                     Ui.Border(filters[i], 2, i == group ? Theme.Gold : Color.clear);
-                search?.Count(hits, entries.Count);
+                search?.Count(hits, total);
                 empty.text = LocalizationService.Get(words.Length > 0 ? "citizen.empty" :
                     group == 2 ? "citizen.preset_none" : "citizen.quick_no_stars");
                 Ui.Show(empty, hits == 0);
             }
-            foreach (string key in new[] { "all", "favorites", "presets" })
+            ScrollView scroll = null;
+            foreach (string key in new[] { "all", "favorites", "presets", "looks" })
             {
                 int index = filters.Count;
                 var tab = Ui.Button(LocalizationService.Get("citizen." + key), () =>
                 {
                     group = index;
+                    note.text = LocalizationService.Get(group == 3 ? "citizen.quick_styles" : "citizen.quick_note");
+                    note.style.color = Theme.TextDim;
                     FilterLooks(query);
+                    scroll.scrollOffset = Vector2.zero;
                 }, ButtonKind.Secondary, 13);
                 tab.name = "gamepad-quick-filter-" + key;
                 tab.style.marginRight = 5;
@@ -2802,22 +2817,28 @@ namespace CityHighways.Presentation
             search = new MenuSearchBar("quick-search", LocalizationService.Get("citizen.quick_search"), "", FilterLooks);
             panel.Add(search);
             panel.Add(empty);
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.style.minHeight = 0;
             scroll.style.flexShrink = 1;
             Ui.StyleScroller(scroll);
             panel.Add(scroll);
             Button selected = null;
-            var shown = new HashSet<PixelCitizen>();
-            void AddChoice(PixelCitizen item, int slot)
+            var savedLooks = new HashSet<PixelCitizen>();
+            var readyLooks = new HashSet<PixelCitizen>();
+            void AddChoice(PixelCitizen item, int slot, int style = -1)
             {
+                // A saved outfit may also appear in the independent style collection.
+                var shown = style < 0 ? savedLooks : readyLooks;
                 if (!shown.Add(item)) return;
                 bool active = item == equipped;
-                string prefix = slot >= 0 ? $"#{slot + 1}  " : item.Favorite(profile) ? "★ " : "";
+                string prefix = style >= 0 ? LocalizationService.Get("citizen.look." + PixelCitizen.Looks[style].key) + " · " :
+                    slot >= 0 ? $"#{slot + 1}  " : item.Favorite(profile) ? "★ " : "";
                 var option = Ui.Button((active ? "✓ " : "") + prefix + item.OutfitLabel, () =>
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(panel) || _page != expected) return;
-                    string error = slot >= 0 ? Profiles.WearCitizenPreset(profile, slot, item)
+                    if (profile != Profiles.Active) return;
+                    string error = style >= 0 ? ApplyQuickStyle(profile, equipped, style, item)
+                        : slot >= 0 ? Profiles.WearCitizenPreset(profile, slot, item)
                         : item.Saved(profile) != item ? LocalizationService.Get("citizen.preset_changed")
                         : Profiles.ChooseCitizen(profile, item.Id, false);
                     if (error != null)
@@ -2840,7 +2861,8 @@ namespace CityHighways.Presentation
                     }
                     CloseHomeDialog(true);
                 }, active ? ButtonKind.Primary : ButtonKind.Secondary, 16);
-                option.name = slot >= 0 ? "seat-preset-" + slot : "seat-look-" + item.Id;
+                option.name = style >= 0 ? "seat-style-" + PixelCitizen.Looks[style].key :
+                    slot >= 0 ? "seat-preset-" + slot : "seat-look-" + item.Id;
                 option.style.flexShrink = 0;
                 option.style.height = StyleKeyword.Auto;
                 option.style.minHeight = 58;
@@ -2849,7 +2871,7 @@ namespace CityHighways.Presentation
                 option.style.whiteSpace = WhiteSpace.Normal;
                 option.style.unityTextAlign = TextAnchor.MiddleLeft;
                 AddSeatPortrait(option, item, 32);
-                entries.Add((option, item, slot));
+                entries.Add((option, item, slot, style));
                 option.RegisterCallback<PointerEnterEvent>(_ => Preview(item));
                 option.RegisterCallback<FocusInEvent>(_ =>
                 {
@@ -2857,7 +2879,7 @@ namespace CityHighways.Presentation
                     scroll.ScrollTo(option);
                 });
                 scroll.Add(option);
-                if (active) selected = option;
+                if (active && style < 0) selected = option;
             }
             for (int i = 0; i < PixelCitizen.PresetCount; i++)
             {
@@ -2865,6 +2887,8 @@ namespace CityHighways.Presentation
                 if (preset != null) AddChoice(preset, i);
             }
             foreach (var item in PixelCitizen.QuickChoices(profile)) AddChoice(item, -1);
+            for (int i = 0; i < PixelCitizen.Looks.Length; i++)
+                AddChoice(equipped.TryLook(i), -1, i);
             FilterLooks("");
             if (expected == Page.Home)
             {
@@ -2892,10 +2916,24 @@ namespace CityHighways.Presentation
             });
         }
 
+        internal static string ApplyQuickStyle(PlayerProfile profile, PixelCitizen equipped, int style,
+            PixelCitizen choice, Func<bool> persist = null)
+        {
+            if (equipped == null || choice == null || style < 0 || style >= PixelCitizen.Looks.Length ||
+                !equipped.Available(profile) || PixelCitizen.Selected(profile) != equipped || equipped.TryLook(style) != choice)
+                return LocalizationService.Get("citizen.preset_changed");
+            return Profiles.ChooseCitizen(profile, choice.Id, false, persist, choice.ColorKey, choice.AccessoryKey);
+        }
+
         internal static bool QuickMatch(PlayerProfile profile, PixelCitizen item, int slot,
-            int group, string[] words)
+            int group, string[] words, int style = -1)
         {
             if (item == null || !item.Available(profile)) return false;
+            if (group == 3)
+                return style >= 0 && style < PixelCitizen.Looks.Length && PixelCitizen.Selected(profile).TryLook(style) == item &&
+                    MenuSearchBar.Matches(LocalizationService.Get("citizen.look." + PixelCitizen.Looks[style].key) +
+                        " " + item.OutfitLabel + (item.AccessoryKey == "none" ? " " + item.AccessoryTitle : ""), words);
+            if (style >= 0) return false;
             if (group == 1 && !item.Favorite(profile)) return false;
             if (group == 2 && slot < 0) return false;
             return MenuSearchBar.Matches(item.OutfitLabel, words);

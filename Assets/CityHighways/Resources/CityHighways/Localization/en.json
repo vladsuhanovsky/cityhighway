@@ -214,7 +214,7 @@
     },
     {
       "key": "menu.news.accessories.body",
-      "value": "Your scarf flutters and your lantern swings as you walk. You can also try a suitcase or a flag in the gallery. All four accessories are free.\n\nSave your look to see it on the sidewalk and in the city. Store your favorites in My looks and click the pedestrian in the menu to switch between them."
+      "value": "Your scarf flutters and your lantern swings as you walk. You can also try a suitcase or a flag in the gallery. All accessories are free.\n\nSave your look to see it on the sidewalk and in the city. Store your favorites in My looks and click the pedestrian in the menu to switch between them."
     },
     {
       "key": "citizen.gear.none",
@@ -9043,6 +9043,62 @@
     {
       "key": "magnate.dispatch.storage",
       "value": "storage"
+    },
+    {
+      "key": "citizen.gear.phones",
+      "value": "Headphones"
+    },
+    {
+      "key": "citizen.gear.camera",
+      "value": "Camera"
+    },
+    {
+      "key": "citizen.gear.satchel",
+      "value": "Satchel"
+    },
+    {
+      "key": "citizen.look.radio",
+      "value": "On air"
+    },
+    {
+      "key": "citizen.look.reporter",
+      "value": "Reporter"
+    },
+    {
+      "key": "citizen.look.explorer",
+      "value": "Explorer"
+    },
+    {
+      "key": "citizen.quick_styles",
+      "value": "Pick a look for your current character. Colour and accessory are saved immediately."
+    },
+    {
+      "key": "menu.news.street_gear",
+      "value": "Finishing touches"
+    },
+    {
+      "key": "menu.news.street_gear.short",
+      "value": "Three new accessories"
+    },
+    {
+      "key": "menu.news.street_gear.body",
+      "value": "Headphones, camera or satchel? Select a character below to try the accessory on the street.\n\nTo change your look immediately, select the pedestrian in the menu or your character before a game. Style sets offers eight combinations for your current character at no cost."
+    },
+    {
+      "key": "magnate.dispatch.fleet",
+      "value": "Fleet plan"
+    },
+    {
+      "key": "magnate.dispatch.fleet_hint",
+      "value": "On-time trips — {0}. Base value — {1} pts. Other loads competing for trucks — {2}. Urgent trips take priority, then higher values. Confirm each trip separately. Empty trips do not reserve cargo. Traffic and rivals may change the forecast."
+    },
+    {
+      "key": "magnate.dispatch.send",
+      "value": "Assign"
+    },
+    {
+      "key": "magnate.dispatch.changed",
+      "value": "The truck can no longer make it on time. Review the updated plan."
     },
     {
       "key": "menu.new_game.bot_style.help",

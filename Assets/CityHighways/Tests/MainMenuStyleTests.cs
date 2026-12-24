@@ -7,6 +7,58 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void QuickStylePreservesCitizenWalletAndPresets()
+        {
+            var p = new PlayerProfile { pixelCitizen = "builder", wallet = 67 };
+            p.citizenPresets.Add("builder/ice");
+            var seen = new System.Collections.Generic.HashSet<string>();
+            for (int i = 0; i < PixelCitizen.Looks.Length; i++)
+            {
+                var old = PixelCitizen.Selected(p);
+                var choice = old.TryLook(i);
+                Assert.IsTrue(seen.Add(choice.StyleKey));
+                Assert.IsTrue(MainMenuView.QuickMatch(p, choice, -1, 3,
+                    MenuSearchBar.Terms(choice.AccessoryTitle), i));
+                Assert.IsFalse(MainMenuView.QuickMatch(p, choice, -1, 0, new string[0], i));
+                Assert.IsNull(MainMenuView.ApplyQuickStyle(p, old, i, choice, () => true));
+                Assert.AreSame(choice, PixelCitizen.Selected(p));
+                Assert.AreEqual("builder", p.pixelCitizen);
+                Assert.AreEqual(67, p.wallet);
+                Assert.AreEqual("builder/ice", p.citizenPresets[0]);
+            }
+            Assert.AreEqual(8, seen.Count);
+        }
+
+        [Test]
+        public void QuickStyleRejectsStaleLockedAndMismatchedChoices()
+        {
+            var p = new PlayerProfile { pixelCitizen = "student", wallet = 150 };
+            var old = PixelCitizen.Selected(p);
+            var robot = PixelCitizen.Find("robot");
+            int writes = 0;
+            bool Save() { writes++; return true; }
+            Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, old, 0, robot.TryLook(0), Save));
+            Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, old, 1, old.TryLook(0), Save));
+            Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, old, -1, old, Save));
+            p.pixelCitizen = "builder";
+            Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, old, 0, old.TryLook(0), Save));
+            Assert.AreEqual(0, writes);
+            Assert.AreEqual(150, p.wallet);
+            Assert.AreEqual("builder", p.pixelCitizen);
+        }
+
+        [Test]
+        public void QuickStyleFailedSaveRestoresExactLook()
+        {
+            var p = new PlayerProfile { pixelCitizen = "courier" };
+            p.citizenPaints.Add("courier/ice+phones");
+            var old = PixelCitizen.Selected(p);
+            Assert.AreEqual("ice+phones", old.StyleKey);
+            Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, old, 6, old.TryLook(6), () => false));
+            Assert.AreSame(old, PixelCitizen.Selected(p));
+        }
+
+        [Test]
         public void StreetPreviewTurnsAndGreetsWithinThePavement()
         {
             foreach (float width in new[] { 48f, 160f, 640f, 1300f })
