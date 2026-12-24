@@ -34,4 +34,37 @@ namespace CityHighways.Presentation
                 Mathf.Lerp(lane, roadTop - ExitRise, turn));
         }
     }
+
+    // One coordinate system for the transformed cards, scene and the moving button.
+    internal readonly struct HomePromenade
+    {
+        internal const float Inset = 18f;
+        internal const float MinimumGap = 144f;
+        internal const float TargetWidth = 80f;
+        internal readonly float Scale, Row, Left, Right, Unit;
+        internal float Width => Right - Left;
+        internal float Center => (Left + Right) * .5f;
+
+        internal HomePromenade(float width, float height, float news)
+        {
+            Scale = MainMenuView.FooterScale(width, height, news);
+            Row = Scale > 0 ? MainMenuView.FooterWidth(width / Scale, news) : 0f;
+            float offset = (width - Row * Scale) * .5f;
+            Left = offset + MainMenuView.ProfileWidth * Scale;
+            Right = width - offset - news * Scale;
+            float size = Mathf.Floor(MenuRoadDeparture.FooterSpace(height) * .76f / PixelCitizen.Height);
+            Unit = Mathf.Min(Mathf.Max(1f, size), Scale * 4f);
+        }
+
+        internal float ButtonLeft(float center)
+        {
+            if (!(Scale > 0)) return 0f;
+            float x = (center - Left) / Scale - TargetWidth * .5f;
+            return Mathf.Clamp(x, 0, Mathf.Max(0, Width / Scale - TargetWidth));
+        }
+
+        internal static float GuestLane(float span) => Mathf.Min(390f, span * .39f);
+        internal float RearUnit => Mathf.Max(1f, Unit * .66f);
+        internal static bool FitsGuests(float span, float unit) => GuestLane(span) >= 96f + 12f * unit;
+    }
 }

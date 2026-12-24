@@ -9813,6 +9813,86 @@
       "value": "Go to saved mission"
     },
     {
+      "key": "citizen.walk.open",
+      "value": "My street"
+    },
+    {
+      "key": "citizen.walk.normal",
+      "value": "Pace · normal"
+    },
+    {
+      "key": "citizen.walk.leisure",
+      "value": "Pace · leisurely"
+    },
+    {
+      "key": "citizen.walk.brisk",
+      "value": "Pace · brisk"
+    },
+    {
+      "key": "citizen.walk.park",
+      "value": "Park"
+    },
+    {
+      "key": "citizen.walk.lights",
+      "value": "Lanterns"
+    },
+    {
+      "key": "citizen.walk.garden",
+      "value": "Garden"
+    },
+    {
+      "key": "citizen.walk.bare",
+      "value": "No decorations"
+    },
+    {
+      "key": "citizen.walk.alone",
+      "value": "Solo"
+    },
+    {
+      "key": "citizen.walk.team",
+      "value": "Guests · {0}"
+    },
+    {
+      "key": "citizen.walk.hint",
+      "value": "Choose the pace, scenery and guests. Changes are saved on this device immediately."
+    },
+    {
+      "key": "citizen.walk.reduced",
+      "value": "Reduced motion is on. Walkers stand still and your pace is saved."
+    },
+    {
+      "key": "citizen.walk.unlock",
+      "value": "Unlock other city team members from cases to welcome guests."
+    },
+    {
+      "key": "citizen.walk.reset",
+      "value": "Reset"
+    },
+    {
+      "key": "citizen.walk.reset_hint",
+      "value": "Restore the usual pace, park and guests. Keep the current weather and outfit."
+    },
+    {
+      "key": "citizen.walk.invite_list",
+      "value": "Choose guests"
+    },
+    {
+      "key": "citizen.walk.collapse",
+      "value": "Hide list"
+    },
+    {
+      "key": "citizen.walk.exclude",
+      "value": "Remove from walk · {0}"
+    },
+    {
+      "key": "citizen.walk.invite",
+      "value": "Invite · {0}"
+    },
+    {
+      "key": "citizen.walk.no_invites",
+      "value": "The guest list is empty. Choose walkers to invite."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

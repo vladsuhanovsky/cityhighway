@@ -24,12 +24,38 @@ namespace CityHighways.Presentation
                 MarkDirtyRepaint();
             }
         }
+        PixelCitizen[] _roster = System.Array.Empty<PixelCitizen>();
         PixelCitizen[] _visitors = System.Array.Empty<PixelCitizen>();
         internal void SetVisitors(PixelCitizen[] team)
         {
-            _visitors = team ?? System.Array.Empty<PixelCitizen>();
+            team = team ?? System.Array.Empty<PixelCitizen>();
+            // The profile card refreshes once per second even when nothing has changed.
+            if (team.Length == _roster.Length)
+            {
+                int i = 0;
+                while (i < team.Length && team[i] == _roster[i]) i++;
+                if (i == team.Length) return;
+            }
+            _roster = team;
+            _visitors = Walk.Guests(_roster);
             MarkDirtyRepaint();
         }
+
+        WalkOptions _walk;
+        internal WalkOptions Walk
+        {
+            get => _walk;
+            set
+            {
+                if (_walk.Equals(value)) return;
+                _walk = value;
+                _visitors = value.Guests(_roster);
+                MarkDirtyRepaint();
+            }
+        }
+
+        internal bool HoldWalker;
+        float _heroTime;
 
         internal string Greeting = "wave";
         internal static readonly string[] WeatherModes = { "clear", "rain", "snow", "autumn", "outfit" };
@@ -90,7 +116,8 @@ namespace CityHighways.Presentation
             {
                 if (_betweenCards == value) return;
                 _betweenCards = value;
-                _walkTime = 0;
+                _heroTime = _walkTime = 0;
+                HoldWalker = false;
                 MarkDirtyRepaint();
             }
         }
@@ -161,7 +188,11 @@ namespace CityHighways.Presentation
             if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             if (!reducedMotion) _trafficTime += dt * _trafficSpeed;
             bool still = Ui.ReducedMotion;
-            if (!still) _walkTime += dt;
+            if (!still)
+            {
+                _walkTime += dt;
+                if (!HoldWalker) _heroTime += dt;
+            }
             float previous = _weatherClock;
             _weatherClock = AdvanceWeather(previous, dt, WeatherMoving, WeatherFor(Weather, Citizen));
             if (_still != still || !still || previous != _weatherClock) MarkDirtyRepaint();
@@ -315,40 +346,45 @@ namespace CityHighways.Presentation
             return 24 + (reverse ? travel * 2 - phase : phase);
         }
 
-        // Card transforms scale around the footer centre. Keep both swinging arms visible.
-        internal static float HomeWalker(float width, float screenHeight, float news, float time, ref float unit,
-            ref bool still, out bool reverse) =>
-            HomeWalker(width, screenHeight, news, time, ref unit, ref still, out reverse, out _);
-
-        internal static float HomeWalker(float width, float screenHeight, float news, float time, ref float unit,
-            ref bool still, out bool reverse, out float greetingTime)
+        internal readonly struct StepPose
         {
-            greetingTime = -1;
-            float scale = MainMenuView.FooterScale(width, screenHeight, news);
-            float cards = MainMenuView.ProfileWidth + news;
-            float gap = (MainMenuView.FooterWidth(width / scale, news) - cards) * scale;
-            float middle = (width + (MainMenuView.ProfileWidth - news) * scale) / 2;
-            unit = Mathf.Min(unit, Mathf.Max(.25f, (gap - 4) / PixelCitizen.Width));
-            float radius = (gap - unit * PixelCitizen.Width - 4) / 2;
-            reverse = false;
-            if (still || radius < 3)
-            {
-                if (!still) greetingTime = time % 7;
-                still = true;
-                return middle;
-            }
+            internal readonly float center, greeting;
+            internal readonly bool reverse, still;
 
-            float crossing = Mathf.Max(1.15f, radius * 2 / 32);
-            const float pause = .55f;
-            float leg = crossing + PixelCitizen.GreetingDuration;
-            float phase = (time + crossing / 2) % (leg + crossing + pause);
-            reverse = phase >= leg;
-            if (reverse) phase -= leg;
-            still = phase >= crossing;
-            if (still && !reverse) greetingTime = phase - crossing;
-            float offset = radius * (2 * Mathf.Min(1, phase / crossing) - 1);
-            return middle + (reverse ? -offset : offset);
+            internal StepPose(float center, bool reverse, bool still, float greeting = -1)
+            {
+                this.center = center;
+                this.reverse = reverse;
+                this.still = still;
+                this.greeting = greeting;
+            }
         }
+
+        // Start midway. A crossing takes longer on wide monitors, but the greeting
+        // uses real seconds for every pace, and a narrow layout never clips the arms.
+        internal static float Crossing(float travel, WalkOptions options) =>
+            Mathf.Clamp(travel / 80f, 2.4f, 15f) / options.Speed;
+
+        internal static StepPose SampleWalk(float middle, float span, float unit, float time,
+            WalkOptions options, bool reduced)
+        {
+            float radius = span * .5f - PixelCitizen.Width * .5f * unit - 8f;
+            if (reduced || radius < 3 || !(time >= 0) || float.IsInfinity(time))
+                return new StepPose(middle, false, true);
+
+            float crossing = Crossing(2f * radius, options);
+            float leg = crossing + PixelCitizen.GreetingDuration;
+            float phase = (time + crossing * .5f) % (leg + crossing + .55f);
+            bool reverse = phase >= leg;
+            if (reverse) phase -= leg;
+            bool waiting = phase >= crossing;
+            float offset = radius * (2f * Mathf.Min(1, phase / crossing) - 1f);
+            return new StepPose(middle + (reverse ? -offset : offset), reverse, waiting,
+                waiting && !reverse ? phase - crossing : -1);
+        }
+
+        internal StepPose HeroPosition(HomePromenade path) =>
+            SampleWalk(path.Center, path.Width, path.Unit, _heroTime, Walk, Ui.ReducedMotion);
 
         internal static (float x, float y) Particle(int i, float width, float height, float time, string weather)
         {
@@ -445,14 +481,7 @@ namespace CityHighways.Presentation
             }
         }
 
-        internal static float SidewalkMargin(float width, float height, float news)
-        {
-            if (!(width > 0 && height > 0 && news > 0)) return 0;
-            float scale = MainMenuView.FooterScale(width, height, news);
-            return Mathf.Max(0, (width - MainMenuView.FooterWidth(width / scale, news) * scale) * .5f);
-        }
-
-        // Even and odd slots walk on opposite sides. A costume changes only off screen.
+        // Visitors use the rear lane. The two sides rotate through disjoint roster slots.
         internal static int VisitorPose(int side, int count, float margin, float unit, float time, bool reduced,
             out float distance, out bool flipped, out float greeting)
         {
@@ -491,45 +520,145 @@ namespace CityHighways.Presentation
             return side + 2 * (round % slots);
         }
 
-        void DrawVisitor(int side, float width, float margin, float feet, float unit, bool reduced)
+        internal static void DrawVisitor(ColorMesh mesh, int side, float edge, float margin, float feet,
+            float unit, bool reduced, float time, PixelCitizen[] visitors, PixelCitizen hero, float darkness)
         {
-            int index = VisitorPose(side, _visitors.Length, margin, unit, _walkTime, reduced,
+            int index = VisitorPose(side, visitors.Length, margin, unit, time, reduced,
                 out float distance, out bool flipped, out float greeting);
             if (index < 0) return;
-            var visitor = _visitors[index];
-            if (visitor == null || visitor.Id == Citizen.Id) return;
-            float center = Mathf.Round(side == 0 ? distance : width - distance);
+            // Guests emerge from behind the cards without drawing over their borders.
+            float half = PixelCitizen.Width * unit * .5f;
+            if (distance < half) return;
+            var visitor = visitors[index];
+            if (visitor == null || visitor.Id == hero.Id) return;
+            float center = Mathf.Round(edge + (side == 0 ? distance : -distance));
             int frame = reduced ? -1 : greeting >= 0
                 ? PixelCitizen.GreetingFrame(side == 0 ? "wave" : "bow", greeting, false)
-                : PixelCitizen.Step(_walkTime + side * .25f);
-            DrawWalker(visitor, center, feet, unit, frame, flipped);
+                : PixelCitizen.Step(time + side * .25f);
+            DrawWalker(mesh, visitor, center, feet, unit, frame, flipped, darkness);
         }
 
-        void DrawWalker(PixelCitizen actor, float center, float feet, float unit, int frame, bool reverse)
+        internal static void DrawWalker(ColorMesh mesh, PixelCitizen actor, float center, float feet,
+            float unit, int frame, bool reverse, float darkness)
         {
-            _mesh.Rect(new Rect(center - unit*7, feet-2, unit*14, 4), new Color(.05f,.06f,.1f,.42f));
-            if (actor.AccessoryKey == "lantern" && Darkness > 0)
+            mesh.Rect(new Rect(center - unit*7, feet-2, unit*14, 4), new Color(.05f,.06f,.1f,.42f));
+            if (actor.AccessoryKey == "lantern" && darkness > 0)
             {
                 float hand = center + (reverse ? -4 : 4) * unit;
                 for (int ring = 3; ring > 0; ring--)
                 {
                     float reach = unit * (3 + ring * 2);
-                    _mesh.Rect(new Rect(hand - reach, feet - 5 * unit - reach * .6f, reach * 2, reach * 1.2f),
-                        new Color(1f, .68f, .16f, Darkness * .12f));
+                    mesh.Rect(new Rect(hand - reach, feet - 5 * unit - reach * .6f, reach * 2, reach * 1.2f),
+                        new Color(1f, .68f, .16f, darkness * .12f));
                 }
             }
-            actor.Draw(_mesh, center, feet - unit * PixelCitizen.Height, unit, frame, reverse);
+            actor.Draw(mesh, center, feet - unit * PixelCitizen.Height, unit, frame, reverse);
+        }
+
+        // The profile preview shares the actual street renderer and visitor roster.
+        internal static void DrawPromenadeLayer(ColorMesh mesh, float left, float right, float ground, float k,
+            float rearUnit, float time, bool reduced, WalkOptions options, float darkness,
+            string weather, PixelCitizen[] visitors, PixelCitizen hero)
+        {
+            float span = right - left;
+            if (!(span > 0) || !(k > 0)) return;
+            if (options.Decor != 3 && span >= 132 * k)
+            {
+                bool pair = span >= 370 * k;
+                float inset = Mathf.Clamp(span * .18f, 74 * k, 210 * k);
+                void Prop(float x, bool mirrored)
+                {
+                    x = Mathf.Round(x);
+                    if (options.Decor == 1) DrawLamp(mesh, x, ground, k, darkness, weather);
+                    else if (options.Decor == 2) DrawGarden(mesh, x, ground, k, darkness, weather);
+                    else DrawPark(mesh, x, ground, k, mirrored, weather, darkness);
+                }
+                if (!pair) Prop((left + right) * .5f, false);
+                else
+                {
+                    Prop(left + inset, false);
+                    Prop(right - inset, true);
+                }
+            }
+
+            float lane = HomePromenade.GuestLane(span);
+            if (options.Solo || visitors == null || visitors.Length == 0 || !HomePromenade.FitsGuests(span, rearUnit)) return;
+            float feet = Mathf.Round(ground + 4 * k);
+            DrawVisitor(mesh, 0, left, lane, feet, rearUnit, reduced, time, visitors, hero, darkness);
+            DrawVisitor(mesh, 1, right, lane, feet, rearUnit, reduced, time, visitors, hero, darkness);
+        }
+
+        static void DrawLamp(ColorMesh mesh, float x, float y, float k, float darkness, string weather)
+        {
+            var iron = new Color(.10f, .16f, .22f);
+            var trim = new Color(.35f, .47f, .52f);
+            var glow = StreetLight(darkness);
+            var glass = Color.Lerp(new Color(.75f, .88f, .96f), new Color(1f, .89f, .48f), glow);
+            void Block(float dx, float up, float w, float h, Color color) =>
+                mesh.Rect(new Rect(x + dx*k, y - up*k, w*k, h*k), color);
+            Block(-12, 3, 26, 6, new Color(0,0,0,.24f));
+            Block(-9, 6, 18, 6, iron);
+            Block(-5, 14, 10, 10, iron);
+            Block(-3, 44, 6, 34, iron);
+            Block(-2, 41, 2, 30, trim);
+            Block(-19, 39, 38, 4, iron);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float offset = side * 16;
+                if (glow > 0)
+                {
+                    for (int i = 1; i <= 4; i++)
+                    {
+                        float r = 6 + i * 4;
+                        Block(offset - r, 46 + r, r*2, r*2, new Color(1f,.77f,.24f,.08f * glow));
+                    }
+                    Block(offset - 13, 4, 26, 6, new Color(1f,.79f,.38f,.26f * glow));
+                }
+                Block(offset - 7, 53, 14, 15, iron);
+                Block(offset - 5, 51, 10, 11, glass);
+                Block(offset - 2, 51, 2, 11, Color.white);
+                Block(offset - 9, 54, 18, 3, iron);
+                Block(offset - 5, 57, 10, 4, trim);
+                Block(offset - 2, 60, 4, 3, Theme.Gold);
+                if (weather == "snow") Block(offset - 9, 56, 18, 3, Color.white);
+            }
+        }
+
+        static void DrawGarden(ColorMesh mesh, float x, float y, float k, float darkness, string weather)
+        {
+            bool autumn = weather == "autumn", snow = weather == "snow";
+            void Block(float dx, float up, float w, float h, Color color) =>
+                mesh.Rect(new Rect(x + dx*k, y - up*k, w*k, h*k), Color.Lerp(color, Color.black, darkness * .42f));
+            var wood = new Color(.54f, .28f, .18f);
+            var leaf = autumn ? new Color(.98f, .49f, .13f) : new Color(.18f, .56f, .33f);
+            var shade = Color.Lerp(leaf, Color.black, .35f);
+            Block(-42, 4, 84, 6, new Color(.22f,.24f,.28f));
+            Block(-36, 16, 72, 15, wood);
+            Block(-39, 17, 78, 4, new Color(.94f,.63f,.41f));
+            for (int i = -1; i <= 1; i++)
+            {
+                int dx = i * 23;
+                int h = i == 0 ? 53 : 39;
+                Block(dx-3, h-9, 6, h-25, wood);
+                Block(dx-11, h-4, 22, 18, shade);
+                Block(dx-8, h, 16, 16, leaf);
+                Block(dx-12, h-7, 15, 9, leaf);
+                Block(dx-8, h, 16, 4, snow ? Color.white : Color.Lerp(leaf, Color.white, .24f));
+                Block(dx+4, h-8, 4, 4, autumn ? Theme.Gold : new Color(1f,.36f,.42f));
+                if (snow) Block(dx-12, h-6, 9, 3, Color.white);
+            }
+            if (snow) Block(-39, 19, 78, 3, Color.white);
         }
 
         // Park furniture sits behind the walkers and never extends under the footer cards.
-        void DrawPark(float x, float y, float k, bool right, string weather)
+        static void DrawPark(ColorMesh mesh, float x, float y, float k, bool right, string weather, float darkness)
         {
-            var frame = Color.Lerp(new Color(.19f,.27f,.34f), new Color(.09f,.12f,.18f), Darkness);
-            var wood = Color.Lerp(new Color(.8f,.42f,.19f), new Color(.38f,.22f,.17f), Darkness);
+            var frame = Color.Lerp(new Color(.19f,.27f,.34f), new Color(.09f,.12f,.18f), darkness);
+            var wood = Color.Lerp(new Color(.8f,.42f,.19f), new Color(.38f,.22f,.17f), darkness);
             var rim = Color.Lerp(wood, Color.white, .24f);
             var snow = new Color(.84f,.92f,1f);
             void Block(float offset, float up, float w, float h, Color color) =>
-                _mesh.Rect(new Rect(x + (right ? -offset - w : offset) * k, y - up*k, w*k, h*k), color);
+                mesh.Rect(new Rect(x + (right ? -offset - w : offset) * k, y - up*k, w*k, h*k), color);
             Block(-52, 4, 108, 6, new Color(0,0,0,.2f));
             for (int i = 0; i < 2; i++)
             {
@@ -543,7 +672,7 @@ namespace CityHighways.Presentation
             Block(-52, 17, 74, 6, frame);
             Block(-52, 18, 74, 4, wood);
             var leaf = weather == "autumn" ? new Color(.98f,.54f,.11f) : new Color(.22f,.61f,.38f);
-            leaf = Color.Lerp(leaf, frame, Darkness * .52f);
+            leaf = Color.Lerp(leaf, frame, darkness * .52f);
             Block(29, 17, 24, 17, frame);
             Block(27, 21, 28, 6, rim);
             Block(28, 31, 26, 10, leaf);
@@ -605,30 +734,27 @@ namespace CityHighways.Presentation
             WeatherOnPavement(_mesh, width, curb, top + height, WeatherFor(Weather, Citizen), _weatherClock, WeatherMoving);
             bool still = Ui.ReducedMotion;
             float unit = Mathf.Max(1f, Mathf.Floor(height * .76f / PixelCitizen.Height));
-            bool reverse;
+            float feet = Mathf.Round(top + height * .91f);
+            StepPose pose;
             if (BetweenCards)
             {
-                float margin = SidewalkMargin(width, contentRect.height, NewsWidth);
-                if (margin >= 160f * k)
-                {
-                    string weather = WeatherFor(Weather, Citizen);
-                    float x = Mathf.Round(margin * .48f);
-                    DrawPark(x, top + height * .78f, k, false, weather);
-                    DrawPark(width - x, top + height * .78f, k, true, weather);
-                }
-                float ground = Mathf.Round(top + height * .94f);
-                DrawVisitor(0, width, margin, ground, unit, still);
-                DrawVisitor(1, width, margin, ground, unit, still);
+                var path = new HomePromenade(width, contentRect.height, NewsWidth);
+                unit = path.Unit;
+                DrawPromenadeLayer(_mesh, path.Left, path.Right, top + height * .70f, k,
+                    path.RearUnit, _walkTime, still, Walk, Darkness, WeatherFor(Weather, Citizen), _visitors, Citizen);
+                pose = HeroPosition(path);
             }
-            float greetingTime = -1;
-            float center = Mathf.Round(BetweenCards
-                ? HomeWalker(width, contentRect.height, NewsWidth, _walkTime, ref unit, ref still, out reverse, out greetingTime)
-                : WalkerCenter(width, _walkTime, still, out reverse));
-            float feet = Mathf.Round(top + height * .91f);
-            int frame = still ? -1 : PixelCitizen.Step(_walkTime);
-            if (greetingTime >= 0)
-                frame = PixelCitizen.GreetingFrame(Greeting, greetingTime, Ui.ReducedMotion);
-            DrawWalker(Citizen, center, feet, unit, frame, reverse);
+            else
+            {
+                float x = WalkerCenter(width, _walkTime, still, out bool reverse);
+                pose = new StepPose(x, reverse, still);
+            }
+
+            float clock = BetweenCards ? _heroTime * Walk.Speed : _walkTime;
+            int frame = pose.still ? -1 : PixelCitizen.Step(clock);
+            if (pose.greeting >= 0)
+                frame = PixelCitizen.GreetingFrame(Greeting, pose.greeting, Ui.ReducedMotion);
+            DrawWalker(_mesh, Citizen, Mathf.Round(pose.center), feet, unit, frame, pose.reverse, Darkness);
         }
 
         void Draw(MeshGenerationContext context)

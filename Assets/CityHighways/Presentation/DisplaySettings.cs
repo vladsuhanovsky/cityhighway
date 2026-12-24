@@ -7,6 +7,63 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    internal readonly struct WalkOptions : IEquatable<WalkOptions>
+    {
+        internal readonly int Pace, Decor, HiddenGuests;
+        internal readonly bool Solo;
+
+        internal WalkOptions(int pace, int decor, bool solo, int hiddenGuests = 0)
+        {
+            Pace = pace >= 0 && pace <= 2 ? pace : 0;
+            Decor = decor >= 0 && decor <= 3 ? decor : 0;
+            Solo = solo;
+            HiddenGuests = hiddenGuests >= 0 ? hiddenGuests & 31 : 0;
+        }
+
+        internal float Speed => Pace == 1 ? .7f : Pace == 2 ? 1.35f : 1f;
+        internal string PaceKey => Pace == 1 ? "leisure" : Pace == 2 ? "brisk" : "normal";
+        internal string DecorKey => Decor == 1 ? "lights" : Decor == 2 ? "garden" : Decor == 3 ? "bare" : "park";
+
+        // Saved bits refer to permanent character IDs, independent of favorites and sort order.
+        static int GuestBit(string id)
+        {
+            switch (id)
+            {
+                case "mechanic": return 1;
+                case "dispatcher": return 2;
+                case "painter": return 4;
+                case "botanist": return 8;
+                case "astronomer": return 16;
+                default: return 0;
+            }
+        }
+
+        internal bool Invited(string id) => (HiddenGuests & GuestBit(id)) == 0;
+        internal WalkOptions ToggleGuest(string id) =>
+            new WalkOptions(Pace, Decor, Solo, HiddenGuests ^ GuestBit(id));
+
+        // Input is always the unlocked district roster with the active hero removed.
+        internal PixelCitizen[] Guests(PixelCitizen[] roster)
+        {
+            if (Solo || roster == null || roster.Length == 0) return Array.Empty<PixelCitizen>();
+            if (HiddenGuests == 0) return roster;
+            var options = this;
+            return Array.FindAll(roster, actor => actor != null && options.Invited(actor.Id));
+        }
+
+        internal void CopyTo(DisplaySettings target)
+        {
+            target.menuWalkPace = Pace;
+            target.menuSidewalk = Decor;
+            target.menuSoloWalk = Solo;
+            target.menuHiddenGuests = HiddenGuests;
+        }
+
+        public bool Equals(WalkOptions other) => Pace == other.Pace && Decor == other.Decor && Solo == other.Solo && HiddenGuests == other.HiddenGuests;
+        public override bool Equals(object obj) => obj is WalkOptions other && Equals(other);
+        public override int GetHashCode() => ((Decor * 3 + Pace) * 2 + (Solo ? 1 : 0)) * 32 + HiddenGuests;
+    }
+
     internal enum CameraAction { RotateLeft, RotateRight, TiltUp, TiltDown, NorthUp }
 
     /// <summary>Настройки экрана и громкости. Хранятся в PlayerPrefs, применяются при запуске.</summary>
@@ -50,6 +107,12 @@ namespace CityHighways.Presentation
         public string menuWeather = "clear";
         // 0 follows reduced motion, 1 always animates, 2 keeps only the seasonal scenery.
         public int menuWeatherMotion;
+        // Zero values keep the park, normal pace and the city team on old saves.
+        public int menuWalkPace;
+        public int menuSidewalk;
+        public bool menuSoloWalk;
+        public int menuHiddenGuests;
+        internal WalkOptions Walk => new WalkOptions(menuWalkPace, menuSidewalk, menuSoloWalk, menuHiddenGuests);
 
         internal static int WeatherMode(int mode) => mode == 1 || mode == 2 ? mode : 0;
         internal static bool WeatherMoves(int mode, bool reduced) =>
@@ -249,6 +312,7 @@ namespace CityHighways.Presentation
             if (!json.Contains("\"musicVolume\""))
                 settings.musicVolume = MusicSoundscape.DefaultVolume;
             settings.musicVolume = MusicSoundscape.SafeVolume(settings.musicVolume);
+            settings.Walk.CopyTo(settings);
             settings.NormalizeScales();
             settings.NormalizeCameraKeys();
             return settings;

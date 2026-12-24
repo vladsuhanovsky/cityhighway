@@ -522,11 +522,11 @@ namespace CityHighways.Tests
                     Assert.LessOrEqual(p.center, width - 11.99f);
                     if (p.greeting >= 0)
                     {
-                        Assert.AreEqual(width / 2, p.center);
+                        Assert.AreEqual(width - 16f, p.center, .01f);
                         Assert.Less(p.greeting, PixelCitizen.GreetingDuration);
                         greeted = true;
                     }
-                    else if (p.left) left = true;
+                    else if (p.reverse) left = true;
                     else right = true;
                 }
                 Assert.IsTrue(left && right && greeted);
@@ -538,8 +538,13 @@ namespace CityHighways.Tests
         {
             foreach (float t in new[] { 0f, .5f, 5f, 39f })
             {
-                Assert.AreEqual((120f, false, -1f), MenuProfilePage.StreetPose(240, t, true));
-                Assert.AreEqual((10f, false, -1f), MenuProfilePage.StreetPose(20, t, false));
+                var frozen = MenuProfilePage.StreetPose(240, t, true);
+                var tiny = MenuProfilePage.StreetPose(20, t, false);
+                Assert.IsTrue(frozen.still && tiny.still);
+                Assert.AreEqual(120f, frozen.center);
+                Assert.AreEqual(10f, tiny.center);
+                Assert.AreEqual(-1f, frozen.greeting);
+                Assert.AreEqual(-1f, tiny.greeting);
             }
         }
 
@@ -739,12 +744,12 @@ namespace CityHighways.Tests
             int waves = 0;
             bool playing = false;
             float last = -1;
-            for (int i = 0; i < 1200; i++)
+            var path = new HomePromenade(1920, 1080, 385);
+            for (int i = 0; i < 5400; i++)
             {
-                float unit = 3;
-                bool still = false;
-                float center = MenuHighwayOverlay.HomeWalker(1920, 1080, 385, i / 60f, ref unit,
-                    ref still, out bool reverse, out float time);
+                var pose = MenuHighwayOverlay.SampleWalk(path.Center, path.Width, path.Unit, i / 60f, default, false);
+                float center = pose.center, time = pose.greeting;
+                bool still = pose.still, reverse = pose.reverse;
                 if (time >= 0)
                 {
                     Assert.IsTrue(still);
@@ -1275,8 +1280,10 @@ namespace CityHighways.Tests
             foreach (var (w, h) in new[] { (800, 600), (1280, 720), (1280, 800), (1920, 1080), (3440, 1440) })
             foreach (float news in new[] { 360f, 410f })
             {
-                float margin = MenuHighwayOverlay.SidewalkMargin(w, h, news);
-                float unit = h >= 1000 ? 3f : 2f;
+                var path = new HomePromenade(w, h, news);
+                float margin = HomePromenade.GuestLane(path.Width);
+                float unit = path.RearUnit;
+                Assert.Less(margin * 2, path.Width);
                 int seen = 0;
                 for (int tick = 0; tick < 2400; tick++)
                 for (int side = 0; side < 2; side++)
@@ -1312,7 +1319,138 @@ namespace CityHighways.Tests
                 Assert.AreEqual(-1f, pose);
             }
             Assert.AreEqual(-1, MenuHighwayOverlay.VisitorPose(0, 5, 65, 2, 0, false, out _, out _, out _));
-            Assert.AreEqual(0, MenuHighwayOverlay.SidewalkMargin(0, 720, 385));
+            Assert.IsFalse(HomePromenade.FitsGuests(0, 2));
+        }
+
+        [Test]
+        public void WalkerTargetAvoidsBothCornersAtAllSpeeds()
+        {
+            foreach (var (w, h) in new[] { (420, 820), (800, 600), (1280, 720), (1280, 800),
+                (1440, 768), (1920, 1080), (2560, 1080), (3440, 1440) })
+            foreach (float news in new[] { 360f, 410f })
+            foreach (int pace in new[] { 0, 1, 2 })
+            {
+                var path = new HomePromenade(w, h, news);
+                var options = new WalkOptions(pace, 0, false);
+                Assert.AreEqual(path.Left, (18 + 480) * path.Scale, .01f);
+                Assert.AreEqual(w - (news + 18) * path.Scale, path.Right, .01f);
+                float half = path.Unit * 8;
+                float travel = path.Width - 2 * half - 16;
+                float duration = MenuHighwayOverlay.Crossing(travel, options);
+                float min = w, max = 0;
+                for (int i = 0; i <= 150; i++)
+                {
+                    var p = MenuHighwayOverlay.SampleWalk(path.Center, path.Width, path.Unit,
+                        (duration * 2 + 1.75f) * i / 150, options, false);
+                    float x = path.Left + path.Scale * path.ButtonLeft(p.center);
+                    float end = x + path.Scale * HomePromenade.TargetWidth;
+                    Assert.GreaterOrEqual(x, path.Left - .01f);
+                    Assert.LessOrEqual(end, path.Right + .01f);
+                    Assert.LessOrEqual(x, p.center - half + .01f);
+                    Assert.GreaterOrEqual(end, p.center + half - .01f);
+                    min = System.Math.Min(min, p.center);
+                    max = System.Math.Max(max, p.center);
+                }
+                Assert.AreEqual(path.Left + half + 8, min, .02f);
+                Assert.AreEqual(path.Right - half - 8, max, .02f);
+            }
+        }
+
+        [Test]
+        public void WalkOptionsValidateDefaultsAndPreserveUnrelatedSettings()
+        {
+            Assert.AreEqual(default(WalkOptions), new WalkOptions(-1, int.MaxValue, false));
+            var settings = new DisplaySettings { menuWeather = "rain", menuWeatherMotion = 2, menuTrafficMode = 1 };
+            Assert.AreEqual("park", settings.Walk.DecorKey);
+            Assert.AreEqual("normal", settings.Walk.PaceKey);
+            float normal = MenuHighwayOverlay.Crossing(760, settings.Walk);
+            Assert.Greater(MenuHighwayOverlay.Crossing(760, new WalkOptions(1, 0, false)), normal);
+            Assert.Less(MenuHighwayOverlay.Crossing(760, new WalkOptions(2, 0, false)), normal);
+            for (int decor = 0; decor < 4; decor++)
+            for (int pace = 0; pace < 3; pace++)
+            {
+                var options = new WalkOptions(pace, decor, true);
+                options.CopyTo(settings);
+                Assert.AreEqual(options, settings.Walk);
+                Assert.IsTrue(settings.menuSoloWalk);
+                Assert.AreEqual(decor, settings.menuSidewalk);
+                Assert.AreEqual(pace, settings.menuWalkPace);
+            }
+            default(WalkOptions).CopyTo(settings);
+            Assert.IsFalse(settings.menuSoloWalk);
+            Assert.AreEqual("rain", settings.menuWeather);
+            Assert.AreEqual(2, settings.menuWeatherMotion);
+            Assert.AreEqual(1, settings.menuTrafficMode);
+        }
+
+        [Test]
+        public void GuestInvitationsFollowIdsAcrossRosterChanges()
+        {
+            var roster = System.Array.ConvertAll(PixelCitizen.CityTeam, PixelCitizen.Find);
+            var options = default(WalkOptions);
+            Assert.AreSame(roster, options.Guests(roster));
+            foreach (var actor in roster)
+            {
+                options = options.ToggleGuest(actor.Id);
+                Assert.IsFalse(options.Invited(actor.Id));
+                Assert.IsFalse(System.Array.Exists(options.Guests(roster), p => p.Id == actor.Id));
+            }
+            Assert.IsEmpty(options.Guests(roster));
+            Assert.AreEqual(options, options.ToggleGuest("unknown"));
+            options = options.ToggleGuest("mechanic").ToggleGuest("painter");
+            var reversed = (PixelCitizen[])roster.Clone();
+            System.Array.Reverse(reversed);
+            var invited = options.Guests(reversed);
+            Assert.AreEqual(2, invited.Length);
+            Assert.AreEqual("painter", invited[0].Id);
+            Assert.AreEqual("mechanic", invited[1].Id);
+            Assert.IsEmpty(options.Guests(new[] { PixelCitizen.Find("dispatcher") }));
+            Assert.IsEmpty(new WalkOptions(0, 0, true, options.HiddenGuests).Guests(roster));
+            var settings = new DisplaySettings();
+            options.CopyTo(settings);
+            Assert.AreEqual(options, settings.Walk);
+            Assert.IsEmpty(settings.Walk.Guests(null));
+        }
+
+        [Test]
+        public void WalkPreferencesSurviveJsonAndOldSavesGetDefaultStreet()
+        {
+            var legacy = DisplaySettings.FromJson("{\"menuWeather\":\"snow\"}");
+            Assert.AreEqual(default(WalkOptions), legacy.Walk);
+            var options = new WalkOptions(2, 1, true).ToggleGuest("botanist");
+            options.CopyTo(legacy);
+            var restored = DisplaySettings.FromJson(JsonUtility.ToJson(legacy));
+            Assert.AreEqual(options, restored.Walk);
+            Assert.AreEqual("snow", restored.menuWeather);
+            var copy = new DisplaySettings();
+            copy.CopyFrom(restored);
+            Assert.AreEqual(options, copy.Walk);
+        }
+
+        [Test]
+        public void PressingWalkerDoesNotStopWeatherOrTraffic()
+        {
+            bool old = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = false;
+                var road = new MenuHighwayOverlay { BetweenCards = true, Weather = "rain", WeatherMotion = 1 };
+                var path = new HomePromenade(1920, 1080, 380);
+                road.Tick(1f, false);
+                var first = road.HeroPosition(path);
+                road.HoldWalker = true;
+                road.Tick(.5f, false);
+                Assert.AreEqual(first.center, road.HeroPosition(path).center);
+                Assert.AreEqual(1.5f, road.WeatherTime, .001f);
+                road.HoldWalker = false;
+                road.Tick(.5f, true);
+                Assert.Greater(road.HeroPosition(path).center, first.center);
+                Ui.ReducedMotion = true;
+                road.Tick(.5f, false);
+                Assert.AreEqual(path.Center, road.HeroPosition(path).center);
+                Assert.IsTrue(road.HeroPosition(path).still);
+            }
+            finally { Ui.ReducedMotion = old; }
         }
 
         [Test]
@@ -1321,25 +1459,24 @@ namespace CityHighways.Tests
             foreach (float news in new[] { 360f, 385f, 410f })
             foreach (var (w, h) in new[] { (800, 600), (1280, 720), (1280, 800), (1920, 1080), (3440, 1440) })
             {
-                float scale = MainMenuView.FooterScale(w, h, news);
+                var path = new HomePromenade(w, h, news);
+                float scale = path.Scale;
                 float width = MainMenuView.FooterWidth(w / scale, news) * scale;
                 float left = (w - width) / 2 + MainMenuView.ProfileWidth * scale;
                 float right = (w + width) / 2 - news * scale;
                 bool turned = false, paused = false;
                 for (int i = 0; i < 300; i++)
                 {
-                    bool still = false;
-                    float unit = h >= 1000 ? 3 : 2;
-                    float x = MenuHighwayOverlay.HomeWalker(w, h, news, i * .04f, ref unit, ref still, out bool reverse);
+                    var pose = MenuHighwayOverlay.SampleWalk(path.Center, path.Width, path.Unit, i * .12f, default, false);
+                    float x = pose.center, unit = path.Unit;
+                    bool reverse = pose.reverse, still = pose.still;
                     Assert.GreaterOrEqual(x - 8 * unit, left);
                     Assert.LessOrEqual(x + 8 * unit, right);
                     turned |= reverse;
                     paused |= still;
                 }
                 if (w >= 1280) Assert.IsTrue(turned && paused);
-                bool reduced = true;
-                float size = 3;
-                float center = MenuHighwayOverlay.HomeWalker(w, h, news, 99, ref size, ref reduced, out _);
+                float center = MenuHighwayOverlay.SampleWalk(path.Center, path.Width, path.Unit, 99, default, true).center;
                 Assert.AreEqual((left + right) / 2, center, .01f);
             }
         }
@@ -1787,7 +1924,9 @@ namespace CityHighways.Tests
             Assert.AreEqual(height, MenuRoadDeparture.RoadTopY(height) + height * MenuRoadDeparture.RoadHeight + space, .01f);
             float row = MainMenuView.FooterWidth(width / scale);
             Assert.LessOrEqual((row + 36f) * scale, width + .01f);
-            Assert.That(row - 480f - MainMenuView.BulletinWidth, Is.InRange(27.99f, 136.01f));
+            Assert.AreEqual(18f * scale, (width - row * scale) / 2, .01f);
+            Assert.GreaterOrEqual(row - 480f - MainMenuView.BulletinWidth, HomePromenade.MinimumGap - .01f);
+            if (width >= 1280) Assert.Greater((row - 480 - MainMenuView.BulletinWidth) * scale, 400f);
         }
 
         [TestCase(0, false, true)]

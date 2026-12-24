@@ -8,6 +8,8 @@ namespace CityHighways.Presentation
     {
         internal System.Action<PixelCitizen> CitizenChanged;
         internal System.Func<string> ReadMenuWeather;
+        internal System.Func<WalkOptions> ReadWalk;
+        internal System.Action<WalkOptions> SetWalk;
         internal System.Func<int> ReadWeatherMotion;
         internal System.Action NextWeatherMotion;
         internal System.Func<bool> TrafficPaused;
@@ -46,22 +48,9 @@ namespace CityHighways.Presentation
         int _streetFrame;
         bool _streetFrozen;
 
-        internal static (float center, bool left, float greeting) StreetPose(float width, float time, bool frozen)
-        {
-            // Reserve room for a full 16-pixel sprite on either end of the pavement.
-            float half = width * .5f;
-            float radius = Mathf.Min(110, half - 12);
-            if (frozen || radius <= 0) return (half, false, -1);
-            float leg = radius / 24f;
-            float cycle = leg * 4 + PixelCitizen.GreetingDuration;
-            float phase = Mathf.Repeat(time, cycle);
-            if (phase < leg) return (half - radius + phase * 24, false, -1);
-            phase -= leg;
-            if (phase < PixelCitizen.GreetingDuration) return (half, false, phase);
-            phase -= PixelCitizen.GreetingDuration;
-            if (phase < leg) return (half + phase * 24, false, -1);
-            return (half + radius - (phase - leg) * 24, true, -1);
-        }
+        internal static MenuHighwayOverlay.StepPose StreetPose(float width, float time, bool frozen,
+            WalkOptions options = default) =>
+            MenuHighwayOverlay.SampleWalk(width * .5f, width, 1f, time, options, frozen);
 
         void TickStreet(float dt)
         {
@@ -74,6 +63,133 @@ namespace CityHighways.Presentation
             _streetFrame = frame;
             _streetFrozen = frozen;
             _streetPreview.MarkDirtyRepaint();
+        }
+
+        internal void OpenStreet()
+        {
+            var profile = Profiles.Active;
+            if (profile == null) return;
+            var selected = PixelCitizen.Selected(profile);
+            OpenCitizenGallery(selected);
+            _showStreet = true;
+            _portraitStill = false;
+            string mode = ReadMenuWeather?.Invoke() ?? "clear";
+            _followOutfit = mode == "outfit";
+            _weather = MenuHighwayOverlay.WeatherFor(mode, selected);
+            Rebuild();
+            var scene = _streetPreview;
+            scene?.schedule.Execute(() =>
+            {
+                if (_streetPreview != scene || profile != Profiles.Active || !_scroll.Contains(scene)) return;
+                _scroll.ScrollTo(scene);
+                _content.Q<Button>("gamepad-street-pace")?.Focus();
+            });
+        }
+
+        // All changes are local display preferences, including when previewing a locked outfit.
+        internal static VisualElement WalkControls(PixelCitizen[] roster, System.Func<WalkOptions> read,
+            System.Action<WalkOptions> save, System.Func<bool> current, System.Action repaint)
+        {
+            var area = Ui.Column();
+            area.name = "street-preferences";
+            area.style.marginTop = 8;
+            var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
+            area.Add(row);
+            string Text(string key) => CitizenText("walk." + key);
+            var hint = Ui.Text("", 13, MenuSkin.Muted);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            area.Add(hint);
+            var invitations = Ui.Row();
+            invitations.name = "street-invitations";
+            invitations.style.flexWrap = Wrap.Wrap;
+            invitations.style.marginTop = 4;
+            area.Add(invitations);
+            bool expanded = false;
+            Button pace = null, decor = null, company = null, reset = null, edit = null;
+            var guests = new System.Collections.Generic.List<(PixelCitizen actor, Button control, Label caption)>();
+            void UpdateLabels()
+            {
+                var value = read();
+                pace.text = Text(value.PaceKey);
+                decor.text = Text(value.DecorKey);
+                int count = 0;
+                foreach (var (actor, control, label) in guests)
+                {
+                    bool invited = value.Invited(actor.Id);
+                    if (invited) count++;
+                    label.text = (invited ? "✓ " : "– ") + actor.Title;
+                    label.style.color = invited ? Theme.Gold : MenuSkin.Muted;
+                    control.tooltip = string.Format(Text(invited ? "exclude" : "invite"), actor.Title);
+                    Ui.Border(control, 1, invited ? Theme.Gold : MenuSkin.Edge);
+                }
+                company.text = value.Solo ? Text("alone") : string.Format(Text("team"), count);
+                edit.text = Text(expanded ? "collapse" : "invite_list");
+                Ui.Show(edit, !value.Solo && guests.Count > 0);
+                Ui.Show(invitations, !value.Solo && expanded && guests.Count > 0);
+                hint.text = Ui.ReducedMotion ? Text("reduced") :
+                    !value.Solo && guests.Count == 0 ? Text("unlock") :
+                    !value.Solo && count == 0 ? Text("no_invites") : Text("hint");
+                Ui.SetEnabled(reset, !value.Equals(default(WalkOptions)));
+            }
+            void Change(WalkOptions value)
+            {
+                if (!current()) return;
+                save(value);
+                UpdateLabels();
+                repaint();
+            }
+            Button Add(string id, System.Func<WalkOptions, WalkOptions> change)
+            {
+                var button = Chip("", false, () =>
+                {
+                    if (!current()) return;
+                    Change(change(read()));
+                });
+                button.name = "gamepad-street-" + id;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.style.maxWidth = Length.Percent(100);
+                row.Add(button);
+                return button;
+            }
+            pace = Add("pace", value => new WalkOptions((value.Pace + 1) % 3, value.Decor, value.Solo, value.HiddenGuests));
+            decor = Add("decor", value => new WalkOptions(value.Pace, (value.Decor + 1) % 4, value.Solo, value.HiddenGuests));
+            company = Add("company", value => new WalkOptions(value.Pace, value.Decor, !value.Solo, value.HiddenGuests));
+            edit = Chip("", false, () =>
+            {
+                if (!current()) return;
+                expanded = !expanded;
+                UpdateLabels();
+            });
+            edit.name = "gamepad-street-guest-list";
+            row.Add(edit);
+            foreach (var actor in roster)
+            {
+                var control = Btn("", () =>
+                {
+                    if (!current() || !expanded || read().Solo) return;
+                    Change(read().ToggleGuest(actor.Id));
+                }, ButtonKind.Ghost, 13);
+                control.name = "gamepad-street-guest-" + actor.Id;
+                control.style.flexDirection = FlexDirection.Row;
+                control.style.alignItems = Align.Center;
+                control.style.marginRight = control.style.marginBottom = 5;
+                Ui.Padding(control, 3, 8);
+                var portrait = new CitizenPortrait(26);
+                portrait.Set(actor);
+                portrait.style.marginRight = 6;
+                control.Add(portrait);
+                var label = Ui.Text("", 13, Theme.Text, true);
+                label.pickingMode = PickingMode.Ignore;
+                control.Add(label);
+                invitations.Add(control);
+                guests.Add((actor, control, label));
+            }
+            reset = Add("reset", _ => default);
+            reset.text = Text("reset");
+            reset.tooltip = Text("reset_hint");
+            UpdateLabels();
+            return area;
         }
 
         VisualElement StreetPreview(PixelCitizen look, string greeting, System.Func<bool> current, System.Action<string> refresh)
@@ -122,16 +238,25 @@ namespace CityHighways.Presentation
             scene.style.overflow = Overflow.Hidden;
             Ui.Radius(scene, 6);
             int light = _stageLight;
+            var roster = DistrictTeam(Profiles.Active, look);
+            var visitors = (ReadWalk?.Invoke() ?? default).Guests(roster);
             var mesh = new ColorMesh();
             scene.generateVisualContent += ctx =>
             {
                 float width = scene.contentRect.width;
                 if (!(width > 0)) return;
                 mesh.Clear();
-                DrawPromenade(mesh, width, light, look, _pendingGreeting ?? greeting, _streetFrame / 25f, _streetFrozen, _weather, WeatherMoving);
+                DrawPromenade(mesh, width, light, look, _pendingGreeting ?? greeting, _streetFrame / 25f, _streetFrozen, _weather,
+                    WeatherMoving, ReadWalk?.Invoke() ?? default, visitors);
                 mesh.Flush(ctx);
             };
             card.Add(scene);
+            if (ReadWalk != null && SetWalk != null)
+                card.Add(WalkControls(roster, ReadWalk, SetWalk, current, () =>
+                {
+                    visitors = ReadWalk().Guests(roster);
+                    scene.MarkDirtyRepaint();
+                }));
             if (SetMenuWeather != null && ReadMenuWeather != null)
             {
                 var actions = Ui.Row();
@@ -182,7 +307,8 @@ namespace CityHighways.Presentation
         }
 
         static void DrawPromenade(ColorMesh mesh, float width, int light, PixelCitizen look,
-            string greeting, float time, bool frozen, string weather, bool animateWeather)
+            string greeting, float time, bool frozen, string weather, bool animateWeather,
+            WalkOptions options, PixelCitizen[] visitors)
         {
             const int scale = 2;
             int w = Mathf.CeilToInt(width / scale);
@@ -269,15 +395,9 @@ namespace CityHighways.Presentation
                     Box(x - 5, 64, 26, 2, night ? 0x85745D : 0xB49B73);
                     Box(x + 1, 64, 14, 1, 0xE4BB77);
                 }
-                int pot = x + 47;
-                Box(pot, 60, 16, 4, 0x523845);
-                Box(pot - 1, 59, 18, 2, lit ? 0x93534A : 0xC2704D);
-                Box(pot, 56, 16, 3, 0x194B44);
-                Box(pot + 2, 54, 7, 4, lit ? 0x206152 : 0x399759);
-                Box(pot + 8, 55, 6, 3, lit ? 0x24745A : 0x70B74B);
-                Box(pot + 5, 55, 2, 1, 0xF99E8B);
-                Box(pot + 11, 56, 2, 1, 0xFBDC7B);
             }
+            MenuHighwayOverlay.DrawPromenadeLayer(mesh, 0, width, 66 * scale, .85f, 1.25f, t,
+                frozen, options, night ? 1f : lit ? .5f : 0f, weather, visitors, look);
             if (rain || snow || leaves)
             {
                 if (snow)
@@ -287,8 +407,7 @@ namespace CityHighways.Presentation
                     for (int x = 4; x < w; x += 112)
                     {
                         Box(x + 4, 23, 11, 1, 0xF5FBFF);
-                        Box(x + 51, 53, 12, 2, 0xE2F3FF);
-                        Box(x, 73, 28, 2, 0xCFECFF);
+                            Box(x, 73, 28, 2, 0xCFECFF);
                     }
                 }
                 if (rain)
@@ -327,12 +446,12 @@ namespace CityHighways.Presentation
                     }
                 }
             }
-            var pose = StreetPose(w, t, frozen);
+            var pose = StreetPose(w, t, frozen, options);
             int center = Mathf.RoundToInt(pose.center);
             Box(center - 8, 72, 16, 2, 0x354155);
-            int frame = frozen ? -1 : pose.greeting < 0 ? PixelCitizen.Step(t) :
-                PixelCitizen.GreetingFrame(greeting, pose.greeting, false);
-            look.Draw(mesh, center * scale, 49 * scale, scale, frame, pose.left);
+            int frame = pose.greeting >= 0 ? PixelCitizen.GreetingFrame(greeting, pose.greeting, false)
+                : pose.still ? -1 : PixelCitizen.Step(t * options.Speed);
+            look.Draw(mesh, center * scale, 49 * scale, scale, frame, pose.reverse);
         }
 
 

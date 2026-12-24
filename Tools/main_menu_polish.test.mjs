@@ -268,7 +268,7 @@ test("citizen names and unlock conditions use stable localized catalog entries",
 test("sidewalk, profile and local city pedestrian share the same character", () => {
     const appearance = get("Assets/CityHighways/Presentation/ProfileAppearance.cs");
     const walker = get("Assets/CityHighways/Presentation/City3D/CityProfileWalker.cs");
-    assert.ok(road.includes("DrawSidewalk(r.width") && road.includes("DrawWalker(Citizen,") && road.includes("actor.Draw(_mesh"));
+    assert.ok(road.includes("DrawSidewalk(r.width") && road.includes("DrawWalker(_mesh, Citizen,") && road.includes("actor.Draw(mesh"));
     assert.ok(road.includes("still ? -1 : PixelCitizen.Step("));
     assert.ok(view.includes("_highway.Citizen = PixelCitizen.Selected(player)"));
     assert.ok(appearance.includes("snapshot.Citizen = PixelCitizen.Selected(profile)"));
@@ -455,7 +455,7 @@ test("profile previews gestures separately from purchases and updates the home w
     assert.ok(shelf.includes("_previewGreeting = Ui.ReducedMotion ? null : key"));
     assert.doesNotMatch(shelf, /ChooseCitizen|Purchase\(/);
     assert.ok(view.includes("_highway.Greeting = PixelCitizen.Greeting(player)"));
-    assert.ok(road.includes("GreetingFrame(Greeting, greetingTime, Ui.ReducedMotion)"));
+    assert.ok(road.includes("GreetingFrame(Greeting, pose.greeting, Ui.ReducedMotion)"));
     for (const key of ["greetings", "greeting.wave", "greeting.bow", "greeting.cheer", "greeting.off",
         "greeting_help", "greeting_still", "greeting_save", "greeting_saved"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
@@ -885,11 +885,42 @@ test("compact rules keep the article and search accessible in both languages", (
 
 test("home visitors reuse the district roster outside the drawing loop", () => {
     assert.ok(view.includes("SetVisitors(MenuProfilePage.DistrictTeam(player, _highway.Citizen))"));
-    assert.ok(road.includes("visitor.Id == Citizen.Id"));
-    assert.ok(road.includes("DrawVisitor(0, width, margin, ground, unit, still)"));
-    assert.ok(road.includes("DrawVisitor(1, width, margin, ground, unit, still)"));
+    assert.ok(road.includes("visitor.Id == hero.Id"));
+    assert.ok(road.includes("DrawVisitor(mesh, 0, left, lane, feet, rearUnit, reduced, time, visitors, hero, darkness)"));
+    assert.ok(road.includes("DrawVisitor(mesh, 1, right, lane, feet, rearUnit, reduced, time, visitors, hero, darkness)"));
     assert.ok(!road.includes("DistrictTeam("));
-    assert.ok(road.includes("MainMenuView.FooterWidth(width / scale, news)"));
+    assert.ok(route.includes("MainMenuView.FooterWidth(width / Scale, news)"));
+    assert.ok(road.includes("DrawPromenadeLayer(_mesh, path.Left, path.Right"));
+});
+
+test("footer cards anchor at opposite edges and the focus ring follows the actor", () => {
+    assert.ok(view.includes("available - 2f * HomePromenade.Inset"));
+    assert.ok(view.includes("_walkerTarget.style.translate = new Translate(x, 0)"));
+    assert.ok(view.includes("path.ButtonLeft(_highway.HeroPosition(path).center)"));
+    assert.ok(view.includes("target.style.width = HomePromenade.TargetWidth"));
+    assert.ok(!view.includes("walker.style.right = BulletinWidth"));
+    assert.ok(road.includes("pose = HeroPosition(path)"));
+    assert.ok(road.includes("if (!HoldWalker) _heroTime += dt"));
+    assert.ok(view.includes("PointerCaptureOutEvent"));
+});
+
+test("street preview and menu use the same pace, decor and guest rules", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    assert.ok(profile.includes("MenuHighwayOverlay.SampleWalk("));
+    assert.ok(profile.includes("MenuHighwayOverlay.DrawPromenadeLayer("));
+    assert.ok(profile.includes("DistrictTeam(Profiles.Active, look)"));
+    assert.ok(road.includes("options.Solo || visitors == null"));
+    assert.ok(view.includes("gamepad-home-citizen-street"));
+    assert.ok(view.includes("_profile.OpenStreet()"));
+    assert.ok(view.includes('_walkerTarget.Q<Button>("home-citizen")'));
+    assert.ok(road.includes("_visitors = value.Guests(_roster)"));
+    assert.ok(profile.includes("visitors = ReadWalk().Guests(roster)"));
+    const controls = profile.slice(profile.indexOf("internal static VisualElement WalkControls"), profile.indexOf("VisualElement StreetPreview("));
+    assert.ok(controls.includes("if (!current()) return;"));
+    assert.doesNotMatch(controls, /Purchase|ChooseCitizen|SetGreeting|wallet/);
+    for (const entries of [ru, en])
+        for (const key of ["open","normal","leisure","brisk","park","lights","garden","bare","alone","team","hint","reduced","unlock","reset","reset_hint","invite_list","collapse","exclude","invite","no_invites"])
+            assert.ok(translated(entries, "citizen.walk." + key), key);
 });
 
 test("settings expose a two-way shortcut when preview moves below controls", () => {
