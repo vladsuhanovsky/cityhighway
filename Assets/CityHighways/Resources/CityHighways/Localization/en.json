@@ -8993,6 +8993,58 @@
       "value": "Assigned to truck {0}"
     },
     {
+      "key": "citizen.street",
+      "value": "Street view"
+    },
+    {
+      "key": "citizen.street_hint",
+      "value": "Previewing keeps your current character."
+    },
+    {
+      "key": "menu.news.characters",
+      "value": "Characters"
+    },
+    {
+      "key": "menu.news.street_preview",
+      "value": "A walk in the city"
+    },
+    {
+      "key": "menu.news.street_preview.short",
+      "value": "Street preview"
+    },
+    {
+      "key": "menu.news.street_preview.body",
+      "value": "Choose a look below to see your character on the sidewalk. They stop halfway to greet you.\n\nUse Street view in your profile to try any character, lighting or accessory. Reduced motion keeps the scene still."
+    },
+    {
+      "key": "magnate.dispatch.now",
+      "value": "Leave now"
+    },
+    {
+      "key": "magnate.dispatch.order",
+      "value": "Least time to spare"
+    },
+    {
+      "key": "magnate.dispatch.last",
+      "value": "Leave now ({0})"
+    },
+    {
+      "key": "magnate.dispatch.slack",
+      "value": "Spare rounds {1} ({0})"
+    },
+    {
+      "key": "magnate.dispatch.fresh",
+      "value": "freshness"
+    },
+    {
+      "key": "magnate.dispatch.finish",
+      "value": "match end"
+    },
+    {
+      "key": "magnate.dispatch.storage",
+      "value": "storage"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

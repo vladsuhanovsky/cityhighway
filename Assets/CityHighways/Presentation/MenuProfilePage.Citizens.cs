@@ -18,6 +18,161 @@ namespace CityHighways.Presentation
         int _citizenFilter;
         bool _portraitStill, _portraitLeft;
 
+        bool _showStreet;
+        VisualElement _streetPreview;
+        float _streetClock;
+        int _streetFrame;
+        bool _streetFrozen;
+
+        internal static (float center, bool left, float greeting) StreetPose(float width, float time, bool frozen)
+        {
+            // Reserve room for a full 16-pixel sprite on either end of the pavement.
+            float half = width * .5f;
+            float radius = Mathf.Min(110, half - 12);
+            if (frozen || radius <= 0) return (half, false, -1);
+            float leg = radius / 24f;
+            float cycle = leg * 4 + PixelCitizen.GreetingDuration;
+            float phase = Mathf.Repeat(time, cycle);
+            if (phase < leg) return (half - radius + phase * 24, false, -1);
+            phase -= leg;
+            if (phase < PixelCitizen.GreetingDuration) return (half, false, phase);
+            phase -= PixelCitizen.GreetingDuration;
+            if (phase < leg) return (half + phase * 24, false, -1);
+            return (half + radius - (phase - leg) * 24, true, -1);
+        }
+
+        void TickStreet(float dt)
+        {
+            if (_streetPreview == null) return;
+            bool frozen = Ui.ReducedMotion || _portraitStill;
+            if (!frozen) _streetClock += dt;
+            int frame = Mathf.FloorToInt(_streetClock * 10);
+            if (_streetFrame == frame && frozen == _streetFrozen) return;
+            _streetFrame = frame;
+            _streetFrozen = frozen;
+            _streetPreview.MarkDirtyRepaint();
+        }
+
+        VisualElement StreetPreview(PixelCitizen look, string greeting)
+        {
+            var card = Card(8);
+            card.style.marginBottom = 8;
+            var scene = new VisualElement { name = "citizen-street-preview", pickingMode = PickingMode.Ignore };
+            _streetPreview = scene;
+            _streetFrozen = Ui.ReducedMotion || _portraitStill;
+            scene.style.height = 156;
+            scene.style.flexShrink = 0;
+            scene.style.overflow = Overflow.Hidden;
+            Ui.Radius(scene, 6);
+            int light = _stageLight;
+            var mesh = new ColorMesh();
+            scene.generateVisualContent += ctx =>
+            {
+                float width = scene.contentRect.width;
+                if (!(width > 0)) return;
+                mesh.Clear();
+                DrawPromenade(mesh, width, light, look, greeting, _streetFrame * .1f, _streetFrozen);
+                mesh.Flush(ctx);
+            };
+            card.Add(scene);
+            var note = Ui.Text(look.OutfitLabel + " · " + CitizenText("street_hint"), 13, Theme.TextDim);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            note.style.marginTop = 4;
+            card.Add(note);
+            return card;
+        }
+
+        static void DrawPromenade(ColorMesh mesh, float width, int light, PixelCitizen look,
+            string greeting, float time, bool frozen)
+        {
+            const int scale = 2;
+            int w = Mathf.CeilToInt(width / scale);
+            bool night = light == 2, lit = light != 0;
+            void Box(int x, int y, int dx, int dy, int rgb)
+            {
+                mesh.Rect(new Rect(x * scale, y * scale, dx * scale, dy * scale),
+                    new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255));
+            }
+            Box(0, 0, w, 78, night ? 0x122040 : lit ? 0x795583 : 0x6CBEE5);
+            Box(0, 20, w, 24, night ? 0x303964 : lit ? 0xF59C74 : 0xC4ECED);
+            int sun = night ? 0xE2EFFF : 0xFFE6A5;
+            Box(w / 4, 5, 10, 14, sun);
+            Box(w / 4 - 2, 7, 14, 10, sun);
+            if (night)
+            {
+                Box(w / 4 + 3, 4, 9, 12, 0x122040);
+                for (int x = 4; x < w; x += 13)
+                    if (Mathf.Abs(x - w / 4 - 5) > 10)
+                        Box(x, 2 + x * 7 % 10, 1, 1, 0xC4DEF3);
+            }
+            for (int i = 0; i * 19 < w; i++)
+            {
+                int x = i * 19, y = 12 + (i * 13 + 9) % 18;
+                Box(x, y, 18, 42 - y, night ? 0x192644 : lit ? 0x443A60 : 0x447497);
+                Box(x + 3, y - 2, 7, 2, 0x304664);
+                for (int a = 0; a < 3; a++)
+                    for (int b = y + 3; b < 38; b += 6)
+                        Box(x + 2 + a * 5, b, 3, 3, lit && (a + i + b) % 3 != 0
+                            ? 0xFFDC83 : night ? 0x334568 : 0x81B1CA);
+            }
+            Box(0, 39, w, 19, 0x202B3A);
+            for (int x = 0; x < w; x += 16) Box(x, 47, 8, 1, 0xE6C76B);
+            void Car(int x, int y, int color, bool left)
+            {
+                Box(x + 3, y, 10, 5, color);
+                Box(x + 5, y + 1, 6, 2, 0xC7EEFF);
+                Box(x, y + 3, 16, 3, color);
+                Box(x + (left ? 0 : 14), y + 4, 2, 1, 0xFFF0AD);
+                Box(x + 2, y + 5, 3, 2, 0x101726);
+                Box(x + 11, y + 5, 3, 2, 0x101726);
+            }
+            float t = frozen ? 0 : time;
+            Car(Mathf.FloorToInt(Mathf.Repeat(w * .23f + 32 * t, w + 20)) - 16, 39, 0xF25046, false);
+            Car(w - Mathf.FloorToInt(Mathf.Repeat(w * .28f + 43 * t, w + 20)), 48, 0x24B9CF, true);
+            Box(0, 58, w, 20, night ? 0x4B5268 : 0x8893A0);
+            for (int x = 0; x < w; x += 16)
+            {
+                Box(x, 58, 1, 20, 0x586579);
+                Box(x, 53, 2, 9, 0x27354B);
+            }
+            Box(0, 55, w, 1, 0xADBCCC);
+            Box(0, 58, w, 1, 0xCBD3DE);
+            Box(0, 68, w, 1, 0x62697D);
+            for (int x = 8; x < w; x += 112)
+            {
+                Box(x, 25, 2, 39, 0x243147);
+                Box(x, 24, 11, 2, 0x243147);
+                Box(x + 5, 26, 6, 2, lit ? 0xFFF2A4 : 0xEBF4FB);
+                if (lit)
+                {
+                    for (int step = 0; step < 6; step++)
+                    {
+                        int spread = 4 + step * 2;
+                        mesh.Rect(new Rect((x + 8 - spread) * scale, (28 + 6 * step) * scale,
+                            spread * 2 * scale, 6 * scale), new Color32(255, 218, 112, (byte)(48 - step * 5)));
+                    }
+                    Box(x - 5, 64, 26, 2, night ? 0x85745D : 0xB49B73);
+                    Box(x + 1, 64, 14, 1, 0xE4BB77);
+                }
+                int pot = x + 47;
+                Box(pot, 60, 16, 4, 0x523845);
+                Box(pot - 1, 59, 18, 2, lit ? 0x93534A : 0xC2704D);
+                Box(pot, 56, 16, 3, 0x194B44);
+                Box(pot + 2, 54, 7, 4, lit ? 0x206152 : 0x399759);
+                Box(pot + 8, 55, 6, 3, lit ? 0x24745A : 0x70B74B);
+                Box(pot + 5, 55, 2, 1, 0xF99E8B);
+                Box(pot + 11, 56, 2, 1, 0xFBDC7B);
+            }
+            var pose = StreetPose(w, t, frozen);
+            int center = Mathf.RoundToInt(pose.center);
+            Box(center - 8, 72, 16, 2, 0x354155);
+            int frame = frozen ? -1 : pose.greeting < 0 ? PixelCitizen.Step(t) :
+                PixelCitizen.GreetingFrame(greeting, pose.greeting, false);
+            look.Draw(mesh, center * scale, 49 * scale, scale, frame, pose.left);
+        }
+
+
+
         internal void OpenProfile()
         {
             _confirmCitizen = _previewCitizen = null;
@@ -28,7 +183,8 @@ namespace CityHighways.Presentation
         internal void OpenCitizenGallery(PixelCitizen target = null)
         {
             _citizenFilter = 0;
-            _showLooks = false;
+            _showStreet = _showLooks = false;
+            _streetClock = _streetFrame = 0;
             _showProgress = _showPresets = _showGreetings = false;
             _previewGreeting = null;
             _citizenQuery = _status = "";
@@ -41,7 +197,7 @@ namespace CityHighways.Presentation
             _scroll.scrollOffset = Vector2.zero;
         }
 
-        internal void TryNewsLook(PixelCitizen look, string greeting)
+        internal void TryNewsLook(PixelCitizen look, string greeting, bool street = false)
         {
             if (look == null || Profiles.Active == null) return;
             OpenCitizenGallery(look);
@@ -49,6 +205,7 @@ namespace CityHighways.Presentation
             _confirmCitizen = null;
             _showPresets = false;
             _showGreetings = greeting != null;
+            _showStreet = _showLooks = street;
             _previewGreeting = Ui.ReducedMotion ? null : greeting;
             _greetingStart = _time;
             Rebuild();
@@ -716,6 +873,15 @@ namespace CityHighways.Presentation
                 }, ButtonKind.Ghost, 13);
                 presets.name = "gamepad-citizen-presets";
                 actions.Add(presets);
+                var street = Btn(CitizenText("street"), () =>
+                {
+                    if (!Current()) return;
+                    _showStreet = !_showStreet;
+                    _streetClock = _streetFrame = 0;
+                    Update("gamepad-citizen-street");
+                }, _showStreet ? ButtonKind.Primary : ButtonKind.Ghost, 13);
+                street.name = "gamepad-citizen-street";
+                actions.Add(street);
                 var scene = Btn(CitizenText(_stageLight == 0 ? "day" : _stageLight == 1 ? "dusk" : "night"), () =>
                 {
                     if (!Current()) return;
@@ -760,6 +926,7 @@ namespace CityHighways.Presentation
                 }
             }
             page.Add(banner);
+            if (_showStreet && !confirming) page.Add(StreetPreview(look, PixelCitizen.Greeting(profile)));
             if (_showPresets && !confirming) page.Add(PresetShelf(profile, look, Current, Update));
             if (_showGreetings && !confirming) page.Add(GreetingShelf(profile, Current, Update));
             if (_showProgress && !confirming)

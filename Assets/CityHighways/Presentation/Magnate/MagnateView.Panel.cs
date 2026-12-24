@@ -647,12 +647,13 @@ namespace CityHighways.Presentation
 
         // ---------------------------------------------------------------- Грузы
 
-        internal enum RouteFilter { All, Open, Blocked, Buildable, OnTime }
+        internal enum RouteFilter { All, Open, Blocked, Buildable, OnTime, Now }
         string _cargoFilterFocus;
         RouteFilter _routeFilter;
         bool _urgentFirst;
 
-        internal static bool MatchesRoute(RouteFilter filter, bool open, bool buildable = false, bool onTime = false) =>
+        internal static bool MatchesRoute(RouteFilter filter, bool open, bool buildable = false, bool onTime = false, int? slack = null) =>
+            (filter == RouteFilter.Now && open && onTime && slack == 0) ||
             (filter == RouteFilter.OnTime && open && onTime) ||
             filter == RouteFilter.All || (filter == RouteFilter.Open && open) ||
             (filter == RouteFilter.Blocked && !open) || (filter == RouteFilter.Buildable && !open && buildable);
@@ -746,10 +747,10 @@ namespace CityHighways.Presentation
             bool building = HumanTurn && _game.Phase == MagnatePhase.Build;
             if (!building && _routeFilter == RouteFilter.Buildable) _routeFilter = RouteFilter.Blocked;
             bool planning = HumanTurn && _game.Phase == MagnatePhase.Plan;
-            if (!planning && _routeFilter == RouteFilter.OnTime) _routeFilter = RouteFilter.All;
+            if (!planning && (_routeFilter == RouteFilter.OnTime || _routeFilter == RouteFilter.Now)) _routeFilter = RouteFilter.All;
             // Each hub shares its empty approach. Never reuse estimates after a planning change.
             var pickups = new Dictionary<string, (Truck truck, List<string> path)>();
-            var dispatch = new Dictionary<Cargo, (bool onTime, string summary)>();
+            var dispatch = new Dictionary<Cargo, (int? slack, string summary)>();
             if (planning)
             {
                 foreach (var cargo in candidates)
@@ -757,7 +758,7 @@ namespace CityHighways.Presentation
                     var assigned = AssignedPickup(_game.Trucks, _game.CurrentPlayerIndex, cargo.Id);
                     if (assigned != null)
                     {
-                        dispatch[cargo] = (false, string.Format(LocalizationService.Get("magnate.dispatch.assigned"),
+                        dispatch[cargo] = (null, string.Format(LocalizationService.Get("magnate.dispatch.assigned"),
                             TruckNumber(assigned)));
                         continue;
                     }
@@ -765,12 +766,12 @@ namespace CityHighways.Presentation
                         pickups[cargo.From] = pickup = PickupOptions(_game, cargo, _selectedTruck).FirstOrDefault();
                     if (pickup.truck == null)
                     {
-                        dispatch[cargo] = (false, LocalizationService.Get("magnate.dispatch.busy"));
+                        dispatch[cargo] = (null, LocalizationService.Get("magnate.dispatch.busy"));
                         continue;
                     }
                     var timing = ForecastPickup(_game, cargo, pickup.truck.Owner, pickup.path,
                         routes[(cargo.From, cargo.To, cargo.Kind)]);
-                    dispatch[cargo] = (timing.OnTime, string.Format(LocalizationService.Get("magnate.dispatch.truck"),
+                    dispatch[cargo] = (timing.Slack, string.Format(LocalizationService.Get("magnate.dispatch.truck"),
                         TruckNumber(pickup.truck), TimingText(timing)));
                 }
             }
@@ -811,9 +812,15 @@ namespace CityHighways.Presentation
                 Filter(RouteFilter.Buildable, LocalizationService.Get("magnate.budget.filter"),
                     candidates.Count(c => Budget(c).CanFinish));
             if (planning)
+            {
                 Filter(RouteFilter.OnTime, LocalizationService.Get("magnate.dispatch.filter"),
-                    dispatch.Values.Count(x => x.onTime));
-            Choice("order", _urgentFirst ? (En ? "By deadline" : "По сроку") :
+                    dispatch.Values.Count(x => x.slack.HasValue));
+                Filter(RouteFilter.Now, LocalizationService.Get("magnate.dispatch.now"),
+                    dispatch.Values.Count(x => x.slack == 0));
+            }
+            bool orderBySlack = planning && _routeFilter == RouteFilter.OnTime;
+            Choice("order", _urgentFirst ? (orderBySlack ? LocalizationService.Get("magnate.dispatch.order") :
+                (En ? "By deadline" : "По сроку")) :
                 _routeFilter == RouteFilter.Buildable ? LocalizationService.Get("magnate.budget.sort") : (En ? "By points" : "По очкам"),
                 _urgentFirst, () => _urgentFirst = !_urgentFirst);
             if (_hiddenKinds.Count > 0 || _routeFilter != RouteFilter.All || _urgentFirst)
@@ -833,8 +840,9 @@ namespace CityHighways.Presentation
             foreach (var hub in _game.Hubs)
             {
                 var waiting = candidates.Where(c => c.From == hub.LocationId && MatchesRoute(_routeFilter, OpenRoute(c), Budget(c).CanFinish,
-                        planning && dispatch[c].onTime))
-                    .OrderBy(c => _urgentFirst ? CargoPriority(c, _game.Round) : 0)
+                        planning && dispatch[c].slack.HasValue, planning ? dispatch[c].slack : null))
+                    .OrderBy(c => !_urgentFirst ? 0 : orderBySlack ? dispatch[c].slack.GetValueOrDefault()
+                        : CargoPriority(c, _game.Round))
                     .ThenBy(c => !_urgentFirst && _routeFilter == RouteFilter.Buildable ? Budget(c).Cost : 0)
                     .ThenByDescending(c => c.Value).ToList();
                 int pending = _game.Config.ProductionBacklog ? _game.PendingProductionAt(hub.LocationId) : 0;
@@ -1198,6 +1206,8 @@ namespace CityHighways.Presentation
             internal bool TooLate => Delivery.HasValue && Delivery.Value > LastRound;
             internal bool InTime => Delivery.HasValue && !Expires && !TooLate;
             internal bool OnTime => InTime && Late == 0;
+            internal readonly int? Slack;
+            internal readonly string Limit;
 
             internal PickupTiming(Cargo cargo, int round, int lastRound, int lifetime, int? approach, int? trip)
             {
@@ -1207,6 +1217,14 @@ namespace CityHighways.Presentation
                 Delivery = Pickup.HasValue && trip.HasValue && trip.Value > 0 ? Pickup + trip - 1 : null;
                 Late = cargo.Kind == CargoKind.Perishable && Delivery.HasValue
                     ? Math.Max(0, Delivery.Value - cargo.SpawnRound - cargo.Norm) : 0;
+                // Waiting one round shifts both pickup and delivery. Keep the strictest deadline.
+                int storage = cargo.SpawnRound + lifetime - Pickup.GetValueOrDefault();
+                int finish = lastRound - Delivery.GetValueOrDefault();
+                int fresh = cargo.Kind == CargoKind.Perishable
+                    ? cargo.SpawnRound + cargo.Norm - Delivery.GetValueOrDefault() : int.MaxValue;
+                int margin = Math.Min(storage, Math.Min(finish, fresh));
+                Slack = Delivery.HasValue && margin >= 0 ? margin : (int?)null;
+                Limit = !Slack.HasValue ? null : margin == fresh ? "fresh" : margin == finish ? "finish" : "storage";
             }
         }
 
@@ -1228,6 +1246,12 @@ namespace CityHighways.Presentation
             if (timing.TooLate)
                 return string.Format(LocalizationService.Get("magnate.timing.end"), timing.Delivery, timing.LastRound);
             string result = string.Format(LocalizationService.Get("magnate.timing.rounds"), timing.Pickup, timing.Delivery);
+            if (timing.Slack.HasValue)
+            {
+                string reason = LocalizationService.Get("magnate.dispatch." + timing.Limit);
+                string key = timing.Slack == 0 ? "magnate.dispatch.last" : "magnate.dispatch.slack";
+                result += " · " + string.Format(LocalizationService.Get(key), reason, timing.Slack.Value);
+            }
             if (timing.Late > 0) result += " · " + string.Format(LocalizationService.Get("magnate.timing.late"), timing.Late);
             return result;
         }

@@ -465,6 +465,32 @@ test("road comparison is opt-in and delegates selection without spending points"
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.compare." + key), key);
 });
 
+test("street preview uses the same outfit and pauses the entire scene", () => {
+    const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));
+    assert.ok(street.includes("Ui.ReducedMotion || _portraitStill"));
+    assert.ok(street.includes("look.Draw(mesh"));
+    assert.ok(street.includes("PixelCitizen.GreetingFrame("));
+    assert.doesNotMatch(street, /ChooseCitizen|Purchase\(|SetGreeting\(/);
+    assert.ok(view.includes("item.Key == WalkNews ? active.TryLook(i)"));
+    for (const lang of [ru, en])
+        for (const key of ["citizen.street", "citizen.street_hint", "menu.news.street_preview",
+            "menu.news.street_preview.short", "menu.news.street_preview.body", "menu.news.characters"])
+            assert.ok(translated(lang, key), key);
+});
+
+test("archive filters live for the reader session and restore the current story", () => {
+    assert.ok(view.includes("BulletinArchive(index, archiveFilter, chosen =>"));
+    assert.ok(view.includes('Get("menu.news.search"), state.Query, Filter'));
+    assert.ok(view.includes('archive.Q<Button>("gamepad-news-story-" + index)'));
+    assert.ok(view.includes("state.Accepts(item.key, item.pinned)"));
+});
+
+test("dispatch margins and reasons are localized", () => {
+    for (const key of ["order", "now", "last", "slack", "fresh", "finish", "storage"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.dispatch." + key), key);
+});
+
 test("archive searches the full article and keeps bookmarks under stable story keys", () => {
     const archive = view.slice(view.indexOf("VisualElement BulletinArchive("), view.indexOf("void BuildBulletins("));
     assert.ok(archive.includes('LocalizationService.Get(item.key + ".body")'));

@@ -9,6 +9,55 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void DispatchMarginNamesTheFirstBindingDeadline()
+        {
+            var cargo = new Cargo { SpawnRound = 10, Kind = CargoKind.Heavy };
+            var storage = new MagnateView.PickupTiming(cargo, 12, 20, 4, 1, 2);
+            Assert.AreEqual(1, storage.Slack);
+            Assert.AreEqual("storage", storage.Limit);
+            var end = new MagnateView.PickupTiming(cargo, 12, 15, 8, 1, 3);
+            Assert.AreEqual(0, end.Slack);
+            Assert.AreEqual("finish", end.Limit);
+            cargo.Kind = CargoKind.Perishable;
+            cargo.Norm = 5;
+            var fresh = new MagnateView.PickupTiming(cargo, 12, 20, 8, 1, 1);
+            Assert.AreEqual(2, fresh.Slack);
+            Assert.AreEqual("fresh", fresh.Limit);
+        }
+
+        [Test]
+        public void LastChanceExcludesLateBlockedAndUnassignedTripsWithoutAnEstimate()
+        {
+            var filter = MagnateView.RouteFilter.Now;
+            Assert.IsTrue(MagnateView.MatchesRoute(filter, true, false, true, 0));
+            Assert.IsFalse(MagnateView.MatchesRoute(filter, true, false, true, 1));
+            Assert.IsFalse(MagnateView.MatchesRoute(filter, false, false, true, 0));
+            Assert.IsFalse(MagnateView.MatchesRoute(filter, true));
+            var cargo = new Cargo { SpawnRound = 1, Kind = CargoKind.Perishable, Norm = 2 };
+            Assert.IsNull(new MagnateView.PickupTiming(cargo, 2, 20, 5, 1, 2).Slack);
+            Assert.IsNull(new MagnateView.PickupTiming(cargo, 2, 20, 5, 1, null).Slack);
+        }
+
+        [Test]
+        public void SlackEqualsMaximumSafeDelayOnUnchangedRoads()
+        {
+            foreach (var kind in new[] { CargoKind.Heavy, CargoKind.Perishable })
+            for (int round = 9; round <= 20; round++)
+            for (int approach = 0; approach <= 3; approach++)
+            for (int trip = 1; trip <= 5; trip++)
+            {
+                var cargo = new Cargo { SpawnRound = 9, Kind = kind, Norm = 5 };
+                MagnateView.PickupTiming At(int delay) =>
+                    new MagnateView.PickupTiming(cargo, round + delay, 20, 7, approach, trip);
+                var timing = At(0);
+                Assert.AreEqual(timing.OnTime, timing.Slack.HasValue);
+                if (!timing.Slack.HasValue) continue;
+                Assert.IsTrue(At(timing.Slack.Value).OnTime);
+                Assert.IsFalse(At(timing.Slack.Value + 1).OnTime);
+            }
+        }
+
+        [Test]
         public void OnTimeFilterRequiresOpenRouteAndAnAvailableTrip()
         {
             var filter = MagnateView.RouteFilter.OnTime;

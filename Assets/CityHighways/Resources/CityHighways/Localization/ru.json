@@ -8993,6 +8993,58 @@
       "value": "Назначена фура {0}"
     },
     {
+      "key": "citizen.street",
+      "value": "На улице"
+    },
+    {
+      "key": "citizen.street_hint",
+      "value": "Примерка не меняет выбранного героя."
+    },
+    {
+      "key": "menu.news.characters",
+      "value": "Персонажи"
+    },
+    {
+      "key": "menu.news.street_preview",
+      "value": "Прогулка по городу"
+    },
+    {
+      "key": "menu.news.street_preview.short",
+      "value": "Примерка на улице"
+    },
+    {
+      "key": "menu.news.street_preview.body",
+      "value": "Выберите образ ниже, чтобы увидеть своего героя на тротуаре. В середине прогулки он остановится для приветствия.\n\nВ профиле кнопка «На улице» открывает эту сцену для любого героя. Меняйте освещение и аксессуары перед выбором. При снижении движения сцена остаётся статичной."
+    },
+    {
+      "key": "magnate.dispatch.now",
+      "value": "Только сейчас"
+    },
+    {
+      "key": "magnate.dispatch.order",
+      "value": "По запасу времени"
+    },
+    {
+      "key": "magnate.dispatch.last",
+      "value": "Выезд сейчас ({0})"
+    },
+    {
+      "key": "magnate.dispatch.slack",
+      "value": "Запас {1} р. ({0})"
+    },
+    {
+      "key": "magnate.dispatch.fresh",
+      "value": "свежесть"
+    },
+    {
+      "key": "magnate.dispatch.finish",
+      "value": "конец партии"
+    },
+    {
+      "key": "magnate.dispatch.storage",
+      "value": "хранение"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }
