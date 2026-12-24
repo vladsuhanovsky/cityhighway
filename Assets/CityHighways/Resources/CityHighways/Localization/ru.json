@@ -1,6 +1,246 @@
 {
   "entries": [
     {
+      "key": "menu.news.accessories",
+      "value": "Детали образа"
+    },
+    {
+      "key": "menu.news.accessories.short",
+      "value": "Примерьте четыре новых аксессуара"
+    },
+    {
+      "key": "menu.news.accessories.body",
+      "value": "Шарф развевается на ходу, а фонарь покачивается в руке. В галерее можно также примерить чемодан или флажок. Все четыре аксессуара бесплатны.\n\nСохраните образ, чтобы увидеть его на тротуаре и в городе. Добавьте любимые сочетания в «Мои образы» и меняйте их нажатием на пешехода в меню."
+    },
+    {
+      "key": "citizen.gear.none",
+      "value": "Без аксессуара"
+    },
+    {
+      "key": "citizen.gear.scarf",
+      "value": "Шарф"
+    },
+    {
+      "key": "citizen.gear.lantern",
+      "value": "Фонарь"
+    },
+    {
+      "key": "citizen.gear.case",
+      "value": "Чемодан"
+    },
+    {
+      "key": "citizen.gear.flag",
+      "value": "Флажок"
+    },
+    {
+      "key": "citizen.gear_hint",
+      "value": "Аксессуары бесплатны. Сохраните образ, чтобы увидеть его в городе."
+    },
+    {
+      "key": "citizen.base_look",
+      "value": "Исходный образ"
+    },
+    {
+      "key": "magnate.impact.ready",
+      "value": "После этих работ путь для выбранного груза откроется."
+    },
+    {
+      "key": "magnate.impact.partial",
+      "value": "Для выбранного груза потребуется продолжить стройку."
+    },
+    {
+      "key": "magnate.impact.others",
+      "value": "Путь откроется и для других грузов ({0})."
+    },
+    {
+      "key": "magnate.impact.row",
+      "value": "{0} · {1} · {2} очк."
+    },
+    {
+      "key": "magnate.impact.more",
+      "value": "Показать все грузы"
+    },
+    {
+      "key": "magnate.impact.less",
+      "value": "Свернуть список"
+    },
+    {
+      "key": "citizen.quick_search",
+      "value": "Герой, цвет или аксессуар"
+    },
+    {
+      "key": "citizen.quick_no_stars",
+      "value": "Среди открытых героев пока нет избранных. Добавьте звезду в профиле."
+    },
+    {
+      "key": "citizen.preset_none",
+      "value": "Нет сохранённых образов. Откройте «Мои образы» в галерее персонажей."
+    },
+    {
+      "key": "citizen.presets",
+      "value": "Мои образы"
+    },
+    {
+      "key": "citizen.preset_hide",
+      "value": "Скрыть образы"
+    },
+    {
+      "key": "citizen.preset_changed",
+      "value": "Образ изменился. Откройте список заново."
+    },
+    {
+      "key": "citizen.preset_hint",
+      "value": "Сохраните героя, цвет и аксессуар в одной из трёх ячеек. Нажмите на образ для примерки. В главном меню нажмите на пешехода для быстрого выбора."
+    },
+    {
+      "key": "citizen.preset_locked",
+      "value": "Сначала откройте этого героя. Сохранённые образы можно примерить в любое время."
+    },
+    {
+      "key": "citizen.preset_empty",
+      "value": "Свободная ячейка"
+    },
+    {
+      "key": "citizen.preset_cleared",
+      "value": "Ячейка {0} очищена."
+    },
+    {
+      "key": "citizen.preset_saved",
+      "value": "Образ сохранён в ячейке {0}."
+    },
+    {
+      "key": "citizen.preset_erase",
+      "value": "Убрать «{1}» из ячейки {0}? Герой останется в коллекции."
+    },
+    {
+      "key": "citizen.preset_replace",
+      "value": "Заменить «{1}» на «{2}» в ячейке {0}?"
+    },
+    {
+      "key": "citizen.preset_clear",
+      "value": "Очистить"
+    },
+    {
+      "key": "citizen.preset_save",
+      "value": "Сохранить"
+    },
+    {
+      "key": "citizen.preset_swap",
+      "value": "Заменить"
+    },
+    {
+      "key": "magnate.budget.unavailable",
+      "value": "Сейчас путь подготовить нельзя"
+    },
+    {
+      "key": "magnate.budget.opening",
+      "value": "Нужно {0} очк. · план выходит за лимит стартового раунда"
+    },
+    {
+      "key": "magnate.budget.short",
+      "value": "Стройка за {0} очк. · не хватает {1}"
+    },
+    {
+      "key": "magnate.budget.ready",
+      "value": "Стройка за {0} очк. · действий — {1}"
+    },
+    {
+      "key": "magnate.budget.filter",
+      "value": "Можно построить"
+    },
+    {
+      "key": "magnate.budget.sort",
+      "value": "Сначала дешевле"
+    },
+    {
+      "key": "magnate.budget.hint",
+      "value": "В запасе {0} очк. стройки. Каждый план рассчитан отдельно. Нажмите на груз, чтобы увидеть участки."
+    },
+    {
+      "key": "citizen.pin",
+      "value": "Сделать целью"
+    },
+    {
+      "key": "citizen.unpin",
+      "value": "Снять цель"
+    },
+    {
+      "key": "citizen.goal_hint",
+      "value": "Прогресс появится в профиле. Уведомление напомнит, когда герой станет доступен."
+    },
+    {
+      "key": "citizen.goal_open",
+      "value": "{0} уже доступен. Выбрать героя"
+    },
+    {
+      "key": "citizen.goal_afford",
+      "value": "{0} доступен за {1} влияния"
+    },
+    {
+      "key": "citizen.goal_balance",
+      "value": "{0} · {1} из {2} влияния"
+    },
+    {
+      "key": "citizen.goal_xp",
+      "value": "{0} · {1} из {2} XP"
+    },
+    {
+      "key": "citizen.compare",
+      "value": "Сравнить"
+    },
+    {
+      "key": "citizen.single",
+      "value": "Один герой"
+    },
+    {
+      "key": "citizen.preview",
+      "value": "Примерка"
+    },
+    {
+      "key": "citizen.day",
+      "value": "День"
+    },
+    {
+      "key": "citizen.dusk",
+      "value": "Закат"
+    },
+    {
+      "key": "citizen.night",
+      "value": "Ночь"
+    },
+    {
+      "key": "citizen.light_hint",
+      "value": "Сменить освещение улицы в примерочной"
+    },
+    {
+      "key": "magnate.link.closed",
+      "value": "Участок закрыт. Проверьте другой маршрут."
+    },
+    {
+      "key": "magnate.link.upgrade",
+      "value": "Расширить до магистрали участок «{0}» за {1} очк. стройки? В запасе {2}, останется {3}."
+    },
+    {
+      "key": "magnate.link.build",
+      "value": "Построить участок «{0}» за {1} очк. стройки? В запасе {2}, останется {3}."
+    },
+    {
+      "key": "magnate.link.confirm",
+      "value": "Подтвердить работы на участке"
+    },
+    {
+      "key": "magnate.link.free",
+      "value": "Городская дорога останется бесплатной для всех."
+    },
+    {
+      "key": "magnate.link.changed",
+      "value": "План изменился. Выберите участок заново."
+    },
+    {
+      "key": "magnate.link.done",
+      "value": "Участок «{0}» готов. Осталось очков стройки — {1}."
+    },
+    {
       "key": "citizen.name.cyclist",
       "value": "Велокурьер"
     },
@@ -118,11 +358,11 @@
     },
     {
       "key": "citizen.recolor_note",
-      "value": "Новый цвет сохранится только для этого персонажа. Смена цвета бесплатна."
+      "value": "Цвет и аксессуар бесплатны и сохраняются отдельно для каждого героя."
     },
     {
       "key": "citizen.apply_color",
-      "value": "Сохранить цвет"
+      "value": "Сохранить образ"
     },
     {
       "key": "citizen.walk",
@@ -142,7 +382,7 @@
     },
     {
       "key": "citizen.quick_note",
-      "value": "Здесь доступны открытые персонажи. Новые образы и цвета можно выбрать в профиле."
+      "value": "Посмотрите открытые образы и выберите нужный."
     },
     {
       "key": "citizen.gallery",
@@ -222,7 +462,7 @@
     },
     {
       "key": "citizen.search",
-      "value": "Найти персонажа"
+      "value": "Найти героя, цвет или аксессуар"
     },
     {
       "key": "citizen.choose",

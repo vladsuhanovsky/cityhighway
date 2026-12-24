@@ -15,7 +15,12 @@ namespace CityHighways.Presentation
             ("forest", 0x256146, 0xB6EE74), ("ice", 0xDCEBFA, 0x4689D1)
         };
         internal readonly string Id;
-        internal readonly string ColorKey;
+        internal static readonly string[] Accessories = { "none", "scarf", "lantern", "case", "flag" };
+        internal readonly string ColorKey, AccessoryKey;
+        PixelCitizen[] _accessories;
+        // Keep the original token for looks created before accessories.
+        internal string StyleKey => AccessoryKey == "none" ? ColorKey : ColorKey + "+" + AccessoryKey;
+        internal string AccessoryTitle => LocalizationService.Get("citizen.gear." + AccessoryKey);
         PixelCitizen[] _variants;
         internal Color Coat => new Color32((byte)(_coat >> 16), (byte)(_coat >> 8), (byte)_coat, 255);
         internal Color Trim => new Color32((byte)(_trim >> 16), (byte)(_trim >> 8), (byte)_trim, 255);
@@ -23,9 +28,9 @@ namespace CityHighways.Presentation
         readonly int _skin, _hair, _coat, _trim;
         internal string Title => LocalizationService.Get("citizen.name." + Id);
         internal string Ownership => "citizen/" + Id;
-        PixelCitizen(string id, int skin, int hair, int coat, int trim, int level = 1, int price = 0, string colorKey = "original")
+        PixelCitizen(string id, int skin, int hair, int coat, int trim, int level = 1, int price = 0, string colorKey = "original", string accessory = "none")
         {
-            Id = id; Level = level; Price = price; ColorKey = colorKey;
+            Id = id; Level = level; Price = price; ColorKey = colorKey; AccessoryKey = accessory;
             _skin = skin; _hair = hair; _coat = coat; _trim = trim;
         }
 
@@ -62,7 +67,29 @@ namespace CityHighways.Presentation
             foreach (var citizen in All) if (citizen.Id == id) return citizen;
             return null;
         }
-        internal PixelCitizen Painted(string key)
+        internal PixelCitizen Painted(string key) => PaletteBase(key).WithAccessory(AccessoryKey);
+
+        internal PixelCitizen WithAccessory(string key)
+        {
+            var basis = PaletteBase(ColorKey);
+            int i = Array.IndexOf(Accessories, key);
+            if (i <= 0) return basis;
+            if (basis._accessories == null) basis._accessories = new PixelCitizen[Accessories.Length];
+            return basis._accessories[i] ?? (basis._accessories[i] =
+                new PixelCitizen(Id, _skin, _hair, _coat, _trim, Level, Price, ColorKey, key));
+        }
+
+        PixelCitizen FromStyle(string token)
+        {
+            if (string.IsNullOrEmpty(token)) return null;
+            int separator = token.IndexOf('+');
+            string color = separator < 0 ? token : token.Substring(0, separator);
+            string gear = separator < 0 ? "none" : token.Substring(separator + 1);
+            var result = PaletteBase(color).WithAccessory(gear);
+            return result.StyleKey == token ? result : null;
+        }
+
+        PixelCitizen PaletteBase(string key)
         {
             var original = Find(Id);
             if (string.IsNullOrEmpty(key) || key == "original") return original;
@@ -84,9 +111,48 @@ namespace CityHighways.Presentation
                 string prefix = Id + "/";
                 foreach (string value in profile.citizenPaints)
                     if (value != null && value.StartsWith(prefix, StringComparison.Ordinal))
-                        return Painted(value.Substring(prefix.Length));
+                        return FromStyle(value.Substring(prefix.Length)) ?? Find(Id);
             }
             return Find(Id);
+        }
+
+        internal const int PresetCount = 3;
+
+        internal static PixelCitizen Preset(PlayerProfile profile, int slot)
+        {
+            var slots = profile?.citizenPresets;
+            if (slots == null || slot < 0 || slot >= PresetCount || slot >= slots.Count) return null;
+            string token = slots[slot];
+            if (string.IsNullOrEmpty(token)) return null;
+            int slash = token.IndexOf('/');
+            if (slash < 1 || slash == token.Length - 1) return null;
+            var item = Find(token.Substring(0, slash));
+            if (item == null || !item.Available(profile)) return null;
+            return item.FromStyle(token.Substring(slash + 1));
+        }
+
+        internal string OutfitLabel => Title + " · " + LocalizationService.Get("citizen.color." + ColorKey)
+            + (AccessoryKey == "none" ? "" : " · " + AccessoryTitle);
+
+        internal static PixelCitizen Goal(PlayerProfile profile) => Find(profile?.citizenGoal);
+
+        internal int GoalCost => Price > 0 ? Price : ProfileLevel.StartXp(Level);
+
+        internal int GoalProgress(PlayerProfile profile)
+        {
+            if (profile == null) return 0;
+            if (Available(profile)) return GoalCost;
+            return Math.Min(GoalCost, Math.Max(0, Price > 0 ? profile.wallet : ProfileLevel.Xp(profile)));
+        }
+
+        internal bool GoalReady(PlayerProfile profile) => profile != null && GoalProgress(profile) == GoalCost;
+
+        internal string GoalLabel(PlayerProfile profile)
+        {
+            if (Available(profile)) return string.Format(LocalizationService.Get("citizen.goal_open"), Title);
+            if (GoalReady(profile)) return string.Format(LocalizationService.Get("citizen.goal_afford"), Title, Price);
+            return string.Format(LocalizationService.Get(Price > 0 ? "citizen.goal_balance" : "citizen.goal_xp"),
+                Title, GoalProgress(profile), GoalCost);
         }
 
         internal bool Favorite(PlayerProfile p) => p?.favoriteCitizens?.Contains(Id) == true;
@@ -258,6 +324,48 @@ namespace CityHighways.Presentation
                 default:
                     R(5, 3, 6, 2, _hair); R(6, 2, 4, 1, _hair);
                     if (Id == "medic") { R(5, 4, 7, 2, white); R(8, 4, 1, 2, _trim); }
+                    break;
+            }
+            // The hand follows the arm swing. Upright props are clipped to the sprite grid
+            // by construction so all frames can share the existing city atlas.
+            int hand = 12 - stride;
+            switch (AccessoryKey)
+            {
+                case "scarf":
+                    R(3, 11, 10, 2, ink);
+                    R(4, 11, 8, 1, 0xF44855);
+                    R(5, 12, 3, 2, 0xAE2542);
+                    int flutter = !front && stride < 0 ? 1 : 0;
+                    R(1, 12 - flutter, 5, 2, 0xF44855);
+                    R(2, 12 - flutter, 1, 2, white);
+                    R(0, 13 - flutter, 2, 1, 0xAE2542);
+                    break;
+                case "lantern":
+                    R(hand - 1, 14, 3, 4, ink);
+                    R(hand, 15, 1, 2, _skin);
+                    R(hand - 2, 17, 4, 5, ink);
+                    R(hand - 1, 18, 2, 3, 0xFF9A2A);
+                    R(hand - 1, 18, 2, 2, 0xFFF286);
+                    R(hand, 18, 1, 1, white);
+                    break;
+                case "case":
+                    int left = 1 + stride / 2;
+                    R(left + 1, 15, 4, 3, ink);
+                    R(left + 2, 16, 2, 1, _skin);
+                    R(left, 17, 6, 5, ink);
+                    R(left + 1, 18, 4, 3, 0xAC532A);
+                    R(left, 18, 6, 1, 0xDF9250);
+                    R(left + 2, 19, 2, 1, 0xFFDE74);
+                    break;
+                case "flag":
+                    int pole = 1 + stride / 2;
+                    R(pole, 3, 1, 15, ink);
+                    R(pole, 3, 1, 10, white);
+                    R(pole, 2, 1, 1, 0xFFDE74);
+                    R(pole + 1, 3, 3, 4, 0x00AB93);
+                    R(pole + 1, 4, 2, 1, white);
+                    R(pole + 3, stride > 0 ? 3 : 4, 1, 2, 0xFFCD4A);
+                    R(pole, 15, 2, 2, _skin);
                     break;
             }
             return pixels;

@@ -1,6 +1,246 @@
 {
   "entries": [
     {
+      "key": "menu.news.accessories",
+      "value": "Finishing touches"
+    },
+    {
+      "key": "menu.news.accessories.short",
+      "value": "Try on four new accessories"
+    },
+    {
+      "key": "menu.news.accessories.body",
+      "value": "Your scarf flutters and your lantern swings as you walk. You can also try a suitcase or a flag in the gallery. All four accessories are free.\n\nSave your look to see it on the sidewalk and in the city. Store your favorites in My looks and click the pedestrian in the menu to switch between them."
+    },
+    {
+      "key": "citizen.gear.none",
+      "value": "None"
+    },
+    {
+      "key": "citizen.gear.scarf",
+      "value": "Scarf"
+    },
+    {
+      "key": "citizen.gear.lantern",
+      "value": "Lantern"
+    },
+    {
+      "key": "citizen.gear.case",
+      "value": "Suitcase"
+    },
+    {
+      "key": "citizen.gear.flag",
+      "value": "Flag"
+    },
+    {
+      "key": "citizen.gear_hint",
+      "value": "Accessories are free. Save the look to see it in your city."
+    },
+    {
+      "key": "citizen.base_look",
+      "value": "Original look"
+    },
+    {
+      "key": "magnate.impact.ready",
+      "value": "This action opens a route for the selected cargo."
+    },
+    {
+      "key": "magnate.impact.partial",
+      "value": "The selected cargo will still need more road work."
+    },
+    {
+      "key": "magnate.impact.others",
+      "value": "Other shipments gaining a route ({0})"
+    },
+    {
+      "key": "magnate.impact.row",
+      "value": "{0} · {1} · {2} pts"
+    },
+    {
+      "key": "magnate.impact.more",
+      "value": "Show all shipments"
+    },
+    {
+      "key": "magnate.impact.less",
+      "value": "Collapse list"
+    },
+    {
+      "key": "citizen.quick_search",
+      "value": "Character, color or accessory"
+    },
+    {
+      "key": "citizen.quick_no_stars",
+      "value": "No unlocked favorites yet. Star a character in your profile."
+    },
+    {
+      "key": "citizen.preset_none",
+      "value": "No saved looks yet. Open My looks in the character gallery."
+    },
+    {
+      "key": "citizen.presets",
+      "value": "My looks"
+    },
+    {
+      "key": "citizen.preset_hide",
+      "value": "Hide looks"
+    },
+    {
+      "key": "citizen.preset_changed",
+      "value": "This look changed. Reopen the list."
+    },
+    {
+      "key": "citizen.preset_hint",
+      "value": "Save a character, color and accessory to one of three slots. Select a look to preview it. Click the pedestrian on the main menu to switch looks."
+    },
+    {
+      "key": "citizen.preset_locked",
+      "value": "Unlock this character before saving. You can preview saved looks at any time."
+    },
+    {
+      "key": "citizen.preset_empty",
+      "value": "Empty slot"
+    },
+    {
+      "key": "citizen.preset_cleared",
+      "value": "Slot {0} cleared."
+    },
+    {
+      "key": "citizen.preset_saved",
+      "value": "Look saved to slot {0}."
+    },
+    {
+      "key": "citizen.preset_erase",
+      "value": "Remove {1} from slot {0}? The character stays in your collection."
+    },
+    {
+      "key": "citizen.preset_replace",
+      "value": "Replace {1} with {2} in slot {0}?"
+    },
+    {
+      "key": "citizen.preset_clear",
+      "value": "Clear"
+    },
+    {
+      "key": "citizen.preset_save",
+      "value": "Save"
+    },
+    {
+      "key": "citizen.preset_swap",
+      "value": "Replace"
+    },
+    {
+      "key": "magnate.budget.unavailable",
+      "value": "No viable construction plan right now"
+    },
+    {
+      "key": "magnate.budget.opening",
+      "value": "Cost {0} · exceeds opening round limits"
+    },
+    {
+      "key": "magnate.budget.short",
+      "value": "Cost {0} build points · short by {1}"
+    },
+    {
+      "key": "magnate.budget.ready",
+      "value": "Cost {0} build points · actions required — {1}"
+    },
+    {
+      "key": "magnate.budget.filter",
+      "value": "Buildable now"
+    },
+    {
+      "key": "magnate.budget.sort",
+      "value": "Lowest cost first"
+    },
+    {
+      "key": "magnate.budget.hint",
+      "value": "You have {0} build points. Each plan is priced separately. Select cargo to inspect the roads."
+    },
+    {
+      "key": "citizen.pin",
+      "value": "Set goal"
+    },
+    {
+      "key": "citizen.unpin",
+      "value": "Clear goal"
+    },
+    {
+      "key": "citizen.goal_hint",
+      "value": "Track progress in your profile and get a reminder when this character becomes available."
+    },
+    {
+      "key": "citizen.goal_open",
+      "value": "{0} is unlocked. View character"
+    },
+    {
+      "key": "citizen.goal_afford",
+      "value": "{0} is within reach for {1} influence"
+    },
+    {
+      "key": "citizen.goal_balance",
+      "value": "{0} · {1} of {2} influence"
+    },
+    {
+      "key": "citizen.goal_xp",
+      "value": "{0} · {1} of {2} XP"
+    },
+    {
+      "key": "citizen.compare",
+      "value": "Compare"
+    },
+    {
+      "key": "citizen.single",
+      "value": "Single view"
+    },
+    {
+      "key": "citizen.preview",
+      "value": "Preview"
+    },
+    {
+      "key": "citizen.day",
+      "value": "Day"
+    },
+    {
+      "key": "citizen.dusk",
+      "value": "Dusk"
+    },
+    {
+      "key": "citizen.night",
+      "value": "Night"
+    },
+    {
+      "key": "citizen.light_hint",
+      "value": "Cycle the preview street lighting"
+    },
+    {
+      "key": "magnate.link.closed",
+      "value": "This road is closed. Check another route."
+    },
+    {
+      "key": "magnate.link.upgrade",
+      "value": "Upgrade {0} to a highway for {1} build points? You have {2} and will have {3} left."
+    },
+    {
+      "key": "magnate.link.build",
+      "value": "Build {0} for {1} build points? You have {2} and will have {3} left."
+    },
+    {
+      "key": "magnate.link.confirm",
+      "value": "Confirm road work"
+    },
+    {
+      "key": "magnate.link.free",
+      "value": "This public road stays toll-free for everyone."
+    },
+    {
+      "key": "magnate.link.changed",
+      "value": "The plan changed. Select the road again."
+    },
+    {
+      "key": "magnate.link.done",
+      "value": "Work on {0} complete. Build points left — {1}."
+    },
+    {
       "key": "citizen.name.cyclist",
       "value": "Bike courier"
     },
@@ -118,11 +358,11 @@
     },
     {
       "key": "citizen.recolor_note",
-      "value": "This color is saved for this character. Recoloring is free."
+      "value": "Colors and accessories are free and saved separately for each character."
     },
     {
       "key": "citizen.apply_color",
-      "value": "Save color"
+      "value": "Save look"
     },
     {
       "key": "citizen.walk",
@@ -142,7 +382,7 @@
     },
     {
       "key": "citizen.quick_note",
-      "value": "Only unlocked characters appear here. Visit your profile for more characters and colors."
+      "value": "Preview an unlocked look and select it to wear it."
     },
     {
       "key": "citizen.gallery",
@@ -222,7 +462,7 @@
     },
     {
       "key": "citizen.search",
-      "value": "Find a character"
+      "value": "Find a character, color or accessory"
     },
     {
       "key": "citizen.choose",
