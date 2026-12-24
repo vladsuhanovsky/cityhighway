@@ -47,15 +47,15 @@ namespace CityHighways.Presentation
             _app = app;
             Root = Ui.Column();
 
-            var backButton = Ui.Button(LocalizationService.Get("menu.clubs.001"), back, ButtonKind.Ghost, 15f);
+            var backButton = MenuSkin.Button(LocalizationService.Get("menu.clubs.001"), back, ButtonKind.Ghost, 15f);
             Ui.MarkBack(Root, back);
             var title = Ui.Text(LocalizationService.Get("menu.clubs.002"), 29f, Theme.Gold, true);
             var header = MenuSectionHeader.Build(backButton, title, MenuIcon.Glyph.Flag);
-            var refresh = Ui.Button(LocalizationService.Get("menu.clubs.003"), () =>
+            var refresh = MenuSkin.Button(LocalizationService.Get("menu.clubs.003"), () =>
             {
                 SocialCloud.RefreshClub();
                 SocialCloud.RefreshFriends();
-                SetStatus(LocalizationService.Get("menu.clubs.004"), Theme.TextDim);
+                SetStatus(LocalizationService.Get("menu.clubs.004"), MenuSkin.Muted);
             }, ButtonKind.Secondary, 13f);
             header.Add(refresh);
             Root.Add(header);
@@ -67,7 +67,7 @@ namespace CityHighways.Presentation
             AddTab(tabs, LocalizationService.Get("menu.clubs.006"), Tab.Friends);
             Root.Add(tabs);
 
-            _status = Ui.Text("", 13f, Theme.TextDim);
+            _status = Ui.Text("", 13f, MenuSkin.Muted);
             _status.style.marginBottom = 8f;
             _status.style.whiteSpace = WhiteSpace.Normal;
             Root.Add(_status);
@@ -98,7 +98,7 @@ namespace CityHighways.Presentation
 
         void AddTab(VisualElement row, string caption, Tab tab)
         {
-            var button = Ui.Button(caption, () =>
+            var button = MenuSkin.Button(caption, () =>
             {
                 if (_tab == tab) return;
                 _offsets[(int)_tab] = _scroll.scrollOffset.y;
@@ -111,7 +111,10 @@ namespace CityHighways.Presentation
                 });
             }, ButtonKind.Secondary, 15f);
             button.style.marginRight = 8f;
-            button.style.minWidth = 170f;
+            button.name = "gamepad-clubs-tab-" + tab;
+            button.style.flexBasis = 170;
+            button.style.flexGrow = 1;
+            button.style.minHeight = 42;
             button.userData = tab;
             _tabButtons.Add(button);
             row.Add(button);
@@ -124,7 +127,7 @@ namespace CityHighways.Presentation
         {
             _status.text = text ?? "";
             _status.style.color = color;
-            _statusTransient = color == Theme.TextDim;
+            _statusTransient = color == MenuSkin.Muted;
         }
 
         void Fail(string error) => SetStatus(error, Theme.Danger);
@@ -151,7 +154,7 @@ namespace CityHighways.Presentation
                 _newOpen = true;
                 Array.Clear(_offsets, 0, _offsets.Length);
                 _scroll.scrollOffset = Vector2.zero;
-                SetStatus("", Theme.TextDim);
+                SetStatus("", MenuSkin.Muted);
             }
             int pending = SocialCloud.PendingReportsForCurrentAccount;
             _pendingReports.text = pending > 0
@@ -162,6 +165,7 @@ namespace CityHighways.Presentation
             foreach (var button in _tabButtons)
             {
                 bool active = (Tab)button.userData == _tab;
+                button.style.color = active ? Theme.Gold : Theme.Text;
                 button.style.borderBottomWidth = 3f;
                 button.style.borderBottomColor = active ? Theme.Gold : Color.clear;
             }
@@ -171,7 +175,7 @@ namespace CityHighways.Presentation
                 var card = Card();
                 card.Add(Ui.Text(SocialCloud.Unavailable, 16f, Theme.Text, true));
                 var hint = Ui.Text(LocalizationService.Get("menu.clubs.007") +
-                                   LocalizationService.Get("menu.clubs.008"), 13f, Theme.TextDim);
+                                   LocalizationService.Get("menu.clubs.008"), 13f, MenuSkin.Muted);
                 hint.style.whiteSpace = WhiteSpace.Normal;
                 hint.style.marginTop = 6f;
                 card.Add(hint);
@@ -185,10 +189,10 @@ namespace CityHighways.Presentation
 
         static VisualElement Card()
         {
-            var card = Ui.Card(18f);
-            card.style.backgroundColor = Theme.Panel;
+            var card = MenuSkin.Card(18f);
+            card.style.backgroundColor = MenuSkin.Surface;
             card.style.marginBottom = 12f;
-            Ui.Radius(card, 12f);
+            Ui.Radius(card, 3f);
             return card;
         }
 
@@ -200,7 +204,7 @@ namespace CityHighways.Presentation
             if (state == null)
             {
                 // Клуб подтягивается сам (SocialCloud.Tick); здесь только показываем, что идёт загрузка или что мешает.
-                if (string.IsNullOrEmpty(SocialCloud.Problem)) SetStatus(LocalizationService.Get("menu.clubs.009"), Theme.TextDim);
+                if (string.IsNullOrEmpty(SocialCloud.Problem)) SetStatus(LocalizationService.Get("menu.clubs.009"), MenuSkin.Muted);
                 else Fail(LocalizationService.Get("menu.clubs.010") + SocialCloud.Problem + LocalizationService.Get("menu.clubs.011"));
                 return;
             }
@@ -209,7 +213,7 @@ namespace CityHighways.Presentation
                 BuildNoClub();
                 return;
             }
-            if (_statusTransient) SetStatus("", Theme.TextDim);
+            if (_statusTransient) SetStatus("", MenuSkin.Muted);
             var club = state.club;
 
             // Шапка клуба.
@@ -223,13 +227,13 @@ namespace CityHighways.Presentation
             titles.style.flexGrow = 1f;
             titles.Add(Ui.Text($"{club.name}  [{club.tag}]", 26f, Theme.Gold, true));
             titles.Add(Ui.Text((En ? $"Members: {state.members?.Length ?? 0} of 30 · weekly goals completed: {state.weeksDone}" : $"Участников: {state.members?.Length ?? 0} из 30 · целей недели выполнено: {state.weeksDone}") +
-                               (club.open ? LocalizationService.Get("menu.clubs.012") : LocalizationService.Get("menu.clubs.013")), 13f, Theme.TextDim));
+                               (club.open ? LocalizationService.Get("menu.clubs.012") : LocalizationService.Get("menu.clubs.013")), 13f, MenuSkin.Muted));
             var code = Ui.Text((En ? $"Invite code: {club.code}" : $"Код приглашения: {club.code}"), 15f, Theme.Text, true);
             code.style.marginTop = 6f;
             titles.Add(code);
             row.Add(titles);
             var buttons = Ui.Column();
-            var copy = Ui.Button(LocalizationService.Get("menu.clubs.014"), () =>
+            var copy = MenuSkin.Button(LocalizationService.Get("menu.clubs.014"), () =>
             {
                 GUIUtility.systemCopyBuffer = club.code;
                 SetStatus(LocalizationService.Get("menu.clubs.015"), Theme.Success);
@@ -238,11 +242,11 @@ namespace CityHighways.Presentation
             buttons.Add(copy);
             if (club.owner)
             {
-                var open = Ui.Button(club.open ? LocalizationService.Get("menu.clubs.016") : LocalizationService.Get("menu.clubs.017"), () => SocialCloud.SetClubOpen(!club.open, Fail), ButtonKind.Ghost, 13f);
+                var open = MenuSkin.Button(club.open ? LocalizationService.Get("menu.clubs.016") : LocalizationService.Get("menu.clubs.017"), () => SocialCloud.SetClubOpen(!club.open, Fail), ButtonKind.Ghost, 13f);
                 open.style.marginBottom = 6f;
                 buttons.Add(open);
             }
-            buttons.Add(Ui.Button(LocalizationService.Get("menu.clubs.018"), () => SocialCloud.LeaveClub(Fail), ButtonKind.Ghost, 13f));
+            buttons.Add(MenuSkin.Button(LocalizationService.Get("menu.clubs.018"), () => SocialCloud.LeaveClub(Fail), ButtonKind.Ghost, 13f));
             row.Add(buttons);
             head.Add(row);
             _body.Add(head);
@@ -260,10 +264,10 @@ namespace CityHighways.Presentation
                 var goalTitle = Ui.Text(LocalizationService.Get("menu.clubs.019") + SocialCloud.GoalTitle(week.kind, week.target), 18f, Theme.Text, true);
                 goalTitle.style.flexGrow = 1f;
                 goalHead.Add(goalTitle);
-                goalHead.Add(Ui.Text(EndsIn(week.endsAt), 13f, Theme.TextDim));
+                goalHead.Add(Ui.Text(EndsIn(week.endsAt), 13f, MenuSkin.Muted));
                 goal.Add(goalHead);
                 var hint = Ui.Text(SocialCloud.GoalHint(week.kind) + LocalizationService.Get("menu.clubs.020"),
-                    12f, Theme.TextDim);
+                    12f, MenuSkin.Muted);
                 hint.style.whiteSpace = WhiteSpace.Normal;
                 hint.style.marginTop = 4f;
                 goal.Add(hint);
@@ -299,7 +303,7 @@ namespace CityHighways.Presentation
                     Ui.Radius(fill, 5f);
                     bar.Add(fill);
                     line.Add(bar);
-                    var amount = Ui.Number((En ? $"{member.amount} · games {member.games}" : $"{member.amount} · партий {member.games}"), 12f, Theme.TextDim);
+                    var amount = Ui.Number((En ? $"{member.amount} · games {member.games}" : $"{member.amount} · партий {member.games}"), 12f, MenuSkin.Muted);
                     amount.style.width = 140f;
                     amount.style.unityTextAlign = TextAnchor.MiddleRight;
                     line.Add(amount);
@@ -322,11 +326,11 @@ namespace CityHighways.Presentation
                 cell.style.marginRight = 8f;
                 cell.style.marginBottom = 8f;
                 Ui.Padding(cell, 8f, 6f);
-                Ui.Radius(cell, 10f);
+                Ui.Radius(cell, 3f);
                 bool active = item.logo == club.logo;
-                cell.style.backgroundColor = active ? new Color(1f, 0.8f, 0.3f, 0.14f) : Theme.PanelLight;
+                cell.style.backgroundColor = active ? new Color(1f, 0.8f, 0.3f, 0.14f) : MenuSkin.Inset;
                 cell.Add(new ClubLogo(item.logo, 56f));
-                var caption = Ui.Text(string.IsNullOrEmpty(item.week) ? LocalizationService.Get("menu.clubs.023") : $"{ClubLogo.TierTitle(item.logo)} · {item.week}", 11f, Theme.TextDim);
+                var caption = Ui.Text(string.IsNullOrEmpty(item.week) ? LocalizationService.Get("menu.clubs.023") : $"{ClubLogo.TierTitle(item.logo)} · {item.week}", 11f, MenuSkin.Muted);
                 caption.style.marginTop = 4f;
                 caption.style.unityTextAlign = TextAnchor.MiddleCenter;
                 caption.style.whiteSpace = WhiteSpace.Normal;
@@ -335,7 +339,7 @@ namespace CityHighways.Presentation
                 else if (club.owner)
                 {
                     string logoId = item.logo;
-                    var use = Ui.Button(LocalizationService.Get("menu.clubs.025"), () => SocialCloud.SetClubLogo(logoId, Fail), ButtonKind.Ghost, 11f);
+                    var use = MenuSkin.Button(LocalizationService.Get("menu.clubs.025"), () => SocialCloud.SetClubLogo(logoId, Fail), ButtonKind.Ghost, 11f);
                     use.style.marginTop = 2f;
                     cell.Add(use);
                 }
@@ -343,7 +347,7 @@ namespace CityHighways.Presentation
             }
             logos.Add(logoRow);
             var logoHint = Ui.Text(LocalizationService.Get("menu.clubs.026") +
-                                   LocalizationService.Get("menu.clubs.027"), 12f, Theme.TextDim);
+                                   LocalizationService.Get("menu.clubs.027"), 12f, MenuSkin.Muted);
             logoHint.style.whiteSpace = WhiteSpace.Normal;
             logos.Add(logoHint);
             _body.Add(logos);
@@ -361,12 +365,12 @@ namespace CityHighways.Presentation
 
         void BuildNoClub()
         {
-            if (_statusTransient) SetStatus("", Theme.TextDim);
+            if (_statusTransient) SetStatus("", MenuSkin.Muted);
             var intro = Card();
             intro.Add(Ui.Text(LocalizationService.Get("menu.clubs.029"), 20f, Theme.Text, true));
             var hint = Ui.Text(LocalizationService.Get("menu.clubs.030") +
                                LocalizationService.Get("menu.clubs.031") +
-                               LocalizationService.Get("menu.clubs.032"), 13f, Theme.TextDim);
+                               LocalizationService.Get("menu.clubs.032"), 13f, MenuSkin.Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             hint.style.marginTop = 4f;
             intro.Add(hint);
@@ -380,14 +384,30 @@ namespace CityHighways.Presentation
             joinRow.style.alignItems = Align.Center;
             var codeField = Field(_code, 8, LocalizationService.Get("menu.clubs.034"));
             codeField.style.width = 220f;
-            codeField.RegisterValueChangedCallback(e => _code = e.newValue);
+            codeField.name = "clubs-join-code";
+            codeField.style.maxWidth = Length.Percent(100);
             joinRow.Add(codeField);
-            var joinButton = Ui.Button(LocalizationService.Get("menu.clubs.035"), () =>
+            void JoinByCode()
             {
+                if (!_body.Contains(join) || _tab != Tab.Club) return;
                 if (string.IsNullOrWhiteSpace(_code)) { Fail(LocalizationService.Get("menu.clubs.036")); return; }
-                SetStatus(LocalizationService.Get("menu.clubs.037"), Theme.TextDim);
+                SetStatus(LocalizationService.Get("menu.clubs.037"), MenuSkin.Muted);
                 SocialCloud.JoinClub(_code.Trim(), null, Fail);
-            }, ButtonKind.Primary, 14f);
+            }
+            var joinButton = MenuSkin.Button(LocalizationService.Get("menu.clubs.035"), JoinByCode, ButtonKind.Primary, 14f);
+            joinButton.name = "clubs-join";
+            Ui.SetEnabled(joinButton, !string.IsNullOrWhiteSpace(_code));
+            codeField.RegisterValueChangedCallback(e =>
+            {
+                _code = e.newValue;
+                Ui.SetEnabled(joinButton, !string.IsNullOrWhiteSpace(_code));
+            });
+            codeField.RegisterCallback<KeyDownEvent>(e =>
+            {
+                if (e.keyCode != KeyCode.Return && e.keyCode != KeyCode.KeypadEnter) return;
+                e.StopPropagation();
+                if (joinButton.enabledInHierarchy) JoinByCode();
+            }, TrickleDown.TrickleDown);
             joinButton.style.marginLeft = 10f;
             joinRow.Add(joinButton);
             join.Add(joinRow);
@@ -411,10 +431,10 @@ namespace CityHighways.Presentation
             }, TrickleDown.TrickleDown);
             search.RegisterValueChangedCallback(e => _query = e.newValue);
             searchRow.Add(search);
-            var searchButton = Ui.Button(LocalizationService.Get("menu.clubs.040"), Search, ButtonKind.Secondary, 14f);
+            var searchButton = MenuSkin.Button(LocalizationService.Get("menu.clubs.040"), Search, ButtonKind.Secondary, 14f);
             searchButton.style.marginLeft = 10f;
             searchRow.Add(searchButton);
-            var clear = Ui.Button(LocalizationService.Get("menu.clubs.clear"), () =>
+            var clear = MenuSkin.Button(LocalizationService.Get("menu.clubs.clear"), () =>
             {
                 search.value = "";
                 _query = "";
@@ -424,15 +444,15 @@ namespace CityHighways.Presentation
             searchRow.Add(clear);
             find.Add(searchRow);
             if (_found == null && !_searching) Search();
-            if (_searching) find.Add(Ui.Text(LocalizationService.Get("menu.clubs.041"), 13f, Theme.TextDim));
-            else if (_found != null && _found.Length == 0) find.Add(Ui.Text(LocalizationService.Get("menu.clubs.042"), 13f, Theme.TextDim));
+            if (_searching) find.Add(Ui.Text(LocalizationService.Get("menu.clubs.041"), 13f, MenuSkin.Muted));
+            else if (_found != null && _found.Length == 0) find.Add(Ui.Text(LocalizationService.Get("menu.clubs.042"), 13f, MenuSkin.Muted));
             foreach (var club in _found ?? new SocialCloud.ClubBrief[0])
             {
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
                 row.style.marginBottom = 6f;
-                row.style.backgroundColor = Theme.PanelLight;
-                Ui.Radius(row, 10f);
+                row.style.backgroundColor = MenuSkin.Inset;
+                Ui.Radius(row, 3f);
                 Ui.Padding(row, 6f, 10f);
                 var logo = new ClubLogo(club.logo, 38f);
                 logo.style.marginRight = 10f;
@@ -440,11 +460,11 @@ namespace CityHighways.Presentation
                 var name = Ui.Text($"{club.name}  [{club.tag}]", 15f, Theme.Text, true);
                 name.style.flexGrow = 1f;
                 row.Add(name);
-                row.Add(Ui.Text((En ? $"{club.members} members" : $"{club.members} уч."), 13f, Theme.TextDim));
+                row.Add(Ui.Text((En ? $"{club.members} members" : $"{club.members} уч."), 13f, MenuSkin.Muted));
                 string id = club.id;
-                var enter = Ui.Button(LocalizationService.Get("menu.clubs.035"), () =>
+                var enter = MenuSkin.Button(LocalizationService.Get("menu.clubs.035"), () =>
                 {
-                    SetStatus(LocalizationService.Get("menu.clubs.037"), Theme.TextDim);
+                    SetStatus(LocalizationService.Get("menu.clubs.037"), MenuSkin.Muted);
                     SocialCloud.JoinClub(null, id, Fail);
                 }, ButtonKind.Secondary, 13f);
                 enter.style.marginLeft = 10f;
@@ -468,7 +488,7 @@ namespace CityHighways.Presentation
             tagField.style.marginLeft = 10f;
             tagField.RegisterValueChangedCallback(e => _newTag = e.newValue.ToUpperInvariant());
             fields.Add(tagField);
-            var openButton = Ui.Button(_newOpen ? LocalizationService.Get("menu.clubs.046") : LocalizationService.Get("menu.clubs.047"), () => { _newOpen = !_newOpen; Rebuild(); }, ButtonKind.Ghost, 13f);
+            var openButton = MenuSkin.Button(_newOpen ? LocalizationService.Get("menu.clubs.046") : LocalizationService.Get("menu.clubs.047"), () => { _newOpen = !_newOpen; Rebuild(); }, ButtonKind.Ghost, 13f);
             openButton.style.marginLeft = 10f;
             fields.Add(openButton);
             create.Add(fields);
@@ -481,9 +501,9 @@ namespace CityHighways.Presentation
                 var cell = Ui.Box();
                 cell.pickingMode = PickingMode.Position;
                 Ui.Padding(cell, 6f, 6f);
-                Ui.Radius(cell, 10f);
+                Ui.Radius(cell, 3f);
                 cell.style.marginRight = 6f;
-                cell.style.backgroundColor = logoId == _newLogo ? new Color(1f, 0.8f, 0.3f, 0.22f) : Theme.PanelLight;
+                cell.style.backgroundColor = logoId == _newLogo ? new Color(1f, 0.8f, 0.3f, 0.22f) : MenuSkin.Inset;
                 cell.Add(new ClubLogo(logoId, 48f));
                 cell.name = "club-logo-" + logoId;
                 void ChooseLogo()
@@ -498,11 +518,11 @@ namespace CityHighways.Presentation
                 logosRow.Add(cell);
             }
             create.Add(logosRow);
-            var createButton = Ui.Button(LocalizationService.Get("menu.clubs.043"), () =>
+            var createButton = MenuSkin.Button(LocalizationService.Get("menu.clubs.043"), () =>
             {
                 if ((_newName ?? "").Trim().Length < 3) { Fail(LocalizationService.Get("menu.clubs.048")); return; }
                 if ((_newTag ?? "").Trim().Length < 2) { Fail(LocalizationService.Get("menu.clubs.049")); return; }
-                SetStatus(LocalizationService.Get("menu.clubs.050"), Theme.TextDim);
+                SetStatus(LocalizationService.Get("menu.clubs.050"), MenuSkin.Muted);
                 SocialCloud.CreateClub(_newName.Trim(), _newTag.Trim(), _newLogo, _newOpen, Fail);
             }, ButtonKind.Primary, 16f);
             createButton.style.marginTop = 12f;
@@ -549,7 +569,7 @@ namespace CityHighways.Presentation
             if (records.Count == 0)
             {
                 var empty = Ui.Text(LocalizationService.Get("menu.clubs.052") +
-                                    LocalizationService.Get("menu.clubs.053"), 13f, Theme.TextDim);
+                                    LocalizationService.Get("menu.clubs.053"), 13f, MenuSkin.Muted);
                 empty.style.whiteSpace = WhiteSpace.Normal;
                 card.Add(empty);
             }
@@ -568,7 +588,7 @@ namespace CityHighways.Presentation
                     var filtered = records.Where(r => MenuSearchBar.Matches($"{r.name} {RecordTitle(r)} {r.date} {r.score}", terms)).ToList();
                     search.Count(filtered.Count, records.Count);
                     results.Clear();
-                    if (filtered.Count == 0) results.Add(Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, Theme.TextDim));
+                    if (filtered.Count == 0) results.Add(Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, MenuSkin.Muted));
                     foreach (var group in filtered.GroupBy(r => (r.mode, r.mapPath, r.ruleCode)).OrderBy(g => g.First().mapName))
                     {
                         var ordered = group.OrderByDescending(r => r.score).ToList();
@@ -580,7 +600,7 @@ namespace CityHighways.Presentation
                         var list = Ui.Column();
                         results.Add(list);
                         int shown = 0;
-                        var more = Ui.Button(LocalizationService.Get("menu.clubs.show_more"), null, ButtonKind.Ghost, 13);
+                        var more = MenuSkin.Button(LocalizationService.Get("menu.clubs.show_more"), null, ButtonKind.Ghost, 13);
                         more.clicked += Append;
                         results.Add(more);
                         void Append()
@@ -608,7 +628,7 @@ namespace CityHighways.Presentation
             var card = Card();
             card.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.056")));
             var localRows = new List<(VisualElement row, string text)>();
-            var empty = Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, Theme.TextDim);
+            var empty = Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, MenuSkin.Muted);
             MenuSearchBar search = null;
             search = new MenuSearchBar("local-record-search", LocalizationService.Get("menu.clubs.find_record"), _localQuery, Filter);
             card.Add(search);
@@ -668,8 +688,8 @@ namespace CityHighways.Presentation
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
             row.style.marginBottom = 6f;
-            row.style.backgroundColor = Theme.PanelLight;
-            Ui.Radius(row, 10f);
+            row.style.backgroundColor = MenuSkin.Inset;
+            Ui.Radius(row, 3f);
             Ui.Padding(row, 6f, 12f);
             var texts = Ui.Column();
             texts.style.flexGrow = 1f;
@@ -678,22 +698,22 @@ namespace CityHighways.Presentation
             string player = ghost.Source == "self" ? LocalizationService.Get("menu.clubs.057") : ghost.Name;
             string points = En ? "pts" : "очк.";
             var result = Ui.Text($"{player} — {ghost.Score} {points}{(ghost.Won ? LocalizationService.Get("menu.clubs.058") : "")}", 15f, Theme.Text, true);
-            var details = Ui.Text(where + (string.IsNullOrEmpty(ghost.Date) ? "" : " · " + ShortDate(ghost.Date)), 12f, Theme.TextDim);
+            var details = Ui.Text(where + (string.IsNullOrEmpty(ghost.Date) ? "" : " · " + ShortDate(ghost.Date)), 12f, MenuSkin.Muted);
             result.enableRichText = details.enableRichText = false;
             result.style.whiteSpace = details.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(result);
             texts.Add(details);
             row.Add(texts);
-            var watch = Ui.Button(LocalizationService.Get("menu.clubs.059"), () =>
+            var watch = MenuSkin.Button(LocalizationService.Get("menu.clubs.059"), () =>
             {
-                SetStatus(LocalizationService.Get("menu.clubs.060"), Theme.TextDim);
+                SetStatus(LocalizationService.Get("menu.clubs.060"), MenuSkin.Muted);
                 ghost.LoadReplay(replay => Replays.Play?.Invoke(replay), Fail);
             }, ButtonKind.Secondary, 13f);
             watch.style.marginLeft = 8f;
             row.Add(watch);
-            var raid = Ui.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") : LocalizationService.Get("menu.clubs.062"), () =>
+            var raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") : LocalizationService.Get("menu.clubs.062"), () =>
             {
-                SetStatus(LocalizationService.Get("menu.clubs.063"), Theme.TextDim);
+                SetStatus(LocalizationService.Get("menu.clubs.063"), MenuSkin.Muted);
                 ghost.LoadReplay(_ => _app.StartRaid(ghost), Fail);
             }, ButtonKind.Primary, 13f);
             raid.style.marginLeft = 8f;
@@ -710,12 +730,12 @@ namespace CityHighways.Presentation
             bar.style.height = 16f;
             bar.style.marginTop = 10f;
             bar.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
-            Ui.Radius(bar, 8f);
+            Ui.Radius(bar, 3f);
             var fill = Ui.Box();
             fill.style.height = 16f;
             fill.style.width = Length.Percent(Mathf.Clamp01(target > 0 ? value / (float)target : 0f) * 100f);
             fill.style.backgroundColor = color;
-            Ui.Radius(fill, 8f);
+            Ui.Radius(fill, 3f);
             bar.Add(fill);
             return bar;
         }
@@ -727,9 +747,9 @@ namespace CityHighways.Presentation
             field.style.height = 38f;
             field.style.fontSize = 15f;
             var input = field.Q(className: TextField.inputUssClassName) ?? field;
-            input.style.backgroundColor = Theme.PanelLight;
+            input.style.backgroundColor = MenuSkin.Inset;
             input.style.color = Theme.Text;
-            Ui.Radius(input, 8f);
+            Ui.Radius(input, 3f);
             Ui.Border(input, 1f, Theme.Line);
             Ui.Padding(input, 4f, 10f);
             return field;

@@ -4,6 +4,69 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    // Палитра главного меню. Ограничена меню, чтобы не менять кнопки игрового поля.
+    internal static class MenuSkin
+    {
+        internal static readonly Color Surface = new Color32(20, 39, 62, 252);
+        internal static readonly Color Inset = new Color32(11, 28, 48, 255);
+        internal static readonly Color Blue = new Color32(34, 73, 113, 255);
+        internal static readonly Color Hover = new Color32(45, 99, 150, 255);
+        internal static readonly Color Muted = new Color32(186, 208, 228, 255);
+        internal static readonly Color Edge = new Color32(53, 82, 116, 255);
+
+        internal static void Panel(VisualElement panel)
+        {
+            panel.style.backgroundColor = Surface;
+            Ui.Radius(panel, 3);
+            Ui.Border(panel, 1, Edge);
+        }
+
+        internal static VisualElement Card(float padding)
+        {
+            var card = Ui.Card(padding);
+            Panel(card);
+            return card;
+        }
+
+        internal static Button Button(string text, Action onClick, ButtonKind kind = ButtonKind.Primary, float fontSize = 16f)
+        {
+            bool primary = kind == ButtonKind.Primary, ghost = kind == ButtonKind.Ghost;
+            Color normal = primary ? (Color)new Color32(209, 39, 64, 255) : ghost ? Inset : Blue;
+            Color hover = primary ? (Color)new Color32(240, 56, 76, 255) : Hover;
+            var button = Ui.Button(text, onClick, normal, hover, Theme.Text, Mathf.Max(14, fontSize), ghost);
+            Ui.Radius(button, 3);
+            Ui.Padding(button, 7, 11);
+            void EdgeStyle(bool focused)
+            {
+                Ui.Border(button, 1, focused ? Theme.Gold : ghost ? Edge : normal);
+                button.style.borderTopColor = focused ? Theme.Gold : new Color(1, 1, 1, .2f);
+                button.style.borderBottomWidth = 3;
+                button.style.borderBottomColor = focused ? Theme.Gold : Inset;
+            }
+            if (primary)
+            {
+                // Three-pixel highlights give primary actions the same stepped corners as the highway signs.
+                var mesh = new ColorMesh();
+                button.generateVisualContent += ctx =>
+                {
+                    float right = button.layout.width - 4;
+                    if (right < 18) return;
+                    mesh.Clear();
+                    Color shine = new Color(1f, 1f, 1f, .34f);
+                    mesh.Rect(new Rect(4, 2, 8, 2), shine);
+                    mesh.Rect(new Rect(2, 4, 2, 4), shine);
+                    mesh.Rect(new Rect(right - 8, 2, 8, 2), shine);
+                    mesh.Rect(new Rect(right, 4, 2, 4), shine);
+                    mesh.Flush(ctx);
+                };
+            }
+            EdgeStyle(false);
+            button.RegisterCallback<FocusInEvent>(_ => EdgeStyle(true));
+            button.RegisterCallback<FocusOutEvent>(_ => EdgeStyle(false));
+            return button;
+        }
+    }
+
     internal sealed class MenuPager : VisualElement
     {
         readonly Button _previous, _next;
@@ -90,9 +153,9 @@ namespace CityHighways.Presentation
             _input.style.fontSize = 15;
             var field = _input.Q(className: TextField.inputUssClassName) ?? _input;
             field.style.minHeight = 32;
-            field.style.backgroundColor = Theme.PanelLight;
+            field.style.backgroundColor = MenuSkin.Inset;
             field.style.color = Theme.Text;
-            Ui.Radius(field, 6);
+            Ui.Radius(field, 3);
             Add(_input);
             _count = Ui.Text("", 13, Theme.TextDim);
             _count.style.marginLeft = _count.style.marginRight = 8;
@@ -135,10 +198,11 @@ namespace CityHighways.Presentation
             header.style.alignItems = Align.Center;
             header.style.flexShrink = 0f;
             header.style.marginBottom = 12f;
-            header.style.backgroundColor = Theme.Panel;
+            MenuSkin.Panel(header);
+            header.style.borderLeftWidth = 4;
+            header.style.borderLeftColor = Theme.Gold;
             Ui.Padding(header, 6f, 10f);
-            Ui.Radius(header, 14f);
-            Ui.Border(header, 1f, Theme.Line);
+
             back.style.marginRight = 14f;
             back.style.marginBottom = 0f;
             header.Add(back);

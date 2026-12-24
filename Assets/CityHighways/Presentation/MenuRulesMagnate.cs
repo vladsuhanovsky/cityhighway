@@ -62,8 +62,8 @@ namespace CityHighways.Presentation
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
             row.style.marginTop = 8f;
-            row.style.backgroundColor = Theme.PanelLight;
-            Ui.Radius(row, 8f);
+            row.style.backgroundColor = MenuSkin.Inset;
+            Ui.Radius(row, 3f);
             Ui.Padding(row, 10f, 12f);
             row.style.borderLeftWidth = 5f;
             row.style.borderLeftColor = color;
@@ -108,6 +108,7 @@ namespace CityHighways.Presentation
 
             // Схема раунда: четыре шага.
             var flow = Ui.Row();
+            flow.style.flexWrap = Wrap.Wrap;
             flow.style.marginTop = 14f;
             var steps = new[]
             {
@@ -120,7 +121,8 @@ namespace CityHighways.Presentation
             {
                 var tile = PlainTile(title, text, color);
                 tile.style.flexGrow = 1f;
-                tile.style.flexBasis = 0f;
+                tile.style.flexBasis = 208;
+                tile.style.marginBottom = 8;
                 tile.style.marginRight = 8f;
                 tile.style.alignItems = Align.FlexStart;
                 flow.Add(tile);
@@ -163,6 +165,9 @@ namespace CityHighways.Presentation
         VisualElement MagnateRoads()
         {
             var s = Section(LocalizationService.Get("rules.magnate.label.004"));
+            s.Add(PlainTile(En ? "Blocked cargo route" : "Если груз не проходит",
+                En ? $"Check each road along the route. Select a public road in the construction phase and spend {MagnateConfig.PublicHighwayCost} construction points to turn it into a highway. Check the route again before dispatch."
+                   : $"Проверьте каждый участок маршрута. В фазе стройки выберите городскую дорогу и улучшите её до магистрали за {MagnateConfig.PublicHighwayCost} очка стройки. Перед отправкой фуры снова проверьте маршрут.", Theme.Gold));
             Para(s, (En ? $"Buying an available road costs construction points equal to its length; bridges cost {Magnate.BridgeExtraCost} extra. Upgrade your own road " : $"Купить свободную дорогу стоит столько очков стройки, какова её длина; мост — на {Magnate.BridgeExtraCost} дороже. Свою дорогу можно сделать ") +
                      (En ? "to a highway for more truck capacity." : "магистралью — она пропускает больше фур."));
             Para(s, (En ? $"Your trucks use your roads for free. On rivals’ roads, pay {Magnate.TollPerRoad} point per road. " : $"По своим дорогам ваши фуры ездят бесплатно, по чужим — платят владельцу {Magnate.TollPerRoad} очко за каждую дорогу маршрута. ") +
@@ -170,6 +175,7 @@ namespace CityHighways.Presentation
             Para(s, (En ? $"Your roads also speed up trucks: a road of at least two segments saves {Magnate.OwnRoadDiscount} segment. " : $"Свои дороги ещё и быстрее: дорогу длиной от 2 участков ваша фура проходит на {Magnate.OwnRoadDiscount} участок быстрее. ") +
                      (En ? "Your network provides speed and earns tolls from rivals." : "Сеть своих дорог — это и плата с соперников, и скорость."));
             var capacity = Ui.Row();
+            capacity.style.flexWrap = Wrap.Wrap;
             capacity.style.marginTop = 6f;
             foreach (var (title, value, color) in new[]
             {
@@ -180,7 +186,8 @@ namespace CityHighways.Presentation
             {
                 var tile = PlainTile(title, (En ? $"capacity: {value} trucks per round" : $"пропускает {value} фуры за раунд"), color);
                 tile.style.flexGrow = 1f;
-                tile.style.flexBasis = 0f;
+                tile.style.flexBasis = 208;
+                tile.style.marginBottom = 8;
                 tile.style.marginRight = 8f;
                 capacity.Add(tile);
             }
@@ -222,22 +229,24 @@ namespace CityHighways.Presentation
                 s.Add(kinds);
             }
             var levels = Ui.Row();
+            levels.style.flexWrap = Wrap.Wrap;
             levels.style.marginTop = 10f;
             for (int level = 1; level <= 5; level++)
             {
                 var tile = Ui.Column();
                 tile.style.flexGrow = 1f;
-                tile.style.flexBasis = 0f;
+                tile.style.flexBasis = 144;
+                tile.style.marginBottom = 8;
                 tile.style.marginRight = 6f;
                 tile.style.alignItems = Align.Center;
-                tile.style.backgroundColor = Theme.PanelLight;
-                Ui.Radius(tile, 10f);
+                tile.style.backgroundColor = MenuSkin.Inset;
+                Ui.Radius(tile, 3f);
                 Ui.Padding(tile, 10f, 8f);
                 tile.Add(Ui.Text((En ? $"Level {level}" : $"Уровень {level}"), 14f, level == 1 ? Theme.Text : Theme.Gold, true));
                 tile.Add(Ui.Text(new string('●', level), 12f, Theme.Gold));
-                tile.Add(Ui.Text(level == 1 ? LocalizationService.Get("rules.magnate.label.036") : (En ? $"{Magnate.HubUpgradeCost[level]} points" : $"{Magnate.HubUpgradeCost[level]} очков"), 12f, Theme.TextDim));
+                tile.Add(Ui.Text(level == 1 ? LocalizationService.Get("rules.magnate.label.036") : (En ? $"{Magnate.HubUpgradeCost[level]} points" : $"{Magnate.HubUpgradeCost[level]} очков"), 12f, MenuSkin.Muted));
                 string look = level == 1 ? LocalizationService.Get("rules.magnate.label.031") : level == 2 ? LocalizationService.Get("rules.magnate.label.032") : level == 3 ? LocalizationService.Get("rules.magnate.label.033") : level == 4 ? LocalizationService.Get("rules.magnate.label.034") : LocalizationService.Get("rules.magnate.label.035");
-                tile.Add(Ui.Text(look, 11f, Theme.TextDim));
+                tile.Add(Ui.Text(look, 11f, MenuSkin.Muted));
                 levels.Add(tile);
             }
             s.Add(levels);
@@ -261,20 +270,22 @@ namespace CityHighways.Presentation
             var ranks = new[] { ReputationLevel.Novice, ReputationLevel.Amateur, ReputationLevel.Professional, ReputationLevel.Master, ReputationLevel.Legendary };
             int[] thresholds = { 0, 25, 50, 75, 100 };
             var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
             row.style.marginTop = 8f;
             for (int i = 0; i < ranks.Length; i++)
             {
                 var tile = Ui.Column();
                 tile.style.flexGrow = 1f;
-                tile.style.flexBasis = 0f;
+                tile.style.flexBasis = 144;
+                tile.style.marginBottom = 8;
                 tile.style.marginRight = 6f;
                 tile.style.alignItems = Align.Center;
-                tile.style.backgroundColor = Theme.PanelLight;
-                Ui.Radius(tile, 10f);
+                tile.style.backgroundColor = MenuSkin.Inset;
+                Ui.Radius(tile, 3f);
                 Ui.Padding(tile, 10f, 8f);
                 tile.Add(Ui.Text(new string('★', i + 1), 14f, Theme.Gold));
                 tile.Add(Ui.Text(En ? new[] { "Novice", "Amateur", "Professional", "Master", "Legendary" }[i] : LogisticsGame.LevelTitle(ranks[i]), 14f, Theme.Text, true));
-                tile.Add(Ui.Text((En ? $"from {thresholds[i]}" : $"от {thresholds[i]}"), 11f, Theme.TextDim));
+                tile.Add(Ui.Text((En ? $"from {thresholds[i]}" : $"от {thresholds[i]}"), 11f, MenuSkin.Muted));
                 tile.Add(Ui.Text($"×{LogisticsGame.LevelMultiplier(ranks[i]):0.##}", 15f, Theme.Gold, true));
                 row.Add(tile);
             }

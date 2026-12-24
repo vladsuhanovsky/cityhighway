@@ -1658,7 +1658,7 @@
     },
     {
       "key": "menu.new_game.character_help",
-      "value": "Character: select the character button to view heroes, abilities and statistics. “Choose one of two” lets you pick between two random heroes and starting contracts; “Random” assigns one immediately."
+      "value": "Select the portrait to change your appearance. The role button shows abilities. “Choose one of two” lets you pick a role alongside your starting contracts."
     },
     {
       "key": "menu.new_game.magnate_mode_help",
@@ -3998,7 +3998,7 @@
     },
     {
       "key": "menu.rules.detail.013",
-      "value": "Road color identifies the required resource. A road of length 3 costs three matching cards. White roads accept any one resource type. Click a card to flip it."
+      "value": "A road of length 3 costs three cards of its color. For a white road, choose any single color. Machinery can replace a missing card."
     },
     {
       "key": "menu.rules.detail.014",

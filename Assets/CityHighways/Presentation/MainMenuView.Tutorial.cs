@@ -38,18 +38,21 @@ namespace CityHighways.Presentation
         VisualElement BuildTutorial()
         {
             var page = Ui.Column();
-            var back = Ui.Button(LocalizationService.Get("menu.rules.001"), () => ShowPage(Page.Home), ButtonKind.Ghost, 15f);
+            var back = MenuSkin.Button(LocalizationService.Get("menu.rules.001"), () => ShowPage(Page.Home), ButtonKind.Ghost, 15f);
             var header = MenuSectionHeader.Build(back, Ui.Text(LocalizationService.Get("menu.tutorial.001"), 29f, Theme.Gold, true), MenuIcon.Glyph.Cap);
             _tutorialProgress = Ui.Text("", 17f, Theme.Text, true);
             _tutorialProgress.name = "tutorial-progress";
             header.Add(_tutorialProgress);
             page.Add(header);
             var content = AddMenuViewport(page, "tutorial-scroll");
-            var intro = Ui.Text(LocalizationService.Get("menu.tutorial.002"), 15f, Theme.TextDim);
+            var guide = MenuSkin.Card(12);
+            guide.style.marginBottom = 12;
+            content.Add(guide);
+            var intro = Ui.Text(LocalizationService.Get("menu.tutorial.002"), 15f, MenuSkin.Muted);
             intro.style.whiteSpace = WhiteSpace.Normal;
             intro.style.marginBottom = 16f;
-            content.Add(intro);
-            var book = Ui.Button(LocalizationService.Get("menu.player_book.open"), () => ShowPlayerBook(0), ButtonKind.Secondary, 15f);
+            guide.Add(intro);
+            var book = MenuSkin.Button(LocalizationService.Get("menu.player_book.open"), () => ShowPlayerBook(0), ButtonKind.Secondary, 15f);
             book.name = "gamepad-player-book-open";
             book.style.whiteSpace = WhiteSpace.Normal;
             book.style.marginBottom = 12f;
@@ -58,7 +61,7 @@ namespace CityHighways.Presentation
             book.style.flexGrow = 1;
             book.style.marginRight = 8;
             shortcuts.Add(book);
-            _nextLesson = Ui.Button("", null, ButtonKind.Secondary, 15);
+            _nextLesson = MenuSkin.Button("", null, ButtonKind.Primary, 15);
             _nextLesson.name = "gamepad-tutorial-next";
             _nextLesson.style.marginBottom = 12;
             _nextLesson.style.flexGrow = 1;
@@ -73,7 +76,7 @@ namespace CityHighways.Presentation
                 content.ScrollTo(target);
             };
             shortcuts.Add(_nextLesson);
-            content.Add(shortcuts);
+            guide.Add(shortcuts);
             _tutorialCards = Ui.Row();
             _tutorialCards.style.alignItems = Align.Stretch;
             _tutorialCards.style.flexWrap = Wrap.Wrap;
@@ -123,16 +126,17 @@ namespace CityHighways.Presentation
 
         VisualElement TutorialCard(GameMode mode, bool done, string text, string[] learn, string primary, Action onPrimary, string secondary, Action onSecondary)
         {
-            var card = Ui.Card(18f);
+            var card = MenuSkin.Card(18f);
             card.style.flexGrow = 1f;
             card.style.flexBasis = 304f;
             card.style.maxWidth = Length.Percent(100f);
             card.style.marginBottom = 12f;
             card.style.marginRight = mode == GameMode.Coop ? 0f : 14f;
-            card.style.backgroundColor = Theme.Panel;
-            Ui.Radius(card, 14f);
+            card.style.backgroundColor = MenuSkin.Surface;
+            Ui.Radius(card, 3f);
             Ui.Border(card, 1f, done ? new Color(GameColors.Success.r, GameColors.Success.g, GameColors.Success.b, 0.6f) : Theme.Line);
-            Ui.Shadow(card, 10f);
+            card.style.borderTopWidth = 4;
+            card.style.borderTopColor = done ? GameColors.Success : Theme.Gold;
 
             var head = Ui.Row();
             head.style.alignItems = Align.Center;
@@ -144,11 +148,11 @@ namespace CityHighways.Presentation
             var title = Ui.Text(ModeTabs.Title(mode), 20f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             titles.Add(title);
-            titles.Add(Ui.Text(done ? LocalizationService.Get("menu.tutorial.020") : LocalizationService.Get("menu.tutorial.021"), 12f, done ? GameColors.Success : Theme.TextDim, true));
+            titles.Add(Ui.Text(done ? LocalizationService.Get("menu.tutorial.020") : LocalizationService.Get("menu.tutorial.021"), 12f, done ? GameColors.Success : MenuSkin.Muted, true));
             head.Add(titles);
             card.Add(head);
 
-            var tagline = Ui.Text(ModeTabs.Tagline(mode), 13f, Theme.TextDim);
+            var tagline = Ui.Text(ModeTabs.Tagline(mode), 13f, MenuSkin.Muted);
             tagline.style.whiteSpace = WhiteSpace.Normal;
             tagline.style.marginTop = 10f;
             card.Add(tagline);
@@ -157,7 +161,7 @@ namespace CityHighways.Presentation
             about.style.marginTop = 8f;
             card.Add(about);
 
-            var caption = Ui.Text(LocalizationService.Get("menu.tutorial.022"), 12f, Theme.TextDim, true);
+            var caption = Ui.Text(LocalizationService.Get("menu.tutorial.022"), 14f, Theme.Gold, true);
             caption.style.marginTop = 12f;
             card.Add(caption);
             foreach (var item in learn)
@@ -179,26 +183,27 @@ namespace CityHighways.Presentation
             spacer.style.flexGrow = 1f;
             spacer.style.minHeight = 14f;
             card.Add(spacer);
-            var start = Ui.Button(done ? primary.Replace(LocalizationService.Get("menu.tutorial.023"), LocalizationService.Get("menu.tutorial.024")) : primary, onPrimary, ButtonKind.Primary, 15f);
+            var start = MenuSkin.Button(done ? primary.Replace(LocalizationService.Get("menu.tutorial.023"), LocalizationService.Get("menu.tutorial.024")) : primary, onPrimary, ButtonKind.Primary, 15f);
             start.name = "tutorial-start-" + mode;
             start.style.whiteSpace = WhiteSpace.Normal;
+            start.style.minHeight = 42;
             start.style.marginTop = 6f;
             card.Add(start);
             if (secondary != null)
             {
-                var more = Ui.Button(secondary, onSecondary, ButtonKind.Secondary, 14f);
+                var more = MenuSkin.Button(secondary, onSecondary, ButtonKind.Secondary, 14f);
                 more.name = "tutorial-extra-" + mode;
                 more.style.whiteSpace = WhiteSpace.Normal;
                 more.style.marginTop = 6f;
                 card.Add(more);
             }
-            var lesson = Ui.Button(LocalizationService.Get("menu.player_book.example"),
+            var lesson = MenuSkin.Button(LocalizationService.Get("menu.player_book.example"),
                 () => ShowPlayerBook(PlayerBookView.LessonPage(mode)), ButtonKind.Secondary, 14f);
             lesson.name = "tutorial-book-" + mode;
             lesson.style.marginTop = 6f;
             lesson.style.whiteSpace = WhiteSpace.Normal;
             card.Add(lesson);
-            var rules = Ui.Button(LocalizationService.Get("menu.tutorial.025"), () => OpenRules(mode, Page.Tutorial), ButtonKind.Ghost, 13f);
+            var rules = MenuSkin.Button(LocalizationService.Get("menu.tutorial.025"), () => OpenRules(mode, Page.Tutorial), ButtonKind.Ghost, 13f);
             rules.name = "tutorial-rules-" + mode;
             rules.style.whiteSpace = WhiteSpace.Normal;
             rules.style.marginTop = 6f;
@@ -220,17 +225,17 @@ namespace CityHighways.Presentation
             if (!BeginMenuDialog(_tutorialCards.Q<Button>("tutorial-extra-" + GameMode.Magnate), Page.Tutorial)) return;
             bool en = LocalizationService.Language == "en";
             _overlay.Clear();
-            var card = Ui.Card(18f);
+            var card = MenuSkin.Card(18f);
             card.name = "magnate-economy-training";
             card.pickingMode = PickingMode.Position;
             card.style.width = 820f;
             card.style.maxWidth = Length.Percent(94f);
             card.style.height = Length.Percent(86f);
-            card.style.backgroundColor = Theme.Panel;
+            card.style.backgroundColor = MenuSkin.Surface;
             var header = Ui.Row();
             header.style.justifyContent = Justify.SpaceBetween;
             header.Add(Ui.Text(en ? "Magnate 2.0 · practice lesson" : "Магнат 2.0 · учебные примеры", 20f, Theme.Gold, true));
-            var close = Ui.Button(en ? "Close" : "Закрыть", () => CloseHomeDialog(true), ButtonKind.Ghost, 14f);
+            var close = MenuSkin.Button(en ? "Close" : "Закрыть", () => CloseHomeDialog(true), ButtonKind.Ghost, 14f);
             close.name = "gamepad-magnate-lesson-close";
             header.Add(close);
             card.Add(header);
@@ -292,20 +297,20 @@ namespace CityHighways.Presentation
                     : LocalizationService.Get("menu.tutorial.018");
             var (glyph, title, text) = steps[index];
             _overlay.Clear();
-            var box = Ui.Card(24f);
+            var box = MenuSkin.Card(24f);
             box.pickingMode = PickingMode.Position;
             box.name = "coop-briefing";
             box.style.width = 660f;
             box.style.maxWidth = Length.Percent(94);
             box.style.maxHeight = Length.Percent(88);
-            box.style.backgroundColor = Theme.Panel;
+            box.style.backgroundColor = MenuSkin.Surface;
             Ui.Shadow(box, 10f, 20f, 0.6f);
 
             var head = Ui.Row();
             head.style.alignItems = Align.Center;
             head.style.justifyContent = Justify.SpaceBetween;
-            head.Add(Ui.Text(LocalizationService.Get("menu.tutorial.034"), 13f, Theme.TextDim, true));
-            head.Add(Ui.Text($"{index + 1} / {steps.Count}", 13f, Theme.TextDim, true));
+            head.Add(Ui.Text(LocalizationService.Get("menu.tutorial.034"), 13f, MenuSkin.Muted, true));
+            head.Add(Ui.Text($"{index + 1} / {steps.Count}", 13f, MenuSkin.Muted, true));
             box.Add(head);
 
             var body = Ui.Row();
@@ -340,7 +345,7 @@ namespace CityHighways.Presentation
             for (int i = 0; i < steps.Count; i++)
             {
                 int target = i;
-                var step = Ui.Button((i + 1).ToString(), () => ShowCoopBriefing(target),
+                var step = MenuSkin.Button((i + 1).ToString(), () => ShowCoopBriefing(target),
                     i == index ? ButtonKind.Primary : ButtonKind.Secondary, 14);
                 step.tooltip = steps[i].title;
                 step.name = "gamepad-briefing-step-" + i;
@@ -355,21 +360,21 @@ namespace CityHighways.Presentation
             buttons.style.flexWrap = Wrap.Wrap;
             buttons.style.justifyContent = Justify.SpaceBetween;
             var left = Ui.Row();
-            if (index > 0) left.Add(Ui.Button(LocalizationService.Get("menu.tutorial.035"), () => ShowCoopBriefing(index - 1), ButtonKind.Ghost, 14f));
-            left.Add(Ui.Button(LocalizationService.Get("menu.tutorial.036"), () => CloseHomeDialog(true), ButtonKind.Ghost, 14f));
+            if (index > 0) left.Add(MenuSkin.Button(LocalizationService.Get("menu.tutorial.035"), () => ShowCoopBriefing(index - 1), ButtonKind.Ghost, 14f));
+            left.Add(MenuSkin.Button(LocalizationService.Get("menu.tutorial.036"), () => CloseHomeDialog(true), ButtonKind.Ghost, 14f));
             buttons.Add(left);
             var right = Ui.Row();
             right.style.flexWrap = Wrap.Wrap;
             if (index < steps.Count - 1)
-                right.Add(Ui.Button(LocalizationService.Get("menu.tutorial.037"), () => ShowCoopBriefing(index + 1), ButtonKind.Primary, 15f));
+                right.Add(MenuSkin.Button(LocalizationService.Get("menu.tutorial.037"), () => ShowCoopBriefing(index + 1), ButtonKind.Primary, 15f));
             else
             {
                 PlayerPrefs.SetInt(CoopBriefingKey, 1);
                 PlayerPrefs.Save();
-                var rules = Ui.Button(LocalizationService.Get("menu.tutorial.038"), () => { CloseHomeDialog(false); OpenRules(GameMode.Coop, Page.Tutorial); }, ButtonKind.Secondary, 14f);
+                var rules = MenuSkin.Button(LocalizationService.Get("menu.tutorial.038"), () => { CloseHomeDialog(false); OpenRules(GameMode.Coop, Page.Tutorial); }, ButtonKind.Secondary, 14f);
                 rules.style.marginRight = 8f;
                 right.Add(rules);
-                right.Add(Ui.Button(LocalizationService.Get("menu.tutorial.019"), StartCoopPractice, ButtonKind.Primary, 15f));
+                right.Add(MenuSkin.Button(LocalizationService.Get("menu.tutorial.019"), StartCoopPractice, ButtonKind.Primary, 15f));
             }
             buttons.Add(right);
             box.Add(buttons);
