@@ -30,6 +30,7 @@ namespace CityHighways.Presentation
         bool _searching;
         int _searchRevision;
         string _query = "";
+        string _recordMode = "";
         string _friendQuery = "";
         string _localQuery = "";
         SocialCloud.ClubBrief[] _found;
@@ -145,6 +146,7 @@ namespace CityHighways.Presentation
                 unchecked { _searchRevision++; }
                 _found = null;
                 _friendQuery = _localQuery = "";
+                _recordMode = "";
                 _searching = false;
                 _query = "";
                 _code = "";
@@ -180,7 +182,11 @@ namespace CityHighways.Presentation
                 hint.style.marginTop = 6f;
                 card.Add(hint);
                 _body.Add(card);
-                if (_tab == Tab.Friends) BuildLocalRecords();
+                if (_tab == Tab.Friends)
+                {
+                    RecordModes();
+                    BuildLocalRecords();
+                }
                 return;
             }
             if (_tab == Tab.Club) BuildClub();
@@ -561,11 +567,42 @@ namespace CityHighways.Presentation
 
         // ================================================================== Рекорды друзей
 
+        internal static bool MatchesRecordMode(string selected, string mode) =>
+            string.IsNullOrEmpty(selected) || selected == mode;
+
+        void RecordModes()
+        {
+            var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
+            row.style.marginBottom = 8;
+            void Mode(string value, string key)
+            {
+                string id = "gamepad-record-mode-" + (value == "" ? "all" : value);
+                var button = MenuSkin.Button(LocalizationService.Get(key), () =>
+                {
+                    if (!_body.Contains(row) || _recordMode == value) return;
+                    _recordMode = value;
+                    Rebuild();
+                    _body.Q(id)?.Focus();
+                }, _recordMode == value ? ButtonKind.Primary : ButtonKind.Secondary, 14);
+                button.name = id;
+                button.style.flexGrow = 1;
+                button.style.marginRight = 5;
+                row.Add(button);
+            }
+            Mode("", "menu.clubs.all_modes");
+            Mode("classic", "menu.clubs.055");
+            Mode("coop", "menu.clubs.054");
+            _body.Add(row);
+        }
+
         void BuildFriends()
         {
+            RecordModes();
             var card = Card();
             card.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.051")));
             var records = SocialCloud.FriendRecords;
+            _body.Add(card);
             if (records.Count == 0)
             {
                 var empty = Ui.Text(LocalizationService.Get("menu.clubs.052") +
@@ -583,9 +620,11 @@ namespace CityHighways.Presentation
                 Render(_friendQuery);
                 void Render(string query)
                 {
+                    if (!_body.Contains(card)) return;
                     _friendQuery = query;
                     var terms = MenuSearchBar.Terms(query);
-                    var filtered = records.Where(r => MenuSearchBar.Matches($"{r.name} {RecordTitle(r)} {r.date} {r.score}", terms)).ToList();
+                    var filtered = records.Where(r => MatchesRecordMode(_recordMode, r.mode) &&
+                        MenuSearchBar.Matches($"{r.name} {RecordTitle(r)} {r.date} {r.score}", terms)).ToList();
                     search.Count(filtered.Count, records.Count);
                     results.Clear();
                     if (filtered.Count == 0) results.Add(Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, MenuSkin.Muted));
@@ -613,7 +652,6 @@ namespace CityHighways.Presentation
                     }
                 }
             }
-            _body.Add(card);
             BuildLocalRecords();
         }
 
@@ -627,7 +665,7 @@ namespace CityHighways.Presentation
             if (entries.Count == 0) return;
             var card = Card();
             card.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.056")));
-            var localRows = new List<(VisualElement row, string text)>();
+            var localRows = new List<(VisualElement row, string text, string mode)>();
             var empty = Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, MenuSkin.Muted);
             MenuSearchBar search = null;
             search = new MenuSearchBar("local-record-search", LocalizationService.Get("menu.clubs.find_record"), _localQuery, Filter);
@@ -642,26 +680,27 @@ namespace CityHighways.Presentation
                 string scenario = ScenarioMenuLocalization.Title((ScenarioKind)entry.ScenarioId);
                 string title = $"{entry.map} · {mode} · {scenario}";
                 var row = GhostRow(ghost, title);
-                localRows.Add((row, $"{ghost.Name} {title} {ghost.Score} {ghost.Date}"));
+                localRows.Add((row, $"{ghost.Name} {title} {ghost.Score} {ghost.Date}", entry.mode));
                 card.Add(row);
             }
             card.Add(empty);
+            _body.Add(card);
             Filter(_localQuery);
             void Filter(string query)
             {
+                if (!_body.Contains(card)) return;
                 _localQuery = query;
                 var terms = MenuSearchBar.Terms(query);
                 int hits = 0;
                 foreach (var item in localRows)
                 {
-                    bool show = MenuSearchBar.Matches(item.text, terms);
+                    bool show = MatchesRecordMode(_recordMode, item.mode) && MenuSearchBar.Matches(item.text, terms);
                     Ui.Show(item.row, show);
                     if (show) hits++;
                 }
                 search.Count(hits, localRows.Count);
                 Ui.Show(empty, hits == 0);
             }
-            _body.Add(card);
         }
 
         static string RecordTitle(SocialCloud.RecordInfo record)

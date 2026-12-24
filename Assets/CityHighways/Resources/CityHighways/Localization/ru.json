@@ -9493,6 +9493,106 @@
       "value": "Не удалось сохранить цель. Проверьте профиль и повторите попытку."
     },
     {
+      "key": "menu.stats.overview",
+      "value": "Сводка"
+    },
+    {
+      "key": "menu.stats.history",
+      "value": "История"
+    },
+    {
+      "key": "menu.stats.compare",
+      "value": "Сравнение"
+    },
+    {
+      "key": "menu.stats.personal",
+      "value": "С выбранным игроком"
+    },
+    {
+      "key": "menu.stats.recent",
+      "value": "Последние партии"
+    },
+    {
+      "key": "menu.stats.recent_values",
+      "value": "Побед {0} из {1}   ·   Средний счёт {2:0.#}"
+    },
+    {
+      "key": "menu.stats.changes",
+      "value": "К предыдущим {0} партиям   ·   Победы {1:+0;-0;0}   ·   Средний счёт {2:+0.#;-0.#;0}"
+    },
+    {
+      "key": "menu.stats.more",
+      "value": "Ещё партий до сравнения двух серий по {0} — {1}"
+    },
+    {
+      "key": "menu.stats.team_win",
+      "value": "Командная победа"
+    },
+    {
+      "key": "menu.stats.team_loss",
+      "value": "Командное поражение"
+    },
+    {
+      "key": "profile.case.emblem",
+      "value": "Эмблема"
+    },
+    {
+      "key": "profile.case.title",
+      "value": "Титул"
+    },
+    {
+      "key": "profile.case.frame",
+      "value": "Рамка"
+    },
+    {
+      "key": "profile.case.all",
+      "value": "Все предметы"
+    },
+    {
+      "key": "profile.case.missing",
+      "value": "Не получено"
+    },
+    {
+      "key": "profile.case.search",
+      "value": "Название, тип или редкость"
+    },
+    {
+      "key": "profile.case.any_tier",
+      "value": "Любая редкость"
+    },
+    {
+      "key": "profile.case.sources",
+      "value": "Где найти"
+    },
+    {
+      "key": "profile.case.source_hint",
+      "value": "Шанс получить предмет за одно открытие. Выберите кейс для просмотра содержимого."
+    },
+    {
+      "key": "profile.case.reset",
+      "value": "Сбросить фильтры"
+    },
+    {
+      "key": "menu.online.seats",
+      "value": "Нужно мест — {0}"
+    },
+    {
+      "key": "menu.online.available",
+      "value": "Свободных мест в найденных комнатах — {0}"
+    },
+    {
+      "key": "menu.online.unavailable",
+      "value": "Недоступно"
+    },
+    {
+      "key": "menu.online.friend_search",
+      "value": "Найти друга в лобби Steam"
+    },
+    {
+      "key": "menu.clubs.all_modes",
+      "value": "Все режимы"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

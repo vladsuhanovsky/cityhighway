@@ -695,6 +695,54 @@ test("exhibition links to achievement goals with a localized pin and recovery pa
             assert.ok(translated(entries, "profile.goal." + key));
 });
 
+test("statistics separates mode totals from personal results and opens recent summaries", () => {
+    const stats = get("Assets/CityHighways/Presentation/MenuStatsPage.cs");
+    for (const pane of ["Overview", "History", "Compare"]) assert.ok(stats.includes("Tab(Pane." + pane));
+    assert.match(stats, /Recent\(mine, _window, 0\)[\s\S]*?Recent\(mine, _window, _window\)[\s\S]*?prior.count == _window/);
+    assert.ok(stats.includes("OpenSummary(game, button)"));
+    assert.match(stats, /HistoryFilter\.Personal\) != 0 && mine == null[\s\S]*?MatchesQuery\(game, _historyQuery\)/);
+    assert.match(stats, /if \(game.coop\)[\s\S]*?menu\.stats\.team_loss/);
+});
+
+test("finding an inventory item only previews a matching case", () => {
+    const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");
+    const find = cases.slice(cases.indexOf("void ShowSources("), cases.indexOf("var candidates = kind"));
+    assert.match(find, /Containers\.Candidates[\s\S]*?Containers\.DropPercent[\s\S]*?InspectCase\(option, tier\)/);
+    assert.doesNotMatch(find, /Containers\.Open|OpenContainer/);
+    assert.ok(cases.includes("kind == null ? _inventoryTier : _caseTier"));
+    assert.ok(cases.includes("MenuSearchBar.Matches(row.text, terms)"));
+});
+
+test("network lists page only matched rows and guard stale join actions", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+    assert.match(online, /item.seats < _minimumSeats[\s\S]*?matches.Add\(item.row\)[\s\S]*?pager.Show\(matches.Count\)/);
+    assert.match(online, /request == _lobbyRequest && seats > 0 && page.Contains\(row\)/);
+    assert.ok(online.includes("id != 0 && _friends.Contains(page) && page.Contains(row)"));
+    assert.ok(clubs.includes("MatchesRecordMode(_recordMode, r.mode)"));
+    assert.ok(clubs.includes("MatchesRecordMode(_recordMode, item.mode)"));
+});
+
+test("district buildings and tabs use the same guarded branch selection", () => {
+    const mastery = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
+    assert.ok(mastery.includes("SelectBranch(branches[plot])"));
+    assert.ok(mastery.includes("() => SelectBranch(branch)"));
+    assert.match(mastery, /void SelectBranch[\s\S]*?!_content.Contains\(card\) \|\| Profiles.Active != profile/);
+});
+
+test("statistics, inventory and room controls are translated in both languages", () => {
+    for (const key of ["menu.stats.overview", "menu.stats.history", "menu.stats.compare", "menu.stats.personal",
+        "menu.stats.recent",
+        "menu.stats.recent_values",
+        "menu.stats.changes", "menu.stats.more", "menu.stats.team_win", "menu.stats.team_loss",
+        "profile.case.emblem", "profile.case.title", "profile.case.frame",
+        "profile.case.all", "profile.case.missing", "profile.case.search",
+        "profile.case.any_tier", "profile.case.sources", "profile.case.source_hint", "profile.case.reset",
+        "menu.online.seats", "menu.online.available", "menu.online.unavailable",
+        "menu.online.friend_search", "menu.clubs.all_modes"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+});
+
 test("mastery cards wrap and show missing prerequisites at full contrast", () => {
     const mastery = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
     assert.ok(mastery.includes("node.Requires.Contains(n.Id)"));

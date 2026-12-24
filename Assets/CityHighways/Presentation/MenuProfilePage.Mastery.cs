@@ -88,6 +88,12 @@ namespace CityHighways.Presentation
             _content.Add(MasteryTreeCard(profile, _masteryKind));
         }
 
+        internal static int DistrictPlot(float x, float width)
+        {
+            if (!(width > 0 && x >= 0 && x < width) || float.IsInfinity(width)) return -1;
+            return System.Math.Min(3, (int)(x / width * 4));
+        }
+
         void District(PlayerProfile profile)
         {
             var branches = MasteryBranch.All;
@@ -111,7 +117,34 @@ namespace CityHighways.Presentation
             head.Add(Ui.Text(string.Format(LocalizationService.Get("mastery.district.total"),
                 counts.Sum(), branches.Sum(b => b.Capacity)), 16, Theme.Gold, true));
             card.Add(head);
-            var art = new VisualElement { pickingMode = PickingMode.Ignore };
+            void SelectBranch(MasteryBranch branch)
+            {
+                if (branch == current || !_content.Contains(card) || Profiles.Active != profile) return;
+                _masteryKind = branch.Roles.OrderByDescending(k => CharacterMastery.Progress(profile, k).games).First();
+                RefreshProfileSection("gamepad-district-" + branch.Key);
+            }
+            var art = new VisualElement { name = "mastery-district-map", pickingMode = PickingMode.Position };
+            int hovered = -1;
+            art.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                int plot = DistrictPlot(e.localPosition.x, art.contentRect.width);
+                if (plot == hovered) return;
+                hovered = plot;
+                art.tooltip = plot < 0 ? "" : branches[plot].Title + " · " + branches[plot].Building(levels[plot]);
+                art.MarkDirtyRepaint();
+            });
+            art.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                hovered = -1;
+                art.tooltip = "";
+                art.MarkDirtyRepaint();
+            });
+            art.RegisterCallback<ClickEvent>(e =>
+            {
+                if (e.button != 0) return;
+                int plot = DistrictPlot(e.localPosition.x, art.contentRect.width);
+                if (plot >= 0) SelectBranch(branches[plot]);
+            });
             art.style.height = 160;
             art.style.marginTop = art.style.marginBottom = 8;
             var mesh = new ColorMesh();
@@ -138,6 +171,8 @@ namespace CityHighways.Presentation
                     (TrafficPaused?.Invoke() ?? Ui.ReducedMotion) ? 0f : t, pose);
                 if (WeatherMoving && _districtWeather != "clear")
                     MenuHighwayOverlay.DrawWeather(mesh, art.contentRect.width, art.contentRect.height, t * .46f, _districtWeather);
+                if (hovered >= 0 && hovered != selected)
+                    mesh.Rect(new Rect((80 * hovered + 2) * scale, 54 * scale, 76 * scale, 2 * scale), Theme.Text);
                 mesh.Flush(ctx);
             };
             card.Add(art);
@@ -148,12 +183,7 @@ namespace CityHighways.Presentation
             {
                 var branch = branches[i];
                 string id = "gamepad-district-" + branch.Key;
-                var tab = Chip($"{branch.Title}   {levels[i]}/{MasteryBranch.MaxLevel}", branch == current, () =>
-                {
-                    if (branch == current || !_content.Contains(card) || Profiles.Active != profile) return;
-                    _masteryKind = branch.Roles.OrderByDescending(k => CharacterMastery.Progress(profile, k).games).First();
-                    RefreshProfileSection(id);
-                });
+                var tab = Chip($"{branch.Title}   {levels[i]}/{MasteryBranch.MaxLevel}", branch == current, () => SelectBranch(branch));
                 tab.style.flexBasis = 188;
                 tab.style.flexGrow = 1;
                 tab.style.whiteSpace = WhiteSpace.Normal;

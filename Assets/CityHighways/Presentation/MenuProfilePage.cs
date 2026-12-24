@@ -303,6 +303,9 @@ namespace CityHighways.Presentation
                 _lastResult = null;
                 _overviewPane = _collectionPane = 0;
                 _casePreview = null;
+                _inventoryQuery = "";
+                _inventoryTier = -1;
+                _inventoryState = InventoryState.All;
                 _customize = _masteryActiveOnly = _masteryRoles = false;
                 _masteryKind = CityHighways.Core.CharacterKind.None;
                 _spinCrate = null;
