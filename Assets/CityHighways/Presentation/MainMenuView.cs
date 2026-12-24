@@ -86,7 +86,7 @@ namespace CityHighways.Presentation
             BuildKeyArt();
             // These overlays are drawn above both live background and optional
             // key art, but below all real controls.
-            _highway = new MenuHighwayOverlay();
+            _highway = new MenuHighwayOverlay { Weather = _display.menuWeather };
             Root.Add(_highway);
             _legibility = new MenuLegibilityVeil();
             Root.Add(_legibility);
@@ -127,6 +127,13 @@ namespace CityHighways.Presentation
             _pages[Page.Online] = _online.Root;
             _profile = new MenuProfilePage(setup, () => ShowPage(Page.Home), Refresh, () => OpenStats(Page.Profile));
             _profile.CitizenChanged = citizen => _highway.Citizen = citizen;
+            _profile.ReadMenuWeather = () => _highway.Weather;
+            _profile.SetMenuWeather = mode =>
+            {
+                _display.menuWeather = MenuHighwayOverlay.NormalizeWeather(mode);
+                _display.Save();
+                _highway.Weather = _display.menuWeather;
+            };
             _pages[Page.Profile] = _profile.Root;
             _rules = MenuRulesPage.Create(new GameConfig(), () => ShowPage(_rulesReturn));
             _pages[Page.Rules] = _rules.Root;
@@ -1442,6 +1449,12 @@ namespace CityHighways.Presentation
         {
             internal int Light, Palette, Traffic;
             internal bool Festive, Artwork;
+            internal string Weather;
+            internal void NextWeather()
+            {
+                var modes = MenuHighwayOverlay.WeatherModes;
+                Weather = modes[(Array.IndexOf(modes, Weather) + 1) % modes.Length];
+            }
             readonly bool _lessMotion;
 
             internal SceneryOptions(DisplaySettings source)
@@ -1450,6 +1463,7 @@ namespace CityHighways.Presentation
                 Palette = Mathf.Clamp(source.menuPalette, 0, MenuBackground.PaletteNames.Length - 1);
                 Traffic = Mathf.Clamp(source.menuTrafficMode, 0, 2);
                 Festive = source.menuFestive;
+                Weather = MenuHighwayOverlay.NormalizeWeather(source.menuWeather);
                 Artwork = source.menuKeyArt;
                 _lessMotion = source.reducedMotion;
             }
@@ -1462,6 +1476,7 @@ namespace CityHighways.Presentation
                 target.menuPalette = Palette;
                 target.menuTrafficMode = Traffic;
                 target.menuFestive = Festive;
+                target.menuWeather = MenuHighwayOverlay.NormalizeWeather(Weather);
                 target.menuKeyArt = Artwork;
             }
         }
@@ -1486,7 +1501,7 @@ namespace CityHighways.Presentation
             controls.style.flexWrap = Wrap.Wrap;
             controls.style.justifyContent = Justify.Center;
             panel.Add(controls);
-            Button light = null, palette = null, traffic = null, festive = null, artwork = null;
+            Button light = null, palette = null, traffic = null, festive = null, artwork = null, weather = null;
             string[] lights = { "menu.settings.detail.014", "menu.settings.detail.015", "menu.settings.detail.016" };
             string[] motion = { "menu.traffic.auto", "menu.traffic.on", "menu.traffic.off" };
 
@@ -1495,6 +1510,10 @@ namespace CityHighways.Presentation
                 _background.Mode = (MenuBackground.LightMode)options.Light;
                 _background.PaletteIndex = options.Palette;
                 _highway.Festive = options.Festive;
+                _highway.Weather = options.Weather;
+                weather.text = string.Format(LocalizationService.Get("menu.scenery.weather"),
+                    LocalizationService.Get("citizen.weather." + options.Weather));
+                weather.tooltip = LocalizationService.Get("citizen.weather.hint");
                 _previewTrafficPaused = options.Paused;
                 bool art = _keyArt != null && options.Artwork;
                 if (_keyArt != null) SetArtwork(art);
@@ -1527,6 +1546,7 @@ namespace CityHighways.Presentation
             palette = Choice("palette", () => options.Palette = (options.Palette + 1) % MenuBackground.PaletteNames.Length);
             traffic = Choice("traffic", () => options.Traffic = (options.Traffic + 1) % motion.Length);
             festive = Choice("festive", () => options.Festive = !options.Festive);
+            weather = Choice("weather", options.NextWeather);
             RefreshScene();
 
             var actions = Ui.Row();
@@ -1562,6 +1582,7 @@ namespace CityHighways.Presentation
             if (_display.reducedMotion && _keyArtImage != null)
                 _keyArtImage.style.translate = new Translate(0, 0);
             _highway.Festive = _display.menuFestive;
+            _highway.Weather = _display.menuWeather;
             _background.Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2);
             _background.PaletteIndex = Mathf.Clamp(_display.menuPalette, 0, MenuBackground.PaletteNames.Length - 1);
             ApplyKeyArt();
@@ -2766,6 +2787,7 @@ namespace CityHighways.Presentation
             sample.Add(description);
             panel.Add(sample);
             var equipped = PixelCitizen.Selected(profile);
+            var menuWeather = MenuHighwayOverlay.WeatherFor(_highway.Weather, equipped);
             void Preview(PixelCitizen item)
             {
                 figure.Set(item);
@@ -2842,7 +2864,9 @@ namespace CityHighways.Presentation
                 var shown = style < 0 ? savedLooks : readyLooks;
                 if (!shown.Add(item)) return;
                 bool active = item == equipped;
-                string prefix = style >= 0 ? LocalizationService.Get("citizen.look." + PixelCitizen.Looks[style].key) + " · " :
+                string prefix = style >= 0 ? (PixelCitizen.Looks[style].key == menuWeather
+                    ? LocalizationService.Get("citizen.weather.match") + " · " : "") +
+                    LocalizationService.Get("citizen.look." + PixelCitizen.Looks[style].key) + " · " :
                     slot >= 0 ? $"#{slot + 1}  " : item.Favorite(profile) ? "★ " : "";
                 var option = Ui.Button((active ? "✓ " : "") + prefix + item.OutfitLabel, () =>
                 {
@@ -2898,8 +2922,11 @@ namespace CityHighways.Presentation
                 if (preset != null) AddChoice(preset, i);
             }
             foreach (var item in PixelCitizen.QuickChoices(profile)) AddChoice(item, -1);
+            // The matching seasonal outfit comes first, without changing its catalog index.
+            int seasonalIndex = Array.FindIndex(PixelCitizen.Looks, x => x.key == menuWeather);
+            if (seasonalIndex >= 0) AddChoice(equipped.TryLook(seasonalIndex), -1, seasonalIndex);
             for (int i = 0; i < PixelCitizen.Looks.Length; i++)
-                AddChoice(equipped.TryLook(i), -1, i);
+                if (i != seasonalIndex) AddChoice(equipped.TryLook(i), -1, i);
             FilterLooks("");
             if (expected == Page.Home)
             {

@@ -10,6 +10,64 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void CapacityPlanKeepsOriginalMatchingWhenRoadsAreClear()
+        {
+            var a = new Cargo { Id = "a" };
+            var b = new Cargo { Id = "b" };
+            var choices = new Dictionary<Cargo, List<int>>
+            {
+                [a] = new List<int> { 2, 4 }, [b] = new List<int> { 2 }
+            };
+            var original = MagnateView.FleetPlan(choices, _ => 0);
+            var result = MagnateView.CapacityPlan(choices, original, _ => 0,
+                (c, id) => new Truck { Id = id }, _ => false);
+            Assert.AreEqual(4, result[a]);
+            Assert.AreEqual(2, result[b]);
+            Assert.AreEqual(2, result.Count);
+        }
+
+        [Test]
+        public void CapacityPlanTriesAnotherTruckBeforeDroppingTheLoad()
+        {
+            var a = new Cargo { Id = "a", Value = 4 };
+            var b = new Cargo { Id = "b", Value = 9 };
+            var c = new Cargo { Id = "c", Value = 1 };
+            var choices = new Dictionary<Cargo, List<int>>
+            {
+                [a] = new List<int> { 0 }, [b] = new List<int> { 1, 2 }, [c] = new List<int> { 1 }
+            };
+            var standard = new Dictionary<Cargo, int> { [a] = 0, [b] = 1 };
+            var result = MagnateView.CapacityPlan(choices, standard, cargo => cargo == a ? 0 : 1,
+                (cargo, id) => new Truck { Id = id, Route = { id == 2 ? "other" : "shared" } },
+                plan => plan.Values.Count(t => t.Route.Contains("shared")) > 1);
+            Assert.AreEqual(0, result[a]);
+            Assert.AreEqual(2, result[b]);
+            Assert.IsFalse(result.ContainsKey(c));
+            Assert.AreEqual(1, standard[b]);
+            CollectionAssert.AreEqual(new[] { 1, 2 }, choices[b]);
+        }
+
+        [Test]
+        public void CapacityPlanExcludesTripsSharingAnOversizedRoute()
+        {
+            var game = Match(false);
+            int owner = game.CurrentPlayerIndex;
+            var cargo = game.AllCargo.First();
+            cargo.Kind = CargoKind.Oversized;
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && game.StepCost(r, owner) <= game.SpeedOf(cargo.Kind));
+            var busy = new Truck { Owner = owner, Id = 0, PlannedCargo = cargo.Id, Route = { road.Id } };
+            var idle = new Truck { Owner = owner, Id = 1 };
+            var waiting = new Cargo { Id = "other" };
+            var options = new Dictionary<Cargo, List<int>> { [waiting] = new List<int> { 1 } };
+            var result = MagnateView.CapacityPlan(options, MagnateView.FleetPlan(options, _ => 0),
+                _ => 0, (c, id) => new Truck { Id = id, Owner = owner, Route = { road.Id } },
+                proposed => MagnateView.PlanConflicts(game, new[] { busy, idle }, proposed, owner).Any());
+            Assert.IsEmpty(result);
+            Assert.IsEmpty(idle.Route);
+            Assert.AreEqual(cargo.Id, busy.PlannedCargo);
+        }
+
+        [Test]
         public void FleetPreviewUsesOnlyTheCurrentLegAndCopiesRoutes()
         {
             var cargo = new Cargo { Id = "load", From = "hub", To = "end" };

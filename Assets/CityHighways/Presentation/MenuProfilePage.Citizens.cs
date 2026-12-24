@@ -7,6 +7,8 @@ namespace CityHighways.Presentation
     public sealed partial class MenuProfilePage
     {
         internal System.Action<PixelCitizen> CitizenChanged;
+        internal System.Func<string> ReadMenuWeather;
+        internal System.Action<string> SetMenuWeather;
         CitizenPortrait _walkingPreview, _comparisonPreview;
         bool _showPresets, _showGreetings, _showProgress;
         bool _progressShop, _showLooks;
@@ -118,6 +120,34 @@ namespace CityHighways.Presentation
                 mesh.Flush(ctx);
             };
             card.Add(scene);
+            if (SetMenuWeather != null && ReadMenuWeather != null)
+            {
+                var actions = Ui.Row();
+                actions.style.flexWrap = Wrap.Wrap;
+                actions.style.alignItems = Align.Center;
+                actions.style.marginTop = 5;
+                card.Add(actions);
+                string active = ReadMenuWeather();
+                var status = Ui.Text(string.Format(LocalizationService.Get("menu.scenery.weather"),
+                    CitizenText("weather." + active)), 13, Theme.Gold, true);
+                status.style.marginRight = 8;
+                actions.Add(status);
+                void Setting(string mode, string key)
+                {
+                    string id = "gamepad-street-menu-" + key;
+                    var choose = Chip(CitizenText("weather." + key), mode == active, () =>
+                    {
+                        if (!current() || ReadMenuWeather() == mode) return;
+                        SetMenuWeather(mode);
+                        refresh(id);
+                    });
+                    choose.name = id;
+                    choose.tooltip = CitizenText("weather.hint");
+                    actions.Add(choose);
+                }
+                Setting(_weather, "apply");
+                Setting("outfit", "outfit");
+            }
             var note = Ui.Text(look.OutfitLabel + " · " + CitizenText("street_hint"), 13, Theme.TextDim);
             note.style.whiteSpace = WhiteSpace.Normal;
             note.style.marginTop = 4;

@@ -490,7 +490,10 @@ test("fleet suggestions use the displayed truck and recheck deadlines", () => {
     const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
     assert.ok(panel.includes("fleetView ? fleet[cargo] : -1"));
     assert.ok(panel.includes("AssignCargo(cargo, suggested, suggested >= 0)"));
-    assert.ok(panel.includes("if (requireOnTime && !ForecastPickup("));
+    const assignment = panel.slice(panel.indexOf("void AssignCargo("), panel.indexOf("void FillCargoDetail("));
+    assert.ok(assignment.includes("if (requireOnTime)"));
+    assert.ok(assignment.includes("bool timely = ForecastPickup(_game, cargo, truck.Owner, toHub, delivery).OnTime"));
+    assert.ok(assignment.includes("if (!timely || blocked)"));
     for (const key of ["fleet", "fleet_hint", "send", "changed"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.dispatch." + key), key);
 });
@@ -520,6 +523,36 @@ test("fleet risk messages and the optional filter are available in both language
     assert.ok(panel.includes("if (risks.Count == 0) _riskOnly = false;"));
     for (const key of ["exclusive", "load", "only", "summary"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.risk." + key), key);
+});
+
+test("weather follows menu settings across pages and stays behind controls", () => {
+    assert.ok(view.includes("_highway.Weather = options.Weather"));
+    assert.ok(view.includes("_highway.Weather = _display.menuWeather"));
+    assert.ok(view.includes("target.menuWeather = MenuHighwayOverlay.NormalizeWeather(Weather)"));
+    assert.ok(view.includes('Choice("weather", options.NextWeather)'));
+    assert.ok(road.includes("_still ? 0f : _weatherClock"));
+    assert.ok(road.includes("WeatherFor(Weather, Citizen)"));
+    assert.ok(road.includes("WeatherOnPavement(_mesh"));
+    assert.ok(view.indexOf("Root.Add(_highway)") < view.indexOf("Root.Add(_legibility)"));
+});
+
+test("profile weather is applied explicitly and matching looks retain their catalog index", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    assert.ok(gallery.includes('Setting(_weather, "apply")'));
+    assert.ok(gallery.includes('Setting("outfit", "outfit")'));
+    assert.ok(view.includes("AddChoice(equipped.TryLook(seasonalIndex), -1, seasonalIndex)"));
+    for (const key of ["citizen.weather.outfit", "citizen.weather.hint", "citizen.weather.match",
+        "citizen.weather.apply", "menu.scenery.weather"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+});
+
+test("capacity mode checks the live truck plan again before sending", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    const assign = panel.slice(panel.indexOf("void AssignCargo("), panel.indexOf("void FillCargoDetail("));
+    assert.ok(assign.includes("timely && _respectCapacity && PlanConflicts("));
+    assert.ok(assign.indexOf("if (!timely || blocked)") < assign.indexOf("_game.PlanTruck("));
+    for (const key of ["mode", "summary", "empty", "changed"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.capacity." + key), key);
 });
 
 test("street preview uses the same outfit and pauses the entire scene", () => {
