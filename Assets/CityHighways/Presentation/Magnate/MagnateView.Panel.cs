@@ -732,6 +732,30 @@ namespace CityHighways.Presentation
             return plan;
         }
 
+        // Use detached trucks so a preview cannot change a route or record a command.
+        internal static Truck PreviewTrip(Truck truck, Cargo cargo, List<string> approach, List<string> delivery)
+        {
+            bool atHub = truck.Location == cargo.From;
+            return new Truck
+            {
+                Id = truck.Id, Owner = truck.Owner, Location = truck.Location,
+                PlannedCargo = atHub ? cargo.Id : null,
+                Target = atHub ? cargo.To : cargo.From,
+                Route = new List<string>(atHub ? delivery : approach)
+            };
+        }
+
+        internal static List<(Road road, int load, bool exclusive, List<Truck> trucks)> PlanConflicts(
+            LogisticsGame game, IEnumerable<Truck> fleet, Dictionary<int, Truck> proposed, int owner)
+        {
+            if (proposed.Count == 0) return new List<(Road, int, bool, List<Truck>)>();
+            var preview = fleet.Select(t => t.Owner == owner && proposed.TryGetValue(t.Id, out var next) ? next : t);
+            return FleetConflicts(game, preview, owner)
+                .Where(c => c.trucks.Any(t => proposed.ContainsKey(t.Id))).ToList();
+        }
+
+        bool _riskOnly;
+
         void FillCargoList()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.022");
@@ -825,15 +849,38 @@ namespace CityHighways.Presentation
             int leaveNow = dispatch.Values.Count(x => x.slack == 0);
             var fleet = FleetPlan(feasible, c => dispatch[c].slack.Value);
             bool fleetView = _routeFilter == RouteFilter.Fleet;
+            var risks = new Dictionary<int, List<string>>();
+            if (!fleetView) _riskOnly = false;
             if (fleetView)
             {
+                var proposed = new Dictionary<int, Truck>();
                 foreach (var pair in fleet)
                 {
                     var estimate = estimatesByTruck[(pair.Key, pair.Value)];
                     var truck = _game.Trucks.First(t => t.Id == pair.Value);
+                    var cargo = pair.Key;
+                    var approach = pickups[cargo.From].First(p => p.truck.Id == truck.Id).path;
+                    proposed[truck.Id] = PreviewTrip(truck, cargo, approach, routes[(cargo.From, cargo.To, cargo.Kind)]);
                     dispatch[pair.Key] = (estimate.Slack, string.Format(LocalizationService.Get("magnate.dispatch.truck"),
                         TruckNumber(truck), TimingText(estimate)));
                 }
+                foreach (var conflict in PlanConflicts(_game, _game.Trucks, proposed, _game.CurrentPlayerIndex))
+                {
+                    var road = conflict.road;
+                    string segment = Place(_game.Map.LocationName(road.A)) + " — " + Place(_game.Map.LocationName(road.B));
+                    string trucks = string.Join(", ", conflict.trucks.Select(t =>
+                        TruckNumber(_game.Trucks.First(original => original.Id == t.Id)).ToString()));
+                    string warning = string.Format(LocalizationService.Get(conflict.exclusive
+                        ? "magnate.risk.exclusive" : "magnate.risk.load"), segment, trucks,
+                        conflict.load, _game.Capacity(road));
+                    foreach (var truck in conflict.trucks)
+                    {
+                        if (!proposed.ContainsKey(truck.Id)) continue;
+                        if (!risks.TryGetValue(truck.Id, out var list)) risks[truck.Id] = list = new List<string>();
+                        list.Add(warning);
+                    }
+                }
+                if (risks.Count == 0) _riskOnly = false;
             }
             var estimates = new Dictionary<(string from, string to, CargoKind kind), RouteBudget>();
             RouteBudget Budget(Cargo cargo)
@@ -879,6 +926,9 @@ namespace CityHighways.Presentation
                     leaveNow);
                 Filter(RouteFilter.Fleet, LocalizationService.Get("magnate.dispatch.fleet"), fleet.Count);
             }
+            if (fleetView && risks.Count > 0)
+                Choice("risks", (_riskOnly ? "✓ " : "") + LocalizationService.Get("magnate.risk.only") +
+                    $" ({risks.Count})", _riskOnly, () => _riskOnly = !_riskOnly);
             bool orderBySlack = planning && (_routeFilter == RouteFilter.OnTime || fleetView);
             Choice("order", _urgentFirst ? (orderBySlack ? LocalizationService.Get("magnate.dispatch.order") :
                 (En ? "By deadline" : "По сроку")) :
@@ -893,8 +943,12 @@ namespace CityHighways.Presentation
                 });
             _popupBody.Add(Pad(choices));
             if (fleetView)
+            {
                 _popupBody.Add(Pad(Hint(string.Format(LocalizationService.Get("magnate.dispatch.fleet_hint"),
                     fleet.Count, fleet.Keys.Sum(c => c.Value), feasible.Count - fleet.Count))));
+                if (fleet.Count > 0)
+                    _popupBody.Add(Pad(Hint(string.Format(LocalizationService.Get("magnate.risk.summary"), risks.Count))));
+            }
             else if (planning && candidates.Count > 0)
                 _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.dispatch.hint"))));
             if (building && _routeFilter == RouteFilter.Buildable)
@@ -903,7 +957,7 @@ namespace CityHighways.Presentation
             bool any = false;
             foreach (var hub in _game.Hubs)
             {
-                var waiting = candidates.Where(c => c.From == hub.LocationId && (fleetView ? fleet.ContainsKey(c) :
+                var waiting = candidates.Where(c => c.From == hub.LocationId && (fleetView ? fleet.ContainsKey(c) && (!_riskOnly || risks.ContainsKey(fleet[c])) :
                         MatchesRoute(_routeFilter, OpenRoute(c), Budget(c).CanFinish,
                             planning && dispatch[c].slack.HasValue, planning ? dispatch[c].slack : null)))
                     .OrderBy(c => !_urgentFirst ? 0 : orderBySlack ? dispatch[c].slack.GetValueOrDefault()
@@ -932,7 +986,7 @@ namespace CityHighways.Presentation
                     bool open = OpenRoute(cargo);
                     RouteBudget? quote = building && !open ? Budget(cargo) : (RouteBudget?)null;
                     _popupBody.Add(Pad(CargoRow(cargo, true, open, quote, planning ? dispatch[cargo].summary : null,
-                        fleetView ? fleet[cargo] : -1)));
+                        fleetView ? fleet[cargo] : -1, fleetView && risks.TryGetValue(fleet[cargo], out var warnings) ? warnings : null)));
                 }
             }
             if (!any) _popupBody.Add(Pad(Hint(_routeFilter != RouteFilter.All
@@ -941,7 +995,7 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Строка груза: клик — карточка груза; «Выбрать» — назначить ближайшую свободную фуру.</summary>
-        VisualElement CargoRow(Cargo cargo, bool withPick, bool? openRoute = null, RouteBudget? budget = null, string forecast = null, int suggested = -1)
+        VisualElement CargoRow(Cargo cargo, bool withPick, bool? openRoute = null, RouteBudget? budget = null, string forecast = null, int suggested = -1, List<string> warnings = null)
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
@@ -967,6 +1021,11 @@ namespace CityHighways.Presentation
                     Ui.Border(row, 1, GameColors.Success);
             }
             if (forecast != null) text.text += "\n" + forecast;
+            if (warnings != null)
+            {
+                text.text += "\n" + string.Join("\n", warnings);
+                if (!Urgent(cargo)) Ui.Border(row, 1, Theme.Gold);
+            }
             if (cargo.ProductionLeg == 1) text.text += En ? " · input 1/2" : " · сырьё 1/2";
             else if (cargo.ProductionLeg == 2) text.text += En ? " · output 2/2" : " · продукция 2/2";
             text.style.whiteSpace = WhiteSpace.Normal;

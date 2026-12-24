@@ -217,6 +217,7 @@ namespace CityHighways.Presentation
                 _portraitStill = _portraitLeft = _comparePortraits = false;
                 _stageLight = 0;
                 _showStreet = false;
+                _weather = "clear";
                 _streetClock = _streetFrame = 0;
                 _showPresets = _showGreetings = _showProgress = _progressShop = _showLooks = false;
                 _previewGreeting = null;

@@ -16,7 +16,7 @@ namespace CityHighways.Presentation
             ("midnight", 0x242F59, 0x5FFAD7), ("amber", 0xFFAD29, 0x862F52)
         };
         internal readonly string Id;
-        internal static readonly string[] Accessories = { "none", "scarf", "lantern", "case", "flag", "phones", "camera", "satchel" };
+        internal static readonly string[] Accessories = { "none", "scarf", "lantern", "case", "flag", "phones", "camera", "satchel", "hood", "beanie", "leaf" };
         internal readonly string ColorKey, AccessoryKey;
         PixelCitizen[] _accessories;
         // Keep the original token for looks created before accessories.
@@ -74,8 +74,16 @@ namespace CityHighways.Presentation
             ("night", "midnight", "lantern"), ("festival", "amber", "flag"),
             ("winter", "ice", "scarf"), ("office", "plum", "case"), ("park", "forest", "none"),
             ("radio", "lagoon", "phones"), ("reporter", "sunset", "camera"),
-            ("explorer", "forest", "satchel")
+            ("explorer", "forest", "satchel"),
+            ("rain", "amber", "hood"), ("snow", "plum", "beanie"), ("autumn", "lagoon", "leaf")
         };
+
+        internal PixelCitizen SeasonalLook(string key)
+        {
+            for (int i = 0; i < Looks.Length; i++)
+                if (Looks[i].key == key) return TryLook(i);
+            return this;
+        }
 
         internal PixelCitizen TryLook(int index) =>
             index < 0 || index >= Looks.Length ? this :
@@ -439,6 +447,30 @@ namespace CityHighways.Presentation
             int hand = 12 - stride;
             switch (AccessoryKey)
             {
+                case "hood":
+                    R(4, 1 + headDip, 8, 2, ink);
+                    R(3, 2 + headDip, 10, 3, 0xFFD049);
+                    R(2, 4 + headDip, 3, 7, 0xE98B22);
+                    R(11, 4 + headDip, 3, 7, 0xE98B22);
+                    R(4, 4 + headDip, 8, 1, 0xFFF3AE);
+                    R(3, 11, 10, 2, 0xFFD049);
+                    R(5, 13, 1, 3, white); R(10, 13, 1, 3, white);
+                    break;
+                case "beanie":
+                    R(6, 1 + headDip, 4, 2, white);
+                    R(4, 2 + headDip, 8, 4, 0xA72D53);
+                    R(3, 4 + headDip, 10, 2, 0xFF5779);
+                    for (int x = 4; x < 13; x += 2) R(x, 4 + headDip, 1, 1, white);
+                    R(3, 11, 10, 2, 0x72D5E2);
+                    R(9, 13, 2, 3, 0x3897BA); R(9, 15, 2, 1, white);
+                    break;
+                case "leaf":
+                    R(3, 11, 10, 2, 0x8B3524);
+                    R(5, 12, 6, 3, 0xE65322);
+                    R(6, 11, 4, 5, 0xFF8C23);
+                    R(7, 11, 2, 6, 0xFFE763);
+                    R(5, 13, 1, 1, 0xFFE763); R(10, 13, 1, 1, 0xFFE763);
+                    break;
                 case "phones":
                     // Follow the head through a bow and leave both hands free.
                     R(4, 2 + headDip, 8, 2, ink);

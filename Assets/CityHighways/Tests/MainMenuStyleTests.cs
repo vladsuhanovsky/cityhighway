@@ -7,6 +7,43 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void SeasonalLooksWorkForEveryCharacterWithoutBuying()
+        {
+            var profile = new PlayerProfile { pixelCitizen = "builder", wallet = 99 };
+            foreach (var item in PixelCitizen.All)
+            {
+                var old = item.Painted("ice").WithAccessory("flag");
+                Assert.AreSame(old, old.SeasonalLook("clear"));
+                Assert.AreSame(old, old.SeasonalLook("unknown"));
+                Assert.AreEqual("amber+hood", old.SeasonalLook("rain").StyleKey);
+                Assert.AreEqual("plum+beanie", old.SeasonalLook("snow").StyleKey);
+                Assert.AreEqual("lagoon+leaf", old.SeasonalLook("autumn").StyleKey);
+                foreach (string key in MenuProfilePage.StreetWeather)
+                {
+                    var next = old.SeasonalLook(key);
+                    Assert.AreEqual(old.Id, next.Id);
+                    Assert.AreEqual(old.Available(profile), next.Available(profile));
+                }
+            }
+            Assert.AreEqual(99, profile.wallet);
+            Assert.AreEqual("builder", profile.pixelCitizen);
+        }
+
+        [Test]
+        public void WeatherParticlesStayInsideSceneAndRepeatForPausedTime()
+        {
+            foreach (string key in new[] { "rain", "snow", "autumn" })
+            foreach (int width in new[] { 1, 80, 320, 960 })
+            for (int seed = 0; seed < 100; seed++)
+            {
+                var point = MenuProfilePage.WeatherPoint(seed, width, 15.3f, key);
+                Assert.AreEqual(point, MenuProfilePage.WeatherPoint(seed, width, 15.3f, key));
+                Assert.That(point.x, Is.InRange(0, width - 1));
+                Assert.That(point.y, Is.InRange(0, 77));
+            }
+        }
+
+        [Test]
         public void QuickStylePreservesCitizenWalletAndPresets()
         {
             var p = new PlayerProfile { pixelCitizen = "builder", wallet = 67 };
@@ -26,7 +63,7 @@ namespace CityHighways.Tests
                 Assert.AreEqual(67, p.wallet);
                 Assert.AreEqual("builder/ice", p.citizenPresets[0]);
             }
-            Assert.AreEqual(8, seen.Count);
+            Assert.AreEqual(11, seen.Count);
         }
 
         [Test]

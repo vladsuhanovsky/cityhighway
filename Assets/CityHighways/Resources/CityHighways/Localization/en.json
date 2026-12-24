@@ -9082,7 +9082,7 @@
     },
     {
       "key": "menu.news.street_gear.body",
-      "value": "Headphones, camera or satchel? Select a character below to try the accessory on the street.\n\nTo change your look immediately, select the pedestrian in the menu or your character before a game. Style sets offers eight combinations for your current character at no cost."
+      "value": "Headphones, camera or satchel? Select a character below to try the accessory on the street.\n\nTo change your look immediately, select the pedestrian in the menu or your character before a game. Style sets offers eleven combinations for your current character at no cost."
     },
     {
       "key": "magnate.dispatch.fleet",
@@ -9099,6 +9099,78 @@
     {
       "key": "magnate.dispatch.changed",
       "value": "The truck can no longer make it on time. Review the updated plan."
+    },
+    {
+      "key": "citizen.gear.hood",
+      "value": "Rain hood"
+    },
+    {
+      "key": "citizen.gear.beanie",
+      "value": "Beanie and scarf"
+    },
+    {
+      "key": "citizen.gear.leaf",
+      "value": "Leaf pin"
+    },
+    {
+      "key": "citizen.look.rain",
+      "value": "Downpour"
+    },
+    {
+      "key": "citizen.look.snow",
+      "value": "Blizzard"
+    },
+    {
+      "key": "citizen.look.autumn",
+      "value": "Falling leaves"
+    },
+    {
+      "key": "citizen.weather.clear",
+      "value": "Clear"
+    },
+    {
+      "key": "citizen.weather.rain",
+      "value": "Rain"
+    },
+    {
+      "key": "citizen.weather.snow",
+      "value": "Snow"
+    },
+    {
+      "key": "citizen.weather.autumn",
+      "value": "Autumn"
+    },
+    {
+      "key": "citizen.weather.try",
+      "value": "Try matching outfit"
+    },
+    {
+      "key": "menu.news.seasons",
+      "value": "Changing seasons"
+    },
+    {
+      "key": "menu.news.seasons.short",
+      "value": "Three seasonal looks"
+    },
+    {
+      "key": "menu.news.seasons.body",
+      "value": "Try a rain hood, a warm beanie and scarf in the snow or a leaf pin in autumn. Select a character below to try the outfit.\n\nOpen Street view in your profile to change weather independently of lighting. Weather only affects the preview. Confirm the outfit to wear it in the city."
+    },
+    {
+      "key": "magnate.risk.exclusive",
+      "value": "{0} · trucks {1} · oversized load needs the whole road"
+    },
+    {
+      "key": "magnate.risk.load",
+      "value": "{0} · trucks {1} · load {2}/{3}"
+    },
+    {
+      "key": "magnate.risk.only",
+      "value": "Traffic risk"
+    },
+    {
+      "key": "magnate.risk.summary",
+      "value": "Trips at risk of congestion — {0}. Includes suggested and existing routes for your trucks this round."
     },
     {
       "key": "menu.new_game.bot_style.help",
