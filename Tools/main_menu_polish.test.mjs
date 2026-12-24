@@ -699,6 +699,64 @@ test("exhibition links to achievement goals with a localized pin and recovery pa
             assert.ok(translated(entries, "profile.goal." + key));
 });
 
+test("host invitations copy public codes and bound addresses instead of parsing hints", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    const tcp = get("Assets/CityHighways/Net/TcpTransport.cs");
+    const relay = get("Assets/CityHighways/Ugs/UgsPlatform.cs");
+    const invitation = online.slice(online.indexOf("void ShowInvitation("), online.indexOf("void RefreshLobby("));
+    assert.match(relay, /class UgsTransport : INetTransport, ILobbyCodeSource/);
+    assert.ok(tcp.includes("transport._listener.LocalEndpoint"));
+    assert.ok(invitation.includes("Add(lobby.LobbyCode,"));
+    assert.ok(invitation.includes("foreach (string address in tcp.HostAddresses)"));
+    assert.ok(invitation.includes("if (!session.IsHost) return"));
+    assert.match(invitation, /_session != session[\s\S]*?GUIUtility.systemCopyBuffer = value/);
+    assert.doesNotMatch(invitation, /RelayKey|JoinCode|ConnectHint\.Split/);
+});
+
+test("pasting an invitation is separate from making a connection", () => {
+    const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
+    const paste = widgets.slice(widgets.indexOf("internal static Button Paste"), widgets.indexOf("internal sealed class MenuSearchBar"));
+    assert.match(paste, /TryValue\(GUIUtility\.systemCopyBuffer[\s\S]*?field\.value = value/);
+    assert.doesNotMatch(paste, /JoinClub|JoinLan|JoinUgs|OpenNet/);
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.ok(online.includes("MenuInvitation.Paste(_addressField, true"));
+    assert.ok(online.includes("MenuInvitation.Paste(_codeField, false"));
+    assert.ok(online.includes("_status.enableRichText = false"));
+    assert.ok(online.includes("_connectScroll.SetEnabled(false)"));
+    assert.ok(online.includes("if (_session == null) _retryConnection?.Invoke()"));
+});
+
+test("club actions check the account and display available clubs before pagination", () => {
+    const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+    assert.ok(clubs.includes("MenuInvitation.Paste(codeField, false, Fail)"));
+    assert.match(clubs, /_found\.Where[\s\S]*?HasVacancy\(c\.members\)[\s\S]*?pager\.Show\(clubs\.Length\)/);
+    assert.match(clubs, /!available \|\| !Current\(row\)[\s\S]*?SocialCloud\.JoinClub\(null, club\.id/);
+    assert.match(clubs, /confirm = MenuSkin.Button[\s\S]*?Current\(head\)[\s\S]*?SocialCloud\.LeaveClub/);
+    assert.ok(clubs.includes("gamepad-clubs-retry-search"));
+    assert.ok(clubs.includes("menu.clubs.previous"));
+});
+
+test("settings restore display and sound, retain drafts and protect scroll position", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    const widgets = get("Assets/CityHighways/Presentation/SettingsWidgets.cs");
+    assert.match(page, /_history\.Move\(redo\)[\s\S]*?FromJsonOverwrite\(step.json, _display\)[\s\S]*?_setup\.sound = step.sound[\s\S]*?_display\.Apply\(\)/);
+    assert.ok(page.includes("revision == _scrollRevision && _category == category"));
+    assert.ok(page.includes("text.SetValueWithoutNotify(_themeDraft)"));
+    assert.ok(page.includes('Q<TextField>("settings-search-input")'));
+    assert.ok(widgets.includes("PointerCaptureOutEvent"));
+    assert.ok(widgets.includes("PointerCancelEvent"));
+});
+
+test("invite, club directory and undo captions have both translations", () => {
+    for (const key of ["menu.invite.paste", "menu.invite.invalid_address", "menu.invite.invalid_code", "menu.invite.cancel",
+        "menu.invite.disconnected", "menu.invite.copied", "menu.invite.relay_hint", "menu.invite.lan_hint",
+        "menu.invite.steam_hint", "menu.invite.copy_address", "menu.invite.copy_code", "menu.clubs.confirm_leave",
+        "menu.clubs.vacancies", "menu.clubs.previous", "menu.clubs.no_vacancies",
+        "menu.clubs.search_failed", "menu.settings.undo", "menu.settings.redo", "menu.settings.undone",
+        "menu.settings.redone", "menu.clubs.local_empty"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+});
+
 test("case previews and player wallets use the same fixed duplicate refund", () => {
     const economy = get("Assets/CityHighways/Presentation/Containers.cs");
     const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");

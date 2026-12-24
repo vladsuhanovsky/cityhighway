@@ -42,6 +42,37 @@ namespace CityHighways.Presentation
         Category _category = Category.Screen;
         UnityEngine.UIElements.Button _reset;
         bool _resetArmed;
+        readonly Button _undo, _redo;
+        string _themeDraft = "";
+        readonly ChangeHistory _history = new ChangeHistory();
+
+        // Keep only completed edits in memory. An edit after Undo replaces the redo branch.
+        internal sealed class ChangeHistory
+        {
+            const int Limit = 20;
+            readonly List<(string json, bool sound, int quality)> _steps = new List<(string, bool, int)>();
+            int _index = -1;
+            internal bool CanUndo => _index > 0;
+            internal bool CanRedo => _index + 1 < _steps.Count;
+            internal (string json, bool sound, int quality) Current => _steps[_index];
+
+            internal void Record((string json, bool sound, int quality) step, bool external = false)
+            {
+                if (_index >= 0 && Current.Equals(step)) return;
+                if (external) _index = -1;
+                if (CanRedo) _steps.RemoveRange(_index + 1, _steps.Count - _index - 1);
+                _steps.Add(step);
+                if (_steps.Count > Limit + 1) _steps.RemoveAt(0);
+                _index = _steps.Count - 1;
+            }
+
+            internal bool Move(bool redo)
+            {
+                if (redo ? !CanRedo : !CanUndo) return false;
+                _index += redo ? 1 : -1;
+                return true;
+            }
+        }
 
         public VisualElement Root { get; }
 
@@ -64,6 +95,14 @@ namespace CityHighways.Presentation
             var backButton = MenuSkin.Button(LocalizationService.Get("menu.settings.back"), back, ButtonKind.Ghost, 15f);
             var title = Ui.Text(LocalizationService.Get("menu.settings.title"), 29f, Theme.Gold, true);
             var header = MenuSectionHeader.Build(backButton, title, MenuIcon.Glyph.Gear);
+            _undo = MenuSkin.Button(LocalizationService.Get("menu.settings.undo"), () => Restore(false), ButtonKind.Secondary, 14);
+            _redo = MenuSkin.Button(LocalizationService.Get("menu.settings.redo"), () => Restore(true), ButtonKind.Secondary, 14);
+            _undo.name = "gamepad-settings-undo";
+            _undo.tooltip = _redo.tooltip = LocalizationService.Get("menu.settings.detail.001");
+            _redo.name = "gamepad-settings-redo";
+            _undo.style.marginRight = _redo.style.marginRight = 6;
+            header.Add(_undo);
+            header.Add(_redo);
             _reset = MenuSkin.Button(LocalizationService.Get("menu.settings.reset"), ResetAll, ButtonKind.Ghost, 14f);
             header.Add(_reset);
             Root.Add(header);
@@ -188,9 +227,8 @@ namespace CityHighways.Presentation
         /// <summary>Перечитать настройки (их могли поменять в партии или верхними значками меню) и перерисовать.</summary>
         public void Rebuild()
         {
+            RecordSettings(external: true);
             RefreshPresets();
-            _resetArmed = false;
-            _reset.text = LocalizationService.Get("menu.settings.reset");
             foreach (var pair in _items)
             {
                 bool active = pair.Key == _category;
@@ -198,6 +236,7 @@ namespace CityHighways.Presentation
                 pair.Value.icon.SetColor(active ? Theme.Gold : MenuSkin.Muted);
                 pair.Value.label.style.color = active ? Theme.Gold : Theme.Text;
             }
+            ++_scrollRevision;
             _content.Clear();
             var section = Ui.Column();
             switch (_category)
@@ -237,17 +276,55 @@ namespace CityHighways.Presentation
                 rows.Add((child, heading, string.Join(" ", words)));
             }
             var empty = Note(LocalizationService.Get("menu.settings.search_empty"));
+            var jumps = Ui.Row();
             MenuSearchBar search = null;
             search = new MenuSearchBar("settings-search", LocalizationService.Get("menu.settings.search"), initial, Apply);
             section.Insert(1, search);
             section.Insert(2, empty);
+            jumps.style.flexWrap = Wrap.Wrap;
+            jumps.style.marginBottom = 6;
+            section.Insert(3, jumps);
+            void GoTo(Label group)
+            {
+                if (!_content.Contains(section)) return;
+                ++_scrollRevision;
+                foreach (var row in rows)
+                {
+                    if (group != null && group != row.group) continue;
+                    if (row.row.style.display.value == DisplayStyle.None) continue;
+                    if (!UiGamepadFocus.FocusFirst(row.row)) continue;
+                    _content.ScrollTo(row.row);
+                    return;
+                }
+                if (group != null) _content.ScrollTo(group);
+            }
+            foreach (var group in headings)
+            {
+                var jump = MenuSkin.Button(group.text, () => GoTo(group), ButtonKind.Ghost, 13);
+                jump.name = "gamepad-settings-jump-" + jumps.childCount;
+                jump.style.whiteSpace = WhiteSpace.Normal;
+                jump.style.maxWidth = Length.Percent(100);
+                jump.style.marginRight = jump.style.marginBottom = 5;
+                jumps.Add(jump);
+            }
+            search.Q<TextField>().RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Return && evt.keyCode != KeyCode.KeypadEnter) return;
+                evt.StopPropagation();
+                GoTo(null);
+            }, TrickleDown.TrickleDown);
             Apply(initial);
 
             void Apply(string query)
             {
-                if (_content.Contains(section)) _content.scrollOffset = Vector2.zero;
+                if (_content.Contains(section))
+                {
+                    ++_scrollRevision;
+                    _content.scrollOffset = Vector2.zero;
+                }
                 _queries[category] = query ?? "";
                 string[] terms = MenuSearchBar.Terms(query);
+                Ui.Show(jumps, headings.Count > 0 && terms.Length == 0);
                 foreach (var group in headings) Ui.Show(group, false);
                 int hits = 0;
                 foreach (var row in rows)
@@ -296,15 +373,18 @@ namespace CityHighways.Presentation
             void SelectCategory()
             {
                 Ui.ButtonClicked?.Invoke();
-                if (_category == category) return;
+                if (_category == category)
+                {
+                    ++_scrollRevision;
+                    _content.scrollOffset = Vector2.zero;
+                    _content.Q<TextField>("settings-search-input")?.Focus();
+                    return;
+                }
                 _scrollPositions[_category] = _content.scrollOffset;
                 _category = category;
                 _scrollPositions.TryGetValue(category, out var savedOffset);
                 Rebuild();
-                _content.schedule.Execute(() =>
-                {
-                    if (_category == category) _content.scrollOffset = savedOffset;
-                });
+                RestoreOffset(category, savedOffset);
             }
             item.RegisterCallback<ClickEvent>(_ => SelectCategory());
             GamepadSelectable.Attach(item, SelectCategory);
@@ -430,6 +510,7 @@ namespace CityHighways.Presentation
 
         internal void RefreshSceneryControls()
         {
+            RecordSettings();
             var position = _content.scrollOffset;
             Rebuild();
             var origin = _content.Q<Button>(SceneryButton);
@@ -530,6 +611,9 @@ namespace CityHighways.Presentation
                 _setup.sound = on;
                 _app.Sound.Enabled = on;
                 _setup.Save();
+                RecordSettings();
+                _app.Music?.Sync(MusicSoundscape.ShouldPlay(_display.musicEnabled, on,
+                    _display.musicVolume), _display.musicVolume);
                 if (on) _app.Sound.Play(Sfx.Bell, 0.6f);
                 UpdatePreview(on ? LocalizationService.Get("menu.settings.detail.029") : LocalizationService.Get("menu.settings.detail.030"));
             })));
@@ -772,6 +856,7 @@ namespace CityHighways.Presentation
                         return;
                     }
                     _display.Save();
+                    RecordSettings();
                     UpdatePreview(LocalizationService.Get("menu.settings.camera_key.saved"));
                 });
                 fields.Add(action, field);
@@ -783,6 +868,7 @@ namespace CityHighways.Presentation
                 foreach (var pair in fields)
                     pair.Value.SetValueWithoutNotify(DisplaySettings.CameraKey(_display, pair.Key).ToString());
                 _display.Save();
+                RecordSettings();
                 UpdatePreview(LocalizationService.Get("menu.settings.camera_key.saved"));
             }, ButtonKind.Secondary, 13f));
         }
@@ -795,7 +881,10 @@ namespace CityHighways.Presentation
             row.style.paddingTop = 5f;
             row.style.paddingBottom = 5f;
             var key = Ui.Text(keys, 13f, Theme.Text, true);
-            key.style.minWidth = 170f;
+            row.style.flexWrap = Wrap.Wrap;
+            key.style.minWidth = 150f;
+            key.style.maxWidth = Length.Percent(100);
+            key.style.whiteSpace = WhiteSpace.Normal;
             key.style.marginRight = 12f;
             key.style.unityTextAlign = TextAnchor.MiddleCenter;
             key.style.backgroundColor = new Color(1f, 1f, 1f, 0.06f);
@@ -803,7 +892,9 @@ namespace CityHighways.Presentation
             Ui.Radius(key, 6f);
             Ui.Padding(key, 4f, 8f);
             row.Add(key);
-            var text = Ui.Text(action, 13f, MenuSkin.Muted);
+            var text = Ui.Text(action, 14f, MenuSkin.Muted);
+            text.style.flexBasis = 160;
+            text.style.flexGrow = 1;
             text.style.whiteSpace = WhiteSpace.Normal;
             text.style.flexShrink = 1f;
             row.Add(text);
@@ -877,6 +968,7 @@ namespace CityHighways.Presentation
                 {
                     changed(scales[index]);
                     _display.Save();
+                    RecordSettings();
                     UpdatePreview(null);
                 })));
         }
@@ -889,12 +981,19 @@ namespace CityHighways.Presentation
                 multiline = true,
                 maxLength = InterfaceThemeProfile.MaximumLength + 1
             };
+            text.name = "settings-theme-json";
+            text.SetValueWithoutNotify(_themeDraft);
+            text.RegisterValueChangedCallback(e =>
+            {
+                if (_content.Contains(text)) _themeDraft = e.newValue ?? "";
+            });
             text.style.minHeight = 86f;
             text.style.maxHeight = 134f;
             var editor = Ui.Column();
             editor.Add(text);
             section.Add(editor);
             var actions = Ui.Row();
+            actions.style.flexWrap = Wrap.Wrap;
             var copy = MenuSkin.Button(LocalizationService.Get("menu.settings.theme.copy"), () =>
             {
                 GUIUtility.systemCopyBuffer = InterfaceThemeProfile.Export(_display);
@@ -965,6 +1064,7 @@ namespace CityHighways.Presentation
             texts.style.marginRight = 14f;
             texts.style.flexBasis = 190;
             texts.style.marginBottom = 4;
+            texts.style.minWidth = 0;
             var title = Ui.Text(caption, 16f, Theme.Text, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(title);
@@ -975,6 +1075,10 @@ namespace CityHighways.Presentation
                 texts.Add(label);
             }
             row.Add(texts);
+            row.RegisterCallback<FocusInEvent>(_ => row.style.borderLeftColor = Theme.Gold);
+            row.RegisterCallback<FocusOutEvent>(_ => row.style.borderLeftColor = Color.clear);
+            row.style.borderLeftWidth = 3;
+            row.style.borderLeftColor = Color.clear;
             control.style.maxWidth = Length.Percent(100);
             control.style.flexShrink = 0f;
             row.Add(control);
@@ -988,6 +1092,9 @@ namespace CityHighways.Presentation
             row.style.alignItems = Align.Center;
             var label = Ui.Number("", 15f, Theme.Text, true);
             label.style.width = 150f;
+            label.style.flexShrink = 1;
+            label.style.minWidth = 0;
+            label.style.whiteSpace = WhiteSpace.Normal;
             label.style.unityTextAlign = TextAnchor.MiddleCenter;
             int current = values.Count == 0 ? 0 : Mathf.Clamp(index, 0, values.Count - 1);
             void Show() => label.text = values.Count > 0 ? values[current] : "—";
@@ -1014,10 +1121,58 @@ namespace CityHighways.Presentation
             return button;
         }
 
+        void RecordSettings(bool external = false)
+        {
+            _history.Record((JsonUtility.ToJson(_display), _setup.sound, QualitySettings.GetQualityLevel()), external);
+            Ui.SetEnabled(_undo, _history.CanUndo);
+            Ui.SetEnabled(_redo, _history.CanRedo);
+            _resetArmed = false;
+            _reset.text = LocalizationService.Get("menu.settings.reset");
+        }
+
+        void Restore(bool redo)
+        {
+            if (!_history.Move(redo)) return;
+            var step = _history.Current;
+            var offset = _content.scrollOffset;
+            JsonUtility.FromJsonOverwrite(step.json, _display);
+            if (_display.quality < 0 && step.quality != QualitySettings.GetQualityLevel() &&
+                step.quality >= 0 && step.quality < QualitySettings.names.Length)
+                QualitySettings.SetQualityLevel(step.quality, true);
+            if (_setup.sound != step.sound)
+            {
+                _setup.sound = step.sound;
+                _app.Sound.Enabled = step.sound;
+                _setup.Save();
+            }
+            _display.Save();
+            _display.Apply();
+            _app?.Music?.Sync(MusicSoundscape.ShouldPlay(_display.musicEnabled, _setup.sound,
+                _display.musicVolume), _display.musicVolume);
+            _backgroundChanged?.Invoke();
+            Rebuild();
+            UpdatePreview(LocalizationService.Get(redo ? "menu.settings.redone" : "menu.settings.undone"));
+            var focus = redo ? _redo : _undo;
+            if (!focus.enabledSelf) focus = redo ? _undo : _redo;
+            if (focus.enabledSelf) focus.Focus();
+            RestoreOffset(_category, offset);
+        }
+
+        int _scrollRevision;
+        void RestoreOffset(Category category, Vector2 position)
+        {
+            int revision = ++_scrollRevision;
+            _content.schedule.Execute(() =>
+            {
+                if (revision == _scrollRevision && _category == category) _content.scrollOffset = position;
+            });
+        }
+
         void Save()
         {
             _display.Save();
             _display.Apply();
+            RecordSettings();
             RefreshPresets();
         }
 

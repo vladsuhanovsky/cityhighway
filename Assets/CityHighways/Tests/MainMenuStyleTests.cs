@@ -145,6 +145,70 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void InvitationPasteAcceptsOnlySingleValuesAndValidPorts()
+        {
+            Assert.IsTrue(MenuInvitation.TryValue("  AbCD23\r\n", 8, false, out var code));
+            Assert.AreEqual("AbCD23", code);
+            foreach (string value in new[] { "", "CODE TEST", "123456789", "https://test", "code\n123" })
+                Assert.IsFalse(MenuInvitation.TryValue(value, 8, false, out _), value);
+            foreach (string value in new[] { "127.0.0.1", "192.168.1.1:27777", "host.local:65535", "HOST:1" })
+                Assert.IsTrue(MenuInvitation.TryValue(value, 64, true, out _), value);
+            foreach (string value in new[] { " ", ":80", "host:0", "host:65536", "host:foo",
+                "host:", "host:1:2", "http://host", "a b", "host\nsecret", "host/path" })
+                Assert.IsFalse(MenuInvitation.TryValue(value, 64, true, out _), value);
+        }
+
+        [Test]
+        public void ClubDirectoryNeverOffersInvalidOrFullEntries()
+        {
+            Assert.IsFalse(MenuClubPage.HasVacancy(-1));
+            Assert.IsTrue(MenuClubPage.HasVacancy(1));
+            Assert.IsTrue(MenuClubPage.HasVacancy(29));
+            Assert.IsFalse(MenuClubPage.HasVacancy(30));
+            Assert.IsFalse(MenuClubPage.HasVacancy(31));
+        }
+
+        [Test]
+        public void SettingsHistoryPreservesSoundAndQualityAndBranchesAfterUndo()
+        {
+            var history = new MenuSettingsPage.ChangeHistory();
+            Assert.IsFalse(history.Move(false));
+            Assert.IsFalse(history.Move(true));
+            history.Record(("start", true, 3));
+            history.Record(("start", true, 3));
+            Assert.IsFalse(history.CanUndo);
+            history.Record(("start", false, 3));
+            history.Record(("preset", false, 1));
+            Assert.IsTrue(history.Move(false));
+            Assert.AreEqual(("start", false, 3), history.Current);
+            Assert.IsTrue(history.Move(true));
+            Assert.AreEqual(("preset", false, 1), history.Current);
+            Assert.IsTrue(history.Move(false));
+            history.Record(("adjusted", false, 2));
+            Assert.IsFalse(history.CanRedo);
+            Assert.IsTrue(history.Move(false));
+            Assert.IsTrue(history.Move(false));
+            Assert.AreEqual(("start", true, 3), history.Current);
+            Assert.IsFalse(history.CanUndo);
+        }
+
+        [Test]
+        public void SettingsHistoryCapsUndoDepthAndResetsAfterOutsideChanges()
+        {
+            var history = new MenuSettingsPage.ChangeHistory();
+            for (int i = 0; i <= 25; i++) history.Record((i.ToString(), true, 2));
+            int changes = 0;
+            while (history.Move(false)) changes++;
+            Assert.AreEqual(20, changes);
+            Assert.AreEqual("5", history.Current.json);
+            history.Record(("5", true, 2), external: true);
+            Assert.IsTrue(history.CanRedo);
+            history.Record(("outside", false, 1), external: true);
+            Assert.IsFalse(history.CanRedo);
+            Assert.IsFalse(history.CanUndo);
+        }
+
+        [Test]
         public void LobbyCapacityExcludesUnusableRooms()
         {
             Assert.AreEqual(0, MenuOnlinePage.FreeSeats(null, 1, 4));

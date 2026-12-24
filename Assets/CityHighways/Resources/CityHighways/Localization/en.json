@@ -1926,7 +1926,7 @@
     },
     {
       "key": "menu.settings.detail.001",
-      "value": "Change settings to update both the preview and game immediately."
+      "value": "Changes apply immediately. You can undo up to 20 settings changes."
     },
     {
       "key": "menu.settings.detail.002",
@@ -2390,7 +2390,7 @@
     },
     {
       "key": "menu.online.004",
-      "value": "Multiplayer Services and a linked Unity Cloud project are required. See README: Unity Relay and Lobby."
+      "value": "Internet rooms are unavailable in this build. Try Steam or a local network."
     },
     {
       "key": "menu.online.005",
@@ -2414,7 +2414,7 @@
     },
     {
       "key": "menu.online.010",
-      "value": "Select Refresh to find games."
+      "value": "Open rooms appear here. Select Refresh to find a game."
     },
     {
       "key": "menu.online.011",
@@ -9643,6 +9643,90 @@
     {
       "key": "citizen.look.stargazer",
       "value": "Stargazer"
+    },
+    {
+      "key": "menu.invite.paste",
+      "value": "Paste"
+    },
+    {
+      "key": "menu.invite.invalid_address",
+      "value": "Enter a host address such as 192.168.1.5 or 192.168.1.5:27777."
+    },
+    {
+      "key": "menu.invite.invalid_code",
+      "value": "Check the invitation code. Paste just the code without a link or other text."
+    },
+    {
+      "key": "menu.invite.cancel",
+      "value": "Cancel"
+    },
+    {
+      "key": "menu.invite.disconnected",
+      "value": "Connection lost. Check your network and try again."
+    },
+    {
+      "key": "menu.invite.copied",
+      "value": "Copied"
+    },
+    {
+      "key": "menu.invite.relay_hint",
+      "value": "Share the lobby code with your friends. They can paste it in the internet tab."
+    },
+    {
+      "key": "menu.invite.lan_hint",
+      "value": "Share the address on the local network you and your friends use."
+    },
+    {
+      "key": "menu.invite.steam_hint",
+      "value": "Select Invite friend and choose a player in Steam."
+    },
+    {
+      "key": "menu.invite.copy_address",
+      "value": "Copy address"
+    },
+    {
+      "key": "menu.invite.copy_code",
+      "value": "Copy code"
+    },
+    {
+      "key": "menu.clubs.confirm_leave",
+      "value": "Confirm leaving"
+    },
+    {
+      "key": "menu.clubs.local_empty",
+      "value": "No local records yet. Save a replay from a competitive or co-op game."
+    },
+    {
+      "key": "menu.clubs.vacancies",
+      "value": "Has room"
+    },
+    {
+      "key": "menu.clubs.previous",
+      "value": "Showing results from your previous search."
+    },
+    {
+      "key": "menu.clubs.no_vacancies",
+      "value": "All matching clubs are full. Try another search or clear the filter."
+    },
+    {
+      "key": "menu.clubs.search_failed",
+      "value": "Could not load the list of clubs."
+    },
+    {
+      "key": "menu.settings.undo",
+      "value": "Undo"
+    },
+    {
+      "key": "menu.settings.redo",
+      "value": "Redo"
+    },
+    {
+      "key": "menu.settings.undone",
+      "value": "Change undone. Previous settings applied."
+    },
+    {
+      "key": "menu.settings.redone",
+      "value": "Change reapplied."
     },
     {
       "key": "menu.new_game.bot_style.help",

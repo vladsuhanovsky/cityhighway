@@ -41,6 +41,7 @@ namespace CityHighways.Net
         public bool IsReady { get; private set; }
         public string Kind => "Локальная сеть";
         public string ConnectHint { get; private set; } = "";
+        public IReadOnlyList<string> HostAddresses { get; private set; } = Array.Empty<string>();
         public bool CanInvite => false;
         public void Invite() { }
         public void SetJoinable(bool joinable) { }
@@ -62,6 +63,8 @@ namespace CityHighways.Net
                 transport._listener = new TcpListener(IPAddress.Any, port);
                 transport._listener.Start();
                 var addresses = LocalAddresses();
+                int boundPort = ((IPEndPoint)transport._listener.LocalEndpoint).Port;
+                transport.HostAddresses = addresses.Distinct().Select(a => $"{a}:{boundPort}").ToArray();
                 transport.ConnectHint = addresses.Count == 0
                     ? $"порт {port}"
                     : $"Адрес для друзей: {string.Join(" или ", addresses)} (порт {port})";
