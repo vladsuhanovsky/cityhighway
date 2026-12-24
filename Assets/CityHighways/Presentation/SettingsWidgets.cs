@@ -20,7 +20,7 @@ namespace CityHighways.Presentation
             style.width = 52f;
             style.height = 28f;
             style.flexShrink = 0f;
-            Ui.Radius(this, 14f);
+            Ui.Radius(this, 4f);
             Ui.Transitions(this, 0.2f, "background-color");
             _knob = Ui.Box();
             _knob.pickingMode = PickingMode.Ignore;
@@ -29,7 +29,7 @@ namespace CityHighways.Presentation
             _knob.style.width = 22f;
             _knob.style.height = 22f;
             _knob.style.backgroundColor = Color.white;
-            Ui.Radius(_knob, 11f);
+            Ui.Radius(_knob, 3f);
             Ui.Transitions(_knob, 0.2f, "left");
             Add(_knob);
             Set(value, false);
@@ -74,7 +74,7 @@ namespace CityHighways.Presentation
         readonly Action<float> _changed;
         readonly Action<float> _released;
         float _value;
-        bool _dragging;
+        int _pointer = -1;
 
         public ValueSlider(float width, float value, float step, Action<float> changed, Action<float> released = null)
         {
@@ -106,30 +106,35 @@ namespace CityHighways.Presentation
             _knob.style.width = 22f;
             _knob.style.height = 22f;
             _knob.style.backgroundColor = Color.white;
-            Ui.Radius(_knob, 11f);
+            Ui.Radius(_knob, 3f);
             Ui.Border(_knob, 3f, GameColors.Accent);
             Add(_knob);
             SetValue(value, false);
 
             RegisterCallback<PointerDownEvent>(e =>
             {
-                _dragging = true;
+                if (e.button != 0 || _pointer >= 0) return;
+                _pointer = e.pointerId;
+                Focus();
                 this.CapturePointer(e.pointerId);
                 FromPointer(e.localPosition.x);
                 _knob.style.scale = new Scale(new Vector3(1.15f, 1.15f, 1f));
             });
             RegisterCallback<PointerMoveEvent>(e =>
             {
-                if (_dragging) FromPointer(e.localPosition.x);
+                if (e.pointerId == _pointer) FromPointer(e.localPosition.x);
             });
-            RegisterCallback<PointerUpEvent>(e =>
+            void Finish(int pointer)
             {
-                if (!_dragging) return;
-                _dragging = false;
-                if (this.HasPointerCapture(e.pointerId)) this.ReleasePointer(e.pointerId);
+                if (_pointer < 0 || _pointer != pointer) return;
+                _pointer = -1;
+                if (this.HasPointerCapture(pointer)) this.ReleasePointer(pointer);
                 _knob.style.scale = new Scale(Vector3.one);
                 _released?.Invoke(_value);
-            });
+            }
+            RegisterCallback<PointerUpEvent>(e => Finish(e.pointerId));
+            RegisterCallback<PointerCancelEvent>(e => Finish(e.pointerId));
+            RegisterCallback<PointerCaptureOutEvent>(e => Finish(e.pointerId));
             RegisterCallback<GeometryChangedEvent>(_ => Place());
             RegisterCallback<FocusInEvent>(_ => Ui.Border(this, 2f, Theme.Accent));
             RegisterCallback<FocusOutEvent>(_ => Ui.Border(this, 0f, Color.clear));
@@ -198,14 +203,19 @@ namespace CityHighways.Presentation
             style.flexDirection = FlexDirection.Row;
             style.flexWrap = Wrap.Wrap;
             style.backgroundColor = new Color(0f, 0f, 0f, 0.25f);
-            Ui.Radius(this, 10f);
+            Ui.Radius(this, 3f);
             Ui.Padding(this, 3f, 3f);
             for (int i = 0; i < options.Count; i++)
             {
                 int value = i;
                 var button = Ui.Button(options[i], () => Select(value, true), ButtonKind.Ghost, fontSize);
                 Ui.Border(button, 0f, Color.clear);
-                button.style.minHeight = 30f;
+                Ui.Radius(button, 3f);
+                button.style.maxWidth = Length.Percent(100);
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.RegisterCallback<PointerLeaveEvent>(_ => PaintOption(value));
+                button.RegisterCallback<FocusOutEvent>(_ => PaintOption(value));
+                button.style.minHeight = 32f;
                 Ui.Padding(button, 4f, 12f);
                 _buttons.Add(button);
                 Add(button);
@@ -213,15 +223,20 @@ namespace CityHighways.Presentation
             Select(index, false);
         }
 
+        void PaintOption(int i)
+        {
+            bool active = i == _index;
+            var button = _buttons[i];
+            button.style.backgroundColor = active ? MenuSkin.Blue : Color.clear;
+            button.style.color = active ? Theme.Gold : Theme.Text;
+            button.style.borderBottomWidth = 3;
+            button.style.borderBottomColor = active ? Theme.Gold : Color.clear;
+        }
+
         public void Select(int index, bool notify)
         {
             _index = Mathf.Clamp(index, 0, _buttons.Count - 1);
-            for (int i = 0; i < _buttons.Count; i++)
-            {
-                bool active = i == _index;
-                _buttons[i].style.backgroundColor = active ? GameColors.Accent : Color.clear;
-                _buttons[i].style.color = active ? GameColors.AccentText : Theme.Text;
-            }
+            for (int i = 0; i < _buttons.Count; i++) PaintOption(i);
             if (notify)
             {
                 Ui.Changed?.Invoke();

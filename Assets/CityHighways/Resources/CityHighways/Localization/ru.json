@@ -1926,7 +1926,7 @@
     },
     {
       "key": "menu.settings.detail.001",
-      "value": "Меняйте настройки — картинка справа и сама игра меняются сразу."
+      "value": "Изменения применяются сразу. Можно отменить до 20 действий в настройках."
     },
     {
       "key": "menu.settings.detail.002",
@@ -2390,7 +2390,7 @@
     },
     {
       "key": "menu.online.004",
-      "value": "Нужен пакет Multiplayer Services и привязка проекта к Unity Cloud — как настроить, написано в README, раздел «Unity Relay и Lobby»."
+      "value": "Игра через интернет недоступна в этой сборке. Выберите Steam или локальную сеть."
     },
     {
       "key": "menu.online.005",
@@ -2414,7 +2414,7 @@
     },
     {
       "key": "menu.online.010",
-      "value": "Нажмите «Обновить», чтобы найти игры."
+      "value": "Здесь появятся открытые комнаты. Нажмите «Обновить», чтобы найти игру."
     },
     {
       "key": "menu.online.011",
@@ -9643,6 +9643,90 @@
     {
       "key": "citizen.look.stargazer",
       "value": "Звездочёт"
+    },
+    {
+      "key": "menu.invite.paste",
+      "value": "Вставить"
+    },
+    {
+      "key": "menu.invite.invalid_address",
+      "value": "Укажите адрес компьютера, например 192.168.1.5 или 192.168.1.5:27777."
+    },
+    {
+      "key": "menu.invite.invalid_code",
+      "value": "Проверьте код приглашения. Вставьте только сам код, без ссылки и пояснений."
+    },
+    {
+      "key": "menu.invite.cancel",
+      "value": "Отмена"
+    },
+    {
+      "key": "menu.invite.disconnected",
+      "value": "Соединение прервано. Проверьте сеть и повторите попытку."
+    },
+    {
+      "key": "menu.invite.copied",
+      "value": "Скопировано"
+    },
+    {
+      "key": "menu.invite.relay_hint",
+      "value": "Передайте друзьям код лобби. Его можно вставить во вкладке игры через интернет."
+    },
+    {
+      "key": "menu.invite.lan_hint",
+      "value": "Передайте друзьям адрес из вашей общей локальной сети."
+    },
+    {
+      "key": "menu.invite.steam_hint",
+      "value": "Нажмите «Пригласить друга» и выберите игрока в Steam."
+    },
+    {
+      "key": "menu.invite.copy_address",
+      "value": "Скопировать адрес"
+    },
+    {
+      "key": "menu.invite.copy_code",
+      "value": "Скопировать код"
+    },
+    {
+      "key": "menu.clubs.confirm_leave",
+      "value": "Подтвердить выход"
+    },
+    {
+      "key": "menu.clubs.local_empty",
+      "value": "На этом устройстве пока нет рекордов. Сохраните повтор партии в соревновании или кооперативе."
+    },
+    {
+      "key": "menu.clubs.vacancies",
+      "value": "Есть места"
+    },
+    {
+      "key": "menu.clubs.previous",
+      "value": "Показаны результаты предыдущего поиска."
+    },
+    {
+      "key": "menu.clubs.no_vacancies",
+      "value": "Все найденные клубы заполнены. Измените запрос или отключите фильтр."
+    },
+    {
+      "key": "menu.clubs.search_failed",
+      "value": "Не удалось загрузить список клубов."
+    },
+    {
+      "key": "menu.settings.undo",
+      "value": "Отменить"
+    },
+    {
+      "key": "menu.settings.redo",
+      "value": "Повторить"
+    },
+    {
+      "key": "menu.settings.undone",
+      "value": "Изменение отменено. Предыдущие настройки применены."
+    },
+    {
+      "key": "menu.settings.redone",
+      "value": "Изменение применено повторно."
     },
     {
       "key": "menu.new_game.bot_style.help",

@@ -136,7 +136,7 @@ namespace CityHighways.Ugs
     /// Канал «хост — клиенты» через Relay и Unity Transport. Сообщения сжимаются и режутся на куски, которые
     /// уходят по надёжному упорядоченному каналу; кусок, не влезший в окно отправки, ждёт следующего кадра.
     /// </summary>
-    public sealed class UgsTransport : INetTransport
+    public sealed class UgsTransport : INetTransport, ILobbyCodeSource
     {
         internal const string OpenFlag = "open";
         const string RelayKey = "relay";

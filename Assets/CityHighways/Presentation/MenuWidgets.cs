@@ -127,6 +127,54 @@ namespace CityHighways.Presentation
         }
     }
 
+    internal static class MenuInvitation
+    {
+        // Never silently truncate a pasted code or interpret a chat message as an address.
+        internal static bool TryValue(string raw, int limit, bool address, out string value)
+        {
+            value = (raw ?? "").Trim();
+            if (value.Length == 0 || value.Length > limit) return false;
+            foreach (char c in value)
+                if (char.IsWhiteSpace(c) || char.IsControl(c)) return false;
+            if (!address)
+            {
+                foreach (char c in value)
+                    if (!char.IsLetterOrDigit(c) && c != '-' && c != '_') return false;
+                return true;
+            }
+            int colon = value.LastIndexOf(':');
+            string host = value;
+            if (colon >= 0)
+            {
+                if (colon == 0 || colon != value.IndexOf(':') ||
+                    !ushort.TryParse(value.Substring(colon + 1), System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var port) || port == 0) return false;
+                host = value.Substring(0, colon);
+            }
+            var type = Uri.CheckHostName(host);
+            return type == UriHostNameType.Dns || type == UriHostNameType.IPv4;
+        }
+
+        internal static Button Paste(TextField field, bool address, Action<string> fail)
+        {
+            var button = MenuSkin.Button(LocalizationService.Get("menu.invite.paste"), () =>
+            {
+                if (field.panel == null || !field.enabledInHierarchy) return;
+                if (!TryValue(GUIUtility.systemCopyBuffer, field.maxLength, address, out var value))
+                {
+                    fail(LocalizationService.Get(address ? "menu.invite.invalid_address" : "menu.invite.invalid_code"));
+                    field.Focus();
+                    return;
+                }
+                field.value = value;
+                field.Focus();
+            }, ButtonKind.Ghost, 14);
+            button.name = "gamepad-paste-" + field.name;
+            button.style.marginLeft = 6;
+            return button;
+        }
+    }
+
     internal sealed class MenuSearchBar : VisualElement
     {
         readonly TextField _input;

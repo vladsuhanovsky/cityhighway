@@ -4,6 +4,12 @@ using UnityEngine;
 
 namespace CityHighways.Net
 {
+    /// <summary>Public lobby code for the host's invitation UI. Never a relay allocation key.</summary>
+    public interface ILobbyCodeSource
+    {
+        string LobbyCode { get; }
+    }
+
     /// <summary>
     /// Канал связи «хост — клиенты»: Steam, локальная сеть (TCP) или петля в памяти для тестов.
     /// Все события приходят только из Poll() — то есть в главном потоке Unity.

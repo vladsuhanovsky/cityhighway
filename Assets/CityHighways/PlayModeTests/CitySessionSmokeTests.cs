@@ -535,6 +535,30 @@ namespace CityHighways.PlayModeTests
                 Assert.IsTrue(display.invertTilt);
                 Assert.AreEqual(0, display.zoomSpeed);
 
+                Assert.IsFalse(menu.Root.Q<Button>("gamepad-settings-undo").enabledSelf);
+                Assert.IsFalse(menu.Root.Q<Button>("gamepad-settings-redo").enabledSelf);
+                var search = scroll.Q<TextField>("settings-search-input");
+                Assert.IsNotNull(search);
+                search.value = "zzzz-no-such-setting";
+                Assert.AreEqual(DisplayStyle.None, scroll.Q("settings-camera-speed").style.display.value);
+                Submit(menu.Root.Q("gamepad-settings-category-access"));
+                yield return null;
+                var draft = scroll.Q<TextField>("settings-theme-json");
+                Assert.IsNotNull(draft);
+                draft.value = "{pending}";
+                Submit(menu.Root.Q("gamepad-settings-category-screen"));
+                yield return null;
+                search = scroll.Q<TextField>("settings-search-input");
+                Assert.AreEqual("zzzz-no-such-setting", search.value);
+                search.value = "";
+                yield return null;
+                Assert.AreNotEqual(DisplayStyle.None, scroll.Q("settings-camera-speed").style.display.value);
+                Assert.IsNotNull(scroll.Q<Button>("gamepad-settings-jump-0"));
+                Submit(menu.Root.Q("gamepad-settings-category-access"));
+                yield return null;
+                Assert.AreEqual("{pending}", scroll.Q<TextField>("settings-theme-json").value);
+                Assert.IsFalse(menu.Root.Q<Button>("gamepad-settings-undo").enabledSelf);
+
                 static void Submit(VisualElement element)
                 {
                     Assert.IsNotNull(element);
