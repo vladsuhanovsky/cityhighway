@@ -10,6 +10,72 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void FleetPreviewUsesOnlyTheCurrentLegAndCopiesRoutes()
+        {
+            var cargo = new Cargo { Id = "load", From = "hub", To = "end" };
+            var truck = new Truck { Id = 3, Owner = 1, Location = "other" };
+            var approach = new List<string> { "road1" };
+            var delivery = new List<string> { "road2" };
+            var empty = MagnateView.PreviewTrip(truck, cargo, approach, delivery);
+            Assert.IsNull(empty.PlannedCargo);
+            Assert.AreEqual("hub", empty.Target);
+            Assert.AreEqual("road1", empty.Route.Single());
+            truck.Location = cargo.From;
+            var loaded = MagnateView.PreviewTrip(truck, cargo, approach, delivery);
+            Assert.AreEqual("load", loaded.PlannedCargo);
+            Assert.AreEqual("end", loaded.Target);
+            Assert.AreEqual("road2", loaded.Route.Single());
+            loaded.Route.Clear();
+            empty.Route.Clear();
+            Assert.AreEqual(1, approach.Count);
+            Assert.AreEqual(1, delivery.Count);
+            Assert.IsNull(truck.PlannedCargo);
+            Assert.IsEmpty(truck.Route);
+        }
+
+        [Test]
+        public void PlanCombinesExistingAndSuggestedRoutesWithoutRecordingCommands()
+        {
+            var game = Match(false);
+            int commands = game.CaptureCommandCheckpoint().commands.Length;
+            int owner = game.CurrentPlayerIndex;
+            var cargo = game.AllCargo.First();
+            cargo.Kind = CargoKind.Oversized;
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && game.StepCost(r, owner) <= game.SpeedOf(cargo.Kind));
+            var first = new Truck { Id = 1, Owner = owner, Location = cargo.From };
+            var other = new Truck { Id = 2, Owner = owner, Route = { road.Id } };
+            var fleet = new[] { first, other };
+            var proposed = new Dictionary<int, Truck>
+            {
+                [1] = MagnateView.PreviewTrip(first, cargo, new List<string>(), new List<string> { road.Id })
+            };
+            var conflict = MagnateView.PlanConflicts(game, fleet, proposed, owner).Single();
+            Assert.IsTrue(conflict.exclusive);
+            Assert.AreEqual(2, conflict.load);
+            Assert.AreSame(road, conflict.road);
+            Assert.IsEmpty(first.Route);
+            Assert.IsNull(first.PlannedCargo);
+            other.Owner = 1 - owner;
+            Assert.IsEmpty(MagnateView.PlanConflicts(game, fleet, proposed, owner));
+            Assert.AreEqual(commands, game.CaptureCommandCheckpoint().commands.Length);
+        }
+
+        [Test]
+        public void ExistingJamAloneDoesNotFlagAnUnrelatedSuggestion()
+        {
+            var game = Match(false);
+            int owner = game.CurrentPlayerIndex;
+            var road = game.Map.Roads.First(r => game.IsPublic(r.Id) && game.StepCost(r, owner) <= game.Config.TruckSpeed);
+            var fleet = Enumerable.Range(0, game.Capacity(road) + 1)
+                .Select(i => new Truck { Id = i, Owner = owner, Route = { road.Id } }).ToList();
+            var idle = new Truck { Id = 1000, Owner = owner };
+            fleet.Add(idle);
+            Assert.IsNotEmpty(MagnateView.FleetConflicts(game, fleet, owner));
+            Assert.IsEmpty(MagnateView.PlanConflicts(game, fleet,
+                new Dictionary<int, Truck> { [idle.Id] = idle }, owner));
+        }
+
+        [Test]
         public void FleetPlanReassignsFlexibleCargoWithoutDroppingUrgentTrips()
         {
             var a = new Cargo { Id = "a" };

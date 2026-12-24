@@ -671,16 +671,18 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 69;
+        const int NewsVersion = 70;
+        const string SeasonNews = "menu.news.seasons";
         static readonly string[] FeaturedGear = { "phones", "camera", "satchel" };
         const string GearNews = "menu.news.street_gear";
         const string WalkNews = "menu.news.street_preview";
         const string TeamNews = "menu.news.city_team";
         const string GreetingNews = "menu.news.greetings";
-        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories" || key == GreetingNews || key == TeamNews || key == WalkNews || key == GearNews;
+        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories" || key == GreetingNews || key == TeamNews || key == WalkNews || key == GearNews || key == SeasonNews;
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            (SeasonNews, "24.12.2026", MenuIcon.Glyph.Skyline),
             (GearNews, "24.12.2026", MenuIcon.Glyph.Palette),
             (WalkNews, "24.12.2026", MenuIcon.Glyph.Skyline),
             (TeamNews, "24.12.2026", MenuIcon.Glyph.Person),
@@ -1025,7 +1027,9 @@ namespace CityHighways.Presentation
                     var look = offered[slot];
                     bool greeting = News[index].Key == GreetingNews;
                     CloseHomeDialog(false);
-                    _profile.TryNewsLook(look, greeting ? PixelCitizen.Greetings[slot] : null, News[index].Key == WalkNews || News[index].Key == GearNews);
+                    _profile.TryNewsLook(look, greeting ? PixelCitizen.Greetings[slot] : null, News[index].Key == WalkNews ||
+                        News[index].Key == GearNews || News[index].Key == SeasonNews,
+                        News[index].Key == SeasonNews ? MenuProfilePage.StreetWeather[slot + 1] : "clear");
                     ShowPage(Page.Profile);
                 }
                 var lineup = Ui.Row();
@@ -1062,7 +1066,9 @@ namespace CityHighways.Presentation
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(box) || !HasCitizenGallery(News[index].Key)) return;
                     CloseHomeDialog(false);
-                    if (News[index].Key == WalkNews || News[index].Key == GearNews)
+                    if (News[index].Key == SeasonNews)
+                        _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), null, true, "snow");
+                    else if (News[index].Key == WalkNews || News[index].Key == GearNews)
                         _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), null, true);
                     else if (News[index].Key == TeamNews)
                         _profile.OpenCitizenGallery(PixelCitizen.Find(PixelCitizen.CityTeam[0]));
@@ -1192,7 +1198,8 @@ namespace CityHighways.Presentation
                         trial.text = LocalizationService.Get(greeting ? "menu.news.try_gesture" : "menu.news.try_look");
                         for (int i = 0; i < samples.Count; i++)
                         {
-                            bool visible = item.Key == GearNews ? i < FeaturedGear.Length :
+                            bool visible = item.Key == SeasonNews ? i + 1 < MenuProfilePage.StreetWeather.Length :
+                                item.Key == GearNews ? i < FeaturedGear.Length :
                                 item.Key == "menu.news.citizens" ? i < featured.Length :
                                 item.Key == "menu.news.accessories" ? i < PixelCitizen.Accessories.Length :
                                 item.Key == WalkNews ? i < PixelCitizen.Looks.Length :
@@ -1201,6 +1208,7 @@ namespace CityHighways.Presentation
                             Ui.Show(samples[i].button, visible);
                             if (!visible) continue;
                             var look = item.Key == WalkNews ? active.TryLook(i) :
+                                item.Key == SeasonNews ? active.SeasonalLook(MenuProfilePage.StreetWeather[i + 1]) :
                                 item.Key == GearNews ? active.WithAccessory(FeaturedGear[i]) :
                                 item.Key == TeamNews ? PixelCitizen.Find(PixelCitizen.CityTeam[i]) :
                                 greeting ? active : item.Key == "menu.news.accessories" && i < PixelCitizen.Accessories.Length
@@ -1208,9 +1216,12 @@ namespace CityHighways.Presentation
                             offered.Add(look);
                             samples[i].button.tooltip = greeting
                                 ? LocalizationService.Get("citizen.greeting." + PixelCitizen.Greetings[i]) : look.OutfitLabel;
-                            samples[i].button.style.width = greeting ? 95 : 62;
-                            samples[i].button.style.height = greeting ? 93 : 76;
-                            Ui.Show(samples[i].label, greeting);
+                            bool named = greeting || item.Key == SeasonNews;
+                            samples[i].button.style.width = named ? 95 : 62;
+                            samples[i].button.style.height = named ? 93 : 76;
+                            Ui.Show(samples[i].label, named);
+                            if (item.Key == SeasonNews)
+                                samples[i].label.text = LocalizationService.Get("citizen.weather." + MenuProfilePage.StreetWeather[i + 1]);
                             if (greeting) samples[i].label.text = samples[i].button.tooltip;
                             samples[i].portrait.Set(look);
                             if (greeting && !Ui.ReducedMotion)

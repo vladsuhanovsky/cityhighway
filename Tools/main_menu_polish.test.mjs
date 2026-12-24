@@ -337,7 +337,10 @@ test("citizen bulletin opens the profile gallery and only previews catalog IDs",
     const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
     const panel = view.slice(view.indexOf("var lineup = Ui.Row()"), view.indexOf("reader.Add(collection)"));
     assert.ok(panel.includes("_profile.OpenCitizenGallery()"));
-    const ids = [...panel.matchAll(/"([a-z]+)"/g)].map(m => m[1]);
+    const featured = panel.match(/var featured = new\[\] \{([^}]+)\}/);
+    assert.ok(featured, "missing character lineup");
+    const ids = [...featured[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+    assert.equal(new Set(ids).size, ids.length);
     assert.ok(ids.length >= 5);
     for (const id of ids) assert.ok(catalog.includes('new PixelCitizen("' + id + '"'));
     for (const lang of [ru, en]) assert.ok(translated(lang, "menu.news.collection"));
@@ -490,6 +493,33 @@ test("fleet suggestions use the displayed truck and recheck deadlines", () => {
     assert.ok(panel.includes("if (requireOnTime && !ForecastPickup("));
     for (const key of ["fleet", "fleet_hint", "send", "changed"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.dispatch." + key), key);
+});
+
+test("season samples open the preview with the matching weather", () => {
+    assert.ok(view.includes("active.SeasonalLook(MenuProfilePage.StreetWeather[i + 1])"));
+    assert.ok(view.includes("MenuProfilePage.StreetWeather[slot + 1]"));
+    for (const key of ["citizen.gear.hood", "citizen.gear.beanie", "citizen.gear.leaf",
+        "citizen.look.rain", "citizen.look.snow", "citizen.look.autumn", "citizen.weather.clear",
+        "citizen.weather.rain", "citizen.weather.snow", "citizen.weather.autumn", "citizen.weather.try",
+        "menu.news.seasons", "menu.news.seasons.short", "menu.news.seasons.body"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+});
+
+test("street weather follows the scene clock and does not change profile data", () => {
+    const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));
+    assert.ok(street.includes("float t = frozen ? 0 : time"));
+    assert.ok(street.includes("WeatherPoint(i, w, t, weather)"));
+    assert.ok(street.includes("_previewCitizen = outfit"));
+    assert.doesNotMatch(street, /Random\.|Time\.time|ChooseCitizen\(/);
+});
+
+test("fleet risk messages and the optional filter are available in both languages", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    assert.ok(panel.includes("PlanConflicts(_game, _game.Trucks, proposed"));
+    assert.ok(panel.includes("if (risks.Count == 0) _riskOnly = false;"));
+    for (const key of ["exclusive", "load", "only", "summary"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.risk." + key), key);
 });
 
 test("street preview uses the same outfit and pauses the entire scene", () => {
