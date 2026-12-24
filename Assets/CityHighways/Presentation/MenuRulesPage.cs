@@ -126,7 +126,9 @@ namespace CityHighways.Presentation
         readonly Label _popupText;
         readonly Label _popupSection;
         readonly TextField _search;
-        readonly Button _returnResults;
+        readonly Button _returnResults, _contentsButton;
+        bool _compactReader, _showingContents;
+        Vector2 _readingPosition;
         string _returnQuery;
         int _returnIndex;
         readonly Dictionary<string, VisualElement> _termCards = new Dictionary<string, VisualElement>();
@@ -207,6 +209,11 @@ namespace CityHighways.Presentation
             }, ButtonKind.Secondary, 14);
             _returnResults.name = "gamepad-rules-results";
             Ui.Show(_returnResults, false);
+            _contentsButton = MenuSkin.Button(LocalizationService.Get("menu.rules.contents"),
+                () => ShowContents(!_showingContents, true), ButtonKind.Secondary, 14f);
+            _contentsButton.name = "gamepad-rules-contents";
+            Ui.Show(_contentsButton, false);
+            header.Add(_contentsButton);
             header.Add(_returnResults);
             header.Add(searchBox);
             Root.Add(header);
@@ -246,7 +253,9 @@ namespace CityHighways.Presentation
             Ui.Transitions(_indicator, 0.25f, "top", "height", "opacity");
 
             _content = new ScrollView(ScrollViewMode.Vertical);
+            _content.name = "rules-article-scroll";
             _content.style.flexGrow = 1f;
+            _content.style.flexShrink = 1f;
             _content.style.height = InterfaceLayout.RulesContentHeight;
             _content.style.maxHeight = Length.Percent(100f);
             _content.style.minWidth = 0f;
@@ -255,6 +264,24 @@ namespace CityHighways.Presentation
             Ui.Radius(_content, 3f);
             Ui.Padding(_content.contentContainer, 22f, 26f);
             body.Add(_content);
+            body.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                if (!(evt.newRect.width > 0f)) return;
+                bool compact = MenuViewport.Stack(evt.newRect.width, InterfaceLayout.RulesNavigationWidth, 650f, 32f);
+                if (compact == _compactReader) return;
+                var focused = Root.panel?.focusController?.focusedElement as VisualElement;
+                bool inNav = focused != null && _navScroll.Contains(focused);
+                _compactReader = compact;
+                Ui.Show(_contentsButton, compact);
+                _navScroll.style.flexGrow = compact ? 1f : 0f;
+                _navScroll.style.flexBasis = compact ? new StyleLength(0f) : new StyleLength(StyleKeyword.Auto);
+                _nav.style.width = compact ? new StyleLength(Length.Percent(100)) :
+                    new StyleLength(InterfaceLayout.RulesNavigationWidth);
+                _nav.style.marginRight = compact ? 0f : 16f;
+                Ui.Padding(_content.contentContainer, compact ? 14f : 22f, compact ? 12f : 26f);
+                ShowContents(compact && inNav, false);
+                if (!compact && focused == _contentsButton) FocusSection();
+            });
 
             // Всплывающее определение термина.
             _popup = Ui.Column();
@@ -291,6 +318,46 @@ namespace CityHighways.Presentation
 
             _nav.RegisterCallback<GeometryChangedEvent>(_ => MoveIndicator());
             BuildNav();
+        }
+
+        void FocusSection()
+        {
+            _navScroll.schedule.Execute(() =>
+            {
+                if ((_compactReader && !_showingContents) || _current < 0 || _current >= _sections.Count) return;
+                var item = _sections[_current].NavItem;
+                item.Focus();
+                _navScroll.ScrollTo(item);
+            });
+        }
+
+        // Keep the search results, article and glossary instances intact while browsing the index.
+        void ShowContents(bool open, bool moveFocus)
+        {
+            if (open && !_compactReader) return;
+            bool returning = _showingContents && !open;
+            if (open && !_showingContents) _readingPosition = _content.scrollOffset;
+            _showingContents = open;
+            Ui.Show(_navScroll, !_compactReader || open);
+            Ui.Show(_content, !open);
+            _contentsButton.text = LocalizationService.Get(!open ? "menu.rules.contents" :
+                (_search.value ?? "").Trim().Length >= 2 ? "menu.rules.back_search" : "menu.rules.read");
+            if (open)
+            {
+                HideTerm();
+                if (moveFocus) FocusSection();
+                return;
+            }
+            if (returning)
+            {
+                var article = _content.childCount > 0 ? _content[0] : null;
+                _content.schedule.Execute(() =>
+                {
+                    if (!_showingContents && article != null && article.parent == _content.contentContainer)
+                        _content.scrollOffset = _readingPosition;
+                });
+            }
+            if (moveFocus && _compactReader) _contentsButton.Focus();
         }
 
         /// <summary>Открыть правила нужного режима (вкладка сверху).</summary>
@@ -444,11 +511,12 @@ namespace CityHighways.Presentation
         {
             Ui.Show(_returnResults, false);
             _returnQuery = null;
+            if (_showingContents) ShowContents(false, true);
             _current = index;
             var targetItem = _sections[index].NavItem;
             _navScroll.schedule.Execute(() =>
             {
-                if (_current == index && _nav.Contains(targetItem)) _navScroll.ScrollTo(targetItem);
+                if (!_compactReader && _current == index && _nav.Contains(targetItem)) _navScroll.ScrollTo(targetItem);
             });
             HideTerm();
             for (int i = 0; i < _sections.Count; i++)
@@ -487,7 +555,9 @@ namespace CityHighways.Presentation
                     Select(target);
                     section.NavItem.schedule.Execute(() =>
                     {
-                        if (_current == target && _nav.Contains(section.NavItem)) section.NavItem.Focus();
+                        if (_current != target || !_nav.Contains(section.NavItem)) return;
+                        if (_compactReader) _contentsButton.Focus();
+                        else section.NavItem.Focus();
                     });
                 }, ButtonKind.Secondary, 14);
                 link.name = target < index ? "gamepad-rules-previous" : "gamepad-rules-next";
@@ -573,6 +643,7 @@ namespace CityHighways.Presentation
         {
             Ui.Show(_returnResults, false);
             _returnQuery = null;
+            if (_showingContents) ShowContents(false, false);
             query = (query ?? "").Trim();
             if (query.Length < 2)
             {
@@ -1308,6 +1379,7 @@ namespace CityHighways.Presentation
             // Шкала кризиса — как на панели в партии.
             var meter = Ui.Row();
             meter.style.width = 420f;
+            meter.style.maxWidth = Length.Percent(100f);
             meter.style.height = 16f;
             for (int i = 0; i < coop.CoopCrisisMax; i++)
             {
@@ -1326,6 +1398,7 @@ namespace CityHighways.Presentation
             else Paragraph(s, string.Format(LocalizationService.Get("rules.coop.crisis_periodic"), coop.CoopCrisisEveryRounds));
             var outcomes = Ui.Row();
             outcomes.style.marginTop = 10f;
+            outcomes.style.flexWrap = Wrap.Wrap;
             outcomes.style.justifyContent = Justify.SpaceBetween;
             var win = Tile(LocalizationService.Get("menu.rules.048"), string.Format(LocalizationService.Get("rules.coop.win"), coop.CoopOrdersToWin(2), coop.CoopOrdersToWin(3), coop.CoopOrdersToWin(4), coop.CoopOrdersToWin(5)),
                 GameColors.Success, new MenuIcon(MenuIcon.Glyph.Trophy, 26f, GameColors.Success));
@@ -1333,6 +1406,12 @@ namespace CityHighways.Presentation
             var lose = Tile(LocalizationService.Get("menu.rules.049"), string.Format(LocalizationService.Get("rules.coop.lose"), coop.CoopCrisisMax),
                 GameColors.Danger, new MenuIcon(MenuIcon.Glyph.Flame, 26f, GameColors.Danger));
             lose.style.width = 380f;
+            foreach (var tile in new[] { win, lose })
+            {
+                tile.style.maxWidth = Length.Percent(100);
+                tile.style.flexGrow = 1;
+                tile.style.marginBottom = 8f;
+            }
             outcomes.Add(win);
             outcomes.Add(lose);
             s.Add(outcomes);
@@ -1353,6 +1432,7 @@ namespace CityHighways.Presentation
             {
                 var card = Ui.Row();
                 card.style.width = 380f;
+                card.style.maxWidth = Length.Percent(100);
                 card.style.marginBottom = 10f;
                 card.style.backgroundColor = MenuSkin.Inset;
                 Ui.Radius(card, 3f);

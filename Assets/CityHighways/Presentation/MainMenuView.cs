@@ -114,7 +114,8 @@ namespace CityHighways.Presentation
             };
 
             _pageHost = Ui.Column();
-            _pageHost.style.width = 1120f;
+            _pageHost.name = "menu-page-host";
+            _pageHost.style.width = MenuViewport.HomeWidth;
             _pageHost.style.maxWidth = Length.Percent(96f);
             _pageHost.style.alignItems = Align.Stretch;
             Root.Add(_pageHost);
@@ -192,7 +193,11 @@ namespace CityHighways.Presentation
             _footer.Add(walker);
             _footer.Add(_newsBox);
             Root.Add(_footer);
-            Root.RegisterCallback<GeometryChangedEvent>(_ => FitHome());
+            Root.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                FitHome();
+                MenuViewport.RevealFocus(_pageHost);
+            });
             _pages[Page.Home].RegisterCallback<GeometryChangedEvent>(_ => FitHome());
             _topBar = BuildTopBar();
             Root.Add(_topBar);
@@ -243,6 +248,7 @@ namespace CityHighways.Presentation
             bool bounded = page == Page.Settings || page == Page.NewGame || page == Page.Tutorial ||
                 page == Page.Profile || page == Page.Stats || page == Page.Campaign ||
                 page == Page.Rules || page == Page.Online || page == Page.Club;
+            _pageHost.style.width = MenuViewport.PageWidth(Root.layout.width, !bounded);
             _pageHost.style.height = bounded ? new StyleLength(Length.Percent(94f)) : new StyleLength(StyleKeyword.Auto);
             _pageHost.style.minHeight = 0f;
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
@@ -340,6 +346,7 @@ namespace CityHighways.Presentation
         {
             float w = Root.layout.width, h = Root.layout.height;
             if (!(w > 0 && h > 0)) return;
+            _pageHost.style.width = MenuViewport.PageWidth(w, _page == Page.Home);
             var home = _pages[Page.Home];
             // Keep the entire saved-game card above the highway on short screens.
             if (home.layout.height > 0)
@@ -408,6 +415,7 @@ namespace CityHighways.Presentation
             _background.SkylineLevel = level;
             _background.Awards = player.achievements?.Count ?? 0;
             _highway.Citizen = PixelCitizen.Selected(player);
+            _highway.SetVisitors(MenuProfilePage.DistrictTeam(player, _highway.Citizen));
             _highway.Greeting = PixelCitizen.Greeting(player);
             _highway.FleetColor = CompanyIdentity.Paint(CompanyIdentity.Read(Profiles.Book, player).Primary);
             _highway.Paver = FleetLivery.Read(Profiles.Book, player, "paver");
@@ -2434,6 +2442,16 @@ namespace CityHighways.Presentation
                 ? "New economy rules, no statistics or profile rewards." : "Новые экономические правила, без статистики и наград профиля.";
             gameCard.Add(_magnateEconomyPreviewButton);
             cards.Add(gameCard);
+            playersCard.name = "new-game-players";
+            gameCard.name = "new-game-options";
+            MenuViewport.Columns(cards, gameCard, playersCard, InterfaceLayout.NewGameOptionsCardWidth, 540f, 14f);
+            content.contentViewport.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                if (!(evt.newRect.height > 0f)) return;
+                float height = MenuViewport.PlayerHeight(evt.newRect.height, NewGameCardsHeight);
+                playersCard.style.height = height;
+                gameCard.style.minHeight = height;
+            });
 
             content.Add(BuildGhostBanner());
             var start = MenuSkin.Button(LocalizationService.Get(saved != null ? "menu.new_game.start_replace" : "menu.new_game.start"), StartGame, ButtonKind.Primary, 22f);

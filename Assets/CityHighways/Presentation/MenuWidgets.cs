@@ -236,6 +236,66 @@ namespace CityHighways.Presentation
         }
     }
 
+    // Sizes are panel units after UI scaling, including when a window moves between displays.
+    internal static class MenuViewport
+    {
+        internal const float HomeWidth = 1120f;
+        internal const float MaxPageWidth = 1380f;
+
+        internal static float PageWidth(float width, bool home)
+        {
+            float cap = home ? HomeWidth : MaxPageWidth;
+            return width > 0f ? Math.Min(cap, width * .96f) : cap;
+        }
+
+        internal static bool Stack(float width, float fixedWidth, float minimum, float gap) =>
+            width > 0f && width < fixedWidth + minimum + gap;
+
+        internal static float PlayerHeight(float viewport, float preferred) =>
+            viewport > 0f ? Math.Min(preferred, Math.Max(360f, viewport - 10f)) : preferred;
+
+        // Change only the layout. Rebuilding would reset input, scroll and selection.
+        internal static void Columns(VisualElement row, VisualElement fixedCard,
+            VisualElement flexible, float fixedWidth, float minimum, float gap)
+        {
+            bool? previous = null;
+            var first = row[0];
+            row.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                float width = evt.newRect.width;
+                if (!(width > 0)) return;
+                bool stacked = Stack(width, fixedWidth, minimum, gap);
+                if (previous == stacked) return;
+                previous = stacked;
+                row.style.flexWrap = Wrap.NoWrap;
+                row.style.flexDirection = stacked ? FlexDirection.Column : FlexDirection.Row;
+                first.style.marginRight = stacked ? 0f : gap;
+                first.style.marginBottom = stacked ? gap : 0f;
+                fixedCard.style.width = stacked ? new StyleLength(Length.Percent(100)) : new StyleLength(fixedWidth);
+                fixedCard.style.flexShrink = 0f;
+                flexible.style.width = stacked ? new StyleLength(Length.Percent(100)) : new StyleLength(StyleKeyword.Auto);
+                flexible.style.flexBasis = stacked ? new StyleLength(StyleKeyword.Auto) : new StyleLength(0f);
+                flexible.style.flexGrow = stacked ? 0f : 1f;
+                flexible.style.flexShrink = 0f;
+                flexible.style.minWidth = 0f;
+                RevealFocus(row);
+            });
+        }
+
+        internal static void RevealFocus(VisualElement area)
+        {
+            var target = area.panel?.focusController?.focusedElement as VisualElement;
+            if (target == null || !area.Contains(target)) return;
+            area.schedule.Execute(() =>
+            {
+                if (area.panel?.focusController?.focusedElement != target || !area.Contains(target)) return;
+                for (var p = target.parent; p != null; p = p.parent)
+                    if (p is ScrollView scroll && scroll.contentContainer.Contains(target))
+                        scroll.ScrollTo(target);
+            });
+        }
+    }
+
     internal static class MenuSectionHeader
     {
         internal static VisualElement Build(VisualElement back, Label title, MenuIcon.Glyph glyph)
@@ -275,6 +335,18 @@ namespace CityHighways.Presentation
             title.tooltip = title.text;
             heading.Add(title);
             header.Add(heading);
+            bool compact = false;
+            header.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                float width = evt.newRect.width;
+                if (!(width > 0) || compact == (width < 1024f)) return;
+                compact = width < 1024f;
+                title.style.fontSize = compact ? 22f : 29f;
+                header.style.marginBottom = compact ? 6f : 12f;
+                back.style.marginRight = compact ? 7f : 14f;
+                icon.style.marginRight = compact ? 6f : 10f;
+                Ui.Padding(header, compact ? 3f : 6f, compact ? 6f : 10f);
+            });
             return header;
         }
     }

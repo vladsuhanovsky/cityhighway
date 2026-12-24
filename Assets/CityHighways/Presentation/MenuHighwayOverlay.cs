@@ -24,6 +24,13 @@ namespace CityHighways.Presentation
                 MarkDirtyRepaint();
             }
         }
+        PixelCitizen[] _visitors = System.Array.Empty<PixelCitizen>();
+        internal void SetVisitors(PixelCitizen[] team)
+        {
+            _visitors = team ?? System.Array.Empty<PixelCitizen>();
+            MarkDirtyRepaint();
+        }
+
         internal string Greeting = "wave";
         internal static readonly string[] WeatherModes = { "clear", "rain", "snow", "autumn", "outfit" };
         internal static string NormalizeWeather(string key) =>
@@ -438,6 +445,125 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal static float SidewalkMargin(float width, float height, float news)
+        {
+            if (!(width > 0 && height > 0 && news > 0)) return 0;
+            float scale = MainMenuView.FooterScale(width, height, news);
+            return Mathf.Max(0, (width - MainMenuView.FooterWidth(width / scale, news) * scale) * .5f);
+        }
+
+        // Even and odd slots walk on opposite sides. A costume changes only off screen.
+        internal static int VisitorPose(int side, int count, float margin, float unit, float time, bool reduced,
+            out float distance, out bool flipped, out float greeting)
+        {
+            distance = 0;
+            flipped = side == 1;
+            greeting = -1;
+            if (side < 0 || side > 1 || side >= count || !(unit > 0) || margin < 96f + 12f * unit) return -1;
+            float half = unit * PixelCitizen.Width * .5f;
+            float stop = Mathf.Min(margin - half - 12, margin * .74f);
+            if (reduced)
+            {
+                distance = stop;
+                return side;
+            }
+
+            float start = -half - 4;
+            float crossing = (stop - start) / (side == 0 ? 42f : 48f);
+            float period = 2 * crossing + PixelCitizen.GreetingDuration + 1.8f;
+            float clock = time + crossing * (side == 0 ? .8f : .45f);
+            int round = (int)(clock / period);
+            float phase = clock - round * period;
+            if (phase < crossing) distance = start + phase * (stop - start) / crossing;
+            else if (phase < crossing + PixelCitizen.GreetingDuration)
+            {
+                distance = stop;
+                greeting = phase - crossing;
+            }
+            else
+            {
+                float remaining = period - 1.8f - phase;
+                if (remaining <= 0) return -1;
+                distance = start + remaining * (stop - start) / crossing;
+                flipped = !flipped;
+            }
+            int slots = (count + 1 - side) / 2;
+            return side + 2 * (round % slots);
+        }
+
+        void DrawVisitor(int side, float width, float margin, float feet, float unit, bool reduced)
+        {
+            int index = VisitorPose(side, _visitors.Length, margin, unit, _walkTime, reduced,
+                out float distance, out bool flipped, out float greeting);
+            if (index < 0) return;
+            var visitor = _visitors[index];
+            if (visitor == null || visitor.Id == Citizen.Id) return;
+            float center = Mathf.Round(side == 0 ? distance : width - distance);
+            int frame = reduced ? -1 : greeting >= 0
+                ? PixelCitizen.GreetingFrame(side == 0 ? "wave" : "bow", greeting, false)
+                : PixelCitizen.Step(_walkTime + side * .25f);
+            DrawWalker(visitor, center, feet, unit, frame, flipped);
+        }
+
+        void DrawWalker(PixelCitizen actor, float center, float feet, float unit, int frame, bool reverse)
+        {
+            _mesh.Rect(new Rect(center - unit*7, feet-2, unit*14, 4), new Color(.05f,.06f,.1f,.42f));
+            if (actor.AccessoryKey == "lantern" && Darkness > 0)
+            {
+                float hand = center + (reverse ? -4 : 4) * unit;
+                for (int ring = 3; ring > 0; ring--)
+                {
+                    float reach = unit * (3 + ring * 2);
+                    _mesh.Rect(new Rect(hand - reach, feet - 5 * unit - reach * .6f, reach * 2, reach * 1.2f),
+                        new Color(1f, .68f, .16f, Darkness * .12f));
+                }
+            }
+            actor.Draw(_mesh, center, feet - unit * PixelCitizen.Height, unit, frame, reverse);
+        }
+
+        // Park furniture sits behind the walkers and never extends under the footer cards.
+        void DrawPark(float x, float y, float k, bool right, string weather)
+        {
+            var frame = Color.Lerp(new Color(.19f,.27f,.34f), new Color(.09f,.12f,.18f), Darkness);
+            var wood = Color.Lerp(new Color(.8f,.42f,.19f), new Color(.38f,.22f,.17f), Darkness);
+            var rim = Color.Lerp(wood, Color.white, .24f);
+            var snow = new Color(.84f,.92f,1f);
+            void Block(float offset, float up, float w, float h, Color color) =>
+                _mesh.Rect(new Rect(x + (right ? -offset - w : offset) * k, y - up*k, w*k, h*k), color);
+            Block(-52, 4, 108, 6, new Color(0,0,0,.2f));
+            for (int i = 0; i < 2; i++)
+            {
+                int leg = i * 54 - 45;
+                Block(leg, 34, 5, 34, frame);
+                Block(leg-2, 4, 9, 4, frame);
+                int up = 35 - i * 9;
+                Block(-50, up, 70, 7, wood);
+                Block(-50, up, 70, 2, rim);
+            }
+            Block(-52, 17, 74, 6, frame);
+            Block(-52, 18, 74, 4, wood);
+            var leaf = weather == "autumn" ? new Color(.98f,.54f,.11f) : new Color(.22f,.61f,.38f);
+            leaf = Color.Lerp(leaf, frame, Darkness * .52f);
+            Block(29, 17, 24, 17, frame);
+            Block(27, 21, 28, 6, rim);
+            Block(28, 31, 26, 10, leaf);
+            Block(33, 37, 16, 8, leaf);
+            if (weather == "snow")
+            {
+                Block(-50, 37, 70, 4, snow);
+                Block(-52, 19, 74, 3, snow);
+                Block(32, 39, 18, 5, snow);
+                Block(28, 32, 10, 4, snow);
+            }
+            else
+            {
+                Block(31, 29, 4, 4, Theme.Gold);
+                Block(40, 35, 4, 4, Theme.Gold);
+                Block(46, 27, 4, 4, Theme.Gold);
+                if (weather == "rain") Block(-52, 19, 74, 2, new Color(.6f,.76f,.9f,.75f));
+            }
+        }
+
         void DrawSidewalk(float width, float top, float height)
         {
             float k = Mathf.Clamp(height / 90, .45f, 1.15f);
@@ -480,26 +606,29 @@ namespace CityHighways.Presentation
             bool still = Ui.ReducedMotion;
             float unit = Mathf.Max(1f, Mathf.Floor(height * .76f / PixelCitizen.Height));
             bool reverse;
+            if (BetweenCards)
+            {
+                float margin = SidewalkMargin(width, contentRect.height, NewsWidth);
+                if (margin >= 160f * k)
+                {
+                    string weather = WeatherFor(Weather, Citizen);
+                    float x = Mathf.Round(margin * .48f);
+                    DrawPark(x, top + height * .78f, k, false, weather);
+                    DrawPark(width - x, top + height * .78f, k, true, weather);
+                }
+                float ground = Mathf.Round(top + height * .94f);
+                DrawVisitor(0, width, margin, ground, unit, still);
+                DrawVisitor(1, width, margin, ground, unit, still);
+            }
             float greetingTime = -1;
             float center = Mathf.Round(BetweenCards
                 ? HomeWalker(width, contentRect.height, NewsWidth, _walkTime, ref unit, ref still, out reverse, out greetingTime)
                 : WalkerCenter(width, _walkTime, still, out reverse));
             float feet = Mathf.Round(top + height * .91f);
-            _mesh.Rect(new Rect(center - unit*7, feet-2, unit*14, 4), new Color(.05f,.06f,.1f,.42f));
             int frame = still ? -1 : PixelCitizen.Step(_walkTime);
             if (greetingTime >= 0)
                 frame = PixelCitizen.GreetingFrame(Greeting, greetingTime, Ui.ReducedMotion);
-            if (Citizen.AccessoryKey == "lantern" && Darkness > 0)
-            {
-                float hand = center + (reverse ? -4 : 4) * unit;
-                for (int ring = 3; ring > 0; ring--)
-                {
-                    float reach = unit * (3 + ring * 2);
-                    _mesh.Rect(new Rect(hand - reach, feet - 5 * unit - reach * .6f, reach * 2, reach * 1.2f),
-                        new Color(1f, .68f, .16f, Darkness * .12f));
-                }
-            }
-            Citizen.Draw(_mesh, center, feet - unit * PixelCitizen.Height, unit, frame, reverse);
+            DrawWalker(Citizen, center, feet, unit, frame, reverse);
         }
 
         void Draw(MeshGenerationContext context)

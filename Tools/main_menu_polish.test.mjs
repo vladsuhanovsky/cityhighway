@@ -268,7 +268,7 @@ test("citizen names and unlock conditions use stable localized catalog entries",
 test("sidewalk, profile and local city pedestrian share the same character", () => {
     const appearance = get("Assets/CityHighways/Presentation/ProfileAppearance.cs");
     const walker = get("Assets/CityHighways/Presentation/City3D/CityProfileWalker.cs");
-    assert.ok(road.includes("DrawSidewalk(r.width") && road.includes("Citizen.Draw(_mesh"));
+    assert.ok(road.includes("DrawSidewalk(r.width") && road.includes("DrawWalker(Citizen,") && road.includes("actor.Draw(_mesh"));
     assert.ok(road.includes("still ? -1 : PixelCitizen.Step("));
     assert.ok(view.includes("_highway.Citizen = PixelCitizen.Selected(player)"));
     assert.ok(appearance.includes("snapshot.Citizen = PixelCitizen.Selected(profile)"));
@@ -857,6 +857,49 @@ test("statistics, inventory and room controls are translated in both languages",
         "menu.online.seats", "menu.online.available", "menu.online.unavailable",
         "menu.online.friend_search", "menu.clubs.all_modes"])
         for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+});
+
+test("bounded pages use panel units and responsive cards retain their controls", () => {
+    const widgets = get("Assets/CityHighways/Presentation/MenuWidgets.cs");
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const stats = get("Assets/CityHighways/Presentation/MenuStatsPage.cs");
+    assert.ok(view.includes("MenuViewport.PageWidth(Root.layout.width"));
+    assert.ok(view.includes("MenuViewport.PlayerHeight(evt.newRect.height"));
+    assert.ok(view.includes("MenuViewport.Columns(cards, gameCard, playersCard"));
+    assert.ok(profile.includes("MenuViewport.Columns(row, left, right"));
+    assert.ok(stats.includes("MenuViewport.Columns(comparison, characters, scores"));
+    assert.ok(stats.includes("middle.style.left = Length.Percent(50)"));
+    assert.ok(widgets.includes("scroll.contentContainer.Contains(target)"));
+    assert.ok(widgets.includes("if (previous == stacked) return;"));
+});
+
+test("compact rules keep the article and search accessible in both languages", () => {
+    const rules = get("Assets/CityHighways/Presentation/MenuRulesPage.cs");
+    assert.ok(rules.includes("gamepad-rules-contents"));
+    assert.ok(rules.includes("article.parent == _content.contentContainer"));
+    assert.ok(rules.includes("if (_showingContents) ShowContents(false, false)"));
+    for (const entries of [ru, en])
+        for (const key of ["contents", "read", "back_search"])
+            assert.ok(translated(entries, "menu.rules." + key));
+});
+
+test("home visitors reuse the district roster outside the drawing loop", () => {
+    assert.ok(view.includes("SetVisitors(MenuProfilePage.DistrictTeam(player, _highway.Citizen))"));
+    assert.ok(road.includes("visitor.Id == Citizen.Id"));
+    assert.ok(road.includes("DrawVisitor(0, width, margin, ground, unit, still)"));
+    assert.ok(road.includes("DrawVisitor(1, width, margin, ground, unit, still)"));
+    assert.ok(!road.includes("DistrictTeam("));
+    assert.ok(road.includes("MainMenuView.FooterWidth(width / scale, news)"));
+});
+
+test("settings expose a two-way shortcut when preview moves below controls", () => {
+    const settings = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    assert.ok(settings.includes("Ui.Show(goPreview, inline)"));
+    assert.ok(settings.includes("Ui.Show(goBack, inline)"));
+    assert.ok(settings.includes("UiGamepadFocus.FocusFirst(formats)"));
+    assert.ok(settings.includes("if (AtPreview) _scrollPositions[_category] = _beforePreview.Value"));
+    for (const entries of [ru, en])
+        assert.ok(translated(entries, "menu.settings.preview_return"));
 });
 
 test("mastery cards wrap and show missing prerequisites at full contrast", () => {

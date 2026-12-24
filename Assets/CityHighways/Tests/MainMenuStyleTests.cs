@@ -1152,6 +1152,85 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void MenuSizingUsesPanelUnitsAndKeepsHomeCentered()
+        {
+            foreach (var (w, h) in new[] { (1280, 720), (1280, 800), (1920, 1080), (2560, 1080), (3440, 1440) })
+            foreach (float factor in new[] { 1f, 1.25f, 1.5f })
+            {
+                float width = w / factor;
+                float host = MenuViewport.PageWidth(width, false);
+                Assert.LessOrEqual(host, width * .96f);
+                Assert.LessOrEqual(host, 1380f);
+                Assert.AreEqual(System.Math.Min(host, 1120f), MenuViewport.PageWidth(width, true));
+                float players = MenuViewport.PlayerHeight(h / factor - 170, 530);
+                Assert.That(players, Is.InRange(360f, 530f));
+            }
+            Assert.AreEqual(1380f, MenuViewport.PageWidth(3440, false));
+            Assert.AreEqual(1120f, MenuViewport.PageWidth(float.NaN, true));
+            Assert.AreEqual(530f, MenuViewport.PlayerHeight(float.NaN, 530));
+            Assert.AreEqual(450f, MenuViewport.PlayerHeight(460, 530));
+        }
+
+        [Test]
+        public void StackingHonorsThemedWidthsAndExactGaps()
+        {
+            foreach (float sidebar in new[] { 240f, 312f, 420f, 520f })
+            {
+                float boundary = sidebar + 540 + 14;
+                Assert.IsTrue(MenuViewport.Stack(boundary - .1f, sidebar, 540, 14));
+                Assert.IsFalse(MenuViewport.Stack(boundary, sidebar, 540, 14));
+                Assert.IsFalse(MenuViewport.Stack(boundary + 1, sidebar, 540, 14));
+            }
+            Assert.IsFalse(MenuViewport.Stack(0, 360, 500, 10));
+        }
+
+        [Test]
+        public void VisitorsStayOutsideFooterAndUseDisjointRotations()
+        {
+            foreach (var (w, h) in new[] { (800, 600), (1280, 720), (1280, 800), (1920, 1080), (3440, 1440) })
+            foreach (float news in new[] { 360f, 410f })
+            {
+                float margin = MenuHighwayOverlay.SidewalkMargin(w, h, news);
+                float unit = h >= 1000 ? 3f : 2f;
+                int seen = 0;
+                for (int tick = 0; tick < 2400; tick++)
+                for (int side = 0; side < 2; side++)
+                {
+                    int slot = MenuHighwayOverlay.VisitorPose(side, 5, margin, unit, tick / 5f, false,
+                        out float x, out _, out float greet);
+                    if (slot < 0) continue;
+                    Assert.Less(slot, 5);
+                    Assert.AreEqual(side, slot % 2);
+                    Assert.LessOrEqual(x + unit * PixelCitizen.Width * .5f, margin - 10);
+                    Assert.Less(greet, PixelCitizen.GreetingDuration);
+                    seen |= 1 << slot;
+                }
+                Assert.AreEqual(w < 1280 ? 0 : 31, seen);
+            }
+        }
+
+        [Test]
+        public void ReducedVisitorsStandStillAndMissingSlotsStayEmpty()
+        {
+            for (int count = 0; count <= 5; count++)
+            for (int side = 0; side <= 1; side++)
+            {
+                int first = MenuHighwayOverlay.VisitorPose(side, count, 200, 3, 0, true,
+                    out float start, out bool flipped, out float greeting);
+                int later = MenuHighwayOverlay.VisitorPose(side, count, 200, 3, 120, true,
+                    out float end, out bool facing, out float pose);
+                Assert.AreEqual(count > side ? side : -1, first);
+                Assert.AreEqual(first, later);
+                Assert.AreEqual(start, end);
+                Assert.AreEqual(flipped, facing);
+                Assert.AreEqual(-1f, greeting);
+                Assert.AreEqual(-1f, pose);
+            }
+            Assert.AreEqual(-1, MenuHighwayOverlay.VisitorPose(0, 5, 65, 2, 0, false, out _, out _, out _));
+            Assert.AreEqual(0, MenuHighwayOverlay.SidewalkMargin(0, 720, 385));
+        }
+
+        [Test]
         public void WalkerStaysBetweenFooterCardsAtEveryTurn()
         {
             foreach (float news in new[] { 360f, 385f, 410f })
