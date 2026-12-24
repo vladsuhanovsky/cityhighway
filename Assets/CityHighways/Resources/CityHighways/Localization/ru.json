@@ -9729,6 +9729,22 @@
       "value": "Изменение применено повторно."
     },
     {
+      "key": "menu.rules.contents",
+      "value": "Оглавление"
+    },
+    {
+      "key": "menu.rules.read",
+      "value": "К тексту"
+    },
+    {
+      "key": "menu.rules.back_search",
+      "value": "К поиску"
+    },
+    {
+      "key": "menu.settings.preview_return",
+      "value": "К настройкам"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

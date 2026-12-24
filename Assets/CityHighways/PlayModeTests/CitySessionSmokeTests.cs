@@ -13,6 +13,80 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
+        public IEnumerator RulesReaderKeepsItsArticleAndSearchAcrossResize()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Responsive rules reader");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = MenuRulesPage.Build(new GameConfig(), () => { });
+                root.style.flexShrink = 0f;
+                root.style.height = 600f;
+                root.style.width = 720f;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+                var contents = root.Q<Button>("gamepad-rules-contents");
+                var article = root.Q<ScrollView>("rules-article-scroll");
+                var tree = root.Q<ScrollView>("rules-navigation-scroll");
+                var search = root.Q<TextField>();
+                Assert.IsNotNull(contents);
+                Assert.IsNotNull(search);
+                Assert.AreEqual(DisplayStyle.Flex, contents.resolvedStyle.display);
+                Assert.AreEqual(DisplayStyle.None, tree.resolvedStyle.display);
+                var original = article.contentContainer[0];
+                Submit(contents);
+                yield return null;
+                yield return null;
+                Assert.AreEqual(DisplayStyle.Flex, tree.resolvedStyle.display);
+                Assert.AreEqual(DisplayStyle.None, article.resolvedStyle.display);
+                Submit(contents);
+                yield return null;
+                Assert.AreSame(original, article.contentContainer[0]);
+                Assert.AreEqual(DisplayStyle.Flex, article.resolvedStyle.display);
+
+                Submit(contents);
+                yield return null;
+                search.value = "demo";
+                yield return null;
+                Assert.AreEqual(DisplayStyle.None, tree.resolvedStyle.display);
+                Assert.AreEqual(DisplayStyle.Flex, article.resolvedStyle.display);
+                var results = article.contentContainer[0];
+                Assert.AreNotSame(original, results);
+                foreach (float width in new[] { 1228f, 1380f, 720f })
+                {
+                    root.style.width = width;
+                    yield return null;
+                    yield return null;
+                    Assert.AreEqual(width > 1000 ? DisplayStyle.Flex : DisplayStyle.None, tree.resolvedStyle.display);
+                    Assert.AreEqual(DisplayStyle.Flex, article.resolvedStyle.display);
+                    Assert.AreSame(results, article.contentContainer[0]);
+                    Assert.AreEqual("demo", search.value);
+                    Assert.Greater(article.contentViewport.layout.width, 350f);
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+
+            static void Submit(Button button)
+            {
+                using var submit = NavigationSubmitEvent.GetPooled();
+                submit.target = button;
+                button.SendEvent(submit);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator NewGameModesSupportDirectSubmitAndPreserveSetup()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
@@ -511,6 +585,24 @@ namespace CityHighways.PlayModeTests
                 Assert.AreSame(scenery, openedFrom);
                 Assert.AreEqual(ScrollerVisibility.Auto, scroll.verticalScrollerVisibility);
                 Assert.Greater(scroll.contentContainer.layout.height, scroll.contentViewport.layout.height);
+                host.style.width = 800f;
+                yield return null;
+                yield return null;
+                yield return null;
+                var jump = menu.Root.Q<Button>("gamepad-settings-preview-jump");
+                var preview = scroll.Q("settings-preview-card");
+                Assert.IsNotNull(preview);
+                Assert.AreEqual(DisplayStyle.Flex, jump.resolvedStyle.display);
+                var from = scroll.scrollOffset;
+                Submit(jump);
+                yield return null;
+                Assert.Greater(scroll.scrollOffset.y, from.y);
+                Submit(preview.Q<Button>("gamepad-settings-preview-return"));
+                yield return null;
+                yield return null;
+                Assert.AreEqual(from.y, scroll.scrollOffset.y, 1f);
+                host.style.width = 1120f;
+                yield return null;
                 foreach (string key in new[] { "speed", "smooth", "left-drag", "invert-tilt", "zoom" })
                     Assert.IsNotNull(scroll.Q("settings-camera-" + key));
                 Assert.IsNull(scroll.Q<DropdownField>("camera-key-rotate_left"));

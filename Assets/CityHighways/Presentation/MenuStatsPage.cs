@@ -322,6 +322,8 @@ namespace CityHighways.Presentation
                         characters.style.width = InterfaceLayout.StatsCharactersWidth;
                         characters.style.maxWidth = Length.Percent(100);
                         comparison.Add(characters);
+                        comparison.name = "stats-comparison-columns";
+                        MenuViewport.Columns(comparison, characters, scores, InterfaceLayout.StatsCharactersWidth, 500f, 10f);
                     }
                     _body.Add(comparison);
                     _body.Add(Players());
@@ -790,12 +792,18 @@ namespace CityHighways.Presentation
                 var name = Ui.Text(other.name, 14f, Theme.Text, true);
                 name.enableRichText = false;
                 name.style.width = 150f;
+                name.style.maxWidth = Length.Percent(32);
+                name.style.minWidth = 0f;
+                name.tooltip = other.name;
                 name.style.overflow = Overflow.Hidden;
                 name.style.textOverflow = TextOverflow.Ellipsis;
                 row.Add(name);
                 // Полоска: середина — равенство, вправо — вы сильнее, влево — слабее.
                 var track = Ui.Box();
-                track.style.width = 180f;
+                track.style.flexBasis = 180f;
+                track.style.flexGrow = 1;
+                track.style.flexShrink = 1;
+                track.style.minWidth = 42f;
                 track.style.height = 8f;
                 track.style.backgroundColor = new Color(0f, 0f, 0f, 0.35f);
                 Ui.Radius(track, 4f);
@@ -803,16 +811,16 @@ namespace CityHighways.Presentation
                 fill.style.position = Position.Absolute;
                 fill.style.top = 0f;
                 fill.style.bottom = 0f;
-                float part = Mathf.Clamp(Mathf.Abs(delta) / 60f, 0.03f, 0.5f) * 180f;
-                if (delta >= 0f) fill.style.left = 90f;
-                else fill.style.left = 90f - part;
-                fill.style.width = part;
+                float part = Mathf.Clamp(Mathf.Abs(delta) / 60f, 0.03f, 0.5f) * 100f;
+                fill.style.left = Length.Percent(delta >= 0f ? 50f : 50f - part);
+                fill.style.width = Length.Percent(part);
                 fill.style.backgroundColor = delta >= 0f ? GameColors.Success : GameColors.Danger;
                 Ui.Radius(fill, 4f);
                 track.Add(fill);
                 var middle = Ui.Box();
                 middle.style.position = Position.Absolute;
-                middle.style.left = 89f;
+                middle.style.left = Length.Percent(50);
+                middle.style.marginLeft = -1;
                 middle.style.width = 2f;
                 middle.style.top = -2f;
                 middle.style.bottom = -2f;
@@ -825,6 +833,9 @@ namespace CityHighways.Presentation
                     : (En ? $"you trail by {-delta:0}%" : $"вы ниже на {-delta:0}%");
                 var text = Ui.Text(difference, 13f, delta >= 0 ? GameColors.Success : GameColors.Danger, true);
                 text.style.marginLeft = 10f;
+                text.style.width = 132f;
+                text.style.maxWidth = Length.Percent(38);
+                text.style.whiteSpace = WhiteSpace.Normal;
                 row.Add(text);
                 card.Add(row);
             }

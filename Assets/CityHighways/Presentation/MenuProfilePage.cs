@@ -1439,6 +1439,9 @@ namespace CityHighways.Presentation
             identity.Add(Ui.Text(string.Format(LocalizationService.Get("profile.v2.level"), level), 16f, ProfileLevel.TierColor(level), true));
             var nameLabel = Ui.Text(profile.name, 28f, Theme.Text, true);
             nameLabel.enableRichText = false;
+            nameLabel.tooltip = profile.name;
+            nameLabel.style.maxWidth = Length.Percent(100f);
+            nameLabel.style.overflow = Overflow.Hidden;
             nameLabel.style.whiteSpace = WhiteSpace.Normal;
             identity.Add(nameLabel);
             string rank = ProfileLevel.Rank(level);
@@ -1516,6 +1519,8 @@ namespace CityHighways.Presentation
                 right.Add(target);
             }
             row.Add(right);
+            row.name = "profile-overview-columns";
+            MenuViewport.Columns(row, left, right, InterfaceLayout.ProfileSidebarWidth, 520f, 12f);
             _content.Add(row);
 
             var actions = Ui.Row();

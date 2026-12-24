@@ -9729,6 +9729,22 @@
       "value": "Change reapplied."
     },
     {
+      "key": "menu.rules.contents",
+      "value": "Contents"
+    },
+    {
+      "key": "menu.rules.read",
+      "value": "Read"
+    },
+    {
+      "key": "menu.rules.back_search",
+      "value": "Search results"
+    },
+    {
+      "key": "menu.settings.preview_return",
+      "value": "Back to settings"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

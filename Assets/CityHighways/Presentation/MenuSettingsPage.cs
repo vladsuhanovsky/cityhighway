@@ -34,6 +34,9 @@ namespace CityHighways.Presentation
             new Dictionary<DisplaySettings.Preset, (VisualElement, Label, Label, VisualElement)>();
         readonly VisualElement _previewCard;
         bool _inlinePreview;
+        Vector2? _beforePreview;
+        bool AtPreview => _inlinePreview && _beforePreview.HasValue &&
+            _content.scrollOffset.y + _content.contentViewport.layout.height >= _previewCard.layout.y;
         readonly Action _openBook;
         readonly SettingsPreview _preview;
         internal void PreviewNight(bool night) => _preview.CycleNight = night;
@@ -136,6 +139,7 @@ namespace CityHighways.Presentation
             var navigation = new ScrollView(ScrollViewMode.Vertical) { name = "settings-navigation-scroll" };
             _navigation = navigation;
             navigation.style.width = InterfaceLayout.SettingsNavigationWidth;
+            navigation.style.maxWidth = Length.Percent(32f);
             navigation.style.flexShrink = 0f;
             navigation.style.alignSelf = Align.Stretch;
             navigation.style.minHeight = 0f;
@@ -181,6 +185,8 @@ namespace CityHighways.Presentation
             var previewCard = Ui.Column();
             _previewCard = previewCard;
             previewCard.style.width = InterfaceLayout.SettingsPreviewWidth;
+            previewCard.name = "settings-preview-card";
+            previewCard.style.maxWidth = Length.Percent(100f);
             previewCard.style.flexShrink = 0f;
             previewCard.style.backgroundColor = MenuSkin.Surface;
             Ui.Radius(previewCard, 3f);
@@ -202,22 +208,60 @@ namespace CityHighways.Presentation
             _previewNote.style.whiteSpace = WhiteSpace.Normal;
             _previewNote.style.marginTop = 8f;
             previewCard.Add(_previewNote);
+
+            var goPreview = MenuSkin.Button(LocalizationService.Get("menu.settings.preview"), () =>
+            {
+                if (!_inlinePreview || !_content.Contains(previewCard)) return;
+                ++_scrollRevision;
+                if (!AtPreview)
+                    _beforePreview = _content.scrollOffset;
+                UiGamepadFocus.FocusFirst(formats);
+                _content.scrollOffset = new Vector2(0f, Mathf.Min(_content.verticalScroller.highValue, previewCard.layout.y));
+                _content.ScrollTo(formats);
+            }, ButtonKind.Secondary, 14f);
+            goPreview.name = "gamepad-settings-preview-jump";
+            goPreview.style.whiteSpace = WhiteSpace.Normal;
+            goPreview.RegisterCallback<FocusInEvent>(_ => _navigation.ScrollTo(goPreview));
+            _nav.Add(goPreview);
+            var goBack = MenuSkin.Button(LocalizationService.Get("menu.settings.preview_return"), () =>
+            {
+                if (!_inlinePreview) return;
+                var offset = _beforePreview ?? Vector2.zero;
+                _beforePreview = null;
+                _items[_category].item.Focus();
+                RestoreOffset(_category, offset);
+            }, ButtonKind.Ghost, 14f);
+            goBack.name = "gamepad-settings-preview-return";
+            goBack.style.marginTop = 8f;
+            previewCard.Add(goBack);
+            Ui.Show(goPreview, false);
+            Ui.Show(goBack, false);
             body.Add(previewCard);
             void PlacePreview()
             {
                 var size = body.contentRect;
                 if (size.width <= 0f || size.height <= 0f) return;
                 // Keep the controls usable when the side panels would squeeze them.
-                float middle = size.width - InterfaceLayout.SettingsNavigationWidth
+                float middle = size.width - Math.Min(InterfaceLayout.SettingsNavigationWidth, size.width * .32f)
                     - InterfaceLayout.SettingsPreviewWidth - 28f;
                 bool inline = middle < 420f || size.height < 380f;
+                Ui.Padding(_content.contentContainer, size.width < 900f ? 12f : 18f, size.width < 900f ? 10f : 18f);
                 if (inline == _inlinePreview) return;
+                var focus = Root.panel?.focusController?.focusedElement as VisualElement;
+                bool onFormat = focus != null && formats.Contains(focus);
+                bool onJump = focus == goPreview || focus == goBack;
                 _inlinePreview = inline;
+                _beforePreview = null;
+                Ui.Show(goPreview, inline);
+                Ui.Show(goBack, inline);
                 _previewCard.RemoveFromHierarchy();
                 _content.style.marginRight = inline ? 0f : 14f;
                 _previewCard.style.marginTop = inline ? 12f : 0f;
                 if (inline) _content.Add(_previewCard);
                 else body.Add(_previewCard);
+                if (onFormat) focus.Focus();
+                else if (onJump) _items[_category].item.Focus();
+                MenuViewport.RevealFocus(body);
             }
             body.RegisterCallback<GeometryChangedEvent>(_ => body.schedule.Execute(PlacePreview));
 
@@ -237,6 +281,7 @@ namespace CityHighways.Presentation
                 pair.Value.label.style.color = active ? Theme.Gold : Theme.Text;
             }
             ++_scrollRevision;
+            _beforePreview = null;
             _content.Clear();
             var section = Ui.Column();
             switch (_category)
@@ -320,6 +365,7 @@ namespace CityHighways.Presentation
                 if (_content.Contains(section))
                 {
                     ++_scrollRevision;
+                    _beforePreview = null;
                     _content.scrollOffset = Vector2.zero;
                 }
                 _queries[category] = query ?? "";
@@ -376,11 +422,13 @@ namespace CityHighways.Presentation
                 if (_category == category)
                 {
                     ++_scrollRevision;
+                    _beforePreview = null;
                     _content.scrollOffset = Vector2.zero;
                     _content.Q<TextField>("settings-search-input")?.Focus();
                     return;
                 }
-                _scrollPositions[_category] = _content.scrollOffset;
+                if (AtPreview) _scrollPositions[_category] = _beforePreview.Value;
+                else _scrollPositions[_category] = _content.scrollOffset;
                 _category = category;
                 _scrollPositions.TryGetValue(category, out var savedOffset);
                 Rebuild();
