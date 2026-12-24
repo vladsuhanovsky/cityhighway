@@ -94,6 +94,12 @@ namespace CityHighways.Presentation
             return System.Math.Min(3, (int)(x / width * 4));
         }
 
+        internal static PixelCitizen[] DistrictTeam(PlayerProfile profile, PixelCitizen hero) =>
+            PixelCitizen.CityTeam.Select(PixelCitizen.Find)
+                .Where(item => item.Id != hero.Id && item.Available(profile))
+                .OrderByDescending(item => item.Favorite(profile))
+                .Select(item => item.Saved(profile)).ToArray();
+
         void District(PlayerProfile profile)
         {
             var branches = MasteryBranch.All;
@@ -149,6 +155,7 @@ namespace CityHighways.Presentation
             art.style.marginTop = art.style.marginBottom = 8;
             var mesh = new ColorMesh();
             var hero = PixelCitizen.Selected(profile);
+            var walkers = DistrictTeam(profile, hero);
             _districtArt = art;
             art.style.overflow = Overflow.Hidden;
             _districtWeather = MenuHighwayOverlay.WeatherFor(ReadMenuWeather?.Invoke(), hero);
@@ -168,7 +175,8 @@ namespace CityHighways.Presentation
                     ? -1 : PixelCitizen.GreetingFrame(gesture, greetingTime, false);
                 float scale = art.contentRect.width / DistrictWidth;
                 DrawDistrict(mesh, levels, selected, hero, scale,
-                    (TrafficPaused?.Invoke() ?? Ui.ReducedMotion) ? 0f : t, pose);
+                    (TrafficPaused?.Invoke() ?? Ui.ReducedMotion) ? 0f : t, pose,
+                    walkers, Ui.ReducedMotion ? -1f : t);
                 if (WeatherMoving && _districtWeather != "clear")
                     MenuHighwayOverlay.DrawWeather(mesh, art.contentRect.width, art.contentRect.height, t * .46f, _districtWeather);
                 if (hovered >= 0 && hovered != selected)
@@ -260,7 +268,8 @@ namespace CityHighways.Presentation
         const int DistrictWidth = 320, DistrictHeight = 68;
 
         // Все четыре участка, тротуар и герой используют одну пиксельную сетку.
-        internal static void DrawDistrict(ColorMesh mesh, int[] levels, int selected, PixelCitizen hero, float scale, float trafficTime = 0, int pose = -1)
+        internal static void DrawDistrict(ColorMesh mesh, int[] levels, int selected, PixelCitizen hero, float scale, float trafficTime = 0, int pose = -1,
+            PixelCitizen[] walkers = null, float walkTime = -1f)
         {
             const int ink = 0x09172C, light = 0xFFF4BC, gold = 0xFFBD43, steel = 0x527394;
             void B(int x, int y, int w, int h, int color)
@@ -419,6 +428,23 @@ namespace CityHighways.Presentation
                     for (int j = 0; j < 4; j++) B(x + 53 + j, 20 + j, 8 - j * 2, 1, gold);
                 }
                 else Pine(x + 57, 50);
+            }
+            // The selected hero keeps the full plot. Smaller figures walk on the other sidewalks.
+            if (walkers != null && walkers.Length > 0)
+            {
+                int index = 0;
+                for (int plot = 0; plot < levels.Length && index < walkers.Length; plot++)
+                {
+                    if (plot == selected) continue;
+                    bool still = walkTime < 0;
+                    float time = still ? 0f : walkTime + plot * 2.3f;
+                    float phase = Mathf.Repeat(time, 12f);
+                    float offset = still ? 40 : 9 + Mathf.PingPong(time, 6f) * 10;
+                    float unit = scale * .56f;
+                    int frame = still ? -1 : PixelCitizen.Step(time * .65f);
+                    walkers[index++].Draw(mesh, (plot * 80 + offset) * scale, 54 * scale - PixelCitizen.Height * unit,
+                        unit, frame, phase >= 6f);
+                }
             }
             Car(DistrictCar(16, trafficTime), 60, 0xFF615D);
             Car(DistrictCar(94, trafficTime), 62, gold);

@@ -113,6 +113,7 @@ namespace CityHighways.Presentation
                     Guid.NewGuid().ToString("N") + ".json");
                 ReplayStorageIO.WriteAtomic(path, JsonUtility.ToJson(new Backup { local = local, cloud = cloud }));
                 var chosen = JsonUtility.FromJson<PlayerProfile>(useCloud ? JsonUtility.ToJson(cloud) : reviewed);
+                Profiles.MigrateCityTeam(chosen);
                 chosen.name = local.name;
                 chosen.avatar = local.avatar;
                 chosen.campaignId = local.campaignId;

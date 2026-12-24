@@ -17,6 +17,10 @@ namespace CityHighways.Presentation
         };
         internal readonly string Id;
         internal static readonly string[] Accessories = { "none", "scarf", "lantern", "case", "flag", "phones", "camera", "satchel", "hood", "beanie", "leaf" };
+        internal static readonly string[] CaseGear = { "camera", "satchel" };
+        internal static string GearId(string key) => "gear/" + key;
+        internal bool GearAvailable(PlayerProfile profile) =>
+            Array.IndexOf(CaseGear, AccessoryKey) < 0 || profile?.owned?.Contains(GearId(AccessoryKey)) == true;
         internal readonly string ColorKey, AccessoryKey;
         PixelCitizen[] _accessories;
         // Keep the original token for looks created before accessories.
@@ -26,12 +30,15 @@ namespace CityHighways.Presentation
         internal Color Coat => new Color32((byte)(_coat >> 16), (byte)(_coat >> 8), (byte)_coat, 255);
         internal Color Trim => new Color32((byte)(_trim >> 16), (byte)(_trim >> 8), (byte)_trim, 255);
         internal readonly int Level, Price;
+        readonly int _caseValue;
+        internal bool CaseOnly => _caseValue > 0;
+        internal int DropValue => CaseOnly ? _caseValue : Price;
         readonly int _skin, _hair, _coat, _trim;
         internal string Title => LocalizationService.Get("citizen.name." + Id);
         internal string Ownership => "citizen/" + Id;
-        PixelCitizen(string id, int skin, int hair, int coat, int trim, int level = 1, int price = 0, string colorKey = "original", string accessory = "none")
+        PixelCitizen(string id, int skin, int hair, int coat, int trim, int level = 1, int price = 0, string colorKey = "original", string accessory = "none", int caseValue = 0)
         {
-            Id = id; Level = level; Price = price; ColorKey = colorKey; AccessoryKey = accessory;
+            Id = id; Level = level; Price = price; _caseValue = caseValue; ColorKey = colorKey; AccessoryKey = accessory;
             _skin = skin; _hair = hair; _coat = coat; _trim = trim;
         }
 
@@ -61,11 +68,11 @@ namespace CityHighways.Presentation
             new PixelCitizen("ranger", 0xE2A06F, 0x523534, 0x37705B, 0xDBAD64, price: 70),
             new PixelCitizen("robot", 0x92CEDE, 0x3C5A78, 0x5D79AC, 0x61FCE6, price: 90),
             new PixelCitizen("astronaut", 0xCC8558, 0x372533, 0xDCE2ED, 0xE55642, price: 100),
-            new PixelCitizen("mechanic", 0xAE6943, 0x321D2C, 0x36538E, 0xFFC95D, level: 4),
-            new PixelCitizen("dispatcher", 0xF5B882, 0x512A33, 0x126373, 0x73F4CA, level: 11),
-            new PixelCitizen("painter", 0x804632, 0x321F33, 0xD04865, 0xFFCE55, price: 38),
-            new PixelCitizen("botanist", 0xFFBF89, 0xB34F32, 0x3B875A, 0xFFE09B, price: 50),
-            new PixelCitizen("astronomer", 0xCA7853, 0x241C39, 0x533089, 0xFFE878, price: 80)
+            new PixelCitizen("mechanic", 0xAE6943, 0x321D2C, 0x36538E, 0xFFC95D, caseValue: 28),
+            new PixelCitizen("dispatcher", 0xF5B882, 0x512A33, 0x126373, 0x73F4CA, caseValue: 65),
+            new PixelCitizen("painter", 0x804632, 0x321F33, 0xD04865, 0xFFCE55, caseValue: 38),
+            new PixelCitizen("botanist", 0xFFBF89, 0xB34F32, 0x3B875A, 0xFFE09B, caseValue: 50),
+            new PixelCitizen("astronomer", 0xCA7853, 0x241C39, 0x533089, 0xFFE878, caseValue: 80)
         };
 
         internal static readonly string[] CityTeam = { "mechanic", "dispatcher", "painter", "botanist", "astronomer" };
@@ -75,7 +82,9 @@ namespace CityHighways.Presentation
             ("winter", "ice", "scarf"), ("office", "plum", "case"), ("park", "forest", "none"),
             ("radio", "lagoon", "phones"), ("reporter", "sunset", "camera"),
             ("explorer", "forest", "satchel"),
-            ("rain", "amber", "hood"), ("snow", "plum", "beanie"), ("autumn", "lagoon", "leaf")
+            ("rain", "amber", "hood"), ("snow", "plum", "beanie"), ("autumn", "lagoon", "leaf"),
+            ("workshop", "amber", "satchel"), ("control", "midnight", "phones"),
+            ("pleinair", "plum", "camera"), ("greenhouse", "forest", "hood"), ("stargazer", "ice", "lantern")
         };
 
         internal PixelCitizen SeasonalLook(string key)
@@ -103,7 +112,7 @@ namespace CityHighways.Presentation
             if (i <= 0) return basis;
             if (basis._accessories == null) basis._accessories = new PixelCitizen[Accessories.Length];
             return basis._accessories[i] ?? (basis._accessories[i] =
-                new PixelCitizen(Id, _skin, _hair, _coat, _trim, Level, Price, ColorKey, key));
+                new PixelCitizen(Id, _skin, _hair, _coat, _trim, Level, Price, ColorKey, key, _caseValue));
         }
 
         PixelCitizen FromStyle(string token)
@@ -126,7 +135,7 @@ namespace CityHighways.Presentation
                 if (paint.key != key) continue;
                 if (original._variants == null) original._variants = new PixelCitizen[Colors.Length];
                 return original._variants[i] ?? (original._variants[i] =
-                    new PixelCitizen(Id, _skin, _hair, paint.coat, paint.trim, Level, Price, key));
+                    new PixelCitizen(Id, _skin, _hair, paint.coat, paint.trim, Level, Price, key, caseValue: _caseValue));
             }
             return original;
         }
@@ -138,7 +147,10 @@ namespace CityHighways.Presentation
                 string prefix = Id + "/";
                 foreach (string value in profile.citizenPaints)
                     if (value != null && value.StartsWith(prefix, StringComparison.Ordinal))
-                        return FromStyle(value.Substring(prefix.Length)) ?? Find(Id);
+                    {
+                        var saved = FromStyle(value.Substring(prefix.Length)) ?? Find(Id);
+                        return saved.GearAvailable(profile) ? saved : saved.WithAccessory("none");
+                    }
             }
             return Find(Id);
         }
@@ -155,7 +167,8 @@ namespace CityHighways.Presentation
             if (slash < 1 || slash == token.Length - 1) return null;
             var item = Find(token.Substring(0, slash));
             if (item == null || !item.Available(profile)) return null;
-            return item.FromStyle(token.Substring(slash + 1));
+            var saved = item.FromStyle(token.Substring(slash + 1));
+            return saved != null && saved.GearAvailable(profile) ? saved : null;
         }
 
         internal string OutfitLabel => Title + " · " + LocalizationService.Get("citizen.color." + ColorKey)
@@ -163,12 +176,13 @@ namespace CityHighways.Presentation
 
         internal static PixelCitizen Goal(PlayerProfile profile) => Find(profile?.citizenGoal);
 
-        internal int GoalCost => Price > 0 ? Price : ProfileLevel.StartXp(Level);
+        internal int GoalCost => CaseOnly ? 1 : Price > 0 ? Price : ProfileLevel.StartXp(Level);
 
         internal int GoalProgress(PlayerProfile profile)
         {
             if (profile == null) return 0;
             if (Available(profile)) return GoalCost;
+            if (CaseOnly) return 0;
             return Math.Min(GoalCost, Math.Max(0, Price > 0 ? profile.wallet : ProfileLevel.Xp(profile)));
         }
 
@@ -177,6 +191,7 @@ namespace CityHighways.Presentation
         internal string GoalLabel(PlayerProfile profile)
         {
             if (Available(profile)) return string.Format(LocalizationService.Get("citizen.goal_open"), Title);
+            if (CaseOnly) return string.Format(LocalizationService.Get("citizen.goal_case"), Title);
             if (GoalReady(profile)) return string.Format(LocalizationService.Get("citizen.goal_afford"), Title, Price);
             return string.Format(LocalizationService.Get(Price > 0 ? "citizen.goal_balance" : "citizen.goal_xp"),
                 Title, GoalProgress(profile), GoalCost);
@@ -196,7 +211,7 @@ namespace CityHighways.Presentation
         }
 
         internal static int Rank(PlayerProfile p) => ProfileLevel.Of(ProfileLevel.Xp(p), out _, out _);
-        internal bool Available(PlayerProfile p) => p != null && (Price > 0
+        internal bool Available(PlayerProfile p) => p != null && (CaseOnly || Price > 0
             ? p.owned?.Contains(Ownership) == true : Rank(p) >= Level);
         internal static PixelCitizen Selected(PlayerProfile p)
         {

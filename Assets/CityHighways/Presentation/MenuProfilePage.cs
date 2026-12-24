@@ -303,6 +303,7 @@ namespace CityHighways.Presentation
                 _lastResult = null;
                 _overviewPane = _collectionPane = 0;
                 _casePreview = null;
+                _pendingReward = null;
                 _inventoryQuery = "";
                 _inventoryTier = -1;
                 _inventoryState = InventoryState.All;
@@ -1269,7 +1270,7 @@ namespace CityHighways.Presentation
             else if (item.Exclusive)
             {
                 // В продаже не бывает: только из контейнеров.
-                button = Btn(LocalizationService.Get("menu.profile.074"), () => { _collectionPane = 0; _casePreview = null; Navigate(Tab.Collection); }, ButtonKind.Secondary, 13f);
+                button = Btn(LocalizationService.Get("menu.profile.074"), () => { if (_tab == Tab.Style) FindCaseReward(profile, item.Id); }, ButtonKind.Secondary, 13f);
                 button.tooltip = LocalizationService.Get("menu.profile.075");
             }
             else
@@ -1411,7 +1412,7 @@ namespace CityHighways.Presentation
                 left.Add(pinned);
                 var meter = new ProgressBar(152f, 6f, citizenGoal.GoalReady(profile) ? GameColors.Success : Theme.Gold);
                 meter.Set(citizenGoal.GoalProgress(profile) / (float)Mathf.Max(1, citizenGoal.GoalCost));
-                left.Add(meter);
+                if (!citizenGoal.CaseOnly) left.Add(meter);
             }
             var track = Btn(CitizenText("track"), () =>
             {

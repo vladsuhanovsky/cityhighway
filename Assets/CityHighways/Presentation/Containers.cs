@@ -11,20 +11,23 @@ namespace CityHighways.Presentation
         public string Id;
         public string Name;
         internal PixelCitizen Citizen;
-        public string DisplayName => Citizen != null ? Citizen.Title : Clothing != null ? Clothing.DisplayName : Style != null ? Style.DisplayName : Name;
-        /// <summary>Ценность в влиянии: по ней редкость и возврат за дубликат.</summary>
+        internal string Gear;
+        public string DisplayName => Gear != null ? LocalizationService.Get("citizen.gear." + Gear) :
+            Citizen != null ? Citizen.Title : Clothing != null ? Clothing.DisplayName : Style != null ? Style.DisplayName : Name;
+        /// <summary>Условная ценность для определения редкости. Возврат задаёт контейнер.</summary>
         public int Value;
         public CharacterItem Clothing;
         public ShopItem Style;
 
         /// <summary>Редкость: у одежды — её собственная (может быть задана в catalog.json), у оформления — по цене.</summary>
-        public Rarity.Level Level => Citizen != null ? Citizen.Price <= 30 ? Rarity.Level.Common :
-            Citizen.Price <= 45 ? Rarity.Level.Rare : Citizen.Price <= 70 ? Rarity.Level.Epic : Rarity.Level.Legendary :
+        public Rarity.Level Level => Citizen != null ? Citizen.DropValue <= 30 ? Rarity.Level.Common :
+            Citizen.DropValue <= 45 ? Rarity.Level.Rare : Citizen.DropValue <= 70 ? Rarity.Level.Epic : Rarity.Level.Legendary :
             Clothing != null ? Clothing.Level : Rarity.Of(Value);
-        public bool Exclusive => Style != null && Style.Exclusive;
+        public bool Exclusive => Gear != null || Citizen?.CaseOnly == true || Style?.Exclusive == true;
 
         /// <summary>Что это за вещь, коротко: «Головной убор», «Титул»…</summary>
-        public string KindTitle => Citizen != null ? LocalizationService.Get("profile.case.citizen") : Clothing != null ? CharacterCatalog.SlotTitle(Clothing.slot)
+        public string KindTitle => Gear != null ? LocalizationService.Get("profile.case.accessory") :
+            Citizen != null ? LocalizationService.Get("profile.case.citizen") : Clothing != null ? CharacterCatalog.SlotTitle(Clothing.slot)
             : LocalizationService.Get(Style.Kind == ShopKind.Emblem ? "profile.case.emblem" :
                 Style.Kind == ShopKind.Title ? "profile.case.title" : "profile.case.frame");
     }
@@ -38,6 +41,7 @@ namespace CityHighways.Presentation
         public string DisplayName => LocalizationService.GetOrFallback("container." + Id + ".name", Name);
         public string DisplayDescription => LocalizationService.GetOrFallback("container." + Id + ".description", Description);
         public int Price;
+        public int DuplicateRefund;
         public int[] Odds;
         public Color Color;
     }
@@ -52,10 +56,10 @@ namespace CityHighways.Presentation
     }
 
     /// <summary>
-    /// Контейнеры профиля: открываются за влияние из кошелька, внутри — герои за влияние и оформление,
+    /// Контейнеры профиля: открываются за влияние из кошелька, внутри — персонажи и оформление,
     /// в том числе вещи, которых нет в продаже. Сначала по шансам контейнера выбирается редкость, затем случайная вещь
-    /// этой редкости, которой у игрока ещё нет. Если всё такой редкости уже собрано — выпадает дубликат, и половина
-    /// его ценности возвращается влиянием. Шансы показываются у каждого контейнера.
+    /// этой редкости, которой у игрока ещё нет. Если такая редкость собрана, за дубликат
+    /// возвращается фиксированное количество влияния по типу контейнера. Шансы показываются у каждого контейнера.
     /// </summary>
     public static class Containers
     {
@@ -63,17 +67,17 @@ namespace CityHighways.Presentation
         {
             new ContainerKind
             {
-                Id = "box_foreman", Name = "Ящик прораба", Price = 15, Odds = new[] { 60, 30, 9, 1 },
+                Id = "box_foreman", Name = "Ящик прораба", Price = 15, DuplicateRefund = 2, Odds = new[] { 60, 30, 9, 1 },
                 Description = "Чаще всего — обычные вещи, иногда редкие.", Color = new Color(0.72f, 0.52f, 0.30f)
             },
             new ContainerKind
             {
-                Id = "box_mayor", Name = "Сейф мэрии", Price = 30, Odds = new[] { 25, 45, 24, 6 },
+                Id = "box_mayor", Name = "Сейф мэрии", Price = 30, DuplicateRefund = 3, Odds = new[] { 25, 45, 24, 6 },
                 Description = "В основном редкие и эпические вещи.", Color = new Color(0.36f, 0.50f, 0.66f)
             },
             new ContainerKind
             {
-                Id = "box_gold", Name = "Золотой контейнер", Price = 60, Odds = new[] { 0, 30, 50, 20 },
+                Id = "box_gold", Name = "Золотой контейнер", Price = 60, DuplicateRefund = 6, Odds = new[] { 0, 30, 50, 20 },
                 Description = "Без обычных вещей: эпические и легендарные — чаще всего.", Color = new Color(0.95f, 0.75f, 0.25f)
             }
         };
@@ -82,14 +86,17 @@ namespace CityHighways.Presentation
 
         static readonly System.Random Random = new System.Random();
 
-        /// <summary>Всё, что может выпасть этому игроку: герои за влияние и оформление без наград мастерства.</summary>
+        /// <summary>Всё, что может выпасть этому игроку: персонажи и оформление без наград мастерства.</summary>
         public static List<LootItem> Pool(PlayerProfile profile)
         {
             var list = new List<LootItem>();
             foreach (var citizen in PixelCitizen.All)
-                if (citizen.Price > 0)
+                if (citizen.DropValue > 0)
                     list.Add(new LootItem { Id = citizen.Ownership, Name = citizen.Title,
-                        Value = citizen.Price, Citizen = citizen });
+                        Value = citizen.DropValue, Citizen = citizen });
+            foreach (string gear in PixelCitizen.CaseGear)
+                list.Add(new LootItem { Id = PixelCitizen.GearId(gear), Gear = gear,
+                    Name = LocalizationService.Get("citizen.gear." + gear), Value = gear == "camera" ? 30 : 20 });
             foreach (var item in Profiles.Catalog.Where(i => !i.Mastery))
                 list.Add(new LootItem { Id = item.Id, Name = item.Name, Value = item.Price, Style = item });
             return list;
@@ -120,8 +127,15 @@ namespace CityHighways.Presentation
                 ? odds[(int)item.Level] / (double)candidates.Count : 0;
         }
 
-        internal static int RefundFor(ContainerKind kind, LootItem item) =>
-            item.Citizen == null ? Math.Max(2, item.Value / 2) : Math.Min(kind.Price, Math.Max(2, item.Value / 2));
+        // A repeat is possible only when the entire rolled tier is already owned.
+        internal static int DuplicatePercent(PlayerProfile profile, List<LootItem> pool, int[] weights)
+        {
+            int percent = 0;
+            for (int i = 0; i < weights.Length; i++)
+                if (weights[i] > 0 && !pool.Any(item => (int)item.Level == i && !Owns(profile, item)))
+                    percent += weights[i];
+            return percent;
+        }
 
         /// <summary>Случайная вещь по шансам контейнера (для ленты рулетки — без учёта того, что уже есть).</summary>
         public static LootItem RollAny(List<LootItem> pool, ContainerKind kind, System.Random random)
@@ -178,18 +192,19 @@ namespace CityHighways.Presentation
                 item == null || string.IsNullOrWhiteSpace(item.Id) || item.Value < 0 ||
                 profile.containersOpened == int.MaxValue) return InvalidDrop();
             var drop = new ContainerResult { Container = kind, Item = item, Duplicate = Owns(profile, item) };
-            if (drop.Duplicate) drop.Refund = RefundFor(kind, item);
+            if (drop.Duplicate) drop.Refund = kind.DuplicateRefund;
+            if (drop.Refund < 0 || drop.Refund > kind.Price) return InvalidDrop();
             if ((long)profile.wallet - kind.Price + drop.Refund > int.MaxValue) return InvalidDrop();
             string error = Profiles.Purchase(profile, () =>
             {
                 profile.wallet -= kind.Price;
-                Profiles.Record(profile, -kind.Price, "container", kind.Name);
+                Profiles.Record(profile, -kind.Price, "container", kind.DisplayName);
                 profile.containersOpened++;
                 if (!drop.Duplicate) profile.owned.Add(item.Id);
                 else
                 {
                     profile.wallet += drop.Refund;
-                    Profiles.Record(profile, drop.Refund, "container", $"Дубликат: {item.Name}");
+                    Profiles.Record(profile, drop.Refund, "container", string.Format(LocalizationService.Get("profile.case.ledger"), item.DisplayName));
                 }
             }, persist);
             result = error == null ? drop : null;
@@ -200,6 +215,13 @@ namespace CityHighways.Presentation
         public static string Equip(PlayerProfile profile, LootItem item)
         {
             if (profile == null || item == null || string.IsNullOrEmpty(item.Id)) return Profiles.UnavailableLook;
+            if (item.Gear != null)
+            {
+                if (item.Id != PixelCitizen.GearId(item.Gear) || Array.IndexOf(PixelCitizen.CaseGear, item.Gear) < 0 ||
+                    !Owns(profile, item)) return Profiles.UnavailableLook;
+                var selected = PixelCitizen.Selected(profile);
+                return Profiles.ChooseCitizen(profile, selected.Id, false, accessory: item.Gear);
+            }
             if (item.Citizen != null)
                 return item.Id == item.Citizen.Ownership && Owns(profile, item)
                     ? Profiles.ChooseCitizen(profile, item.Citizen.Id, false) : Profiles.UnavailableLook;
@@ -210,6 +232,7 @@ namespace CityHighways.Presentation
         }
 
         public static bool IsEquipped(PlayerProfile profile, LootItem item) =>
+            item.Gear != null ? PixelCitizen.Selected(profile).AccessoryKey == item.Gear :
             item.Citizen != null ? PixelCitizen.Selected(profile).Id == item.Citizen.Id :
             item.Clothing != null ? profile.Outfit.Get(item.Clothing.slot) == item.Id : profile.Equipped(item.Style.Kind) == item.Id;
     }

@@ -5734,7 +5734,7 @@
     },
     {
       "key": "menu.main.legacy.018",
-      "value": "Profile: spend influence on containers with clothes, emblems, titles and frames; eight items are container-exclusive"
+      "value": "City cases contain characters, accessories, emblems, titles and frames."
     },
     {
       "key": "menu.main.legacy.019",
@@ -7466,7 +7466,7 @@
     },
     {
       "key": "profile.containers.intro",
-      "value": "Characters and profile cosmetics. Check the contents and odds before opening."
+      "value": "Compare your chances of a new reward. Duplicates refund some influence."
     },
     {
       "key": "profile.containers.wallet",
@@ -7498,7 +7498,7 @@
     },
     {
       "key": "profile.containers.refund",
-      "value": "Duplicate refunded {0} influence."
+      "value": "Duplicate refund   +{0} influence"
     },
     {
       "key": "profile.containers.equipped",
@@ -8966,11 +8966,11 @@
     },
     {
       "key": "menu.news.city_team.short",
-      "value": "Five new characters"
+      "value": "Case characters"
     },
     {
       "key": "menu.news.city_team.body",
-      "value": "Unlock the mechanic at level 4 and the dispatcher at level 11. The painter, botanist and astronomer cost influence. Select a character to preview them.\n\nOpen Style sets to try a night patrol with a lantern or a festival with a flag. You can change the colour and accessory separately."
+      "value": "The Mechanic, Dispatcher, Painter, Botanist and Astronomer now come from city cases. Cases also include the camera and satchel. You keep previously unlocked characters and accessories from your saved outfits. Pick a character and select Where to find to compare the odds.\n\nVisit the mastery district to see characters from your collection walking in their saved outfits."
     },
     {
       "key": "magnate.dispatch.filter",
@@ -9334,7 +9334,7 @@
     },
     {
       "key": "profile.case.rules",
-      "value": "Tabs show the contents without changing the odds. A rarity is drawn first, then a random unowned reward in that tier. A complete tier gives a duplicate worth half the item price. Character refunds are capped at the case price."
+      "value": "The case rolls a rarity, then a new reward in that tier. Duplicates are only possible in completed tiers. Selecting a tab does not affect the odds."
     },
     {
       "key": "mastery.district.map",
@@ -9591,6 +9591,58 @@
     {
       "key": "menu.clubs.all_modes",
       "value": "All modes"
+    },
+    {
+      "key": "citizen.cases",
+      "value": "Case rewards"
+    },
+    {
+      "key": "citizen.case_hint",
+      "value": "Available only in cases. Select Where to find to compare your odds before opening."
+    },
+    {
+      "key": "citizen.goal_case",
+      "value": "{0} · find in cases"
+    },
+    {
+      "key": "profile.case.refund_hint",
+      "value": "Duplicate {1}%   ·   Refund +{0} influence"
+    },
+    {
+      "key": "profile.case.offer",
+      "value": "{0}   ·   {1:0.##}%   ·   Cost {2}"
+    },
+    {
+      "key": "profile.case.ledger",
+      "value": "Duplicate · {0}"
+    },
+    {
+      "key": "profile.case.accessory",
+      "value": "Accessory"
+    },
+    {
+      "key": "profile.case.team",
+      "value": "City residents   {0} / {1}"
+    },
+    {
+      "key": "citizen.look.workshop",
+      "value": "Workshop"
+    },
+    {
+      "key": "citizen.look.control",
+      "value": "On call"
+    },
+    {
+      "key": "citizen.look.pleinair",
+      "value": "Open air"
+    },
+    {
+      "key": "citizen.look.greenhouse",
+      "value": "Greenhouse"
+    },
+    {
+      "key": "citizen.look.stargazer",
+      "value": "Stargazer"
     },
     {
       "key": "menu.new_game.bot_style.help",

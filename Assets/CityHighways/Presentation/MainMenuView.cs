@@ -3007,7 +3007,7 @@ namespace CityHighways.Presentation
         internal static bool QuickMatch(PlayerProfile profile, PixelCitizen item, int slot,
             int group, string[] words, int style = -1)
         {
-            if (item == null || !item.Available(profile)) return false;
+            if (item == null || !item.Available(profile) || !item.GearAvailable(profile)) return false;
             if (group == 3)
                 return style >= 0 && style < PixelCitizen.Looks.Length && PixelCitizen.Selected(profile).TryLook(style) == item &&
                     MenuSearchBar.Matches(LocalizationService.Get("citizen.look." + PixelCitizen.Looks[style].key) +

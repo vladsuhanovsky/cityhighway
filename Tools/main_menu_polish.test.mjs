@@ -416,7 +416,11 @@ test("cargo construction estimates are localized and do not spend points", () =>
 
 test("accessory choices only change the preview and invalidate pending purchases", () => {
     const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
-    const options = gallery.slice(gallery.indexOf("var gearRow ="), gallery.indexOf("if (look != selected && (available || buying))"));
+    const start = gallery.indexOf("var gearRow =");
+    const end = gallery.indexOf("if (look != selected && !lockedGear && (available || buying))", start);
+    assert.ok(start >= 0 && end > start);
+    const options = gallery.slice(start, end);
+    assert.ok(options.includes("FindCaseReward(profile, PixelCitizen.GearId(look.AccessoryKey))"));
     assert.ok(options.includes("look.WithAccessory(key)"));
     assert.ok(options.includes("_previewCitizen = variant"));
     assert.ok(options.includes("_confirmCitizen = null"));
@@ -693,6 +697,60 @@ test("exhibition links to achievement goals with a localized pin and recovery pa
     for (const entries of [ru, en])
         for (const key of ["pin", "unpin", "pinned", "exhibit", "failed"])
             assert.ok(translated(entries, "profile.goal." + key));
+});
+
+test("case previews and player wallets use the same fixed duplicate refund", () => {
+    const economy = get("Assets/CityHighways/Presentation/Containers.cs");
+    const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");
+    for (const [id, value] of [["box_foreman", 2], ["box_mayor", 3], ["box_gold", 6]]) {
+        const definition = economy.split("\n").find(line => line.includes('Id = "' + id + '"'));
+        assert.ok(definition.includes("DuplicateRefund = " + value + ","), id);
+    }
+    assert.ok(economy.includes("if (drop.Duplicate) drop.Refund = kind.DuplicateRefund"));
+    assert.ok(cases.includes("Containers.DuplicatePercent(profile, pool, weights)"));
+    assert.ok(cases.includes('CaseText("refund_hint"), kind.DuplicateRefund, repeat'));
+    assert.ok(cases.includes('LocalizationService.Get("profile.containers.refund"), result.Refund'));
+    for (const lang of [ru, en])
+        assert.doesNotMatch(lang.find(entry => entry.key === "profile.case.rules").value, /половин|half/i);
+});
+
+test("old city team unlocks are migrated on local load and cloud restore only", () => {
+    const profiles = get("Assets/CityHighways/Presentation/Profiles.cs");
+    const cloud = get("Assets/CityHighways/Presentation/CloudProfiles.cs");
+    assert.ok(profiles.includes("MigrateCityTeam(primary)"));
+    assert.ok(profiles.includes("new PlayerProfile { name = name, cityTeamMigrated = true }"));
+    assert.match(cloud, /MigrateCityTeam\(chosen\)[\s\S]*?CommitChoice\(Profiles.Book/);
+    assert.ok(profiles.includes("choice.CaseOnly || choice.Price <= 0"));
+});
+
+test("case links compare the requested character or cosmetic without opening a container", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");
+    assert.ok(page.includes("FindCaseReward(profile, item.Id)"));
+    assert.ok(gallery.includes("FindCaseReward(profile, look.Ownership)"));
+    const link = cases.slice(cases.indexOf("void FindCaseReward("), cases.indexOf("static string CaseText("));
+    assert.match(link, /_pendingReward = id;[\s\S]*?_collectionPane = 1;/);
+    assert.doesNotMatch(link, /Containers\.Open|OpenContainer\(|Profiles\.Purchase/);
+    assert.ok(cases.includes("x.Id == _pendingReward"));
+    assert.ok(cases.includes("OpenCitizenGallery(item.Citizen, customize: true)"));
+});
+
+test("district guests respect reduced motion and lobby portraits use local identity", () => {
+    const map = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
+    const lobby = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    assert.ok(map.includes("walkers, Ui.ReducedMotion ? -1f : t"));
+    assert.ok(map.includes("if (plot == selected) continue"));
+    assert.ok(lobby.includes("local && _localCitizen != null"));
+    assert.ok(lobby.includes("SeatStyle(seat.emblem, ShopKind.Emblem)"));
+    assert.ok(lobby.includes("SeatStyle(seat.title, ShopKind.Title)"));
+});
+
+test("new team, case and wardrobe labels are localized", () => {
+    for (const key of ["citizen.cases", "citizen.case_hint", "citizen.goal_case", "profile.case.refund_hint", "profile.case.offer",
+        "profile.case.ledger", "profile.case.team", "profile.case.accessory", "citizen.look.workshop",
+        "citizen.look.control", "citizen.look.pleinair", "citizen.look.greenhouse", "citizen.look.stargazer"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
 });
 
 test("statistics separates mode totals from personal results and opens recent summaries", () => {

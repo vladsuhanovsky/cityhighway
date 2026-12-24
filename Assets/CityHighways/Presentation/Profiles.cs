@@ -16,6 +16,7 @@ namespace CityHighways.Presentation
         /// <summary>Влияние в кошельке: остаток с конца партий минус покупки.</summary>
         public int wallet;
         public string pixelCitizen = "";
+        public bool cityTeamMigrated;
         public List<string> citizenPresets = new List<string>();
         public string citizenGreeting;
         public string citizenGoal;
@@ -254,6 +255,42 @@ namespace CityHighways.Presentation
             book.active = primary.name;
             EnsurePlayerId(book);
             if (primary.owned == null) primary.owned = new List<string>();
+            MigrateCityTeam(primary);
+        }
+
+        // Snapshot the previous level unlocks once. Purchased citizens already use the same IDs.
+        internal static void MigrateCityTeam(PlayerProfile profile)
+        {
+            if (profile == null || profile.cityTeamMigrated) return;
+            if (profile.owned == null) profile.owned = new List<string>();
+            int rank = PixelCitizen.Rank(profile);
+            void Keep(string id, int previousLevel)
+            {
+                string key = PixelCitizen.Find(id).Ownership;
+                if (rank >= previousLevel && !profile.owned.Contains(key)) profile.owned.Add(key);
+            }
+            Keep("mechanic", 4);
+            Keep("dispatcher", 11);
+            // The old free accessories can be in either an applied look or a saved slot.
+            void KeepGear(List<string> tokens)
+            {
+                if (tokens == null) return;
+                foreach (string token in tokens)
+                {
+                    if (string.IsNullOrEmpty(token)) continue;
+                    int slash = token.IndexOf('/');
+                    if (slash < 1 || PixelCitizen.Find(token.Substring(0, slash)) == null) continue;
+                    foreach (var key in PixelCitizen.CaseGear)
+                    {
+                        string id = PixelCitizen.GearId(key);
+                        if (token.EndsWith("+" + key, StringComparison.Ordinal) && !profile.owned.Contains(id))
+                            profile.owned.Add(id);
+                    }
+                }
+            }
+            KeepGear(profile.citizenPaints);
+            KeepGear(profile.citizenPresets);
+            profile.cityTeamMigrated = true;
         }
 
         public static int ProgressSeat(GameSetup setup, int? onlineSeat = null)
@@ -395,7 +432,7 @@ namespace CityHighways.Presentation
 
         static PlayerProfile CreatePrimary(string name)
         {
-            var profile = new PlayerProfile { name = name };
+            var profile = new PlayerProfile { name = name, cityTeamMigrated = true };
             Book.profiles.Add(profile);
             Book.active = name;
             EnsurePlayerId(Book);
@@ -625,7 +662,7 @@ namespace CityHighways.Presentation
                 return LocalizationService.Get("citizen.unavailable");
             if (PixelCitizen.Preset(profile, slot) != expected)
                 return LocalizationService.Get("citizen.preset_changed");
-            if (next != null && !next.Available(profile)) return LocalizationService.Get("citizen.locked");
+            if (next != null && (!next.Available(profile) || !next.GearAvailable(profile))) return LocalizationService.Get("citizen.locked");
             if (next == expected) return null;
             return CommitChange(profile, () =>
             {
@@ -723,6 +760,8 @@ namespace CityHighways.Presentation
             if ((paint != null && paint != next.ColorKey) || (accessory != null && accessory != next.AccessoryKey))
                 return LocalizationService.Get("citizen.unavailable");
 
+            if (!next.GearAvailable(profile)) return LocalizationService.Get("citizen.case_hint");
+
             void EquipCitizen()
             {
                 profile.pixelCitizen = choice.Id;
@@ -742,7 +781,7 @@ namespace CityHighways.Presentation
                 if (profile.pixelCitizen == choice.Id && saved == next && profile.citizenGoal != choice.Id) return null;
                 return CommitChange(profile, EquipCitizen, persist);
             }
-            if (choice.Price <= 0 || !confirmPurchase || profile.wallet < choice.Price)
+            if (choice.CaseOnly || choice.Price <= 0 || !confirmPurchase || profile.wallet < choice.Price)
                 return LocalizationService.Get("citizen.locked");
             return Purchase(profile, () =>
             {

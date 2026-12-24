@@ -344,10 +344,10 @@ namespace CityHighways.Presentation
             Rebuild();
         }
 
-        internal void OpenCitizenGallery(PixelCitizen target = null)
+        internal void OpenCitizenGallery(PixelCitizen target = null, bool customize = false)
         {
             _citizenFilter = 0;
-            _customize = false;
+            _customize = customize;
             _followOutfit = false;
             _showStreet = _showLooks = false;
             _weather = "clear";
@@ -471,6 +471,7 @@ namespace CityHighways.Presentation
         {
             if (citizen.Id == PixelCitizen.Selected(profile).Id) return CitizenText("active");
             if (citizen.Available(profile)) return CitizenText("owned");
+            if (citizen.CaseOnly) return CitizenText("cases");
             return citizen.Price > 0 ? string.Format(CitizenText("price"), citizen.Price)
                 : string.Format(CitizenText("level"), citizen.Level);
         }
@@ -483,6 +484,7 @@ namespace CityHighways.Presentation
                 case 2: return item.Level > 1;
                 case 3: return item.Price > 0;
                 case 4: return item.Favorite(profile);
+                case 6: return item.CaseOnly;
                 case 5: return item.Price > 0 && !item.Available(profile) && profile.wallet >= item.Price;
                 default: return true;
             }
@@ -494,7 +496,7 @@ namespace CityHighways.Presentation
             var shelf = Card(10);
             shelf.name = "citizen-presets";
             shelf.style.marginBottom = 8;
-            var hint = Caption(CitizenText(look.Available(profile) ? "preset_hint" : "preset_locked"),
+            var hint = Caption(CitizenText(look.Available(profile) && look.GearAvailable(profile) ? "preset_hint" : "preset_locked"),
                 13, Theme.TextDim, 0, 6);
             hint.style.whiteSpace = WhiteSpace.Normal;
             shelf.Add(hint);
@@ -581,7 +583,7 @@ namespace CityHighways.Presentation
                 save = Btn(CitizenText(stored == null ? "preset_save" : "preset_swap"), () => Ask(look, save),
                     ButtonKind.Secondary, 13);
                 save.name = key + "-save";
-                Ui.SetEnabled(save, look.Available(profile) && stored != look);
+                Ui.SetEnabled(save, look.Available(profile) && look.GearAvailable(profile) && stored != look);
                 row.Add(save);
                 if (stored == null) continue;
                 Button clear = null;
@@ -812,6 +814,12 @@ namespace CityHighways.Presentation
                 portrait.pickingMode = PickingMode.Ignore;
                 tile.Add(portrait);
                 var label = Ui.Text(CitizenText("look." + key), 12, look == variant ? Theme.Gold : Theme.Text, true);
+                if (!variant.GearAvailable(_shownProfile))
+                {
+                    tile.tooltip += " · " + CitizenText("cases");
+                    tile.style.borderTopColor = Theme.Gold;
+                    tile.style.borderTopWidth = 3;
+                }
                 label.pickingMode = PickingMode.Ignore;
                 tile.Add(label);
                 if (look == variant) Ui.Border(tile, 2, Theme.Gold);
@@ -827,7 +835,8 @@ namespace CityHighways.Presentation
             var look = _previewCitizen ?? selected;
             bool recoloring = look.Id == selected.Id && look != selected;
             bool available = look.Available(profile);
-            bool buying = !available && look.Price > 0;
+            bool lockedGear = !look.GearAvailable(profile);
+            bool buying = !available && look.Price > 0 && !lockedGear;
             bool confirming = buying && look == _confirmCitizen;
             var page = Ui.Column();
             page.name = "citizen-gallery";
@@ -910,8 +919,9 @@ namespace CityHighways.Presentation
             string note = CitizenText(recoloring ? "recolor_note" : "scope");
             if (confirming) note = string.Format(CitizenText("balance"), profile.wallet, profile.wallet - look.Price);
             else if (buying && profile.wallet < look.Price) note = string.Format(CitizenText("short"), look.Price - profile.wallet);
+            else if (lockedGear || (!available && look.CaseOnly)) note = CitizenText("case_hint");
             else if (!available && !buying) note = string.Format(CitizenText("progress"), PixelCitizen.Rank(profile), look.Level);
-            if (!available && !buying) note += "  " + string.Format(CitizenText("xp_left"), look.RemainingXp(profile));
+            if (!available && !buying && !look.CaseOnly && !lockedGear) note += "  " + string.Format(CitizenText("xp_left"), look.RemainingXp(profile));
             var info = Caption(note, 13, confirming ? Theme.Gold : Theme.TextDim, 0, 6);
             info.style.whiteSpace = WhiteSpace.Normal;
             detail.Add(info);
@@ -975,7 +985,9 @@ namespace CityHighways.Presentation
             {
                 var variant = look.WithAccessory(key);
                 string name = "gamepad-citizen-gear-" + key;
-                var chip = Chip((variant == look ? "✓ " : "") + variant.AccessoryTitle,
+                bool locked = !variant.GearAvailable(profile);
+                var chip = Chip((variant == look ? "✓ " : "") + variant.AccessoryTitle +
+                    (locked ? " · " + CitizenText("cases") : ""),
                     variant == look, () =>
                     {
                         if (!Current() || variant == look) return;
@@ -985,7 +997,7 @@ namespace CityHighways.Presentation
                         Update(name);
                     });
                 chip.name = name;
-                chip.tooltip = CitizenText("gear_hint");
+                chip.tooltip = CitizenText(locked ? "case_hint" : "gear_hint");
                 chip.style.marginBottom = 4;
                 gearRow.Add(chip);
             }
@@ -1018,7 +1030,19 @@ namespace CityHighways.Presentation
             actions.style.flexWrap = Wrap.Wrap;
             actions.style.marginTop = 8;
             detail.Add(actions);
-            if (look != selected && (available || buying))
+            if (lockedGear || (look.CaseOnly && !available))
+            {
+                var find = Btn(CaseText("sources"), () =>
+                {
+                    if (!Current()) return;
+                    if (lockedGear) FindCaseReward(profile, PixelCitizen.GearId(look.AccessoryKey));
+                    else FindCaseReward(profile, look.Ownership);
+                }, ButtonKind.Primary, 14);
+                find.name = "gamepad-citizen-cases";
+                find.style.marginRight = 6;
+                actions.Add(find);
+            }
+            if (look != selected && !lockedGear && (available || buying))
             {
                 string label = available ? CitizenText(recoloring ? "apply_color" : "wear") : string.Format(
                     CitizenText(confirming ? "confirm" : "buy"), look.Price);
@@ -1197,7 +1221,7 @@ namespace CityHighways.Presentation
 
             var filters = Ui.Row();
             filters.style.flexWrap = Wrap.Wrap;
-            string[] keys = { "all", "owned", "levels", "shop", "favorites", "ready" };
+            string[] keys = { "all", "owned", "levels", "shop", "favorites", "ready", "cases" };
             for (int i = 0; i < keys.Length; i++)
             {
                 int filter = i;
@@ -1261,7 +1285,8 @@ namespace CityHighways.Presentation
                     _previewCitizen = savedLook;
                     _confirmCitizen = null;
                     _status = "";
-                    Update(savedLook != selected && (unlocked || (item.Price > 0 && profile.wallet >= item.Price))
+                    Update(item.CaseOnly && !unlocked ? "gamepad-citizen-cases" :
+                        savedLook != selected && (unlocked || (item.Price > 0 && profile.wallet >= item.Price))
                         ? "gamepad-citizen-choose" : _customize ? "gamepad-citizen-color-" + savedLook.ColorKey : "gamepad-citizen-customize");
                 }, ButtonKind.Secondary, 14);
                 tile.name = "gamepad-citizen-" + item.Id;

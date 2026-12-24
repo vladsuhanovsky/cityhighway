@@ -111,14 +111,175 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void CityTeamHonorsOldUnlocksExactlyOnce()
+        {
+            foreach (int games in new[] { 0, 22, 23, 162, 163 })
+            {
+                var old = new PlayerProfile { games = games, wallet = 90, pixelCitizen = "painter" };
+                old.owned.Add("citizen/painter");
+                Profiles.MigrateCityTeam(old);
+                Assert.AreEqual(games >= 23, old.Owns("citizen/mechanic"));
+                Assert.AreEqual(games >= 163, old.Owns("citizen/dispatcher"));
+                Assert.AreEqual("painter", PixelCitizen.Selected(old).Id);
+                int count = old.owned.Count;
+                old.games = 1000;
+                Profiles.MigrateCityTeam(old);
+                Assert.AreEqual(count, old.owned.Count);
+                Assert.AreEqual(90, old.wallet);
+                Assert.IsEmpty(old.history);
+            }
+        }
+
+        [Test]
+        public void CaseOnlyCitizensCannotBeBoughtWithInfluence()
+        {
+            var p = new PlayerProfile { wallet = 5000, games = 1000, cityTeamMigrated = true };
+            Profiles.MigrateCityTeam(p);
+            var pool = Containers.Pool(p);
+            foreach (var id in PixelCitizen.CityTeam)
+            {
+                var look = PixelCitizen.Find(id);
+                Assert.IsFalse(look.Available(p));
+                Assert.IsNotNull(Profiles.ChooseCitizen(p, id, true, () => true));
+                var item = pool.Single(x => x.Id == look.Ownership);
+                Assert.IsTrue(item.Exclusive);
+                Assert.IsFalse(look.GoalReady(p));
+            }
+            Assert.AreEqual(5000, p.wallet);
+            Assert.IsEmpty(p.history);
+            Assert.IsEmpty(p.owned);
+            var hero = pool.Single(x => x.Id == "citizen/dispatcher");
+            Assert.IsNull(Containers.CommitDrop(p, Containers.Kinds[1], hero, () => true, out var drop));
+            Assert.IsFalse(drop.Duplicate);
+            Assert.AreEqual(0, drop.Refund);
+            Assert.IsTrue(hero.Citizen.GoalReady(p));
+            Assert.IsNull(Profiles.ChooseCitizen(p, "dispatcher", false, () => true));
+            Assert.AreEqual(4970, p.wallet);
+            Assert.AreEqual("dispatcher", PixelCitizen.Selected(p).Id);
+        }
+
+        [Test]
+        public void FixedRefundsAreIndependentOfItemValueAndRollbackTogether()
+        {
+            foreach (var kind in Containers.Kinds)
+            {
+                int refund = kind.Id == "box_gold" ? 6 : kind.Id == "box_mayor" ? 3 : 2;
+                foreach (string id in new[] { "citizen/astronomer", "emblem_crown", "title_cardinal", "frame_gold", "gear/camera" })
+                {
+                    var p = new PlayerProfile { wallet = int.MaxValue };
+                    var item = Containers.Pool(p).Single(x => x.Id == id);
+                    p.owned.Add(item.Id);
+                    Assert.IsNotNull(Containers.CommitDrop(p, kind, item, () => false, out var failed));
+                    Assert.IsNull(failed);
+                    Assert.AreEqual(int.MaxValue, p.wallet);
+                    Assert.IsEmpty(p.history);
+                    Assert.AreEqual(0, p.containersOpened);
+                    Assert.IsNull(Containers.CommitDrop(p, kind, item, () => true, out var drop));
+                    Assert.IsTrue(drop.Duplicate);
+                    Assert.AreEqual(refund, drop.Refund);
+                    Assert.AreEqual(int.MaxValue - kind.Price + refund, p.wallet);
+                    CollectionAssert.AreEqual(new[] { -kind.Price, refund }, p.history.Select(x => x.amount));
+                    Assert.AreEqual(1, p.owned.Count);
+                    Assert.AreEqual(1, p.containersOpened);
+                }
+            }
+        }
+
+        [Test]
+        public void RepeatProbabilityOnlyCountsCompletedTiers()
+        {
+            var p = new PlayerProfile();
+            var pool = Containers.Pool(p);
+            foreach (var kind in Containers.Kinds)
+            {
+                var weights = Containers.EffectiveOdds(pool, kind);
+                p.owned.Clear();
+                int expected = 0;
+                for (int i = 0; i < weights.Length; i++)
+                {
+                    foreach (var item in pool.Where(x => (int)x.Level == i))
+                    {
+                        Assert.AreEqual(expected, Containers.DuplicatePercent(p, pool, weights));
+                        p.owned.Add(item.Id);
+                    }
+                    expected += weights[i];
+                }
+                Assert.AreEqual(100, Containers.DuplicatePercent(p, pool, weights));
+            }
+        }
+
+        [Test]
+        public void DistrictWalkersUseOwnedLooksAndNeverCloneTheHero()
+        {
+            var p = new PlayerProfile { pixelCitizen = "painter" };
+            p.owned.AddRange(new[] { "citizen/painter", "citizen/mechanic", "citizen/botanist" });
+            p.favoriteCitizens.Add("botanist");
+            p.citizenPaints.Add("botanist/ice+hood");
+            var visitors = MenuProfilePage.DistrictTeam(p, PixelCitizen.Selected(p));
+            CollectionAssert.AreEqual(new[] { "botanist", "mechanic" }, visitors.Select(v => v.Id));
+            Assert.AreEqual("ice+hood", visitors[0].StyleKey);
+        }
+
+        [Test]
+        public void GearRequiresOwnershipForApplicationPresetsAndQuickStyles()
+        {
+            foreach (var gear in PixelCitizen.CaseGear)
+            {
+                var p = new PlayerProfile { wallet = 120, pixelCitizen = "builder", cityTeamMigrated = true };
+                var hero = PixelCitizen.Selected(p);
+                int i = Array.FindIndex(PixelCitizen.Looks, x => x.gear == gear);
+                var look = hero.TryLook(i);
+                Assert.IsFalse(look.GearAvailable(p));
+                Assert.IsNotNull(Profiles.ChooseCitizen(p, "robot", true, () => true, accessory: gear));
+                Assert.IsNotNull(Profiles.SaveCitizenPreset(p, 0, null, look, () => true));
+                Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, hero, i, look, () => true));
+                Assert.IsFalse(MainMenuView.QuickMatch(p, look, -1, 3, new string[0], i));
+                Assert.AreEqual(120, p.wallet);
+                Assert.IsEmpty(p.owned);
+                var item = Containers.Pool(p).Single(x => x.Gear == gear);
+                Assert.IsTrue(item.Exclusive);
+                Assert.IsNotNull(Containers.Equip(p, item));
+                Assert.IsNull(Containers.CommitDrop(p, Containers.Kinds[1], item, () => true, out _));
+                Assert.IsNull(MainMenuView.ApplyQuickStyle(p, hero, i, look, () => true));
+                Assert.IsTrue(Containers.IsEquipped(p, item));
+                Assert.IsNull(Profiles.SaveCitizenPreset(p, 0, null, look, () => true));
+                Assert.AreSame(look, PixelCitizen.Preset(p, 0));
+                Assert.AreEqual(90, p.wallet);
+            }
+        }
+
+        [Test]
+        public void ExistingAccessoriesSurviveAppliedLooksAndSavedSlots()
+        {
+            var p = new PlayerProfile { pixelCitizen = "student" };
+            p.citizenPaints.Add("student/ice+camera");
+            p.citizenPresets.Add("builder/forest+satchel");
+            Profiles.MigrateCityTeam(p);
+            Profiles.MigrateCityTeam(p);
+            CollectionAssert.AreEquivalent(new[] { "gear/camera", "gear/satchel" }, p.owned);
+            Assert.AreEqual("ice+camera", PixelCitizen.Selected(p).StyleKey);
+            Assert.AreEqual("forest+satchel", PixelCitizen.Preset(p, 0).StyleKey);
+            Assert.IsEmpty(p.history);
+        }
+
+        [Test]
+        public void LobbyStyleSlotsRejectUnknownAndMismatchedIds()
+        {
+            Assert.AreEqual("emblem_crown", MenuOnlinePage.SeatStyle("emblem_crown", ShopKind.Emblem));
+            Assert.IsNull(MenuOnlinePage.SeatStyle("emblem_crown", ShopKind.Title));
+            Assert.IsNull(MenuOnlinePage.SeatStyle("unlisted", ShopKind.Frame));
+            Assert.IsNull(MenuOnlinePage.SeatStyle(null, ShopKind.Title));
+        }
+
+        [Test]
         public void CaseCitizensUseTheSameOwnershipAsTheGallery()
         {
             var profile = new PlayerProfile { wallet = 120, pixelCitizen = "builder" };
             var pool = Containers.Pool(profile);
             var paid = pool.Where(x => x.Citizen != null).ToList();
-            Assert.AreEqual(13, paid.Count);
+            Assert.AreEqual(15, paid.Count);
             Assert.IsFalse(pool.Any(x => x.Clothing != null));
-            Assert.IsTrue(paid.All(x => x.Citizen.Price > 0 && x.Id == x.Citizen.Ownership));
+            Assert.IsTrue(paid.All(x => x.Citizen.DropValue > 0 && x.Id == x.Citizen.Ownership));
             Assert.AreEqual(4, paid.Select(x => x.Level).Distinct().Count());
             var item = paid.First(x => x.Citizen.Id == "astronaut");
             Assert.IsNull(Containers.CommitDrop(profile, Containers.Kinds[2], item, () => true, out var drop));
@@ -165,8 +326,8 @@ namespace CityHighways.Tests
             profile.owned.Add(item.Id);
             Assert.IsNull(Containers.CommitDrop(profile, kind, item, () => true, out var duplicate));
             Assert.IsTrue(duplicate.Duplicate);
-            Assert.AreEqual(15, duplicate.Refund);
-            Assert.AreEqual(15, profile.wallet);
+            Assert.AreEqual(2, duplicate.Refund);
+            Assert.AreEqual(2, profile.wallet);
             Assert.AreEqual(1, profile.containersOpened);
             Assert.AreEqual(1, profile.owned.Count(x => x == item.Id));
         }
@@ -184,7 +345,7 @@ namespace CityHighways.Tests
                 {
                     var item = Containers.RollAny(pool, kind, new FixedRoll(roll));
                     counts[(int)item.Level]++;
-                    Assert.IsTrue(item.Citizen != null || (item.Style != null && !item.Style.Mastery));
+                    Assert.IsTrue(item.Citizen != null || item.Gear != null || (item.Style != null && !item.Style.Mastery));
                 }
                 CollectionAssert.AreEqual(kind.Odds, counts);
             }
@@ -348,7 +509,7 @@ namespace CityHighways.Tests
             var profile = new PlayerProfile { outfit = Outfit.DefaultFor(gender).Serialize() };
             var pool = Containers.Pool(profile);
             Assert.IsTrue(pool.All(i => i.Clothing == null && i.Value > 0));
-            CollectionAssert.AreEquivalent(PixelCitizen.All.Where(x => x.Price > 0).Select(x => x.Ownership).ToArray(),
+            CollectionAssert.AreEquivalent(PixelCitizen.All.Where(x => x.DropValue > 0).Select(x => x.Ownership).ToArray(),
                 pool.Where(i => i.Citizen != null).Select(i => i.Id).ToArray());
             CollectionAssert.AreEquivalent(Profiles.Catalog.Where(i => !i.Mastery).Select(i => i.Id).ToArray(),
                 pool.Where(i => i.Style != null).Select(i => i.Id).ToArray());

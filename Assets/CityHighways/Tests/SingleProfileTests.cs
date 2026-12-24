@@ -131,7 +131,7 @@ namespace CityHighways.Tests
             if (duplicate) profile.owned.Add(item.Id);
             for (int i = 0; i < 400; i++) profile.history.Add(new WalletEntry { amount = i });
             var history = profile.history;
-            var error = Containers.CommitDrop(profile, new ContainerKind { Price = 15 }, item,
+            var error = Containers.CommitDrop(profile, Containers.Kinds[0], item,
                 () => false, out var drop);
             Assert.IsNotNull(error);
             Assert.IsNull(drop);
@@ -143,19 +143,19 @@ namespace CityHighways.Tests
             Assert.AreEqual(0, history[0].amount);
         }
 
-        [TestCase(14, 15, 10, 0)]
-        [TestCase(40, -1, 10, 0)]
-        [TestCase(40, 0, 10, 0)]
-        [TestCase(int.MaxValue, 15, 40, 0)]
-        [TestCase(40, 15, 10, int.MaxValue)]
-        public void InvalidContainerDoesNotStartPurchase(int wallet, int price, int value, int opened)
+        [TestCase(14, 15, 10, 0, 2)]
+        [TestCase(40, -1, 10, 0, 2)]
+        [TestCase(40, 0, 10, 0, 2)]
+        [TestCase(int.MaxValue, 15, 40, 0, 20)]
+        [TestCase(40, 15, 10, int.MaxValue, 2)]
+        public void InvalidContainerDoesNotStartPurchase(int wallet, int price, int value, int opened, int refund)
         {
             var profile = new PlayerProfile { wallet = wallet, containersOpened = opened };
             profile.owned.Add("test");
             var history = profile.history;
             var owned = profile.owned;
             int saves = 0;
-            var error = Containers.CommitDrop(profile, new ContainerKind { Price = price },
+            var error = Containers.CommitDrop(profile, new ContainerKind { Price = price, DuplicateRefund = refund },
                 new LootItem { Id = "test", Value = value }, () => { saves++; return true; }, out var result);
             Assert.IsNotNull(error);
             Assert.IsNull(result);
@@ -179,14 +179,14 @@ namespace CityHighways.Tests
         }
 
         [TestCase(false, 25, 1)]
-        [TestCase(true, 30, 2)]
+        [TestCase(true, 27, 2)]
         public void ContainerCommitsOnceAndLogsRefundOnlyForDuplicates(bool duplicate, int balance, int entries)
         {
             var profile = new PlayerProfile { wallet = 40 };
             var item = new LootItem { Id = "test", Value = 10 };
             if (duplicate) profile.owned.Add(item.Id);
             int writes = 0;
-            Assert.IsNull(Containers.CommitDrop(profile, new ContainerKind { Price = 15 }, item,
+            Assert.IsNull(Containers.CommitDrop(profile, Containers.Kinds[0], item,
                 () => { writes++; return true; }, out var drop));
             Assert.AreEqual(1, writes);
             Assert.AreEqual(duplicate, drop.Duplicate);
@@ -195,7 +195,7 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, profile.containersOpened);
             Assert.AreEqual(entries, profile.history.Count);
             Assert.AreEqual(-15, profile.history[0].amount);
-            if (duplicate) Assert.AreEqual(5, profile.history[1].amount);
+            if (duplicate) Assert.AreEqual(2, profile.history[1].amount);
         }
 
         [Test]
