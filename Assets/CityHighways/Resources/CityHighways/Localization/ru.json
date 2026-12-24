@@ -9337,6 +9337,118 @@
       "value": "Вкладки показывают состав кейса. Выбор вкладки не меняет шансы. Сначала определяется редкость, затем случайная новая награда. Если редкость собрана, за повтор вернётся половина цены предмета. Для героя возврат ограничен ценой кейса."
     },
     {
+      "key": "mastery.district.map",
+      "value": "Мой район"
+    },
+    {
+      "key": "mastery.district.roles",
+      "value": "Роли и награды"
+    },
+    {
+      "key": "mastery.district.plot",
+      "value": "Свободный участок"
+    },
+    {
+      "key": "mastery.district.total",
+      "value": "Этапы  {0} / {1}"
+    },
+    {
+      "key": "mastery.district.complete",
+      "value": "Все здания этой специализации открыты"
+    },
+    {
+      "key": "mastery.district.next",
+      "value": "Далее — {0}   ·   Этапы специализации  {1} / {2}"
+    },
+    {
+      "key": "mastery.district.upgrade",
+      "value": "В районе открыто новое здание — {0}"
+    },
+    {
+      "key": "mastery.district.details",
+      "value": "Этапы и награды"
+    },
+    {
+      "key": "mastery.district.hint",
+      "value": "Играйте за указанные роли в соревновании или кооперативе. Каждый пройденный этап развивает район. В «Магнате» мастерство не начисляется."
+    },
+    {
+      "key": "mastery.district.build",
+      "value": "Строительство"
+    },
+    {
+      "key": "mastery.district.build.1",
+      "value": "Стройбаза"
+    },
+    {
+      "key": "mastery.district.build.2",
+      "value": "Сборочный цех"
+    },
+    {
+      "key": "mastery.district.build.3",
+      "value": "Завод с башенным краном"
+    },
+    {
+      "key": "mastery.district.logistics",
+      "value": "Логистика"
+    },
+    {
+      "key": "mastery.district.logistics.1",
+      "value": "Склад"
+    },
+    {
+      "key": "mastery.district.logistics.2",
+      "value": "Грузовое депо"
+    },
+    {
+      "key": "mastery.district.logistics.3",
+      "value": "Логистический центр"
+    },
+    {
+      "key": "mastery.district.economy",
+      "value": "Экономика"
+    },
+    {
+      "key": "mastery.district.economy.1",
+      "value": "Офис"
+    },
+    {
+      "key": "mastery.district.economy.2",
+      "value": "Банк"
+    },
+    {
+      "key": "mastery.district.economy.3",
+      "value": "Деловой центр"
+    },
+    {
+      "key": "mastery.district.traffic",
+      "value": "Движение"
+    },
+    {
+      "key": "mastery.district.traffic.1",
+      "value": "Дорожный пост"
+    },
+    {
+      "key": "mastery.district.traffic.2",
+      "value": "Диспетчерская"
+    },
+    {
+      "key": "mastery.district.traffic.3",
+      "value": "Центр управления движением"
+    },
+    {
+      "key": "mastery.district.preview",
+      "value": "Посмотреть улучшение"
+    },
+    {
+      "key": "mastery.district.back",
+      "value": "Вернуть текущий вид"
+    },
+    {
+      "key": "mastery.district.previewing",
+      "value": "Предпросмотр улучшения"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

@@ -11,7 +11,7 @@ namespace CityHighways.Presentation
     {
         CharacterKind _masteryKind = CharacterKind.None;
 
-        bool _masteryActiveOnly;
+        bool _masteryActiveOnly, _masteryRoles;
 
         void MasteryTab(PlayerProfile profile)
         {
@@ -34,6 +34,30 @@ namespace CityHighways.Presentation
                 _masteryKind = Characters.All.OrderByDescending(k => CharacterMastery.Progress(profile, k).games).First();
             }
 
+            var navigation = Ui.Row();
+            navigation.style.flexWrap = Wrap.Wrap;
+            void View(string key, bool roles)
+            {
+                string id = "gamepad-mastery-view-" + key;
+                var tab = Chip(LocalizationService.Get("mastery.district." + key), roles == _masteryRoles, () =>
+                {
+                    if (_masteryRoles == roles || !_content.Contains(navigation) || Profiles.Active != profile) return;
+                    _masteryRoles = roles;
+                    RefreshProfileSection(id);
+                });
+                tab.name = id;
+                tab.style.flexGrow = 1;
+                navigation.Add(tab);
+            }
+            View("map", false);
+            View("roles", true);
+            _content.Add(navigation);
+            if (!_masteryRoles)
+            {
+                District(profile);
+                return;
+            }
+
             var intro = Card(14f);
             intro.style.marginBottom = 12f;
             intro.Add(Ui.Text(LocalizationService.Get("mastery.header"), 18f, Theme.Text, true));
@@ -46,6 +70,299 @@ namespace CityHighways.Presentation
             _content.Add(intro);
 
             _content.Add(MasteryTreeCard(profile, _masteryKind));
+        }
+
+        void District(PlayerProfile profile)
+        {
+            var branches = MasteryBranch.All;
+            var current = MasteryBranch.For(_masteryKind) ?? branches[0];
+            var counts = branches.Select(b => b.Count(profile)).ToArray();
+            int[] levels = branches.Select((b, i) => b.Level(counts[i])).ToArray();
+            int selected = branches.ToList().IndexOf(current);
+            int level = levels[selected];
+            bool preview = false;
+            var card = Card(12);
+            var head = Ui.Row();
+            head.style.flexWrap = Wrap.Wrap;
+            var name = Ui.Text(current.Title, 18, Theme.Text, true);
+            name.enableRichText = false;
+            name.style.flexGrow = 1;
+            name.style.flexShrink = 1;
+            name.style.minWidth = 0;
+            name.style.overflow = Overflow.Hidden;
+            name.style.textOverflow = TextOverflow.Ellipsis;
+            head.Add(name);
+            head.Add(Ui.Text(string.Format(LocalizationService.Get("mastery.district.total"),
+                counts.Sum(), branches.Sum(b => b.Capacity)), 16, Theme.Gold, true));
+            card.Add(head);
+            var art = new VisualElement { pickingMode = PickingMode.Ignore };
+            art.style.height = 160;
+            art.style.marginTop = art.style.marginBottom = 8;
+            var mesh = new ColorMesh();
+            var hero = PixelCitizen.Selected(profile);
+            art.RegisterCallback<GeometryChangedEvent>(e =>
+            {
+                if (e.newRect.width > 0 && e.newRect.width != e.oldRect.width)
+                    art.style.height = Mathf.Ceil(e.newRect.width * DistrictHeight / DistrictWidth);
+            });
+            art.generateVisualContent += ctx =>
+            {
+                if (!(art.contentRect.width > 0)) return;
+                mesh.Clear();
+                DrawDistrict(mesh, levels, selected, hero, art.contentRect.width / DistrictWidth);
+                mesh.Flush(ctx);
+            };
+            card.Add(art);
+
+            var tabs = Ui.Row();
+            tabs.style.flexWrap = Wrap.Wrap;
+            for (int i = 0; i < branches.Count; i++)
+            {
+                var branch = branches[i];
+                string id = "gamepad-district-" + branch.Key;
+                var tab = Chip($"{branch.Title}   {levels[i]}/{MasteryBranch.MaxLevel}", branch == current, () =>
+                {
+                    if (branch == current || !_content.Contains(card) || Profiles.Active != profile) return;
+                    _masteryKind = branch.Roles.OrderByDescending(k => CharacterMastery.Progress(profile, k).games).First();
+                    RefreshProfileSection(id);
+                });
+                tab.style.flexBasis = 188;
+                tab.style.flexGrow = 1;
+                tab.style.whiteSpace = WhiteSpace.Normal;
+                tab.name = id;
+                tabs.Add(tab);
+            }
+            card.Add(tabs);
+            var building = Ui.Text(current.Building(level), 18, Theme.Gold, true);
+            building.style.marginTop = 5;
+            var upgrade = Ui.Row();
+            upgrade.style.alignItems = Align.Center;
+            upgrade.style.flexWrap = Wrap.Wrap;
+            building.style.flexGrow = 1;
+            building.style.whiteSpace = WhiteSpace.Normal;
+            upgrade.Add(building);
+            if (level < MasteryBranch.MaxLevel)
+            {
+                Button toggle = null;
+                toggle = Btn(LocalizationService.Get("mastery.district.preview"), () =>
+                {
+                    if (!_content.Contains(card) || Profiles.Active != profile) return;
+                    preview = !preview;
+                    levels[selected] = preview ? level + 1 : level;
+                    toggle.text = LocalizationService.Get(preview ? "mastery.district.back" : "mastery.district.preview");
+                    name.text = preview ? LocalizationService.Get("mastery.district.previewing") : current.Title;
+                    building.text = current.Building(levels[selected]);
+                    art.MarkDirtyRepaint();
+                }, ButtonKind.Secondary, 14);
+                toggle.name = "gamepad-district-preview";
+                upgrade.Add(toggle);
+            }
+            card.Add(upgrade);
+            string next = level == MasteryBranch.MaxLevel ? LocalizationService.Get("mastery.district.complete")
+                : string.Format(LocalizationService.Get("mastery.district.next"),
+                    current.Building(level + 1), counts[selected], current.Threshold(level + 1));
+            card.Add(Caption(next, 15, Theme.Text, 0, 3));
+            var goals = Ui.Row();
+            goals.style.flexWrap = Wrap.Wrap;
+            foreach (var role in current.Roles)
+            {
+                var progress = CharacterMastery.Progress(profile, role);
+                var target = MasteryBranch.Next(profile, role, progress);
+                var tile = Ui.Column();
+                tile.style.flexBasis = 300;
+                tile.style.flexGrow = 1;
+                tile.style.marginRight = 6;
+                tile.style.marginTop = 9;
+                tile.style.backgroundColor = (Color)new Color32(11, 28, 48, 255);
+                Ui.Padding(tile, 9, 10);
+                var title = CharacterLocalization.Title(role);
+                tile.Add(Ui.Text(title, 16, Theme.Text, true));
+                var goal = Caption(target == null ? LocalizationService.Get("profile.nav.mastered")
+                    : $"{target.Goal}   ·   {target.Current(progress)}/{target.Target}", 15, ProfileMuted, 0, 3);
+                goal.style.flexGrow = 1;
+                tile.Add(goal);
+                var more = Btn(LocalizationService.Get("mastery.district.details"), () =>
+                {
+                    if (!_content.Contains(card) || Profiles.Active != profile) return;
+                    _masteryKind = role;
+                    _masteryActiveOnly = false;
+                    _masteryRoles = true;
+                    RefreshProfileSection("gamepad-mastery-" + role);
+                }, ButtonKind.Secondary, 14);
+                more.name = "gamepad-district-role-" + role;
+                more.style.marginTop = 8;
+                tile.Add(more);
+                goals.Add(tile);
+            }
+            card.Add(goals);
+            card.Add(Caption(LocalizationService.Get("mastery.district.hint"), 14, ProfileMuted, 0, 8));
+            _content.Add(card);
+        }
+
+        const int DistrictWidth = 320, DistrictHeight = 68;
+
+        // Все четыре участка, тротуар и герой используют одну пиксельную сетку.
+        internal static void DrawDistrict(ColorMesh mesh, int[] levels, int selected, PixelCitizen hero, float scale)
+        {
+            const int ink = 0x09172C, light = 0xFFF4BC, gold = 0xFFBD43, steel = 0x527394;
+            void B(int x, int y, int w, int h, int color)
+            {
+                float left = Mathf.Round(x * scale), top = Mathf.Round(y * scale);
+                mesh.Rect(new Rect(left, top, Mathf.Round((x + w) * scale) - left, Mathf.Round((y + h) * scale) - top),
+                    new Color32((byte)(color >> 16), (byte)(color >> 8), (byte)color, 255));
+            }
+            void Windows(int x, int y, int cols, int rows, int tint)
+            {
+                for (int r = 0; r < rows; r++)
+                    for (int c = 0; c < cols; c++)
+                        B(x + 5 * c, y + 5 * r, 3, 3, (r * 7 + c * 3 + x) % 5 < 2 ? tint : 0x2F516F);
+            }
+            void Pine(int x, int y)
+            {
+                B(x - 1, y - 5, 2, 5, ink);
+                for (int i = 1; i < 5; i++)
+                {
+                    B(x - i, y - 14 + i * 2, i * 2, 3, 0x103044);
+                    B(x - i, y - 14 + i * 2, i, 2, 0x238578);
+                }
+            }
+            void Car(int x, int y, int paint)
+            {
+                B(x, y, 15, 4, ink); B(x + 3, y - 3, 9, 3, ink);
+                B(x + 4, y - 2, 7, 2, 0xABE3FF); B(x + 7, y - 2, 1, 2, ink);
+                B(x, y, 15, 2, paint); B(x, y, 2, 1, 0xFE4F52); B(x + 13, y, 2, 1, light);
+                B(x + 2, y + 3, 3, 2, ink); B(x + 10, y + 3, 3, 2, ink);
+            }
+            B(0, 0, 320, 68, 0x142C50);
+            B(0, 8, 320, 42, 0x254972); B(0, 16, 320, 34, 0x545881);
+            B(0, 23, 320, 27, 0xA3607D); B(0, 28, 320, 22, 0xF3886F);
+            B(0, 35, 320, 15, 0xFFBE70);
+            for (int x = 7; x < 320; x += 13) B(x, (x * 7) % 14 + 1, 1, 1, 0xBFE1FF);
+            for (int i = 0; i <= 8; i++)
+            {
+                int w = i <= 3 ? 9 : i <= 5 ? 8 : i == 6 ? 7 : i == 7 ? 6 : 4;
+                B(156 - w, 23 - i, 2 * w, 1, light);
+                if (i % 3 != 1) B(156 - w, 24 + i, 2 * w, 1, light);
+            }
+            for (int x = 0; x < 320; x += 10)
+            {
+                int y = 23 + x * 7 % 17;
+                B(x, y, 10, 50 - y, 0x374367);
+                B(x + 3, y - 2, 4, 2, 0x374367);
+                Windows(x + 1, y + 2, 2, 2, 0xEE9E75);
+            }
+            for (int x = 0; x < 320; x += 16) B(x, 37 + x % 9, 16, 13 - x % 9, 0x1B3350);
+            B(0, 49, 320, 7, 0x59748F); B(0, 50, 320, 1, 0x9EBBCB);
+            B(0, 56, 320, 12, 0x111C31);
+            for (int x = 0; x < 320; x += 16)
+            {
+                B(x, 55, 8, 1, 0xACCDDE); B(x, 61, 8, 1, 0xB29156);
+            }
+            for (int i = 0; i < levels.Length; i++)
+            {
+                int x = i * 80 + 10, level = levels[i];
+                Pine(x - 5, 50);
+                B(x - 1, 48, 48, 2, ink);
+                int paint = i == 0 ? gold : i == 1 ? 0x39D6C1 : i == 2 ? 0x77B7FF : 0xFF625A;
+                if (level == 0)
+                {
+                    for (int p = 3; p < 46; p += 12) B(x + p, 41, 2, 7, ink);
+                    B(x + 1, 42, 43, 3, paint);
+                    for (int p = 4; p < 43; p += 6)
+                        for (int k = 0; k < 3; k++) B(x + p - k, 42 + k, 3, 1, ink);
+                    B(x + 18, 35, 10, 7, ink); B(x + 22, 36, 2, 5, paint); B(x + 20, 38, 6, 1, paint);
+                }
+                else if (i == 0)
+                {
+                    // Стройбаза, цех, башенный кран.
+                    int y = 37 - level * 4;
+                    B(x + 1, y, 32, 48 - y, ink); B(x + 1, y, 32, 2, paint);
+                    Windows(x + 3, y + 4, 6, level, light);
+                    B(x + 5, 41, 11, 7, steel); B(x + 19, 41, 11, 7, steel);
+                    if (level >= 2)
+                    {
+                        B(x + 34, 20, 8, 28, ink); B(x + 36, 20, 3, 28, 0xCE7034);
+                        for (int j = 0; j < 5; j++) B(x + 34, 21 + j * 5, 8, 1, paint);
+                    }
+                    if (level == 3)
+                    {
+                        B(x + 35, 7, 5, 14, paint); B(x + 36, 5, 3, 2, 0xFF505C);
+                        B(x + 3, 12, 46, 5, ink); B(x + 3, 12, 46, 1, paint); B(x + 3, 16, 46, 1, paint);
+                        for (int j = 5; j < 48; j += 5) B(x + j, 13, 2, 3, paint);
+                        B(x + 10, 17, 1, 5, ink); B(x + 8, 22, 5, 2, gold);
+                        B(x + 30, 17, 6, 5, paint); B(x + 31, 18, 4, 3, ink);
+                    }
+                }
+                else if (i == 1)
+                {
+                    // Склад и разгрузочные ворота.
+                    if (level == 3)
+                    {
+                        B(x + 26, 16, 16, 20, ink); B(x + 25, 16, 18, 2, paint);
+                        Windows(x + 27, 20, 3, 2, light);
+                    }
+                    int w = level == 1 ? 22 : 44;
+                    B(x, 32, w, 16, ink); B(x + 3, 29, w - 6, 3, paint);
+                    B(x, 32, w, 2, 0x278F95);
+                    for (int j = 2; j < w; j += 11)
+                    {
+                        B(x + j, 36, 7, 12, steel); B(x + j + 1, 38, 5, 2, light);
+                        B(x + j, 43, 7, 1, ink);
+                    }
+                    B(x + 25, 41, 16, 7, paint); B(x + 42, 43, 5, 5, 0xDBF2FF);
+                    B(x + 27, 47, 3, 3, ink); B(x + 41, 47, 3, 3, ink);
+                }
+                else if (i == 2)
+                {
+                    // Деловой центр.
+                    for (int t = 0; t < level; t++)
+                    {
+                        int xx = x + 1 + t * 12, y = 32 - t * 10;
+                        B(xx, y, 18, 48 - y, ink); B(xx + 2, y - 2, 14, 2, paint);
+                        B(xx + 15, y, 3, 48 - y, 0x305B95);
+                        Windows(xx + 1, y + 2, 3, 2 + t * 2, light);
+                        B(xx + 5, 44, 5, 4, paint);
+                    }
+                    if (level == 3) { B(x + 33, 5, 1, 5, steel); B(x + 32, 4, 3, 2, 0xFF625A); }
+                }
+                else
+                {
+                    // Диспетчерская с сигнальной башней.
+                    B(x + 1, 34, 26, 14, ink); B(x, 33, 28, 2, paint);
+                    Windows(x + 3, 37, 5, 1, 0x89EFFF);
+                    B(x + 10, 42, 7, 6, steel);
+                    B(x + 37, 29, 2, 19, ink); B(x + 35, 26, 6, 12, ink);
+                    B(x + 37, 28, 2, 2, paint); B(x + 37, 31, 2, 2, gold); B(x + 37, 34, 2, 2, 0x55EB93);
+                    if (level >= 2)
+                    {
+                        B(x + 10, 20, 9, 13, ink); B(x + 13, 21, 3, 12, steel);
+                        B(x + 2, 17, 25, 8, ink); B(x, 15, 29, 2, paint);
+                        for (int j = 4; j < 25; j += 6) B(x + j, 18, 4, 5, 0x8EE0F8);
+                    }
+                    if (level == 3)
+                    {
+                        B(x + 14, 6, 2, 9, ink); B(x + 13, 5, 4, 3, light);
+                        for (int d = 5; d <= 9; d += 4)
+                            for (int side = -1; side <= 1; side += 2)
+                            {
+                                B(x + 14 + side * d, 4, 2, 5, paint);
+                                B(x + 14 + side * (d - 1), 3, 2, 1, paint);
+                                B(x + 14 + side * (d - 1), 9, 2, 1, paint);
+                            }
+                    }
+                }
+                if (selected == i)
+                {
+                    B(x - 8, 54, 76, 2, gold);
+                    B(x + 48, 51, 18, 2, ink);
+                    hero.Draw(mesh, (x + 57) * scale, 28 * scale, scale, 0);
+                    B(x + 52, 19, 10, 1, ink);
+                    for (int j = 0; j < 5; j++) B(x + 52 + j, 20 + j, 10 - j * 2, 1, ink);
+                    for (int j = 0; j < 4; j++) B(x + 53 + j, 20 + j, 8 - j * 2, 1, gold);
+                }
+                else Pine(x + 57, 50);
+            }
+            Car(16, 60, 0xFF615D); Car(94, 62, gold); Car(202, 60, 0x52D6D9); Car(284, 62, 0xB7D1FF);
         }
 
         static Color AccentOf(CharacterKind kind) => Avatar3DCatalog.For(kind)?.accent ?? GameColors.Accent;
@@ -87,13 +404,13 @@ namespace CityHighways.Presentation
             var fill = Ui.Box();
             fill.pickingMode = PickingMode.Ignore;
             fill.style.height = 5f;
-            fill.style.width = Length.Percent(100f * done / 5f);
+            fill.style.width = Length.Percent(100f * done / CharacterMastery.StagesPerRole);
             fill.style.backgroundColor = accent;
             Ui.Radius(fill, 2.5f);
             bar.Add(fill);
             texts.Add(bar);
             chip.Add(texts);
-            var count = Ui.Text($"{done}/5", 12f, done == 5 ? GameColors.Warning : Theme.TextDim, true);
+            var count = Ui.Text($"{done}/{CharacterMastery.StagesPerRole}", 12f, done == CharacterMastery.StagesPerRole ? GameColors.Warning : Theme.TextDim, true);
             count.pickingMode = PickingMode.Ignore;
             count.style.marginLeft = 6f;
             chip.Add(count);
@@ -120,10 +437,12 @@ namespace CityHighways.Presentation
 
             var head = Ui.Row();
             head.style.alignItems = Align.Center;
+            head.style.flexWrap = Wrap.Wrap;
             var icon = new CharacterIcon(52f, kind, accent);
             icon.style.marginRight = 12f;
             head.Add(icon);
             var titles = Ui.Column();
+            titles.style.flexBasis = 205;
             titles.style.flexGrow = 1f;
             titles.style.flexShrink = 1f;
             titles.Add(Ui.Text(CharacterLocalization.Title(kind), 22f, Theme.Text, true));

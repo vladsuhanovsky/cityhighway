@@ -9337,6 +9337,118 @@
       "value": "Tabs show the contents without changing the odds. A rarity is drawn first, then a random unowned reward in that tier. A complete tier gives a duplicate worth half the item price. Character refunds are capped at the case price."
     },
     {
+      "key": "mastery.district.map",
+      "value": "My district"
+    },
+    {
+      "key": "mastery.district.roles",
+      "value": "Roles and rewards"
+    },
+    {
+      "key": "mastery.district.plot",
+      "value": "Open plot"
+    },
+    {
+      "key": "mastery.district.total",
+      "value": "Stages  {0} / {1}"
+    },
+    {
+      "key": "mastery.district.complete",
+      "value": "All buildings in this specialty are unlocked"
+    },
+    {
+      "key": "mastery.district.next",
+      "value": "Next up — {0}   ·   Specialty stages  {1} / {2}"
+    },
+    {
+      "key": "mastery.district.upgrade",
+      "value": "District building unlocked — {0}"
+    },
+    {
+      "key": "mastery.district.details",
+      "value": "Stages and rewards"
+    },
+    {
+      "key": "mastery.district.hint",
+      "value": "Play these roles in competitive or cooperative games. Each completed stage grows your district. Magnate games do not count toward mastery."
+    },
+    {
+      "key": "mastery.district.build",
+      "value": "Construction"
+    },
+    {
+      "key": "mastery.district.build.1",
+      "value": "Builder’s yard"
+    },
+    {
+      "key": "mastery.district.build.2",
+      "value": "Assembly hall"
+    },
+    {
+      "key": "mastery.district.build.3",
+      "value": "Tower crane factory"
+    },
+    {
+      "key": "mastery.district.logistics",
+      "value": "Logistics"
+    },
+    {
+      "key": "mastery.district.logistics.1",
+      "value": "Warehouse"
+    },
+    {
+      "key": "mastery.district.logistics.2",
+      "value": "Freight depot"
+    },
+    {
+      "key": "mastery.district.logistics.3",
+      "value": "Logistics hub"
+    },
+    {
+      "key": "mastery.district.economy",
+      "value": "Economy"
+    },
+    {
+      "key": "mastery.district.economy.1",
+      "value": "Office"
+    },
+    {
+      "key": "mastery.district.economy.2",
+      "value": "Bank"
+    },
+    {
+      "key": "mastery.district.economy.3",
+      "value": "Business center"
+    },
+    {
+      "key": "mastery.district.traffic",
+      "value": "Traffic"
+    },
+    {
+      "key": "mastery.district.traffic.1",
+      "value": "Traffic post"
+    },
+    {
+      "key": "mastery.district.traffic.2",
+      "value": "Dispatch tower"
+    },
+    {
+      "key": "mastery.district.traffic.3",
+      "value": "Traffic control center"
+    },
+    {
+      "key": "mastery.district.preview",
+      "value": "Preview upgrade"
+    },
+    {
+      "key": "mastery.district.back",
+      "value": "Show current district"
+    },
+    {
+      "key": "mastery.district.previewing",
+      "value": "Upgrade preview"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

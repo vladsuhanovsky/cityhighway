@@ -9,6 +9,108 @@ namespace CityHighways.Tests
     public class ProfileEconomyTests
     {
         [Test]
+        public void DistrictMapsEachPlayableRoleToExactlyOneBranch()
+        {
+            Assert.AreEqual(4, MasteryBranch.All.Count);
+            CollectionAssert.AreEquivalent(Characters.All, MasteryBranch.All.SelectMany(b => b.Roles));
+            Assert.IsNull(MasteryBranch.For(CharacterKind.None));
+            foreach (var role in Characters.All)
+            {
+                var nodes = CharacterMastery.Tree(role);
+                Assert.AreEqual(CharacterMastery.StagesPerRole, nodes.Count);
+                var p = new PlayerProfile { masteryDone = nodes.Select(n => n.Id).ToList() };
+                Assert.AreEqual(nodes.Count, CharacterMastery.DoneCount(p, role));
+                Assert.AreEqual(nodes.Count, MasteryBranch.For(role).Count(p));
+            }
+        }
+
+        [Test]
+        public void DistrictReusesOnlyKnownStagesWithoutChangingLegacyProfiles()
+        {
+            var p = new PlayerProfile { wallet = 22, masteryDone = null };
+            var branch = MasteryBranch.For(CharacterKind.Foreman);
+            Assert.AreEqual(0, branch.Count(p));
+            Assert.IsNull(p.masteryDone);
+            p.masteryDone = new System.Collections.Generic.List<string>
+                { "Foreman.1", "Foreman.1", "Bridger.2", "Bridger.6", "Unknown.1", "Official.1" };
+            Assert.AreEqual(2, branch.Count(p));
+            Assert.AreEqual(3, MasteryBranch.All.Sum(b => b.Count(p)));
+            Assert.AreEqual(6, p.masteryDone.Count);
+            Assert.AreEqual(22, p.wallet);
+            Assert.IsEmpty(p.characterProgress);
+        }
+
+        [Test]
+        public void DistrictProgressHasThreeDistinctThresholdsAndNoDuplicateUpgrade()
+        {
+            foreach (var b in MasteryBranch.All)
+            {
+                var p = new PlayerProfile();
+                Assert.AreEqual(0, b.Level(b.Count(p)));
+                int changes = 0;
+                foreach (var role in b.Roles)
+                foreach (var node in CharacterMastery.Tree(role))
+                {
+                    int before = b.Count(p);
+                    p.masteryDone.Add(node.Id);
+                    int count = before + 1;
+                    Assert.AreEqual(count, b.Count(p));
+                    bool upgrade = count == 1 || count == (b.Capacity + 1) / 2 || count == b.Capacity;
+                    if (upgrade) changes++;
+                    Assert.AreEqual(changes, b.Level(count));
+                    Assert.AreEqual(upgrade ? b.Building(changes) : null, b.Upgrade(p, before));
+                    Assert.IsNull(b.Upgrade(p, count));
+                }
+                Assert.AreEqual(3, changes);
+            }
+        }
+
+        [Test]
+        public void DistrictFollowsActualMatchUnlocksAndSkipsMagnate()
+        {
+            var p = new PlayerProfile();
+            var facts = new GameFacts { Character = CharacterKind.Official, Completed = 30, Won = true, Magnate = true };
+            var b = MasteryBranch.For(facts.Character);
+            Assert.IsEmpty(CharacterMastery.AfterGame(p, facts));
+            Assert.AreEqual(0, b.Count(p));
+            facts.Magnate = false;
+            Assert.AreEqual(3, CharacterMastery.AfterGame(p, facts).Count);
+            Assert.AreEqual(b.Building(2), b.Upgrade(p, 0));
+            Assert.AreEqual(15, p.wallet);
+            Assert.IsEmpty(CharacterMastery.AfterGame(p, facts));
+            Assert.IsNull(b.Upgrade(p, 3));
+            Assert.AreEqual(2, CharacterMastery.AfterGame(p, facts).Count);
+            Assert.AreEqual(b.Building(3), b.Upgrade(p, 3));
+            Assert.AreEqual(35, p.wallet);
+            Assert.IsTrue(p.owned.Contains(CharacterMastery.MasterFrame));
+            Assert.IsEmpty(CharacterMastery.AfterGame(p, facts));
+            Assert.AreEqual(35, p.wallet);
+        }
+
+        [Test]
+        public void DistrictNextGoalRequiresPrerequisitesAndUsesRelativeProgress()
+        {
+            var p = new PlayerProfile();
+            const CharacterKind role = CharacterKind.Bridger;
+            var progress = CharacterMastery.Progress(p, role);
+            MasteryNode Next() => MasteryBranch.Next(p, role, progress);
+            Assert.AreEqual("Bridger.1", Next().Id);
+            progress.games = 3;
+            progress.wins = 2;
+            progress.metric = 2;
+            CharacterMastery.Unlock(p, role);
+            Assert.AreEqual("Bridger.4", Next().Id);
+            progress.metric = 4;
+            Assert.AreEqual("Bridger.3", Next().Id);
+            progress.metric = 10;
+            CharacterMastery.Unlock(p, role);
+            Assert.AreEqual("Bridger.4", Next().Id);
+            progress.wins = 3;
+            CharacterMastery.Unlock(p, role);
+            Assert.IsNull(Next());
+        }
+
+        [Test]
         public void CaseCitizensUseTheSameOwnershipAsTheGallery()
         {
             var profile = new PlayerProfile { wallet = 120, pixelCitizen = "builder" };

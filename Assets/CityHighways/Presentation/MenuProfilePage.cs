@@ -302,7 +302,7 @@ namespace CityHighways.Presentation
                 _lastResult = null;
                 _overviewPane = _collectionPane = 0;
                 _casePreview = null;
-                _customize = _masteryActiveOnly = false;
+                _customize = _masteryActiveOnly = _masteryRoles = false;
                 _masteryKind = CityHighways.Core.CharacterKind.None;
                 _spinCrate = null;
             }
@@ -1185,7 +1185,15 @@ namespace CityHighways.Presentation
             else if (item.Mastery)
             {
                 // Награда древа мастерства: ни купить, ни выиграть в контейнере.
-                button = Btn(LocalizationService.Get("menu.profile.072"), () => Navigate(Tab.Mastery), ButtonKind.Secondary, 13f);
+                button = Btn(LocalizationService.Get("menu.profile.072"), () =>
+                {
+                    if (Profiles.Active != profile || _tab != Tab.Style) return;
+                    _masteryKind = CityHighways.Core.Characters.All.FirstOrDefault(k => CharacterMastery.TitleItem(k) == item.Id);
+                    _masteryRoles = _masteryKind != CityHighways.Core.CharacterKind.None;
+                    _masteryActiveOnly = false;
+                    _tabOffsets[Tab.Mastery] = 0;
+                    Navigate(Tab.Mastery);
+                }, ButtonKind.Secondary, 13f);
                 button.tooltip = LocalizationService.Get("menu.profile.073");
             }
             else if (item.Exclusive)
@@ -1389,6 +1397,20 @@ namespace CityHighways.Presentation
             var unlocked = Achievements.All.Where(a => Achievements.Unlocked(profile, a)).ToList();
             Tile("menu.profile.083", unlocked.Count + "/" + Achievements.All.Count, GameColors.Accent);
             right.Add(tiles);
+
+            var district = Btn(LocalizationService.Get("mastery.district.map") + "   ·   " +
+                string.Format(LocalizationService.Get("mastery.district.total"),
+                    MasteryBranch.All.Sum(b => b.Count(profile)), MasteryBranch.All.Sum(b => b.Capacity)), () =>
+            {
+                if (Profiles.Active != profile || !_content.Contains(row)) return;
+                _masteryRoles = false;
+                _tabOffsets[Tab.Mastery] = 0;
+                Navigate(Tab.Mastery);
+            }, ButtonKind.Secondary, 14);
+            district.name = "gamepad-profile-district";
+            district.style.marginBottom = 8;
+            district.style.whiteSpace = WhiteSpace.Normal;
+            right.Add(district);
 
             if (unlocked.Count > 0)
             {

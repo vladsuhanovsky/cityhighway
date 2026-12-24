@@ -608,6 +608,30 @@ test("case inspection and reward tier selection cannot spend influence", () => {
         for (const lang of [ru, en]) assert.ok(translated(lang, "profile.case." + key), key);
 });
 
+test("case reveal lasts 3.5 seconds and keeps immediate reduced motion", () => {
+    const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");
+    assert.ok(cases.includes("_spinDuration = 3.5f;"));
+    assert.ok(cases.includes("if (calm) FinishSpin(false);"));
+    assert.ok(cases.includes("if (_spinTime >= _spinDuration) FinishSpin(true);"));
+});
+
+test("district buildings and progress are localized in both languages", () => {
+    for (const entries of [ru, en]) {
+        for (const group of ["build", "logistics", "economy", "traffic"]) {
+            const prefix = "mastery.district." + group;
+            assert.ok(translated(entries, prefix));
+            const buildings = [1, 2, 3].map(n => translated(entries, prefix + "." + n));
+            assert.ok(buildings.every(Boolean));
+            assert.equal(new Set(buildings).size, 3);
+        }
+        for (const key of ["plot", "preview", "previewing", "back", "map", "roles", "hint", "complete", "details"])
+            assert.ok(translated(entries, "mastery.district." + key));
+        for (const [key, count] of [["next", 3], ["total", 2], ["upgrade", 1]])
+            for (let i = 0; i < count; i++)
+                assert.ok(translated(entries, "mastery.district." + key).includes("{" + i + "}"));
+    }
+});
+
 test("mastery cards wrap and show missing prerequisites at full contrast", () => {
     const mastery = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
     assert.ok(mastery.includes("node.Requires.Contains(n.Id)"));
