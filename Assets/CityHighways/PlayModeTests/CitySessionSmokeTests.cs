@@ -13,6 +13,132 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
+        public IEnumerator HomeFooterTransformsKeepTheHeroBetweenOppositeCorners()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Home promenade bounds");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var host = new VisualElement();
+                host.style.position = Position.Absolute;
+                host.style.left = host.style.top = 0;
+                document.rootVisualElement.Add(host);
+                var footer = MainMenuView.CreateFooter();
+                var profile = new VisualElement();
+                profile.style.width = MainMenuView.ProfileWidth;
+                profile.style.height = 84;
+                var news = new VisualElement();
+                news.style.width = 385;
+                news.style.height = 84;
+                var target = MainMenuView.CreateWalkerTarget();
+                footer.Add(profile);
+                footer.Add(target);
+                footer.Add(news);
+                host.Add(footer);
+                foreach (var size in new[] { new Vector2Int(1280, 720), new Vector2Int(1280, 800),
+                    new Vector2Int(1920, 1080), new Vector2Int(3440, 1440), new Vector2Int(800, 600) })
+                {
+                    host.style.width = size.x;
+                    host.style.height = size.y;
+                    MainMenuView.LayoutFooter(footer, size.x, size.y, 385);
+                    var path = new HomePromenade(size.x, size.y, 385);
+                    yield return null;
+                    yield return null;
+                    float x = host.worldBound.xMin;
+                    Assert.AreEqual(x + path.Left, profile.worldBound.xMax, 2f, size.ToString());
+                    Assert.AreEqual(x + path.Right, news.worldBound.xMin, 2f, size.ToString());
+                    Assert.Less(profile.worldBound.xMin - x, 20f);
+                    Assert.Less(host.worldBound.xMax - news.worldBound.xMax, 20f);
+                    Assert.LessOrEqual(target.worldBound.yMax, host.worldBound.yMax + 1f);
+                    float half = path.Unit * 8;
+                    foreach (float center in new[] { path.Left + half + 8, path.Center, path.Right - half - 8 })
+                    {
+                        target.style.translate = new Translate(path.ButtonLeft(center), 0);
+                        yield return null;
+                        Assert.GreaterOrEqual(target.worldBound.xMin, profile.worldBound.xMax - 2f);
+                        Assert.LessOrEqual(target.worldBound.xMax, news.worldBound.xMin + 2f);
+                        Assert.LessOrEqual(target.worldBound.xMin, x + center - half + 2f);
+                        Assert.GreaterOrEqual(target.worldBound.xMax, x + center + half - 2f);
+                    }
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator StreetControlsChangeOnlySelectedPreferencesAndIgnoreStaleButtons()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Street controls");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var value = default(WalkOptions);
+                bool current = true;
+                int saves = 0, repaints = 0;
+                var team = new[] { PixelCitizen.Find("mechanic"), PixelCitizen.Find("painter") };
+                var controls = MenuProfilePage.WalkControls(team, () => value,
+                    next => { value = next; saves++; }, () => current, () => repaints++);
+                document.rootVisualElement.Add(controls);
+                yield return null;
+                void Submit(string name)
+                {
+                    var target = controls.Q<Button>("gamepad-street-" + name);
+                    Assert.IsNotNull(target, name);
+                    Assert.IsTrue(target.enabledInHierarchy, name);
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = target;
+                    target.SendEvent(submit);
+                }
+                Submit("pace");
+                Submit("decor");
+                Assert.AreEqual(new WalkOptions(1, 1, false), value);
+                Submit("guest-list");
+                yield return null;
+                Assert.IsNull(controls.Q("gamepad-street-guest-astronomer"));
+                Submit("guest-mechanic");
+                Assert.AreEqual("painter", value.Guests(team)[0].Id);
+                Submit("company");
+                yield return null;
+                Assert.IsEmpty(value.Guests(team));
+                Assert.AreEqual(DisplayStyle.None, controls.Q("street-invitations").resolvedStyle.display);
+                Submit("company");
+                Assert.AreEqual(1, value.Guests(team).Length);
+                current = false;
+                Submit("reset");
+                Assert.AreEqual(5, saves);
+                current = true;
+                Submit("reset");
+                Assert.AreEqual(6, saves);
+                Assert.AreEqual(saves, repaints);
+                Assert.AreEqual(default(WalkOptions), value);
+                Assert.IsFalse(controls.Q<Button>("gamepad-street-reset").enabledSelf);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RulesReaderKeepsItsArticleAndSearchAcrossResize()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

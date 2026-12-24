@@ -9813,6 +9813,86 @@
       "value": "К сохранённой миссии"
     },
     {
+      "key": "citizen.walk.open",
+      "value": "Моя улица"
+    },
+    {
+      "key": "citizen.walk.normal",
+      "value": "Шаг · обычный"
+    },
+    {
+      "key": "citizen.walk.leisure",
+      "value": "Шаг · прогулочный"
+    },
+    {
+      "key": "citizen.walk.brisk",
+      "value": "Шаг · быстрый"
+    },
+    {
+      "key": "citizen.walk.park",
+      "value": "Парк"
+    },
+    {
+      "key": "citizen.walk.lights",
+      "value": "Фонари"
+    },
+    {
+      "key": "citizen.walk.garden",
+      "value": "Сад"
+    },
+    {
+      "key": "citizen.walk.bare",
+      "value": "Без декора"
+    },
+    {
+      "key": "citizen.walk.alone",
+      "value": "Без гостей"
+    },
+    {
+      "key": "citizen.walk.team",
+      "value": "Гости · {0}"
+    },
+    {
+      "key": "citizen.walk.hint",
+      "value": "Выберите темп, декор и гостей. Изменения сразу сохраняются на этом устройстве."
+    },
+    {
+      "key": "citizen.walk.reduced",
+      "value": "Снижение движения включено. Персонажи стоят на месте, выбранный темп сохранён."
+    },
+    {
+      "key": "citizen.walk.unlock",
+      "value": "Чтобы пригласить гостей, откройте других персонажей городской команды в кейсах."
+    },
+    {
+      "key": "citizen.walk.reset",
+      "value": "Сбросить"
+    },
+    {
+      "key": "citizen.walk.reset_hint",
+      "value": "Вернуть обычный шаг, парк и гостей. Погода и образ сохранятся."
+    },
+    {
+      "key": "citizen.walk.invite_list",
+      "value": "Выбрать гостей"
+    },
+    {
+      "key": "citizen.walk.collapse",
+      "value": "Свернуть список"
+    },
+    {
+      "key": "citizen.walk.exclude",
+      "value": "Убрать с прогулки · {0}"
+    },
+    {
+      "key": "citizen.walk.invite",
+      "value": "Пригласить · {0}"
+    },
+    {
+      "key": "citizen.walk.no_invites",
+      "value": "В списке гостей никого нет. Выберите персонажей для прогулки."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

@@ -129,6 +129,15 @@ namespace CityHighways.Presentation
             _profile = new MenuProfilePage(setup, () => ShowPage(Page.Home), Refresh, () => OpenStats(Page.Profile));
             _profile.CitizenChanged = citizen => _highway.Citizen = citizen;
             _profile.GreetingChanged = greeting => _highway.Greeting = greeting;
+            _highway.Walk = _display.Walk;
+            _profile.ReadWalk = () => _display.Walk;
+            _profile.SetWalk = options =>
+            {
+                options.CopyTo(_display);
+                _display.Save();
+                _highway.Walk = options;
+                SyncWalker();
+            };
             _profile.ReadMenuWeather = () => _highway.Weather;
             _profile.ReadWeatherMotion = () => _highway.WeatherMotion;
             _profile.NextWeatherMotion = () =>
@@ -164,24 +173,18 @@ namespace CityHighways.Presentation
             Ui.Show(_overlay, false);
 
             _profileCorner = BuildProfileCorner();
-            _footer = Ui.Row();
-            _footer.style.position = Position.Absolute;
-            _footer.style.bottom = 0f;
-            _footer.style.height = FooterHeight;
-            _footer.style.alignItems = Align.Center;
-            _footer.style.justifyContent = Justify.SpaceBetween;
-            _footer.pickingMode = PickingMode.Ignore;
+            _footer = CreateFooter();
             _footer.Add(_profileCorner);
-            // The full walking area stays clickable even when the sprite turns around.
+            // Translate a small wrapper, leaving the space between the cards free of hover tint.
+            _walkerTarget = CreateWalkerTarget();
+            _profileCorner.name = "home-profile-panel";
             Button walker = null;
             walker = Ui.Button("", () => OpenCitizenPicker(walker, Page.Home), Color.clear,
                 new Color(1f, 1f, 1f, .09f), Theme.Text, 14f);
             walker.name = "home-citizen";
             walker.tooltip = LocalizationService.Get("citizen.quick");
-            walker.style.position = Position.Absolute;
-            walker.style.left = ProfileWidth;
-            walker.style.right = BulletinWidth;
-            walker.style.top = walker.style.bottom = 0;
+            walker.style.flexGrow = 1;
+            walker.style.alignSelf = Align.Stretch;
             walker.style.width = StyleKeyword.Auto;
             walker.style.height = StyleKeyword.Auto;
             walker.style.minWidth = 0;
@@ -190,7 +193,12 @@ namespace CityHighways.Presentation
             Ui.Border(walker, 2, Color.clear);
             walker.RegisterCallback<FocusInEvent>(_ => Ui.Border(walker, 2, Theme.Gold));
             walker.RegisterCallback<FocusOutEvent>(_ => Ui.Border(walker, 2, Color.clear));
-            _footer.Add(walker);
+            walker.RegisterCallback<PointerDownEvent>(_ => _highway.HoldWalker = true, TrickleDown.TrickleDown);
+            walker.RegisterCallback<PointerUpEvent>(_ => _highway.HoldWalker = false, TrickleDown.TrickleDown);
+            walker.RegisterCallback<PointerCancelEvent>(_ => _highway.HoldWalker = false);
+            walker.RegisterCallback<PointerCaptureOutEvent>(_ => _highway.HoldWalker = false);
+            _walkerTarget.Add(walker);
+            _footer.Add(_walkerTarget);
             _footer.Add(_newsBox);
             Root.Add(_footer);
             Root.RegisterCallback<GeometryChangedEvent>(_ =>
@@ -282,6 +290,7 @@ namespace CityHighways.Presentation
                 if (page == Page.Home) RefreshProfileCorner();
             }
             RestoreMenuFocus(previous, page);
+            if (page == Page.Home) _streetFromHome = false;
         }
 
         // Rebuilt tutorial cards and animated pages may not be focusable until the next layout.
@@ -300,10 +309,12 @@ namespace CityHighways.Presentation
                     case Page.Online: target = _onlineButton; break;
                     case Page.Club: target = Root.Q("menu.home.clubs"); break;
                     case Page.Settings: target = _settingsGear; break;
-                    case Page.Profile: target = _profileCard; break;
+                    case Page.Profile: target = _streetFromHome ? _walkerTarget.Q<Button>("home-citizen") : _profileCard; break;
                     case Page.Stats: target = _statsButton; break;
                 }
             }
+            else if (page == Page.Profile && _streetFromHome && previous == Page.Home)
+                target = _profile.Root.Q<Button>("gamepad-street-pace");
             else if (page == Page.NewGame && previous == Page.Campaign)
                 target = Root.Q("new-game-campaign");
             else if (page == Page.NewGame && previous == Page.Rules)
@@ -329,18 +340,66 @@ namespace CityHighways.Presentation
         }
 
         Button _statsButton;
-        readonly VisualElement _footer;
+        readonly VisualElement _footer, _walkerTarget;
+        float _walkerX = float.NaN;
+        bool _streetFromHome;
+
+        internal static VisualElement CreateFooter()
+        {
+            var footer = Ui.Row();
+            footer.name = "home-promenade";
+            footer.style.position = Position.Absolute;
+            footer.style.bottom = 0f;
+            footer.style.height = FooterHeight;
+            footer.style.alignItems = Align.Center;
+            footer.style.justifyContent = Justify.SpaceBetween;
+            footer.style.transformOrigin = new TransformOrigin(Length.Percent(50), Length.Percent(50), 0);
+            footer.pickingMode = PickingMode.Ignore;
+            return footer;
+        }
+
+        internal static void LayoutFooter(VisualElement footer, float width, float height, float news)
+        {
+            var path = new HomePromenade(width, height, news);
+            footer.style.width = path.Row;
+            footer.style.left = (width - path.Row) * .5f;
+            footer.style.scale = new Scale(new Vector3(path.Scale, path.Scale, 1));
+            footer.style.translate = new Translate(0f, (FooterHeight - MenuRoadDeparture.FooterSpace(height)) * .5f);
+        }
+
+        internal static VisualElement CreateWalkerTarget()
+        {
+            var target = new VisualElement { name = "home-walker-target", pickingMode = PickingMode.Ignore };
+            target.usageHints = UsageHints.DynamicTransform;
+            target.style.position = Position.Absolute;
+            target.style.left = ProfileWidth;
+            target.style.width = HomePromenade.TargetWidth;
+            target.style.top = target.style.bottom = 4;
+            return target;
+        }
+
+        void SyncWalker()
+        {
+            if (_page != Page.Home || _walkerTarget == null) return;
+            float w = Root.layout.width, h = Root.layout.height;
+            if (!(w > 0 && h > 0)) return;
+            var path = new HomePromenade(w, h, _highway.NewsWidth);
+            float x = path.ButtonLeft(_highway.HeroPosition(path).center);
+            if (x == _walkerX) return;
+            _walkerX = x;
+            _walkerTarget.style.translate = new Translate(x, 0);
+        }
 
         const float FooterHeight = MenuRoadDeparture.FooterHeight;
         internal const float ProfileWidth = 480f;
         internal static float BulletinWidth => Mathf.Clamp(MenuHomeActionLayout.NewsWidth * .77f, 360f, 410f);
         internal static float FooterScale(float w, float h) => FooterScale(w, h, BulletinWidth);
         internal static float FooterScale(float w, float h, float news) =>
-            Mathf.Min(MenuRoadDeparture.FooterSpace(h) / FooterHeight, w / (ProfileWidth + news + 64f));
+            Mathf.Min(MenuRoadDeparture.FooterSpace(h) / FooterHeight, w / (ProfileWidth + news + 2f * HomePromenade.Inset + HomePromenade.MinimumGap));
 
         internal static float FooterWidth(float available) => FooterWidth(available, BulletinWidth);
         internal static float FooterWidth(float available, float news) =>
-            Mathf.Min(available - 36f, ProfileWidth + news + Mathf.Clamp(available * .075f, 28f, 136f));
+            Mathf.Max(0, available - 2f * HomePromenade.Inset);
 
         void FitHome()
         {
@@ -356,13 +415,9 @@ namespace CityHighways.Presentation
                 float shift = Mathf.Min(.03f * h, MenuRoadDeparture.RoadTopY(h) - .755f * h);
                 home.style.translate = new Translate(0f, -.112f * h + shift);
             }
-            float scale = FooterScale(w, h);
-            float width = FooterWidth(w / scale);
             _highway.NewsWidth = BulletinWidth;
-            _footer.style.width = width;
-            _footer.style.left = (w - width) / 2;
-            _footer.style.scale = new Scale(new Vector3(scale, scale, 1));
-            _footer.style.translate = new Translate(0f, (FooterHeight - MenuRoadDeparture.FooterSpace(h)) / 2f);
+            LayoutFooter(_footer, w, h, _highway.NewsWidth);
+            SyncWalker();
         }
 
         VisualElement _profileCorner;
@@ -1606,6 +1661,7 @@ namespace CityHighways.Presentation
             if (_display.reducedMotion && _keyArtImage != null)
                 _keyArtImage.style.translate = new Translate(0, 0);
             _highway.Festive = _display.menuFestive;
+            _highway.Walk = _display.Walk;
             _highway.Weather = _display.menuWeather;
             _highway.WeatherMotion = _display.menuWeatherMotion;
             _background.Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2);
@@ -2157,7 +2213,9 @@ namespace CityHighways.Presentation
                 false, LocalizationService.Language == "en",
                 GamepadControlGuide.TextEntryFocused(Root));
             _highway.BetweenCards = _page == Page.Home;
+            if (_page != Page.Home || _homeDialogOpen) _highway.HoldWalker = false;
             TickScenery(_background, _highway, dt, _previewTrafficPaused ?? _display.PauseMenuTraffic);
+            SyncWalker();
             if (_page == Page.Settings) _settings.PreviewNight(_background.IsNight);
             if (_page == Page.Home)
             {
@@ -3007,8 +3065,26 @@ namespace CityHighways.Presentation
                     ShowPage(Page.Profile);
                 }, ButtonKind.Secondary, 15);
                 gallery.name = "gamepad-home-citizen-gallery";
-                gallery.style.flexShrink = 0;
-                panel.Add(gallery);
+                var links = Ui.Row();
+                links.style.flexWrap = Wrap.Wrap;
+                links.style.flexShrink = 0;
+                gallery.style.flexGrow = 1;
+                gallery.style.marginRight = 5;
+                gallery.style.whiteSpace = WhiteSpace.Normal;
+                links.Add(gallery);
+                var street = MenuSkin.Button(LocalizationService.Get("citizen.walk.open"), () =>
+                {
+                    if (!_homeDialogOpen || !_overlay.Contains(panel) || _page != Page.Home || profile != Profiles.Active) return;
+                    CloseHomeDialog(false);
+                    _streetFromHome = true;
+                    _profile.OpenStreet();
+                    ShowPage(Page.Profile);
+                }, ButtonKind.Secondary, 15);
+                street.name = "gamepad-home-citizen-street";
+                street.style.flexGrow = 1;
+                street.style.whiteSpace = WhiteSpace.Normal;
+                links.Add(street);
+                panel.Add(links);
             }
             void Cancel() => CloseHomeDialog(true);
             var back = MenuSkin.Button(LocalizationService.Get("citizen.cancel"), Cancel, ButtonKind.Ghost, 15);
