@@ -216,7 +216,9 @@ namespace CityHighways.Presentation
                 _citizenFilter = 0;
                 _portraitStill = _portraitLeft = _comparePortraits = false;
                 _stageLight = 0;
-                _showPresets = _showGreetings = _showProgress = _progressShop = false;
+                _showStreet = false;
+                _streetClock = _streetFrame = 0;
+                _showPresets = _showGreetings = _showProgress = _progressShop = _showLooks = false;
                 _previewGreeting = null;
                 ++_scrollRevision;
                 _restoringTab = false;
@@ -253,6 +255,7 @@ namespace CityHighways.Presentation
             Ui.Show(_statusLabel, !string.IsNullOrEmpty(_status));
             StyleTabs();
             _walkingPreview = _comparisonPreview = null;
+            _streetPreview = null;
             _content.Clear();
             _frames.Clear();
             _pulsing.Clear();
@@ -278,6 +281,7 @@ namespace CityHighways.Presentation
             if (_tab == Tab.Overview && !ReferenceEquals(_visibleConflict, CloudProfiles.ConflictFor(_shownProfile)))
                 Rebuild();
             _time += dt;
+            TickStreet(dt);
             if (_previewGreeting != null && _time - _greetingStart < PixelCitizen.GreetingDuration &&
                 _tab == Tab.Wardrobe && !Ui.ReducedMotion)
             {

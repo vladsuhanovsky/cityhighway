@@ -7,6 +7,99 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void StreetPreviewTurnsAndGreetsWithinThePavement()
+        {
+            foreach (float width in new[] { 48f, 160f, 640f, 1300f })
+            {
+                bool left = false, right = false, greeted = false;
+                for (int i = 0; i < 250; i++)
+                {
+                    var p = MenuProfilePage.StreetPose(width, i * .1f, false);
+                    Assert.GreaterOrEqual(p.center, 11.99f);
+                    Assert.LessOrEqual(p.center, width - 11.99f);
+                    if (p.greeting >= 0)
+                    {
+                        Assert.AreEqual(width / 2, p.center);
+                        Assert.Less(p.greeting, PixelCitizen.GreetingDuration);
+                        greeted = true;
+                    }
+                    else if (p.left) left = true;
+                    else right = true;
+                }
+                Assert.IsTrue(left && right && greeted);
+            }
+        }
+
+        [Test]
+        public void StreetPreviewHonorsPauseAndTinyLayouts()
+        {
+            foreach (float t in new[] { 0f, .5f, 5f, 39f })
+            {
+                Assert.AreEqual((120f, false, -1f), MenuProfilePage.StreetPose(240, t, true));
+                Assert.AreEqual((10f, false, -1f), MenuProfilePage.StreetPose(20, t, false));
+            }
+        }
+
+        [Test]
+        public void NewsCanCombineCharacterStoriesAndBookmarks()
+        {
+            var state = new MainMenuView.ArchiveFilter { Characters = true, Query = "город" };
+            Assert.IsFalse(state.Accepts("menu.news.highways", true));
+            Assert.IsTrue(state.Accepts("menu.news.city_team", false));
+            state.Pinned = true;
+            Assert.IsFalse(state.Accepts("menu.news.city_team", false));
+            Assert.IsTrue(state.Accepts("menu.news.street_preview", true));
+            state.Characters = false;
+            Assert.IsTrue(state.Accepts("menu.news.highways", true));
+            Assert.AreEqual("город", state.Query);
+        }
+
+        [Test]
+        public void CityTeamHasDistinctCharactersAndUnlocks()
+        {
+            var profile = new PlayerProfile { wallet = 100 };
+            var team = new System.Collections.Generic.HashSet<string>();
+            foreach (string id in PixelCitizen.CityTeam)
+            {
+                var look = PixelCitizen.Find(id);
+                Assert.IsTrue(team.Add(id));
+                Assert.AreEqual(id, look.Id);
+                Assert.IsFalse(look.Available(profile));
+                Assert.IsTrue(look.Price > 0 ^ look.Level > 1);
+            }
+            Assert.AreEqual(5, team.Count);
+            Assert.AreEqual(11, PixelCitizen.Find("dispatcher").Level);
+            Assert.AreEqual(4, PixelCitizen.Find("mechanic").Level);
+        }
+
+        [Test]
+        public void StyleSetsReplaceBothPartsWithoutChangingIdentityOrAccess()
+        {
+            var profile = new PlayerProfile { wallet = 100, pixelCitizen = "builder" };
+            foreach (var citizen in PixelCitizen.All)
+            {
+                var source = citizen.Painted("lagoon").WithAccessory("flag");
+                var styles = new System.Collections.Generic.HashSet<string>();
+                for (int i = 0; i < PixelCitizen.Looks.Length; i++)
+                {
+                    var look = source.TryLook(i);
+                    Assert.IsTrue(styles.Add(look.StyleKey));
+                    Assert.AreEqual(PixelCitizen.Looks[i].paint, look.ColorKey);
+                    Assert.AreEqual(PixelCitizen.Looks[i].gear, look.AccessoryKey);
+                    Assert.AreSame(look, citizen.TryLook(i));
+                    Assert.AreEqual(citizen.Id, look.Id);
+                    Assert.AreEqual(citizen.Available(profile), look.Available(profile));
+                    Assert.AreEqual(citizen.Price, look.Price);
+                }
+                Assert.AreSame(source, source.TryLook(-1));
+                Assert.AreSame(source, source.TryLook(PixelCitizen.Looks.Length));
+                Assert.AreEqual("lagoon+flag", source.StyleKey);
+            }
+            Assert.AreEqual(100, profile.wallet);
+            Assert.AreEqual("builder", profile.pixelCitizen);
+        }
+
+        [Test]
         public void BulletinSearchMatchesDatesAndTextAcrossFields()
         {
             bool Match(string query, bool saved, bool only) => MainMenuView.MatchesBulletin(
@@ -486,7 +579,7 @@ namespace CityHighways.Tests
                 }
                 Assert.IsTrue(seen.Add(System.Convert.ToBase64String(bytes.ToArray())), item.Id + "/" + color.key);
             }
-            Assert.AreEqual(144, seen.Count);
+            Assert.AreEqual(PixelCitizen.All.Length * PixelCitizen.Colors.Length, seen.Count);
         }
 
         [Test]
@@ -655,8 +748,8 @@ namespace CityHighways.Tests
                 CollectionAssert.AreNotEqual(citizen.Pixels(0), citizen.Pixels(2));
             }
             Assert.AreEqual(4, free);
-            Assert.AreEqual(10, levels);
-            Assert.AreEqual(10, paid);
+            Assert.AreEqual(12, levels);
+            Assert.AreEqual(13, paid);
         }
 
         [Test]

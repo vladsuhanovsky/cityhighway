@@ -12,7 +12,8 @@ namespace CityHighways.Presentation
         {
             ("original", 0, 0), ("lagoon", 0x057F92, 0x97FBDA),
             ("sunset", 0xC94836, 0xFFCB51), ("plum", 0x6544A5, 0xFFA8DA),
-            ("forest", 0x256146, 0xB6EE74), ("ice", 0xDCEBFA, 0x4689D1)
+            ("forest", 0x256146, 0xB6EE74), ("ice", 0xDCEBFA, 0x4689D1),
+            ("midnight", 0x242F59, 0x5FFAD7), ("amber", 0xFFAD29, 0x862F52)
         };
         internal readonly string Id;
         internal static readonly string[] Accessories = { "none", "scarf", "lantern", "case", "flag" };
@@ -59,8 +60,24 @@ namespace CityHighways.Presentation
             new PixelCitizen("diver", 0xBD704D, 0x23293A, 0x168D9E, 0xFCA742, price: 60),
             new PixelCitizen("ranger", 0xE2A06F, 0x523534, 0x37705B, 0xDBAD64, price: 70),
             new PixelCitizen("robot", 0x92CEDE, 0x3C5A78, 0x5D79AC, 0x61FCE6, price: 90),
-            new PixelCitizen("astronaut", 0xCC8558, 0x372533, 0xDCE2ED, 0xE55642, price: 100)
+            new PixelCitizen("astronaut", 0xCC8558, 0x372533, 0xDCE2ED, 0xE55642, price: 100),
+            new PixelCitizen("mechanic", 0xAE6943, 0x321D2C, 0x36538E, 0xFFC95D, level: 4),
+            new PixelCitizen("dispatcher", 0xF5B882, 0x512A33, 0x126373, 0x73F4CA, level: 11),
+            new PixelCitizen("painter", 0x804632, 0x321F33, 0xD04865, 0xFFCE55, price: 38),
+            new PixelCitizen("botanist", 0xFFBF89, 0xB34F32, 0x3B875A, 0xFFE09B, price: 50),
+            new PixelCitizen("astronomer", 0xCA7853, 0x241C39, 0x533089, 0xFFE878, price: 80)
         };
+
+        internal static readonly string[] CityTeam = { "mechanic", "dispatcher", "painter", "botanist", "astronomer" };
+        internal static readonly (string key, string paint, string gear)[] Looks =
+        {
+            ("night", "midnight", "lantern"), ("festival", "amber", "flag"),
+            ("winter", "ice", "scarf"), ("office", "plum", "case"), ("park", "forest", "none")
+        };
+
+        internal PixelCitizen TryLook(int index) =>
+            index < 0 || index >= Looks.Length ? this :
+            Painted(Looks[index].paint).WithAccessory(Looks[index].gear);
 
         internal static PixelCitizen Find(string id)
         {
@@ -310,6 +327,36 @@ namespace CityHighways.Presentation
             }
             switch (Id)
             {
+                case "mechanic":
+                    // Oil-stained overalls and a pair of goggles above the brim.
+                    R(4, 2, 8, 4, _coat); R(3, 5, 11, 1, _trim);
+                    R(4, 2, 8, 3, ink); R(5, 3, 2, 1, 0x63DFF5); R(9, 3, 2, 1, 0x63DFF5);
+                    R(5, 12, 1, 4, _trim); R(10, 12, 1, 4, _trim);
+                    R(6, 14, 4, 3, ink); R(7, 14, 2, 1, white); break;
+                case "dispatcher":
+                    R(5, 2, 6, 2, _hair); R(4, 3, 8, 1, _trim);
+                    R(3, 4, 1, 4, ink); R(12, 4, 1, 4, ink);
+                    R(2, 6, 3, 3, ink); R(3, 6, 1, 2, _trim);
+                    R(11, 6, 3, 3, ink); R(12, 6, 1, 2, _trim);
+                    R(10, 9, 3, 1, ink); R(9, 9, 1, 1, _trim);
+                    R(6, 12, 4, 1, white); R(7, 13, 2, 3, _trim); break;
+                case "painter":
+                    R(7, 1, 2, 1, ink); R(3, 2, 8, 3, _coat);
+                    R(2, 3, 3, 2, _coat); R(4, 5, 8, 1, ink); R(3, 3, 2, 1, _trim);
+                    R(6, 13, 4, 4, white); R(6, 14, 2, 1, 0xFF6D24);
+                    R(8, 15, 2, 2, 0x05AFC3); R(9, 13, 1, 1, _coat); break;
+                case "botanist":
+                    R(4, 2, 8, 3, 0xE89547); R(4, 4, 8, 1, _coat);
+                    R(1, 5, 14, 1, _trim); R(10, 2, 3, 3, white);
+                    R(11, 3, 1, 1, 0xEF6D28); R(3, 7, 2, 5, _hair);
+                    R(7, 13, 1, 4, 0x274D30); R(5, 13, 2, 2, 0xA6DF44);
+                    R(8, 12, 2, 2, 0xA6DF44); R(6, 16, 3, 1, _trim); break;
+                case "astronomer":
+                    R(4, 3, 8, 2, _coat); R(5, 2, 6, 1, _coat); R(7, 1, 2, 1, _trim);
+                    R(3, 5, 10, 1, _trim); R(4, 6, 8, 3, ink);
+                    R(5, 7, 2, 1, 0xB9B8FF); R(9, 7, 2, 1, 0xB9B8FF);
+                    R(5, 14, 6, 1, _trim); R(7, 12, 2, 5, _trim);
+                    R(7, 14, 2, 1, white); break;
                 case "cyclist":
                     R(3, 3, 10, 3, _coat); R(5, 2, 6, 2, _coat);
                     R(5, 3, 2, 1, ink); R(9, 3, 2, 1, ink);

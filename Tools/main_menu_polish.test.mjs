@@ -259,7 +259,7 @@ test("the profile replaces wardrobe navigation with a searchable citizen gallery
 test("citizen names and unlock conditions use stable localized catalog entries", () => {
     const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
     const ids = [...catalog.matchAll(/new PixelCitizen\("([a-z]+)"/g)].map(m => m[1]);
-    assert.equal(ids.length, 24);
+    assert.equal(ids.length, 29);
     assert.equal(new Set(ids).size, ids.length);
     for (const id of ids)
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen.name." + id), id);
@@ -277,10 +277,28 @@ test("sidewalk, profile and local city pedestrian share the same character", () 
     assert.ok(walker.includes("FreePixelResource(_atlas)"));
 });
 
-test("all six colors and preview controls have translations", () => {
+test("city team news links to previews in both languages", () => {
+    assert.ok(view.includes("PixelCitizen.Find(PixelCitizen.CityTeam[i])"));
+    for (const lang of [ru, en])
+        for (const suffix of ["", ".short", ".body"])
+            assert.ok(translated(lang, "menu.news.city_team" + suffix));
+});
+
+test("style set tiles are preview only and have localized names", () => {
+    const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const shelf = source.slice(source.indexOf("VisualElement LookShelf("), source.indexOf("void CitizenGallery("));
+    assert.ok(shelf.includes("_previewCitizen = variant"));
+    assert.ok(shelf.includes("_confirmCitizen = null"));
+    assert.doesNotMatch(shelf, /ChooseCitizen|Purchase\(|SetGreeting\(/);
+    for (const lang of [ru, en])
+        for (const key of ["looks", "looks_hint", "look.night", "look.festival", "look.winter", "look.office", "look.park"])
+            assert.ok(translated(lang, "citizen." + key));
+});
+
+test("all eight colors and preview controls have translations", () => {
     const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
     const keys = [...catalog.matchAll(/\("([a-z]+)", (?:0x[A-F0-9]+|0), (?:0x[A-F0-9]+|0)\)/g)].map(m => m[1]);
-    assert.equal(new Set(keys).size, 6);
+    assert.equal(new Set(keys).size, 8);
     for (const key of [...keys.map(k => "color." + k), "recolor_note", "apply_color", "walk", "stand", "turn", "quick", "quick_note"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
 });
@@ -445,6 +463,32 @@ test("road comparison is opt-in and delegates selection without spending points"
     assert.doesNotMatch(compare, /BuildOrUpgrade\(/);
     for (const key of ["show", "route", "help", "reach", "cost", "urgent", "upgrade", "build", "result", "selected", "locked"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.compare." + key), key);
+});
+
+test("street preview uses the same outfit and pauses the entire scene", () => {
+    const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));
+    assert.ok(street.includes("Ui.ReducedMotion || _portraitStill"));
+    assert.ok(street.includes("look.Draw(mesh"));
+    assert.ok(street.includes("PixelCitizen.GreetingFrame("));
+    assert.doesNotMatch(street, /ChooseCitizen|Purchase\(|SetGreeting\(/);
+    assert.ok(view.includes("item.Key == WalkNews ? active.TryLook(i)"));
+    for (const lang of [ru, en])
+        for (const key of ["citizen.street", "citizen.street_hint", "menu.news.street_preview",
+            "menu.news.street_preview.short", "menu.news.street_preview.body", "menu.news.characters"])
+            assert.ok(translated(lang, key), key);
+});
+
+test("archive filters live for the reader session and restore the current story", () => {
+    assert.ok(view.includes("BulletinArchive(index, archiveFilter, chosen =>"));
+    assert.ok(view.includes('Get("menu.news.search"), state.Query, Filter'));
+    assert.ok(view.includes('archive.Q<Button>("gamepad-news-story-" + index)'));
+    assert.ok(view.includes("state.Accepts(item.key, item.pinned)"));
+});
+
+test("dispatch margins and reasons are localized", () => {
+    for (const key of ["order", "now", "last", "slack", "fresh", "finish", "storage"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.dispatch." + key), key);
 });
 
 test("archive searches the full article and keeps bookmarks under stable story keys", () => {
