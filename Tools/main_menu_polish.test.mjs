@@ -982,6 +982,33 @@ test("narrow tutorial exposes the selected lesson before moving keyboard focus",
     assert.ok(tutorial.includes("_lessons.Select(_tutorialRulesMode.Value)"));
 });
 
+test("road demo paint callback only draws the prepared frame", () => {
+    const widgets = get("Assets/CityHighways/Presentation/RuleWidgets.cs");
+    const demo = widgets.slice(widgets.indexOf("public sealed class RoadBuildAnimation"), widgets.indexOf("public sealed class SandboxBoard"));
+    assert.match(demo, /_canvas\.generateVisualContent \+= Draw/);
+    const paint = demo.slice(demo.indexOf("void Draw("));
+    assert.match(paint, /context\.painter2D/);
+    assert.doesNotMatch(paint, /\.text\s*=|\.style\.|MarkDirtyRepaint|SetValueWithoutNotify|Ui\.Show\(|\bPresent\(/);
+    assert.match(demo, /_caption\.text = frame\.Highway/);
+    assert.match(demo, /if \(!OnScreen\(\)\) return/);
+});
+
+test("road lessons have matching Russian and English format arguments", () => {
+    const keys = entries => entries.map(e => e.key).filter(k => k.startsWith("menu.road_demo.")).sort();
+    assert.deepEqual(keys(ru), keys(en));
+    const format = value => (value.match(/\{\d+\}/g) || []).sort();
+    for (const key of keys(ru)) {
+        const a = translated(ru, key), b = translated(en, key);
+        assert.ok(a?.trim() && b?.trim(), key);
+        assert.deepEqual(format(a), format(b), key);
+    }
+    for (const file of ["RuleWidgets", "RuleSandbox", "MenuRulesPage"]) {
+        const source = get("Assets/CityHighways/Presentation/" + file + ".cs");
+        for (const [, suffix] of source.matchAll(/(?:\b(?:Control|Scenario|Format|Text)\("|ActionButton\(\w+, "|Get\("menu\.road_demo\.)([a-z_]+)"/g))
+            assert.ok(translated(ru, "menu.road_demo." + suffix), suffix);
+    }
+});
+
 test("mastery cards wrap and show missing prerequisites at full contrast", () => {
     const mastery = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
     assert.ok(mastery.includes("node.Requires.Contains(n.Id)"));

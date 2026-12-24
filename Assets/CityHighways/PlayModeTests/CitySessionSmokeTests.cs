@@ -138,6 +138,158 @@ namespace CityHighways.PlayModeTests
             }
         }
 
+        static void SubmitRuleControl(VisualElement root, string name)
+        {
+            var control = root.Q<VisualElement>(name);
+            Assert.IsNotNull(control, name);
+            Assert.IsTrue(control.enabledInHierarchy, name);
+            using var submit = NavigationSubmitEvent.GetPooled();
+            submit.target = control;
+            control.SendEvent(submit);
+        }
+
+        [UnityTest]
+        public IEnumerator RoadAnimationRepaintsOnAnActivePanelWithoutChangingTheTreeDuringDraw()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Road demonstration repaint");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            bool oldMotion = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = false;
+                owner.SetActive(true);
+                var demo = new RoadBuildAnimation(640, 130, 3, Color.cyan);
+                var canvas = demo.Q("rules-road-canvas");
+                var caption = demo.Q<Label>("rules-road-caption");
+                int paints = 0;
+                canvas.generateVisualContent += _ => paints++;
+                document.rootVisualElement.Add(demo);
+                yield return null;
+                yield return null;
+                Assert.Greater(canvas.contentRect.width, 56);
+                SubmitRuleControl(demo, "gamepad-road-restart");
+                demo.Advance(3 * RoadBuildAnimation.PieceTime, false);
+                Assert.AreEqual(3, demo.Stage);
+                SubmitRuleControl(demo, "gamepad-road-pause");
+                Assert.IsFalse(demo.Playing);
+                string built = caption.text;
+                yield return null;
+                yield return null;
+                int atRoad = paints;
+                SubmitRuleControl(demo, "gamepad-road-next");
+                Assert.AreEqual(4, demo.Stage);
+                Assert.AreNotEqual(built, caption.text);
+                Assert.IsFalse(demo.Q<Button>("gamepad-road-next").enabledSelf);
+                demo.style.width = 318;
+                yield return null;
+                yield return null;
+                if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    Assert.Greater(paints, atRoad, "The highway should be painted by UI Toolkit");
+                Assert.AreEqual(4, demo.Stage);
+                SubmitRuleControl(demo, "gamepad-road-previous");
+                Assert.AreEqual(built, caption.text);
+                SubmitRuleControl(demo, "gamepad-road-pause");
+                Assert.IsTrue(demo.Playing);
+                Ui.ReducedMotion = true;
+                demo.Advance(.1f, true);
+                Assert.IsFalse(demo.Playing);
+                SubmitRuleControl(demo, "gamepad-road-restart");
+                Assert.AreEqual(0, demo.Stage);
+                demo.Advance(3, true);
+                Assert.AreEqual(0, demo.Stage);
+                yield return null;
+                yield return null;
+                Assert.AreEqual(DisplayStyle.None, demo.Q<Button>("gamepad-road-pause").resolvedStyle.display);
+                Assert.AreSame(caption, demo.Q<Label>("rules-road-caption"));
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                Ui.ReducedMotion = oldMotion;
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RulesExamplesSupportUndoResetAndReturnToArticle()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Interactive rules examples");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var config = new GameConfig();
+                var root = MenuRulesPage.BuildForGame(config, () => { }, GameMode.Classic);
+                root.style.width = 1220;
+                root.style.height = 720;
+                root.style.flexShrink = 0;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+                SubmitRuleControl(root, "gamepad-rules-section-4");
+                yield return null;
+                SubmitRuleControl(root, "gamepad-rules-example-Toll");
+                yield return null;
+                yield return null;
+                var first = root.Q<Label>("example-link-ax");
+                Assert.IsNotNull(first);
+                string start = first.text;
+                SubmitRuleControl(root, "gamepad-toll-road-ax");
+                Assert.AreNotEqual(start, first.text);
+                SubmitRuleControl(root, "gamepad-toll-undo");
+                Assert.AreEqual(start, first.text);
+                SubmitRuleControl(root, "gamepad-toll-tie");
+                foreach (string route in new[] { "toll-route-0", "toll-route-1" })
+                    StringAssert.StartsWith("✓", root.Q<Label>(route).text);
+                SubmitRuleControl(root, "gamepad-toll-blocked");
+                Assert.AreSame(first, root.Q<Label>("example-link-ax"));
+                SubmitRuleControl(root, "gamepad-rules-example-reset");
+                yield return null;
+                yield return null;
+                Assert.AreEqual(start, root.Q<Label>("example-link-ax").text);
+                Assert.IsFalse(root.Q<Button>("gamepad-toll-undo").enabledSelf);
+                SubmitRuleControl(root, "gamepad-rules-example-close");
+                Assert.IsNull(root.Q("rules-example-overlay"));
+                SubmitRuleControl(root, "gamepad-rules-section-5");
+                yield return null;
+                var demo = root.Q<RoadBuildAnimation>();
+                Assert.IsNotNull(demo);
+                SubmitRuleControl(root, "gamepad-rules-example-Highway");
+                yield return null;
+                yield return null;
+                Assert.IsFalse(demo.enabledInHierarchy);
+                SubmitRuleControl(root, "gamepad-highway-threshold");
+                SubmitRuleControl(root, "gamepad-highway-add");
+                SubmitRuleControl(root, "gamepad-highway-upgrade");
+                var verdict = root.Q<Label>("example-verdict");
+                string late = verdict.text;
+                SubmitRuleControl(root, "gamepad-highway-early");
+                Assert.AreNotEqual(late, verdict.text);
+                SubmitRuleControl(root, "gamepad-rules-example-close");
+                yield return null;
+                Assert.IsTrue(demo.enabledInHierarchy);
+                Assert.AreSame(demo, root.Q<RoadBuildAnimation>());
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
         [UnityTest]
         public IEnumerator RulesReaderKeepsItsArticleAndSearchAcrossResize()
         {
