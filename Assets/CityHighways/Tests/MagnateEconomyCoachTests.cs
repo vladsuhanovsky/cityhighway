@@ -10,6 +10,58 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void PrioritySwitchChangesTheLoadButNeverAssignsATruckTwice()
+        {
+            var urgent = new Cargo { Id = "u", Value = 3 };
+            var high = new Cargo { Id = "v", Value = 12 };
+            var options = new[] { high, urgent }.ToDictionary(c => c, c => new List<int> { 7 });
+            int Slack(Cargo cargo) => cargo == urgent ? 0 : 2;
+            var early = MagnateView.FleetPlan(options, Slack);
+            var valuable = MagnateView.FleetPlan(options, Slack, MagnateView.FleetPriority.Value);
+            Assert.AreSame(urgent, early.Single().Key);
+            Assert.AreSame(high, valuable.Single().Key);
+            Assert.AreEqual(7, valuable.Single().Value);
+            high.Value = urgent.Value;
+            Assert.AreSame(urgent, MagnateView.FleetPlan(options, Slack, MagnateView.FleetPriority.Value).Single().Key);
+        }
+
+        [Test]
+        public void LocalPlanExcludesEmptyRunsWithoutChangingOtherChoices()
+        {
+            var near = new Cargo { Id = "a" };
+            var far = new Cargo { Id = "b" };
+            var options = new[] { near, far }.ToDictionary(c => c, c => new List<int> { 4, 8 });
+            var local = MagnateView.FleetChoices(options, MagnateView.FleetPriority.Local,
+                (c, id) => c == near && id == 8);
+            Assert.AreEqual(1, local.Count);
+            Assert.AreEqual(8, local[near].Single());
+            Assert.AreEqual(8, MagnateView.FleetPlan(local, _ => 0).Single().Value);
+            Assert.AreEqual(2, MagnateView.FleetPlan(options, _ => 0).Count);
+            Assert.IsEmpty(MagnateView.FleetChoices(options, MagnateView.FleetPriority.Local, (_, id) => false));
+            CollectionAssert.AreEqual(new[] { 4, 8 }, options[near]);
+        }
+
+        [Test]
+        public void CapacityPlanKeepsChosenPriorityWhenTwoRoutesConflict()
+        {
+            var urgent = new Cargo { Id = "u", Value = 2 };
+            var valuable = new Cargo { Id = "v", Value = 10 };
+            var options = new Dictionary<Cargo, List<int>>
+            {
+                [urgent] = new List<int> { 1 }, [valuable] = new List<int> { 2 }
+            };
+            foreach (var mode in new[] { MagnateView.FleetPriority.Urgent, MagnateView.FleetPriority.Value })
+            {
+                int Slack(Cargo c) => c == urgent ? 0 : 1;
+                var preferred = MagnateView.FleetPlan(options, Slack, mode);
+                var actual = MagnateView.CapacityPlan(options, preferred, Slack,
+                    (c, id) => new Truck { Id = id }, trips => trips.Count > 1, mode);
+                Assert.AreSame(mode == MagnateView.FleetPriority.Value ? valuable : urgent, actual.Single().Key);
+                Assert.AreEqual(2, preferred.Count);
+            }
+        }
+
+        [Test]
         public void CapacityPlanKeepsOriginalMatchingWhenRoadsAreClear()
         {
             var a = new Cargo { Id = "a" };

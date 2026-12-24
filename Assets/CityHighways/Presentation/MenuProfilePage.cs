@@ -220,7 +220,7 @@ namespace CityHighways.Presentation
                 _weather = "clear";
                 _streetClock = _streetFrame = 0;
                 _showPresets = _showGreetings = _showProgress = _progressShop = _showLooks = false;
-                _previewGreeting = null;
+                _pendingGreeting = _previewGreeting = null;
                 ++_scrollRevision;
                 _restoringTab = false;
                 _tabOffsets.Clear();

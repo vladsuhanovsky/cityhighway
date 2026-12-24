@@ -7,6 +7,46 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void GreetingPreviewDoesNotOverwriteProfileUntilConfirmed()
+        {
+            var profile = new PlayerProfile { pixelCitizen = "builder", citizenGreeting = "bow", wallet = 20 };
+            Assert.AreEqual("bow", MenuProfilePage.GreetingChoice(profile, null));
+            Assert.AreEqual("bow", MenuProfilePage.GreetingChoice(profile, "unknown"));
+            Assert.AreEqual("off", MenuProfilePage.GreetingChoice(profile, "off"));
+            Assert.AreEqual("heart", MenuProfilePage.GreetingChoice(profile, "heart"));
+            Assert.AreEqual("bow", profile.citizenGreeting);
+            Assert.IsNull(Profiles.SetGreeting(profile, "salute", () => true));
+            Assert.IsNotNull(Profiles.SetGreeting(profile, "heart", () => false));
+            Assert.AreEqual("salute", PixelCitizen.Greeting(profile));
+            Assert.IsNull(Profiles.SetGreeting(profile, "heart", () => true));
+            Assert.AreEqual("heart", MenuProfilePage.GreetingChoice(profile, null));
+            Assert.AreEqual("builder", profile.pixelCitizen);
+            Assert.AreEqual(20, profile.wallet);
+        }
+
+        [Test]
+        public void EachGreetingHasItsOwnFramesAndInvalidFramesFallBack()
+        {
+            var look = PixelCitizen.Find("builder").WithAccessory("lantern");
+            var used = new System.Collections.Generic.HashSet<int>();
+            foreach (var key in PixelCitizen.Greetings)
+            {
+                if (key == "off") continue;
+                var frames = new System.Collections.Generic.HashSet<int>();
+                for (int tick = 0; tick < 12; tick++)
+                {
+                    int frame = PixelCitizen.GreetingFrame(key, (tick + .5f) / 10f, false);
+                    if (frame < -1) frames.Add(frame);
+                }
+                Assert.AreEqual(3, frames.Count);
+                foreach (int frame in frames) Assert.IsTrue(used.Add(frame));
+            }
+            Assert.AreEqual(PixelCitizen.GreetingPoseCount, used.Count);
+            Assert.AreSame(look.Pixels(-1), look.PortraitPixels(-2 - used.Count));
+            Assert.AreSame(look.Pixels(-1), look.PortraitPixels(int.MinValue));
+        }
+
+        [Test]
         public void MenuWeatherFollowsEquippedAccessoryOnlyInOutfitMode()
         {
             foreach (var item in PixelCitizen.All)
@@ -342,7 +382,7 @@ namespace CityHighways.Tests
                     if (frame < -1) poses.Add(frame);
                 }
             }
-            Assert.AreEqual(9, poses.Count);
+            Assert.AreEqual(15, poses.Count);
             Assert.AreEqual(-1, PixelCitizen.GreetingFrame("unknown", .4f, false));
         }
 
@@ -356,7 +396,7 @@ namespace CityHighways.Tests
                 var look = item.Painted(paint.key).WithAccessory(gear);
                 var rest = look.Pixels(-1);
                 var walk = look.Pixels(0);
-                for (int pose = -2; pose >= -10; pose--)
+                for (int pose = -2; pose >= -1 - PixelCitizen.GreetingPoseCount; pose--)
                 {
                     var image = look.PortraitPixels(pose);
                     Assert.AreEqual(PixelCitizen.Width * PixelCitizen.Height, image.Length);

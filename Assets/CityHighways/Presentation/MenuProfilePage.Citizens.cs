@@ -12,7 +12,10 @@ namespace CityHighways.Presentation
         CitizenPortrait _walkingPreview, _comparisonPreview;
         bool _showPresets, _showGreetings, _showProgress;
         bool _progressShop, _showLooks;
-        string _previewGreeting;
+        string _previewGreeting, _pendingGreeting;
+        internal System.Action<string> GreetingChanged;
+        internal static string GreetingChoice(PlayerProfile profile, string draft) =>
+            System.Array.IndexOf(PixelCitizen.Greetings, draft) >= 0 ? draft : PixelCitizen.Greeting(profile);
         float _greetingStart;
         bool _comparePortraits;
         int _stageLight;
@@ -116,7 +119,7 @@ namespace CityHighways.Presentation
                 float width = scene.contentRect.width;
                 if (!(width > 0)) return;
                 mesh.Clear();
-                DrawPromenade(mesh, width, light, look, greeting, _streetFrame * .1f, _streetFrozen, _weather);
+                DrawPromenade(mesh, width, light, look, _pendingGreeting ?? greeting, _streetFrame * .1f, _streetFrozen, _weather);
                 mesh.Flush(ctx);
             };
             card.Add(scene);
@@ -317,7 +320,7 @@ namespace CityHighways.Presentation
             _weather = "clear";
             _streetClock = _streetFrame = 0;
             _showProgress = _showPresets = _showGreetings = false;
-            _previewGreeting = null;
+            _pendingGreeting = _previewGreeting = null;
             _citizenQuery = _status = "";
             _tabOffsets[ProfileSection.Wardrobe] = 0;
             Navigate(ProfileSection.Wardrobe);
@@ -338,6 +341,7 @@ namespace CityHighways.Presentation
             _showGreetings = greeting != null;
             _showStreet = _showLooks = street;
             _weather = System.Array.IndexOf(StreetWeather, weather) >= 0 ? weather : "clear";
+            _pendingGreeting = greeting;
             _previewGreeting = Ui.ReducedMotion ? null : greeting;
             _greetingStart = _time;
             Rebuild();
@@ -663,12 +667,28 @@ namespace CityHighways.Presentation
             choices.style.flexWrap = Wrap.Wrap;
             shelf.Add(choices);
             string active = PixelCitizen.Greeting(profile);
-            string pending = _previewGreeting ?? active;
+            string pending = GreetingChoice(profile, _pendingGreeting);
+            var look = _previewCitizen ?? PixelCitizen.Selected(profile);
+            var selection = Caption("", 14, Theme.Gold, 0, 5);
+            selection.style.whiteSpace = WhiteSpace.Normal;
+            shelf.Add(selection);
+            void ShowSelection()
+            {
+                selection.text = string.Format(CitizenText(pending == active ? "gesture_current" : "gesture_pending"),
+                    CitizenText("greeting." + pending));
+            }
+            ShowSelection();
             var controls = new System.Collections.Generic.List<Button>();
             var apply = Btn(CitizenText("greeting_save"), () =>
             {
                 if (!current() || pending == active) return;
-                _status = Profiles.SetGreeting(profile, pending) ?? CitizenText("greeting_saved");
+                string error = Profiles.SetGreeting(profile, pending);
+                _status = error ?? CitizenText("greeting_saved");
+                if (error == null)
+                {
+                    _pendingGreeting = null;
+                    GreetingChanged?.Invoke(pending);
+                }
                 refresh("gamepad-greeting-" + pending);
             }, ButtonKind.Primary, 14);
             apply.name = "gamepad-greeting-apply";
@@ -679,19 +699,46 @@ namespace CityHighways.Presentation
                 button = Btn((active == key ? "✓ " : "") + CitizenText("greeting." + key), () =>
                 {
                     if (!current()) return;
-                    pending = key;
+                    pending = _pendingGreeting = key;
+                    ShowSelection();
                     _greetingStart = _time;
                     _previewGreeting = Ui.ReducedMotion ? null : key;
                     foreach (var choice in controls) Ui.Border(choice, 2, choice == button ? Theme.Gold : Theme.Line);
                     Ui.SetEnabled(apply, pending != active);
                 }, ButtonKind.Secondary, 14);
                 button.name = "gamepad-greeting-" + key;
+                button.style.flexDirection = FlexDirection.Column;
+                button.style.alignItems = Align.Center;
+                button.style.justifyContent = Justify.Center;
+                button.style.height = 96;
+                button.style.minWidth = 100;
+                var icon = new CitizenPortrait(38);
+                icon.Set(look);
+                icon.Greet(key, .35f);
+                var label = Ui.Text(button.text, 13, active == key ? Theme.Gold : Theme.Text, true);
+                label.pickingMode = PickingMode.Ignore;
+                button.text = "";
+                Ui.Padding(button, 4, 4);
+                button.Add(icon);
+                button.Add(label);
                 if (key == pending) Ui.Border(button, 2, Theme.Gold);
                 button.style.marginRight = button.style.marginBottom = 5;
                 controls.Add(button);
                 choices.Add(button);
             }
-            choices.Add(apply);
+            var actions = Ui.Row();
+            actions.style.flexWrap = Wrap.Wrap;
+            actions.Add(apply);
+            var undo = Btn(CitizenText("gesture_reset"), () =>
+            {
+                if (!current()) return;
+                _pendingGreeting = _previewGreeting = null;
+                _status = "";
+                refresh("gamepad-greeting-" + active);
+            }, ButtonKind.Ghost, 13);
+            undo.name = "gamepad-greeting-reset";
+            actions.Add(undo);
+            shelf.Add(actions);
             return shelf;
         }
 
@@ -975,7 +1022,7 @@ namespace CityHighways.Presentation
                     if (!Current()) return;
                     _showProgress = !_showProgress;
                     _showPresets = _showGreetings = false;
-                    _previewGreeting = null;
+                    _pendingGreeting = _previewGreeting = null;
                     _status = "";
                     Update("gamepad-citizen-progress");
                 }, _showProgress ? ButtonKind.Primary : ButtonKind.Ghost, 13);
@@ -987,7 +1034,7 @@ namespace CityHighways.Presentation
                     _showGreetings = !_showGreetings;
                     _showProgress = false;
                     _showPresets = false;
-                    _previewGreeting = null;
+                    _pendingGreeting = _previewGreeting = null;
                     _status = "";
                     Update("gamepad-citizen-greetings");
                 }, _showGreetings ? ButtonKind.Primary : ButtonKind.Ghost, 13);
@@ -999,7 +1046,7 @@ namespace CityHighways.Presentation
                     _showPresets = !_showPresets;
                     _showProgress = false;
                     _showGreetings = false;
-                    _previewGreeting = null;
+                    _pendingGreeting = _previewGreeting = null;
                     _status = "";
                     Update("gamepad-citizen-presets");
                 }, ButtonKind.Ghost, 13);

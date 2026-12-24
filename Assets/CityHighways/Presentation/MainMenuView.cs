@@ -127,6 +127,7 @@ namespace CityHighways.Presentation
             _pages[Page.Online] = _online.Root;
             _profile = new MenuProfilePage(setup, () => ShowPage(Page.Home), Refresh, () => OpenStats(Page.Profile));
             _profile.CitizenChanged = citizen => _highway.Citizen = citizen;
+            _profile.GreetingChanged = greeting => _highway.Greeting = greeting;
             _profile.ReadMenuWeather = () => _highway.Weather;
             _profile.SetMenuWeather = mode =>
             {
@@ -678,7 +679,7 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 70;
+        const int NewsVersion = 71;
         const string SeasonNews = "menu.news.seasons";
         static readonly string[] FeaturedGear = { "phones", "camera", "satchel" };
         const string GearNews = "menu.news.street_gear";
@@ -689,11 +690,11 @@ namespace CityHighways.Presentation
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            (GreetingNews, "24.12.2026", MenuIcon.Glyph.Person),
             (SeasonNews, "24.12.2026", MenuIcon.Glyph.Skyline),
             (GearNews, "24.12.2026", MenuIcon.Glyph.Palette),
             (WalkNews, "24.12.2026", MenuIcon.Glyph.Skyline),
             (TeamNews, "24.12.2026", MenuIcon.Glyph.Person),
-            ("menu.news.greetings", "24.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.accessories", "23.12.2026", MenuIcon.Glyph.Palette),
             ("menu.news.citizens", "23.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.highways", "23.12.2026", MenuIcon.Glyph.Road),
@@ -1045,6 +1046,7 @@ namespace CityHighways.Presentation
                 var featured = new[] { "cyclist", "photographer", "captain", "musician", "astronaut" };
                 int capacity = Math.Max(featured.Length, Math.Max(PixelCitizen.CityTeam.Length,
                     Math.Max(PixelCitizen.Looks.Length, PixelCitizen.Accessories.Length)));
+                capacity = Math.Max(capacity, PixelCitizen.Greetings.Length - 1);
                 for (int i = 0; i < capacity; i++)
                 {
                     var look = PixelCitizen.Find(featured[i % featured.Length]).Saved(Profiles.Active);
@@ -2788,8 +2790,10 @@ namespace CityHighways.Presentation
             panel.Add(sample);
             var equipped = PixelCitizen.Selected(profile);
             var menuWeather = MenuHighwayOverlay.WeatherFor(_highway.Weather, equipped);
+            float replayAt = float.NegativeInfinity;
             void Preview(PixelCitizen item)
             {
+                replayAt = float.NegativeInfinity;
                 figure.Set(item);
                 caption.text = (item == equipped ? "✓ " : "") + item.OutfitLabel;
             }
@@ -2797,7 +2801,24 @@ namespace CityHighways.Presentation
             if (!Ui.ReducedMotion)
             {
                 float started = Time.unscaledTime;
-                figure.schedule.Execute(() => figure.Walk(Time.unscaledTime - started)).Every(80);
+                string greeting = PixelCitizen.Greeting(profile);
+                if (greeting != "off")
+                {
+                    var replay = Ui.Button(LocalizationService.Get("citizen.greeting." + greeting), () =>
+                    {
+                        if (!_overlay.Contains(panel) || Profiles.Active != profile || Ui.ReducedMotion) return;
+                        replayAt = Time.unscaledTime;
+                    }, ButtonKind.Ghost, 13);
+                    replay.name = "gamepad-quick-greeting";
+                    replay.tooltip = LocalizationService.Get("citizen.gesture_replay");
+                    sample.Add(replay);
+                }
+                figure.schedule.Execute(() =>
+                {
+                    float elapsed = Time.unscaledTime - replayAt;
+                    if (elapsed < PixelCitizen.GreetingDuration) figure.Greet(greeting, elapsed);
+                    else figure.Walk(Time.unscaledTime - started);
+                }).Every(60);
             }
             var entries = new List<(Button button, PixelCitizen look, int slot, int style)>();
             var filterBar = Ui.Row();

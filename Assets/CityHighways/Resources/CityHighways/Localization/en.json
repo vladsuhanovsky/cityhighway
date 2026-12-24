@@ -10,7 +10,7 @@
     },
     {
       "key": "menu.news.greetings.body",
-      "value": "Wave, bow or cheer? Preview a greeting and save it in your profile. Your character will use it on the main menu sidewalk.\n\nThe greeting applies to all your looks. With reduced motion enabled, your character stays still."
+      "value": "Try the new salute and heart alongside the wave, bow and cheer. Preview a greeting and save it in your profile. Your character will use it on the main menu sidewalk.\n\nThe greeting applies to all your looks. With reduced motion enabled, your character stays still."
     },
     {
       "key": "menu.news.all",
@@ -9090,7 +9090,7 @@
     },
     {
       "key": "magnate.dispatch.fleet_hint",
-      "value": "On-time trips — {0}. Base value — {1} pts. Other loads competing for trucks — {2}. Urgent trips take priority, then higher values. Confirm each trip separately. Empty trips do not reserve cargo. Traffic and rivals may change the forecast."
+      "value": "On-time trips — {0}. Base value — {1} pts. Other loads competing for trucks — {2}. Confirm each trip separately. Empty trips do not reserve cargo. Traffic and rivals may change the forecast."
     },
     {
       "key": "magnate.dispatch.send",
@@ -9198,7 +9198,7 @@
     },
     {
       "key": "magnate.capacity.summary",
-      "value": "Capacity plan — {0} trips for {1} pts. Standard plan — {2} for {3} pts. New or reassigned trips — {4}. Urgent loads go first. Only your trucks this round are checked. Confirm each trip separately."
+      "value": "Capacity plan — {0} trips for {1} pts. Standard plan — {2} for {3} pts. New or reassigned trips — {4}. Only your trucks this round are checked. Confirm each trip separately."
     },
     {
       "key": "magnate.capacity.empty",
@@ -9207,6 +9207,58 @@
     {
       "key": "magnate.capacity.changed",
       "value": "Route traffic changed. Review the updated plan."
+    },
+    {
+      "key": "citizen.greeting.salute",
+      "value": "Salute"
+    },
+    {
+      "key": "citizen.greeting.heart",
+      "value": "Heart"
+    },
+    {
+      "key": "citizen.gesture_current",
+      "value": "Saved · {0}"
+    },
+    {
+      "key": "citizen.gesture_pending",
+      "value": "Preview · {0}"
+    },
+    {
+      "key": "citizen.gesture_reset",
+      "value": "Revert preview"
+    },
+    {
+      "key": "citizen.gesture_replay",
+      "value": "Replay the greeting on this look"
+    },
+    {
+      "key": "magnate.priority.value",
+      "value": "Value"
+    },
+    {
+      "key": "magnate.priority.local",
+      "value": "At hub only"
+    },
+    {
+      "key": "magnate.priority.urgent",
+      "value": "Urgency"
+    },
+    {
+      "key": "magnate.priority.compare",
+      "value": "Compare plans"
+    },
+    {
+      "key": "magnate.priority.metrics",
+      "value": "{0} · {1} trips · {2} pts · {3} empty runs · {4} with no slack"
+    },
+    {
+      "key": "magnate.priority.hint",
+      "value": "Choose a plan to review. Urgency favours trips with less time to spare. Value favours larger base rewards. At hub only uses trucks already at pickup. Confirm each trip separately."
+    },
+    {
+      "key": "magnate.priority.none",
+      "value": "No idle trucks at pickup can deliver on time. Compare plans to allow empty runs."
     },
     {
       "key": "menu.new_game.bot_style.help",
