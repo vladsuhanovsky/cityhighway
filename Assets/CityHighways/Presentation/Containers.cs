@@ -25,7 +25,8 @@ namespace CityHighways.Presentation
 
         /// <summary>Что это за вещь, коротко: «Головной убор», «Титул»…</summary>
         public string KindTitle => Citizen != null ? LocalizationService.Get("profile.case.citizen") : Clothing != null ? CharacterCatalog.SlotTitle(Clothing.slot)
-            : Style.Kind == ShopKind.Emblem ? "Эмблема" : Style.Kind == ShopKind.Title ? "Титул" : "Рамка";
+            : LocalizationService.Get(Style.Kind == ShopKind.Emblem ? "profile.case.emblem" :
+                Style.Kind == ShopKind.Title ? "profile.case.title" : "profile.case.frame");
     }
 
     /// <summary>Вид контейнера: цена и шансы редкостей (обычный, редкий, эпический, легендарный — в сумме 100).</summary>
@@ -104,6 +105,21 @@ namespace CityHighways.Presentation
             return fresh.Count > 0 ? fresh : same;
         }
 
+        internal static int[] EffectiveOdds(List<LootItem> pool, ContainerKind kind)
+        {
+            var odds = new int[kind.Odds.Length];
+            if (pool.Count > 0)
+                for (int i = 0; i < odds.Length; i++)
+                    odds[AvailableTier(pool, i)] += kind.Odds[i];
+            return odds;
+        }
+
+        internal static double DropPercent(int[] odds, LootItem item, List<LootItem> candidates)
+        {
+            return candidates.Any(candidate => candidate.Id == item.Id)
+                ? odds[(int)item.Level] / (double)candidates.Count : 0;
+        }
+
         internal static int RefundFor(ContainerKind kind, LootItem item) =>
             item.Citizen == null ? Math.Max(2, item.Value / 2) : Math.Min(kind.Price, Math.Max(2, item.Value / 2));
 
@@ -123,6 +139,11 @@ namespace CityHighways.Presentation
                 sum += kind.Odds[i];
                 if (roll < sum) { tier = i; break; }
             }
+            return AvailableTier(pool, tier);
+        }
+
+        static int AvailableTier(List<LootItem> pool, int tier)
+        {
             // Если такой редкости в пуле нет — ближайшая ниже, потом выше.
             for (int step = 0; step < 4; step++)
             {

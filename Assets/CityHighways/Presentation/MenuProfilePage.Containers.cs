@@ -69,11 +69,24 @@ namespace CityHighways.Presentation
 
         static string CaseText(string key) => LocalizationService.Get("profile.case." + key);
 
-        void InspectCase(ContainerKind kind)
+        internal enum InventoryState { All, Owned, Missing, Equipped }
+        InventoryState _inventoryState;
+        int _inventoryTier = -1;
+        string _inventoryQuery = "";
+
+        internal static bool InventoryMatches(InventoryState state, bool owned, bool equipped) =>
+            state == InventoryState.All || (state == InventoryState.Owned && owned) ||
+            (state == InventoryState.Missing && !owned) || (state == InventoryState.Equipped && owned && equipped);
+
+        void InspectCase(ContainerKind kind, int tier = -1)
         {
             if (_spinActive) return;
+            var odds = Containers.EffectiveOdds(Containers.Pool(Profiles.Active), kind);
+            if (!odds.Any(x => x > 0)) return;
             _casePreview = kind;
-            _caseTier = System.Array.FindIndex(kind.Odds, weight => weight > 0);
+            _collectionPane = 0;
+            _caseTier = tier >= 0 && tier < odds.Length && odds[tier] > 0
+                ? tier : System.Array.FindIndex(odds, weight => weight > 0);
             _status = "";
             RefreshProfileSection("gamepad-case-tier-" + _caseTier);
         }
@@ -112,43 +125,139 @@ namespace CityHighways.Presentation
                 card.Add(head);
                 card.Add(Caption(CaseText("rules"), 14, ProfileMuted, 0, 8));
             }
+            var sources = Ui.Column();
+            MenuSearchBar search = null;
+            var rows = new List<(VisualElement cell, string text)>();
+            var empty = Ui.Column();
+            void Filter(string query)
+            {
+                if (!Current()) return;
+                _inventoryQuery = query;
+                var terms = MenuSearchBar.Terms(query);
+                int hits = 0;
+                foreach (var row in rows)
+                {
+                    bool show = MenuSearchBar.Matches(row.text, terms);
+                    Ui.Show(row.cell, show);
+                    if (show) hits++;
+                }
+                sources.Clear();
+                search.Count(hits, pool.Count);
+                Ui.Show(empty, hits == 0);
+            }
+            if (kind == null)
+            {
+                search = new MenuSearchBar("inventory-search", CaseText("search"), _inventoryQuery, Filter);
+                card.Add(search);
+                var states = Ui.Row();
+                states.style.flexWrap = Wrap.Wrap;
+                void State(InventoryState state, string label)
+                {
+                    string id = "gamepad-inventory-state-" + state;
+                    var button = Chip(label, _inventoryState == state, () =>
+                    {
+                        if (!Current() || _inventoryState == state) return;
+                        _inventoryState = state;
+                        RefreshProfileSection(id);
+                    });
+                    button.name = id;
+                    states.Add(button);
+                }
+                State(InventoryState.All, CaseText("all"));
+                State(InventoryState.Owned, CaseText("owned"));
+                State(InventoryState.Missing, CaseText("missing"));
+                State(InventoryState.Equipped, LocalizationService.Get("profile.containers.equipped"));
+                card.Add(states);
+            }
+            var weights = kind == null ? null : Containers.EffectiveOdds(pool, kind);
+            int selectedTier = kind == null ? _inventoryTier : _caseTier;
             var tiers = Ui.Row();
             tiers.style.flexWrap = Wrap.Wrap;
             tiers.style.marginTop = 12;
-            for (int i = 0; i < 4; i++)
+            for (int i = kind == null ? -1 : 0; i < 4; i++)
             {
-                if (kind != null && kind.Odds[i] <= 0) continue;
+                if (kind != null && weights[i] <= 0) continue;
                 int index = i;
                 string id = "gamepad-case-tier-" + i;
-                string label = LocalizationService.GetOrFallback("rarity.plural." + i, Containers.RarityNames[i]);
-                if (kind != null) label += "  " + kind.Odds[i] + "%";
-                var tier = Chip(label, _caseTier == i, () =>
+                string label = i < 0 ? CaseText("any_tier") :
+                    LocalizationService.GetOrFallback("rarity.plural." + i, Containers.RarityNames[i]);
+                if (kind != null) label += "  " + weights[i] + "%";
+                var tier = Chip(label, selectedTier == i, () =>
                 {
                     if (!Current()) return;
-                    _caseTier = index;
+                    if (kind == null) _inventoryTier = index;
+                    else _caseTier = index;
                     RefreshProfileSection(id);
                 });
                 tier.name = id;
                 tiers.Add(tier);
             }
             card.Add(tiers);
-            var candidates = Containers.Candidates(profile, pool, _caseTier);
-            var items = pool.Where(x => (int)x.Level == _caseTier).OrderBy(x => Containers.Owns(profile, x))
+            if (kind == null)
+            {
+                empty.Add(Caption(LocalizationService.Get("menu.stats.no_results"), 14, ProfileMuted, 0, 8));
+                empty.Add(Btn(CaseText("reset"), () =>
+                {
+                    if (!Current()) return;
+                    _inventoryTier = -1;
+                    _inventoryState = InventoryState.All;
+                    _inventoryQuery = "";
+                    RefreshProfileSection("inventory-search-input");
+                }, ButtonKind.Secondary, 14));
+                card.Add(empty);
+                card.Add(sources);
+            }
+            void ShowSources(LootItem target)
+            {
+                if (!Current()) return;
+                sources.Clear();
+                int tier = (int)target.Level;
+                var eligible = Containers.Candidates(profile, pool, tier);
+                sources.Add(Ui.Text(target.DisplayName, 17, Theme.Gold, true));
+                sources.Add(Caption(CaseText("source_hint"), 14, ProfileMuted, 0, 4));
+                var options = Ui.Row();
+                options.style.flexWrap = Wrap.Wrap;
+                sources.Add(options);
+                var choices = Containers.Kinds.Select(c => (kind: c,
+                    chance: Containers.DropPercent(Containers.EffectiveOdds(pool, c), target, eligible)));
+                foreach (var (option, chance) in choices.OrderByDescending(c => c.chance))
+                {
+                    if (chance <= 0) continue;
+                    var inspect = Btn($"{option.DisplayName}   {chance:0.##}%", () =>
+                    {
+                        if (Current() && sources.Contains(options)) InspectCase(option, tier);
+                    }, ButtonKind.Secondary, 14);
+                    inspect.name = "gamepad-inventory-source-" + option.Id;
+                    inspect.style.marginRight = 6;
+                    options.Add(inspect);
+                }
+                sources.schedule.Execute(() =>
+                {
+                    if (!Current() || !sources.Contains(options)) return;
+                    _scroll.ScrollTo(sources);
+                    options.Q<Button>()?.Focus();
+                });
+            }
+            var candidates = kind == null ? null : Containers.Candidates(profile, pool, _caseTier);
+
+            var items = pool.Where(x => selectedTier < 0 || (int)x.Level == selectedTier).OrderBy(x => Containers.Owns(profile, x))
                 .ThenBy(x => x.DisplayName).ToList();
             var grid = Ui.Row();
             grid.style.flexWrap = Wrap.Wrap;
             grid.style.marginTop = 8;
             foreach (var item in items)
             {
+                bool owned = Containers.Owns(profile, item);
+                bool equipped = owned && Containers.IsEquipped(profile, item);
+                if (kind == null && !InventoryMatches(_inventoryState, owned, equipped)) continue;
                 var cell = Ui.Column();
                 cell.style.width = 146;
                 cell.style.marginRight = cell.style.marginBottom = 8;
                 cell.Add(LootCard(profile, item, 144));
-                bool owned = Containers.Owns(profile, item);
                 string info = owned ? CaseText("owned") : item.KindTitle;
                 if (kind != null && candidates.Contains(item))
                 {
-                    double chance = kind.Odds[_caseTier] / (double)candidates.Count;
+                    double chance = Containers.DropPercent(weights, item, candidates);
                     info = string.Format(CaseText("chance"), chance.ToString("0.##"));
                     if (owned) info += "  ·  +" + Containers.RefundFor(kind, item);
                 }
@@ -157,7 +266,6 @@ namespace CityHighways.Presentation
                 cell.Add(detail);
                 if (kind == null && owned)
                 {
-                    bool equipped = Containers.IsEquipped(profile, item);
                     var use = Btn(LocalizationService.Get(equipped ? "profile.containers.equipped" :
                         "profile.containers.equip"), () =>
                     {
@@ -170,9 +278,22 @@ namespace CityHighways.Presentation
                     Ui.SetEnabled(use, !equipped);
                     cell.Add(use);
                 }
+                else if (kind == null)
+                {
+                    var find = Btn(CaseText("sources"), () => ShowSources(item), ButtonKind.Secondary, 14);
+                    find.name = "gamepad-inventory-find-" + item.Id;
+                    cell.Add(find);
+                }
+                if (kind == null)
+                {
+                    int rarity = (int)item.Level;
+                    string label = LocalizationService.GetOrFallback("rarity.plural." + rarity, Containers.RarityNames[rarity]);
+                    rows.Add((cell, $"{item.DisplayName} {item.KindTitle} {label}"));
+                }
                 grid.Add(cell);
             }
             card.Add(grid);
+            if (kind == null) Filter(_inventoryQuery);
         }
 
         static VisualElement CaseIcon(ContainerKind kind)
@@ -259,9 +380,10 @@ namespace CityHighways.Presentation
             var odds = Ui.Column();
             odds.style.alignSelf = Align.Stretch;
             odds.style.marginTop = 8f;
-            for (int i = 0; i < kind.Odds.Length; i++)
+            var weights = Containers.EffectiveOdds(Containers.Pool(profile), kind);
+            for (int i = 0; i < weights.Length; i++)
             {
-                if (kind.Odds[i] <= 0) continue;
+                if (weights[i] <= 0) continue;
                 var color = Rarity.ColorOf((Rarity.Level)i);
                 var line = Ui.Row();
                 line.style.alignItems = Align.Center;
@@ -276,7 +398,7 @@ namespace CityHighways.Presentation
                 var label = Ui.Text(LocalizationService.GetOrFallback("rarity.plural." + i, Containers.RarityNames[i]), 14f, Theme.Text);
                 label.style.flexGrow = 1f;
                 line.Add(label);
-                line.Add(Ui.Text($"{kind.Odds[i]}%", 14f, color, true));
+                line.Add(Ui.Text($"{weights[i]}%", 14f, color, true));
                 odds.Add(line);
             }
             card.Add(odds);

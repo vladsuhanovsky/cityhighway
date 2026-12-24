@@ -9493,6 +9493,106 @@
       "value": "Could not save your goal. Check the profile and try again."
     },
     {
+      "key": "menu.stats.overview",
+      "value": "Overview"
+    },
+    {
+      "key": "menu.stats.history",
+      "value": "History"
+    },
+    {
+      "key": "menu.stats.compare",
+      "value": "Compare"
+    },
+    {
+      "key": "menu.stats.personal",
+      "value": "With selected player"
+    },
+    {
+      "key": "menu.stats.recent",
+      "value": "Recent games"
+    },
+    {
+      "key": "menu.stats.recent_values",
+      "value": "Wins {0} of {1}   ·   Average score {2:0.#}"
+    },
+    {
+      "key": "menu.stats.changes",
+      "value": "Compared with previous {0} games   ·   Wins {1:+0;-0;0}   ·   Average score {2:+0.#;-0.#;0}"
+    },
+    {
+      "key": "menu.stats.more",
+      "value": "Games needed to compare two sets of {0} games — {1}"
+    },
+    {
+      "key": "menu.stats.team_win",
+      "value": "Team victory"
+    },
+    {
+      "key": "menu.stats.team_loss",
+      "value": "Team defeat"
+    },
+    {
+      "key": "profile.case.emblem",
+      "value": "Emblem"
+    },
+    {
+      "key": "profile.case.title",
+      "value": "Title"
+    },
+    {
+      "key": "profile.case.frame",
+      "value": "Frame"
+    },
+    {
+      "key": "profile.case.all",
+      "value": "All items"
+    },
+    {
+      "key": "profile.case.missing",
+      "value": "Missing"
+    },
+    {
+      "key": "profile.case.search",
+      "value": "Name, type or rarity"
+    },
+    {
+      "key": "profile.case.any_tier",
+      "value": "Any rarity"
+    },
+    {
+      "key": "profile.case.sources",
+      "value": "Where to find"
+    },
+    {
+      "key": "profile.case.source_hint",
+      "value": "Chance per opening. Select a case to inspect its contents."
+    },
+    {
+      "key": "profile.case.reset",
+      "value": "Reset filters"
+    },
+    {
+      "key": "menu.online.seats",
+      "value": "Seats needed — {0}"
+    },
+    {
+      "key": "menu.online.available",
+      "value": "Free seats in matching rooms — {0}"
+    },
+    {
+      "key": "menu.online.unavailable",
+      "value": "Unavailable"
+    },
+    {
+      "key": "menu.online.friend_search",
+      "value": "Find a friend in a Steam lobby"
+    },
+    {
+      "key": "menu.clubs.all_modes",
+      "value": "All modes"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

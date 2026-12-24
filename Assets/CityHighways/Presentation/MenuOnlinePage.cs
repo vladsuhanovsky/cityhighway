@@ -29,6 +29,8 @@ namespace CityHighways.Presentation
         MenuSearchBar _lobbySearch;
         Button _seatFilter;
         bool _freeOnly;
+        int _minimumSeats = 1;
+        string _steamQuery = "";
         string _lobbyQuery = "";
         Action _applyLobbyFilters;
 
@@ -433,6 +435,25 @@ namespace CityHighways.Presentation
         internal static bool MatchesLobby(string name, bool joinable, bool freeOnly, string[] terms) =>
             (!freeOnly || joinable) && MenuSearchBar.Matches(name, terms);
 
+        internal static int FreeSeats(string id, int players, int capacity) =>
+            !string.IsNullOrWhiteSpace(id) && HasFreeSeat(players, capacity) ? capacity - players : 0;
+
+        static VisualElement PagedRooms(VisualElement parent, string id, System.Collections.Generic.List<VisualElement> matches, out MenuPager pager)
+        {
+            var list = Ui.Column();
+            parent.Add(list);
+            var empty = Note(LocalizationService.Get("menu.stats.no_results"));
+            parent.Add(empty);
+            pager = new MenuPager(id, 6, (start, end) =>
+            {
+                list.Clear();
+                for (int i = start; i < end; i++) list.Add(matches[i]);
+                Ui.Show(empty, matches.Count == 0);
+            });
+            parent.Add(pager);
+            return list;
+        }
+
         void RefreshOpenLobbies()
         {
             if (_openLobbies == null || NetPlatforms.Ugs == null) return;
@@ -459,7 +480,34 @@ namespace CityHighways.Presentation
                     _openLobbies.Add(Note(LocalizationService.Get("menu.online.034")));
                     return;
                 }
-                var entries = new System.Collections.Generic.List<(VisualElement row, string name, bool joinable)>();
+                var entries = new System.Collections.Generic.List<(VisualElement row, string name, bool joinable, int seats)>();
+                var controls = Ui.Row();
+                controls.style.alignItems = Align.Center;
+                var less = MenuSkin.Button("−", null, ButtonKind.Secondary, 16);
+                var more = MenuSkin.Button("+", null, ButtonKind.Secondary, 16);
+                less.name = "gamepad-lobby-less";
+                more.name = "gamepad-lobby-more";
+                var needed = Ui.Text("", 14, Theme.Text, true);
+                needed.style.unityTextAlign = TextAnchor.MiddleCenter;
+                needed.style.flexGrow = 1;
+                controls.Add(less);
+                controls.Add(needed);
+                controls.Add(more);
+                _openLobbies.Add(controls);
+                void Adjust(int direction)
+                {
+                    if (request != _lobbyRequest) return;
+                    _minimumSeats = Math.Max(1, Math.Min(NetSession.MaxSeats, _minimumSeats + direction));
+                    _applyLobbyFilters?.Invoke();
+                    if (!less.enabledSelf) more.Focus();
+                    else if (!more.enabledSelf) less.Focus();
+                }
+                less.clicked += () => Adjust(-1);
+                more.clicked += () => Adjust(1);
+                var summary = Note("");
+                _openLobbies.Add(summary);
+                var matches = new System.Collections.Generic.List<VisualElement>();
+                var page = PagedRooms(_openLobbies, "gamepad-lobby-page", matches, out var pager);
                 foreach (var lobby in lobbies.OrderByDescending(l => HasFreeSeat(l.Players, l.MaxPlayers) && !string.IsNullOrWhiteSpace(l.Id))
                     .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase))
                 {
@@ -468,44 +516,48 @@ namespace CityHighways.Presentation
                     row.style.marginBottom = 6f;
                     var name = Ui.Text($"{lobby.Name}  ({lobby.Players}/{lobby.MaxPlayers})", 14f, Theme.Text);
                     name.enableRichText = false;
-                name.style.minWidth = 80;
-                name.style.flexShrink = 1;
-                name.style.overflow = Overflow.Hidden;
-                name.style.textOverflow = TextOverflow.Ellipsis;
-                name.style.whiteSpace = WhiteSpace.NoWrap;
-                name.style.flexGrow = 1f;
-                row.style.flexWrap = Wrap.Wrap;
+                    name.style.minWidth = 0;
+                    name.style.flexShrink = 1;
+                    name.style.flexGrow = 1f;
                     name.style.whiteSpace = WhiteSpace.Normal;
+                    row.style.flexWrap = Wrap.Wrap;
                     row.Add(name);
                     string id = lobby.Id;
+                    int seats = FreeSeats(id, lobby.Players, lobby.MaxPlayers);
                     bool available = HasFreeSeat(lobby.Players, lobby.MaxPlayers);
-                    var enter = MenuSkin.Button(LocalizationService.Get(available ? "menu.online.035" : "menu.online.full"),
-                        () => JoinUgs(id, false), ButtonKind.Secondary, 14f);
+                    bool invalid = string.IsNullOrWhiteSpace(id) || lobby.Players < 0 || lobby.MaxPlayers <= 0;
+                    var enter = MenuSkin.Button(LocalizationService.Get(invalid ? "menu.online.unavailable" :
+                        seats > 0 ? "menu.online.035" : "menu.online.full"), () =>
+                    {
+                        if (request == _lobbyRequest && seats > 0 && page.Contains(row)) JoinUgs(id, false);
+                    }, ButtonKind.Secondary, 14f);
                     enter.style.flexShrink = 0;
-                    Ui.SetEnabled(enter, available && !string.IsNullOrWhiteSpace(id));
-                    name.style.flexShrink = 1;
-                    name.style.minWidth = 0;
-                    name.enableRichText = false;
+                    Ui.SetEnabled(enter, available && !invalid);
                     row.Add(enter);
-                    _openLobbies.Add(row);
-                    entries.Add((row, lobby.Name, available && !string.IsNullOrWhiteSpace(id)));
+                    entries.Add((row, lobby.Name, seats > 0, seats));
                 }
-                var empty = Note(LocalizationService.Get("menu.stats.no_results"));
-                _openLobbies.Add(empty);
                 Ui.Show(_lobbySearch, true);
                 Ui.Show(_seatFilter, true);
                 _applyLobbyFilters = () =>
                 {
                     var terms = MenuSearchBar.Terms(_lobbyQuery);
-                    int shown = 0;
+                    Ui.Show(controls, _freeOnly);
+                    needed.text = string.Format(LocalizationService.Get("menu.online.seats"), _minimumSeats);
+                    Ui.SetEnabled(less, _minimumSeats > 1);
+                    Ui.SetEnabled(more, _minimumSeats < NetSession.MaxSeats);
+                    matches.Clear();
+                    long free = 0;
                     foreach (var item in entries)
                     {
-                        bool visible = MatchesLobby(item.name, item.joinable, _freeOnly, terms);
-                        Ui.Show(item.row, visible);
-                        if (visible) shown++;
+                        if (!MatchesLobby(item.name, item.joinable, _freeOnly, terms) ||
+                            (_freeOnly && item.seats < _minimumSeats)) continue;
+                        free += item.seats;
+                        matches.Add(item.row);
                     }
-                    _lobbySearch.Count(shown, entries.Count);
-                    Ui.Show(empty, shown == 0);
+                    summary.text = string.Format(LocalizationService.Get("menu.online.available"), free);
+                    Ui.Show(summary, matches.Count > 0);
+                    _lobbySearch.Count(matches.Count, entries.Count);
+                    pager.Show(matches.Count);
                 };
                 _applyLobbyFilters();
             });
@@ -613,16 +665,20 @@ namespace CityHighways.Presentation
                 _friends.Add(Note(LocalizationService.Get("menu.online.039")));
                 return;
             }
-            foreach (var lobby in lobbies)
+            var matches = new System.Collections.Generic.List<VisualElement>();
+            var entries = new System.Collections.Generic.List<(string name, VisualElement row)>();
+            MenuPager pager = null;
+            MenuSearchBar search = null;
+            search = new MenuSearchBar("steam-lobby-search", LocalizationService.Get("menu.online.friend_search"), _steamQuery, Filter);
+            _friends.Add(search);
+            var page = PagedRooms(_friends, "gamepad-steam-page", matches, out pager);
+            foreach (var lobby in lobbies.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase))
             {
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
                 row.style.marginBottom = 6f;
                 var name = Ui.Text(lobby.Name, 15f, Theme.Text);
-                name.enableRichText = false;
-                name.style.flexShrink = 1;
-                name.style.minWidth = 0;
-                name.style.whiteSpace = WhiteSpace.Normal;
+                name.tooltip = lobby.Name;
                 name.enableRichText = false;
                 name.style.minWidth = 80;
                 name.style.flexShrink = 1;
@@ -633,8 +689,25 @@ namespace CityHighways.Presentation
                 row.style.flexWrap = Wrap.Wrap;
                 row.Add(name);
                 ulong id = lobby.Lobby;
-                row.Add(MenuSkin.Button(LocalizationService.Get("menu.online.035"), () => JoinSteam(id), ButtonKind.Secondary, 14f));
-                _friends.Add(row);
+                var join = MenuSkin.Button(LocalizationService.Get(id == 0 ? "menu.online.unavailable" : "menu.online.035"), () =>
+                {
+                    if (id != 0 && _friends.Contains(page) && page.Contains(row)) JoinSteam(id);
+                }, ButtonKind.Secondary, 14f);
+                Ui.SetEnabled(join, id != 0);
+                row.Add(join);
+                entries.Add((lobby.Name, row));
+            }
+            Filter(_steamQuery);
+            void Filter(string query)
+            {
+                if (!_friends.Contains(search)) return;
+                _steamQuery = query;
+                var terms = MenuSearchBar.Terms(query);
+                matches.Clear();
+                foreach (var entry in entries)
+                    if (MenuSearchBar.Matches(entry.name, terms)) matches.Add(entry.row);
+                search.Count(matches.Count, entries.Count);
+                pager.Show(matches.Count);
             }
         }
 

@@ -99,6 +99,85 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void RecentResultsUseDisjointWindowsAndWideTotals()
+        {
+            var games = new System.Collections.Generic.List<(GameStat game, PlayerStat me)>();
+            Assert.AreEqual(0, StatsView.Recent(games, 5, 0).count);
+            foreach (int total in new[] { -30, -10, 0, int.MaxValue, int.MaxValue })
+                games.Add((new GameStat(), new PlayerStat { total = total, winner = total > 0 }));
+            var latest = StatsView.Recent(games, 2, 0);
+            var prior = StatsView.Recent(games, 2, 2);
+            Assert.AreEqual(2, latest.wins);
+            Assert.AreEqual((double)int.MaxValue, latest.average);
+            Assert.AreEqual(-5d, prior.average);
+            Assert.AreEqual(0, prior.wins);
+            Assert.AreEqual(1, StatsView.Recent(games, 2, 4).count);
+            Assert.AreEqual(0, StatsView.Recent(games, 2, 7).count);
+        }
+
+        [Test]
+        public void CollectionDistinguishesOwnedMissingAndEquipped()
+        {
+            Assert.IsTrue(MenuProfilePage.InventoryMatches(MenuProfilePage.InventoryState.All, false, false));
+            Assert.IsTrue(MenuProfilePage.InventoryMatches(MenuProfilePage.InventoryState.Missing, false, false));
+            Assert.IsFalse(MenuProfilePage.InventoryMatches(MenuProfilePage.InventoryState.Missing, true, false));
+            Assert.IsTrue(MenuProfilePage.InventoryMatches(MenuProfilePage.InventoryState.Owned, true, false));
+            Assert.IsFalse(MenuProfilePage.InventoryMatches(MenuProfilePage.InventoryState.Equipped, true, false));
+            Assert.IsTrue(MenuProfilePage.InventoryMatches(MenuProfilePage.InventoryState.Equipped, true, true));
+        }
+
+        [Test]
+        public void ItemOddsFollowCaseFallbackAndExcludeNonCandidates()
+        {
+            var kind = new ContainerKind { Odds = new[] { 0, 40, 35, 25 } };
+            var a = new LootItem { Id = "a", Value = 1 };
+            var b = new LootItem { Id = "b", Value = 1 };
+            var pool = new System.Collections.Generic.List<LootItem> { a, b };
+            var weights = Containers.EffectiveOdds(pool, kind);
+            Assert.AreEqual(100, weights[(int)a.Level]);
+            Assert.AreEqual(50d, Containers.DropPercent(weights, a, pool));
+            pool.Remove(b);
+            Assert.AreEqual(100d, Containers.DropPercent(weights, a, pool));
+            Assert.AreEqual(0d, Containers.DropPercent(weights, b, pool));
+            pool.Clear();
+            Assert.AreEqual(0d, Containers.DropPercent(weights, a, pool));
+            CollectionAssert.AreEqual(new[] { 0, 40, 35, 25 }, kind.Odds);
+        }
+
+        [Test]
+        public void LobbyCapacityExcludesUnusableRooms()
+        {
+            Assert.AreEqual(0, MenuOnlinePage.FreeSeats(null, 1, 4));
+            Assert.AreEqual(0, MenuOnlinePage.FreeSeats(" ", 1, 4));
+            Assert.AreEqual(0, MenuOnlinePage.FreeSeats("room", -1, 4));
+            Assert.AreEqual(0, MenuOnlinePage.FreeSeats("room", 4, 4));
+            Assert.AreEqual(0, MenuOnlinePage.FreeSeats("room", 7, 4));
+            Assert.AreEqual(3, MenuOnlinePage.FreeSeats("room", 1, 4));
+        }
+
+        [Test]
+        public void RecordFiltersKeepClassicAndCoopSeparate()
+        {
+            Assert.IsTrue(MenuClubPage.MatchesRecordMode("", "coop"));
+            Assert.IsTrue(MenuClubPage.MatchesRecordMode("classic", "classic"));
+            Assert.IsFalse(MenuClubPage.MatchesRecordMode("coop", "classic"));
+            Assert.IsFalse(MenuClubPage.MatchesRecordMode("classic", "coop"));
+        }
+
+        [Test]
+        public void DistrictHitTestScalesAndRejectsOutsideCoordinates()
+        {
+            Assert.AreEqual(-1, MenuProfilePage.DistrictPlot(0, 0));
+            Assert.AreEqual(-1, MenuProfilePage.DistrictPlot(-1, 320));
+            Assert.AreEqual(-1, MenuProfilePage.DistrictPlot(float.NaN, 320));
+            Assert.AreEqual(0, MenuProfilePage.DistrictPlot(79.9f, 320));
+            Assert.AreEqual(1, MenuProfilePage.DistrictPlot(80, 320));
+            Assert.AreEqual(2, MenuProfilePage.DistrictPlot(330, 660));
+            Assert.AreEqual(3, MenuProfilePage.DistrictPlot(659, 660));
+            Assert.AreEqual(-1, MenuProfilePage.DistrictPlot(660, 660));
+        }
+
+        [Test]
         public void WeatherMotionSettingsOverrideOnlyWeather()
         {
             foreach (bool reduced in new[] { false, true })
