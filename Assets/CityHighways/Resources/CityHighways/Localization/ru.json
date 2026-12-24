@@ -9745,6 +9745,74 @@
       "value": "К настройкам"
     },
     {
+      "key": "menu.campaign.retry",
+      "value": "Повторить чтение"
+    },
+    {
+      "key": "menu.campaign.progress",
+      "value": "Пройдено миссий  {0} / {1}"
+    },
+    {
+      "key": "menu.campaign.hide_week",
+      "value": "Скрыть неделю"
+    },
+    {
+      "key": "menu.campaign.show_week",
+      "value": "Последние 7 дней"
+    },
+    {
+      "key": "menu.campaign.week_summary",
+      "value": "Дней с результатом  {0}/{1}   ·   Среднее  {2:0.#}   ·   Лучший день  {3} ({4})"
+    },
+    {
+      "key": "menu.campaign.no_scores",
+      "value": "За эту неделю пока нет результатов."
+    },
+    {
+      "key": "menu.campaign.empty",
+      "value": "Миссий по этим условиям нет. Измените запрос или сбросьте фильтры."
+    },
+    {
+      "key": "menu.campaign.search",
+      "value": "Название, город, сценарий или цель"
+    },
+    {
+      "key": "menu.campaign.all",
+      "value": "Все"
+    },
+    {
+      "key": "menu.campaign.unlocked",
+      "value": "Открыты"
+    },
+    {
+      "key": "menu.campaign.improve",
+      "value": "До золота"
+    },
+    {
+      "key": "menu.campaign.locked",
+      "value": "Закрыты"
+    },
+    {
+      "key": "menu.campaign.reset",
+      "value": "Сбросить"
+    },
+    {
+      "key": "menu.campaign.missions",
+      "value": "К миссиям"
+    },
+    {
+      "key": "menu.campaign.previous",
+      "value": "‹  Предыдущая"
+    },
+    {
+      "key": "menu.campaign.next",
+      "value": "Следующая  ›"
+    },
+    {
+      "key": "menu.campaign.to_save",
+      "value": "К сохранённой миссии"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

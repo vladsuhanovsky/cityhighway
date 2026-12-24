@@ -835,11 +835,24 @@ namespace CityHighways.Presentation
             return button;
         }
 
+        readonly List<VisualElement> _blockedBySandbox = new List<VisualElement>();
+        VisualElement _sandboxOrigin;
+
+        internal bool BackWithinReader()
+        {
+            if (_overlay != null) { CloseSandbox(); return true; }
+            if (!_showingContents) return false;
+            ShowContents(false, true);
+            return true;
+        }
+
         void OpenSandbox(RuleSandbox.Kind kind)
         {
             CloseSandbox();
             HideTerm();
+            _sandboxOrigin = Root.panel?.focusController?.focusedElement as VisualElement;
             _overlay = Ui.Box();
+            _overlay.name = "rules-example-overlay";
             _overlay.style.position = Position.Absolute;
             _overlay.style.left = -20f;
             _overlay.style.top = -20f;
@@ -856,6 +869,8 @@ namespace CityHighways.Presentation
 
             var window = MenuSkin.Card(20f);
             window.style.width = 720f;
+            window.style.maxWidth = Length.Percent(94);
+            window.style.maxHeight = Length.Percent(92);
             window.style.backgroundColor = MenuSkin.Surface;
             Ui.Shadow(window, 16f);
             var head = Ui.Row();
@@ -868,24 +883,52 @@ namespace CityHighways.Presentation
             title.style.flexGrow = 1f;
             head.Add(title);
             var close = MenuSkin.Button(LocalizationService.Get("menu.rules.022"), CloseSandbox, ButtonKind.Ghost, 14f);
+            close.name = "gamepad-rules-example-close";
+            Ui.MarkBack(close, CloseSandbox);
             head.Add(close);
+            head.style.flexShrink = 0;
+            title.style.flexShrink = 1;
+            title.style.whiteSpace = WhiteSpace.Normal;
             window.Add(head);
-            window.Add(RuleSandbox.Build(kind, _config));
+            var examples = new ScrollView(ScrollViewMode.Vertical) { name = "rules-example-scroll" };
+            examples.style.flexShrink = 1f;
+            examples.style.minHeight = 0f;
+            Ui.StyleScroller(examples);
+            examples.Add(RuleSandbox.Build(kind, _config));
             var note = Ui.Text(LocalizationService.Get("menu.rules.detail.002"), 11f, MenuSkin.Muted);
             note.style.marginTop = 10f;
-            window.Add(note);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            examples.Add(note);
+            window.Add(examples);
+            foreach (var child in Root.Children())
+            {
+                if (!child.enabledSelf) continue;
+                child.SetEnabled(false);
+                _blockedBySandbox.Add(child);
+            }
             _overlay.Add(window);
             Root.Add(_overlay);
             Ui.Appear(window);
-            _overlay.style.opacity = 0f;
+            var opened = _overlay;
+            _overlay.style.opacity = Ui.ReducedMotion ? 1f : 0f;
             Ui.Transitions(_overlay, 0.2f, "opacity");
-            _overlay.schedule.Execute(() => _overlay.style.opacity = 1f).ExecuteLater(16);
+            opened.schedule.Execute(() =>
+            {
+                if (_overlay != opened) return;
+                opened.style.opacity = 1f;
+                close.Focus();
+            }).ExecuteLater(16);
         }
 
         void CloseSandbox()
         {
-            _overlay?.RemoveFromHierarchy();
+            if (_overlay == null) return;
+            _overlay.RemoveFromHierarchy();
             _overlay = null;
+            foreach (var child in _blockedBySandbox) child.SetEnabled(true);
+            _blockedBySandbox.Clear();
+            if (_sandboxOrigin != null && Root.Contains(_sandboxOrigin)) _sandboxOrigin.Focus();
+            _sandboxOrigin = null;
         }
 
         // ================================================================== Строительные блоки

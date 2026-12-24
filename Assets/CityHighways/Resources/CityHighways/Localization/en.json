@@ -9745,6 +9745,74 @@
       "value": "Back to settings"
     },
     {
+      "key": "menu.campaign.retry",
+      "value": "Retry loading"
+    },
+    {
+      "key": "menu.campaign.progress",
+      "value": "Missions complete  {0} / {1}"
+    },
+    {
+      "key": "menu.campaign.hide_week",
+      "value": "Hide week"
+    },
+    {
+      "key": "menu.campaign.show_week",
+      "value": "Last 7 days"
+    },
+    {
+      "key": "menu.campaign.week_summary",
+      "value": "Days played  {0}/{1}   ·   Average  {2:0.#}   ·   Best day  {3} ({4})"
+    },
+    {
+      "key": "menu.campaign.no_scores",
+      "value": "No scores recorded in the last seven days."
+    },
+    {
+      "key": "menu.campaign.empty",
+      "value": "No matching missions. Change your search or reset the filters."
+    },
+    {
+      "key": "menu.campaign.search",
+      "value": "Mission, city, scenario or goal"
+    },
+    {
+      "key": "menu.campaign.all",
+      "value": "All"
+    },
+    {
+      "key": "menu.campaign.unlocked",
+      "value": "Unlocked"
+    },
+    {
+      "key": "menu.campaign.improve",
+      "value": "Below gold"
+    },
+    {
+      "key": "menu.campaign.locked",
+      "value": "Locked"
+    },
+    {
+      "key": "menu.campaign.reset",
+      "value": "Reset"
+    },
+    {
+      "key": "menu.campaign.missions",
+      "value": "Missions"
+    },
+    {
+      "key": "menu.campaign.previous",
+      "value": "‹  Previous"
+    },
+    {
+      "key": "menu.campaign.next",
+      "value": "Next  ›"
+    },
+    {
+      "key": "menu.campaign.to_save",
+      "value": "Go to saved mission"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

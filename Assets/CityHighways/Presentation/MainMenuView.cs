@@ -1707,6 +1707,15 @@ namespace CityHighways.Presentation
             _topBar.SetEnabled(true);
             _footer.SetEnabled(true);
             if (restoreFocus && (_page == Page.Home || _page == Page.Tutorial || _page == Page.NewGame || _page == Page.Settings)) _dialogOrigin?.Focus();
+            if (restoreFocus && _page == Page.Campaign)
+            {
+                if (_dialogOrigin != null && _campaignBody.Contains(_dialogOrigin))
+                {
+                    _dialogOrigin.Focus();
+                    _campaignScroll?.ScrollTo(_dialogOrigin);
+                }
+                else UiGamepadFocus.FocusFirst(_campaignBody);
+            }
             _dialogOrigin = null;
         }
 
@@ -2095,16 +2104,7 @@ namespace CityHighways.Presentation
             if (keyboard != null && (keyboard.tabKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
                 keyboard.spaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame))
                 _keyboardNavigation = true;
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame &&
-                !GamepadTextEntry.TryExit(Root))
-            {
-                if (_playerBookScreen != null) ClosePlayerBook(true);
-                else if (_homeDialogOpen) CloseHomeDialog(true);
-                else if (_newGameTransition >= 0f) CancelDeparture();
-                else if (_bellOpen) ToggleBell();
-                else if (_settingsPopupOpen) ToggleSettingsPopup();
-                else Ui.GoBack(Root);
-            }
+            bool back = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
 
             // A physical mouse/Steam Deck trackpad takes back pointer input
             // on movement, not only on click. Unplugging the pad also releases
@@ -2126,16 +2126,26 @@ namespace CityHighways.Presentation
                 if (pad.buttonEast.wasPressedThisFrame)
                 {
                     _gamepadActive = true;
-                    if (!GamepadTextEntry.TryExit(Root))
-                    {
-                        if (_playerBookScreen != null) ClosePlayerBook(true);
-                        else if (_homeDialogOpen) CloseHomeDialog(true);
-                        else if (_newGameTransition >= 0f) CancelDeparture();
-                        else if (_bellOpen) ToggleBell();
-                        else if (_settingsPopupOpen) ToggleSettingsPopup();
-                        else Ui.GoBack(Root);
-                    }
+                    back = true;
                 }
+            }
+
+            // One press closes one layer, even when Steam Input also delivers Escape.
+            if (back && !GamepadTextEntry.TryExit(Root))
+            {
+                if (_playerBookScreen != null)
+                {
+                    if (!_playerBook.BackFromReference()) ClosePlayerBook(true);
+                }
+                else if (_homeDialogOpen) CloseHomeDialog(true);
+                else if (_newGameTransition >= 0f) CancelDeparture();
+                else if (_page == Page.Rules)
+                {
+                    if (!_rules.BackWithinReader()) Ui.GoBack(_rules.Root);
+                }
+                else if (_bellOpen) ToggleBell();
+                else if (_settingsPopupOpen) ToggleSettingsPopup();
+                else Ui.GoBack(Root);
             }
             if (_playerBookScreen != null && !ReferenceEquals(_playerBook.Profile, Profiles.Active))
             {
