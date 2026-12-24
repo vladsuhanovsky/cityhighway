@@ -647,7 +647,7 @@ namespace CityHighways.Presentation
 
         // ---------------------------------------------------------------- Грузы
 
-        internal enum RouteFilter { All, Open, Blocked, Buildable, OnTime, Now }
+        internal enum RouteFilter { All, Open, Blocked, Buildable, OnTime, Now, Fleet }
         string _cargoFilterFocus;
         RouteFilter _routeFilter;
         bool _urgentFirst;
@@ -701,6 +701,37 @@ namespace CityHighways.Presentation
         internal static int CargoPriority(Cargo cargo, int round) =>
             cargo.Kind == CargoKind.Perishable ? cargo.SpawnRound + cargo.Norm - round : int.MaxValue;
 
+        // Each candidate lists its trucks in pickup order. Try free trucks first, then
+        // reroute a previous match only if it can still meet its own deadline.
+        internal static Dictionary<Cargo, int> FleetPlan(Dictionary<Cargo, List<int>> options,
+            Func<Cargo, int> slack)
+        {
+            var owner = new Dictionary<int, Cargo>();
+            var plan = new Dictionary<Cargo, int>();
+            bool PlaceLoad(Cargo cargo, HashSet<int> visited)
+            {
+                foreach (int id in options[cargo])
+                {
+                    if (owner.ContainsKey(id)) continue;
+                    owner[id] = cargo;
+                    plan[cargo] = id;
+                    return true;
+                }
+                foreach (int id in options[cargo])
+                {
+                    if (!visited.Add(id) || !PlaceLoad(owner[id], visited)) continue;
+                    owner[id] = cargo;
+                    plan[cargo] = id;
+                    return true;
+                }
+                return false;
+            }
+            foreach (var cargo in options.Keys.OrderBy(slack).ThenByDescending(c => c.Value)
+                .ThenBy(c => c.Id, StringComparer.Ordinal))
+                PlaceLoad(cargo, new HashSet<int>());
+            return plan;
+        }
+
         void FillCargoList()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.022");
@@ -747,9 +778,11 @@ namespace CityHighways.Presentation
             bool building = HumanTurn && _game.Phase == MagnatePhase.Build;
             if (!building && _routeFilter == RouteFilter.Buildable) _routeFilter = RouteFilter.Blocked;
             bool planning = HumanTurn && _game.Phase == MagnatePhase.Plan;
-            if (!planning && (_routeFilter == RouteFilter.OnTime || _routeFilter == RouteFilter.Now)) _routeFilter = RouteFilter.All;
+            if (!planning && (_routeFilter == RouteFilter.OnTime || _routeFilter == RouteFilter.Now || _routeFilter == RouteFilter.Fleet)) _routeFilter = RouteFilter.All;
             // Each hub shares its empty approach. Never reuse estimates after a planning change.
-            var pickups = new Dictionary<string, (Truck truck, List<string> path)>();
+            var pickups = new Dictionary<string, List<(Truck truck, List<string> path)>>();
+            var feasible = new Dictionary<Cargo, List<int>>();
+            var estimatesByTruck = new Dictionary<(Cargo cargo, int truck), PickupTiming>();
             var dispatch = new Dictionary<Cargo, (int? slack, string summary)>();
             if (planning)
             {
@@ -762,17 +795,44 @@ namespace CityHighways.Presentation
                             TruckNumber(assigned)));
                         continue;
                     }
-                    if (!pickups.TryGetValue(cargo.From, out var pickup))
-                        pickups[cargo.From] = pickup = PickupOptions(_game, cargo, _selectedTruck).FirstOrDefault();
+                    if (!pickups.TryGetValue(cargo.From, out var options))
+                        pickups[cargo.From] = options = PickupOptions(_game, cargo, _selectedTruck);
+                    var pickup = options.FirstOrDefault();
                     if (pickup.truck == null)
                     {
                         dispatch[cargo] = (null, LocalizationService.Get("magnate.dispatch.busy"));
                         continue;
                     }
-                    var timing = ForecastPickup(_game, cargo, pickup.truck.Owner, pickup.path,
-                        routes[(cargo.From, cargo.To, cargo.Kind)]);
+                    var delivery = routes[(cargo.From, cargo.To, cargo.Kind)];
+                    var timing = ForecastPickup(_game, cargo, pickup.truck.Owner, pickup.path, delivery);
+                    if (timing.OnTime)
+                    {
+                        var ids = new List<int>();
+                        foreach (var candidate in options)
+                        {
+                            var estimate = candidate.truck == pickup.truck ? timing :
+                                ForecastPickup(_game, cargo, candidate.truck.Owner, candidate.path, delivery);
+                            if (!estimate.OnTime) continue;
+                            ids.Add(candidate.truck.Id);
+                            estimatesByTruck[(cargo, candidate.truck.Id)] = estimate;
+                        }
+                        feasible[cargo] = ids;
+                    }
                     dispatch[cargo] = (timing.Slack, string.Format(LocalizationService.Get("magnate.dispatch.truck"),
                         TruckNumber(pickup.truck), TimingText(timing)));
+                }
+            }
+            int leaveNow = dispatch.Values.Count(x => x.slack == 0);
+            var fleet = FleetPlan(feasible, c => dispatch[c].slack.Value);
+            bool fleetView = _routeFilter == RouteFilter.Fleet;
+            if (fleetView)
+            {
+                foreach (var pair in fleet)
+                {
+                    var estimate = estimatesByTruck[(pair.Key, pair.Value)];
+                    var truck = _game.Trucks.First(t => t.Id == pair.Value);
+                    dispatch[pair.Key] = (estimate.Slack, string.Format(LocalizationService.Get("magnate.dispatch.truck"),
+                        TruckNumber(truck), TimingText(estimate)));
                 }
             }
             var estimates = new Dictionary<(string from, string to, CargoKind kind), RouteBudget>();
@@ -816,9 +876,10 @@ namespace CityHighways.Presentation
                 Filter(RouteFilter.OnTime, LocalizationService.Get("magnate.dispatch.filter"),
                     dispatch.Values.Count(x => x.slack.HasValue));
                 Filter(RouteFilter.Now, LocalizationService.Get("magnate.dispatch.now"),
-                    dispatch.Values.Count(x => x.slack == 0));
+                    leaveNow);
+                Filter(RouteFilter.Fleet, LocalizationService.Get("magnate.dispatch.fleet"), fleet.Count);
             }
-            bool orderBySlack = planning && _routeFilter == RouteFilter.OnTime;
+            bool orderBySlack = planning && (_routeFilter == RouteFilter.OnTime || fleetView);
             Choice("order", _urgentFirst ? (orderBySlack ? LocalizationService.Get("magnate.dispatch.order") :
                 (En ? "By deadline" : "По сроку")) :
                 _routeFilter == RouteFilter.Buildable ? LocalizationService.Get("magnate.budget.sort") : (En ? "By points" : "По очкам"),
@@ -831,7 +892,10 @@ namespace CityHighways.Presentation
                     _urgentFirst = false;
                 });
             _popupBody.Add(Pad(choices));
-            if (planning && candidates.Count > 0)
+            if (fleetView)
+                _popupBody.Add(Pad(Hint(string.Format(LocalizationService.Get("magnate.dispatch.fleet_hint"),
+                    fleet.Count, fleet.Keys.Sum(c => c.Value), feasible.Count - fleet.Count))));
+            else if (planning && candidates.Count > 0)
                 _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.dispatch.hint"))));
             if (building && _routeFilter == RouteFilter.Buildable)
                 _popupBody.Add(Pad(Hint(string.Format(LocalizationService.Get("magnate.budget.hint"),
@@ -839,8 +903,9 @@ namespace CityHighways.Presentation
             bool any = false;
             foreach (var hub in _game.Hubs)
             {
-                var waiting = candidates.Where(c => c.From == hub.LocationId && MatchesRoute(_routeFilter, OpenRoute(c), Budget(c).CanFinish,
-                        planning && dispatch[c].slack.HasValue, planning ? dispatch[c].slack : null))
+                var waiting = candidates.Where(c => c.From == hub.LocationId && (fleetView ? fleet.ContainsKey(c) :
+                        MatchesRoute(_routeFilter, OpenRoute(c), Budget(c).CanFinish,
+                            planning && dispatch[c].slack.HasValue, planning ? dispatch[c].slack : null)))
                     .OrderBy(c => !_urgentFirst ? 0 : orderBySlack ? dispatch[c].slack.GetValueOrDefault()
                         : CargoPriority(c, _game.Round))
                     .ThenBy(c => !_urgentFirst && _routeFilter == RouteFilter.Buildable ? Budget(c).Cost : 0)
@@ -866,7 +931,8 @@ namespace CityHighways.Presentation
                 {
                     bool open = OpenRoute(cargo);
                     RouteBudget? quote = building && !open ? Budget(cargo) : (RouteBudget?)null;
-                    _popupBody.Add(Pad(CargoRow(cargo, true, open, quote, planning ? dispatch[cargo].summary : null)));
+                    _popupBody.Add(Pad(CargoRow(cargo, true, open, quote, planning ? dispatch[cargo].summary : null,
+                        fleetView ? fleet[cargo] : -1)));
                 }
             }
             if (!any) _popupBody.Add(Pad(Hint(_routeFilter != RouteFilter.All
@@ -875,7 +941,7 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Строка груза: клик — карточка груза; «Выбрать» — назначить ближайшую свободную фуру.</summary>
-        VisualElement CargoRow(Cargo cargo, bool withPick, bool? openRoute = null, RouteBudget? budget = null, string forecast = null)
+        VisualElement CargoRow(Cargo cargo, bool withPick, bool? openRoute = null, RouteBudget? budget = null, string forecast = null, int suggested = -1)
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
@@ -923,7 +989,9 @@ namespace CityHighways.Presentation
             GamepadSelectable.Attach(row, OpenDetails);
             if (withPick)
             {
-                var pick = Ui.Button(LocalizationService.Get("magnate.panel.030"), () => AssignCargo(cargo), ButtonKind.Secondary, 12f);
+                string action = suggested < 0 ? LocalizationService.Get("magnate.panel.030") :
+                    LocalizationService.Get("magnate.dispatch.send");
+                var pick = Ui.Button(action, () => AssignCargo(cargo, suggested, suggested >= 0), ButtonKind.Secondary, 12f);
                 pick.style.marginLeft = 6f;
                 pick.style.flexShrink = 0f;
                 pick.RegisterCallback<ClickEvent>(e => e.StopPropagation());
@@ -1334,7 +1402,7 @@ namespace CityHighways.Presentation
 
         int TruckNumber(Truck truck) => _game.Trucks.Where(t => t.Owner == truck.Owner).ToList().IndexOf(truck) + 1;
 
-        void AssignCargo(Cargo cargo, int truckId = -1)
+        void AssignCargo(Cargo cargo, int truckId = -1, bool requireOnTime = false)
         {
             if (!HumanTurn || _game.Phase != MagnatePhase.Plan)
             {
@@ -1355,6 +1423,13 @@ namespace CityHighways.Presentation
                 _dirty = true;
                 Toast(LocalizationService.Get("magnate.panel.034"));
                 _app.Sound.Play(Sfx.Error, 0.5f);
+                return;
+            }
+            if (requireOnTime && !ForecastPickup(_game, cargo, truck.Owner, toHub,
+                _game.FindRoute(truck.Owner, cargo.From, cargo.To, cargo.Kind)).OnTime)
+            {
+                Toast(LocalizationService.Get("magnate.dispatch.changed"));
+                _dirty = true;
                 return;
             }
             string error;

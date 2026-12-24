@@ -16,7 +16,7 @@ namespace CityHighways.Presentation
             ("midnight", 0x242F59, 0x5FFAD7), ("amber", 0xFFAD29, 0x862F52)
         };
         internal readonly string Id;
-        internal static readonly string[] Accessories = { "none", "scarf", "lantern", "case", "flag" };
+        internal static readonly string[] Accessories = { "none", "scarf", "lantern", "case", "flag", "phones", "camera", "satchel" };
         internal readonly string ColorKey, AccessoryKey;
         PixelCitizen[] _accessories;
         // Keep the original token for looks created before accessories.
@@ -72,7 +72,9 @@ namespace CityHighways.Presentation
         internal static readonly (string key, string paint, string gear)[] Looks =
         {
             ("night", "midnight", "lantern"), ("festival", "amber", "flag"),
-            ("winter", "ice", "scarf"), ("office", "plum", "case"), ("park", "forest", "none")
+            ("winter", "ice", "scarf"), ("office", "plum", "case"), ("park", "forest", "none"),
+            ("radio", "lagoon", "phones"), ("reporter", "sunset", "camera"),
+            ("explorer", "forest", "satchel")
         };
 
         internal PixelCitizen TryLook(int index) =>
@@ -432,10 +434,35 @@ namespace CityHighways.Presentation
             }
             // The hand follows the arm swing. Upright props are clipped to the sprite grid
             // by construction so all frames can share the existing city atlas.
+            int headDip = dip;
             dip = 0;
             int hand = 12 - stride;
             switch (AccessoryKey)
             {
+                case "phones":
+                    // Follow the head through a bow and leave both hands free.
+                    R(4, 2 + headDip, 8, 2, ink);
+                    R(5, 2 + headDip, 6, 1, 0x62F1D1);
+                    for (int ear = 2; ear <= 11; ear += 9)
+                    {
+                        R(ear + 1, 3 + headDip, 1, 4, ink);
+                        R(ear, 6 + headDip, 3, 4, ink);
+                        R(ear + 1, 6 + headDip, 1, 3, 0x62F1D1);
+                        R(ear + 1, 7 + headDip, 1, 1, white);
+                    }
+                    break;
+                case "camera":
+                    R(5, 11, 1, 3, ink); R(10, 11, 1, 3, ink);
+                    R(4, 13, 8, 5, ink); R(5, 13, 6, 1, 0x99ADC4);
+                    R(6, 14, 4, 3, 0x409FB4); R(7, 14, 2, 2, ink);
+                    R(7, 14, 1, 1, white); R(10, 12, 1, 1, 0xFF6556);
+                    break;
+                case "satchel":
+                    for (int k = 0; k < 5; k++)
+                        R(10 - k, 11 + k, 2, 1, 0x733B29);
+                    R(3, 14, 6, 5, ink); R(4, 15, 4, 3, 0xAB512E);
+                    R(3, 15, 6, 1, 0xF5A84D); R(5, 16, 2, 1, 0xFFDC76);
+                    break;
                 case "scarf":
                     R(3, 11, 10, 2, ink);
                     R(4, 11, 8, 1, 0xF44855);

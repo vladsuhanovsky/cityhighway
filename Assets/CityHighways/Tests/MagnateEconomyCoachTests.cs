@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using CityHighways.Core;
 using CityHighways.Presentation;
@@ -8,6 +9,65 @@ namespace CityHighways.Tests
 {
     public sealed class MagnateEconomyCoachTests
     {
+        [Test]
+        public void FleetPlanReassignsFlexibleCargoWithoutDroppingUrgentTrips()
+        {
+            var a = new Cargo { Id = "a" };
+            var b = new Cargo { Id = "b" };
+            var c = new Cargo { Id = "c" };
+            var choices = new Dictionary<Cargo, List<int>>
+            {
+                [a] = new List<int> { 2, 4 },
+                [b] = new List<int> { 4, 9 },
+                [c] = new List<int> { 2 }
+            };
+            var plan = MagnateView.FleetPlan(choices, _ => 0);
+            Assert.AreEqual(4, plan[a]);
+            Assert.AreEqual(9, plan[b]);
+            Assert.AreEqual(2, plan[c]);
+            Assert.AreEqual(-1, a.Truck);
+            CollectionAssert.AreEqual(new[] { 2, 4 }, choices[a]);
+        }
+
+        [Test]
+        public void FleetPlanUsesSlackThenValueThenStableId()
+        {
+            var urgent = new Cargo { Id = "u", Value = 1 };
+            var high = new Cargo { Id = "a", Value = 8 };
+            var tie = new Cargo { Id = "b", Value = 8 };
+            var low = new Cargo { Id = "c", Value = 3 };
+            var choices = new[] { low, tie, high, urgent }.ToDictionary(x => x, x => new List<int> { 4, 7 });
+            var plan = MagnateView.FleetPlan(choices, c => c == urgent ? 0 : 1);
+            Assert.AreEqual(2, plan.Count);
+            Assert.AreEqual(4, plan[urgent]);
+            Assert.AreEqual(7, plan[high]);
+        }
+
+        [Test]
+        public void FleetPlanMatchesExhaustiveThreeTruckSchedules()
+        {
+            var loads = new[] { new Cargo { Id = "a" }, new Cargo { Id = "b" }, new Cargo { Id = "c" } };
+            for (int mask = 0; mask < 512; mask++)
+            {
+                var choices = new Dictionary<Cargo, List<int>>();
+                for (int i = 0; i < loads.Length; i++)
+                    choices.Add(loads[i], Enumerable.Range(0, 3).Where(t => (mask & (1 << (i * 3 + t))) != 0).ToList());
+                int Best(int index, int used)
+                {
+                    if (index == loads.Length) return 0;
+                    int best = Best(index + 1, used);
+                    foreach (int truck in choices[loads[index]])
+                        if ((used & (1 << truck)) == 0)
+                            best = System.Math.Max(best, 1 + Best(index + 1, used | (1 << truck)));
+                    return best;
+                }
+                var plan = MagnateView.FleetPlan(choices, _ => 0);
+                Assert.AreEqual(Best(0, 0), plan.Count);
+                Assert.AreEqual(plan.Count, plan.Values.Distinct().Count());
+                foreach (var pair in plan) Assert.IsTrue(choices[pair.Key].Contains(pair.Value));
+            }
+        }
+
         [Test]
         public void DispatchMarginNamesTheFirstBindingDeadline()
         {

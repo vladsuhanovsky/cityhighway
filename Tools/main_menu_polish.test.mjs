@@ -465,6 +465,33 @@ test("road comparison is opt-in and delegates selection without spending points"
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.compare." + key), key);
 });
 
+test("new street gear and quick styles have translations", () => {
+    for (const key of ["citizen.gear.phones", "citizen.gear.camera", "citizen.gear.satchel",
+        "citizen.look.radio", "citizen.look.reporter", "citizen.look.explorer", "citizen.quick_styles",
+        "menu.news.street_gear", "menu.news.street_gear.short", "menu.news.street_gear.body"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
+    assert.ok(view.includes("active.WithAccessory(FeaturedGear[i])"));
+    assert.ok(view.includes("Math.Max(PixelCitizen.Looks.Length, PixelCitizen.Accessories.Length)"));
+});
+
+test("quick styles can only equip the current profile without a purchase", () => {
+    const picker = view.slice(view.indexOf("void OpenCitizenPicker("), view.indexOf("static void AddSeatPortrait("));
+    assert.ok(picker.includes("if (profile != Profiles.Active) return;"));
+    assert.ok(picker.includes("PixelCitizen.Selected(profile) != equipped"));
+    assert.ok(picker.includes("Profiles.ChooseCitizen(profile, choice.Id, false"));
+    assert.ok(picker.includes("equipped.TryLook(style) != choice"));
+    assert.doesNotMatch(picker, /ChooseCitizen\(profile, [^,]+, true/);
+});
+
+test("fleet suggestions use the displayed truck and recheck deadlines", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    assert.ok(panel.includes("fleetView ? fleet[cargo] : -1"));
+    assert.ok(panel.includes("AssignCargo(cargo, suggested, suggested >= 0)"));
+    assert.ok(panel.includes("if (requireOnTime && !ForecastPickup("));
+    for (const key of ["fleet", "fleet_hint", "send", "changed"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.dispatch." + key), key);
+});
+
 test("street preview uses the same outfit and pauses the entire scene", () => {
     const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
     const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));
