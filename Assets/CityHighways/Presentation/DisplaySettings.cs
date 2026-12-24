@@ -47,6 +47,7 @@ namespace CityHighways.Presentation
         /// <summary>Картина города (Resources/CityHighways/UI/key_art) вместо живого фона, если картинка есть.</summary>
         public bool menuKeyArt;
         public bool menuFestive;
+        public string menuWeather = "clear";
         /// <summary>Звуки интерфейса: щелчки кнопок и тихие звуки наведения.</summary>
         public bool uiSounds = true;
         /// <summary>Доступность: меньше анимаций (переходы почти мгновенные).</summary>

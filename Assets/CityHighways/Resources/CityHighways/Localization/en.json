@@ -9154,7 +9154,7 @@
     },
     {
       "key": "menu.news.seasons.body",
-      "value": "Try a rain hood, a warm beanie and scarf in the snow or a leaf pin in autumn. Select a character below to try the outfit.\n\nOpen Street view in your profile to change weather independently of lighting. Weather only affects the preview. Confirm the outfit to wear it in the city."
+      "value": "Try a rain hood, a warm beanie and scarf in the snow or a leaf pin in autumn. Select a character below to try the outfit.\n\nOpen Street view in your profile to change weather independently of lighting. Choose Use in menu to keep the weather or Match outfit to follow your equipped accessory. Confirm the outfit to wear it in the city."
     },
     {
       "key": "magnate.risk.exclusive",
@@ -9171,6 +9171,42 @@
     {
       "key": "magnate.risk.summary",
       "value": "Trips at risk of congestion — {0}. Includes suggested and existing routes for your trucks this round."
+    },
+    {
+      "key": "citizen.weather.outfit",
+      "value": "Match outfit"
+    },
+    {
+      "key": "citizen.weather.hint",
+      "value": "Menu weather is shared on this device. Match outfit uses rain for a hood, snow for a beanie and falling leaves for a leaf pin. Other accessories give clear skies."
+    },
+    {
+      "key": "citizen.weather.apply",
+      "value": "Use in menu"
+    },
+    {
+      "key": "citizen.weather.match",
+      "value": "Weather pick"
+    },
+    {
+      "key": "menu.scenery.weather",
+      "value": "Menu weather · {0}"
+    },
+    {
+      "key": "magnate.capacity.mode",
+      "value": "Respect capacity"
+    },
+    {
+      "key": "magnate.capacity.summary",
+      "value": "Capacity plan — {0} trips for {1} pts. Standard plan — {2} for {3} pts. New or reassigned trips — {4}. Urgent loads go first. Only your trucks this round are checked. Confirm each trip separately."
+    },
+    {
+      "key": "magnate.capacity.empty",
+      "value": "All proposed trips have a conflict at the current load. Turn off Respect capacity to see all suggestions."
+    },
+    {
+      "key": "magnate.capacity.changed",
+      "value": "Route traffic changed. Review the updated plan."
     },
     {
       "key": "menu.new_game.bot_style.help",

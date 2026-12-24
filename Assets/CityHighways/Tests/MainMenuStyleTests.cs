@@ -7,6 +7,60 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void MenuWeatherFollowsEquippedAccessoryOnlyInOutfitMode()
+        {
+            foreach (var item in PixelCitizen.All)
+            {
+                foreach (string key in MenuProfilePage.StreetWeather)
+                {
+                    var look = item.SeasonalLook(key);
+                    Assert.AreEqual(key, MenuHighwayOverlay.WeatherFor("outfit", look));
+                    Assert.AreEqual("rain", MenuHighwayOverlay.WeatherFor("rain", look));
+                    Assert.AreEqual("clear", MenuHighwayOverlay.WeatherFor("invalid", look));
+                }
+                Assert.AreEqual("clear", MenuHighwayOverlay.WeatherFor("outfit", item.WithAccessory("phones")));
+            }
+            Assert.AreEqual("clear", MenuHighwayOverlay.WeatherFor("outfit", null));
+        }
+
+        [Test]
+        public void WeatherPreviewCyclesWithoutWritingUntilApply()
+        {
+            var source = new DisplaySettings { menuWeather = null };
+            var preview = new MainMenuView.SceneryOptions(source);
+            Assert.AreEqual("clear", preview.Weather);
+            foreach (string key in new[] { "rain", "snow", "autumn", "outfit", "clear" })
+            {
+                preview.NextWeather();
+                Assert.AreEqual(key, preview.Weather);
+                Assert.IsNull(source.menuWeather);
+            }
+            preview.NextWeather();
+            preview.CopyTo(source);
+            Assert.AreEqual("rain", source.menuWeather);
+            Assert.AreEqual("rain", new MainMenuView.SceneryOptions(source).Weather);
+            preview.Weather = "unknown";
+            preview.CopyTo(source);
+            Assert.AreEqual("clear", source.menuWeather);
+        }
+
+        [Test]
+        public void MenuParticlesStayOnScreenAndPauseDeterministically()
+        {
+            foreach (var size in new[] { (800, 600), (1920, 1080), (3440, 1440) })
+            foreach (string kind in new[] { "rain", "snow", "autumn" })
+            for (int i = 0; i < 520; i++)
+            {
+                var point = MenuHighwayOverlay.Particle(i, size.Item1, size.Item2, 19.25f, kind);
+                Assert.AreEqual(point, MenuHighwayOverlay.Particle(i, size.Item1, size.Item2, 19.25f, kind));
+                Assert.GreaterOrEqual(point.x, 0f);
+                Assert.GreaterOrEqual(point.y, 0f);
+                Assert.Less(point.x, (float)size.Item1);
+                Assert.Less(point.y, (float)size.Item2);
+            }
+        }
+
+        [Test]
         public void SeasonalLooksWorkForEveryCharacterWithoutBuying()
         {
             var profile = new PlayerProfile { pixelCitizen = "builder", wallet = 99 };
