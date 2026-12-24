@@ -259,7 +259,7 @@ test("the profile replaces wardrobe navigation with a searchable citizen gallery
 test("citizen names and unlock conditions use stable localized catalog entries", () => {
     const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
     const ids = [...catalog.matchAll(/new PixelCitizen\("([a-z]+)"/g)].map(m => m[1]);
-    assert.equal(ids.length, 24);
+    assert.equal(ids.length, 29);
     assert.equal(new Set(ids).size, ids.length);
     for (const id of ids)
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen.name." + id), id);
@@ -277,10 +277,28 @@ test("sidewalk, profile and local city pedestrian share the same character", () 
     assert.ok(walker.includes("FreePixelResource(_atlas)"));
 });
 
-test("all six colors and preview controls have translations", () => {
+test("city team news links to previews in both languages", () => {
+    assert.ok(view.includes("PixelCitizen.Find(PixelCitizen.CityTeam[i])"));
+    for (const lang of [ru, en])
+        for (const suffix of ["", ".short", ".body"])
+            assert.ok(translated(lang, "menu.news.city_team" + suffix));
+});
+
+test("style set tiles are preview only and have localized names", () => {
+    const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const shelf = source.slice(source.indexOf("VisualElement LookShelf("), source.indexOf("void CitizenGallery("));
+    assert.ok(shelf.includes("_previewCitizen = variant"));
+    assert.ok(shelf.includes("_confirmCitizen = null"));
+    assert.doesNotMatch(shelf, /ChooseCitizen|Purchase\(|SetGreeting\(/);
+    for (const lang of [ru, en])
+        for (const key of ["looks", "looks_hint", "look.night", "look.festival", "look.winter", "look.office", "look.park"])
+            assert.ok(translated(lang, "citizen." + key));
+});
+
+test("all eight colors and preview controls have translations", () => {
     const catalog = get("Assets/CityHighways/Presentation/PixelCitizen.cs");
     const keys = [...catalog.matchAll(/\("([a-z]+)", (?:0x[A-F0-9]+|0), (?:0x[A-F0-9]+|0)\)/g)].map(m => m[1]);
-    assert.equal(new Set(keys).size, 6);
+    assert.equal(new Set(keys).size, 8);
     for (const key of [...keys.map(k => "color." + k), "recolor_note", "apply_color", "walk", "stand", "turn", "quick", "quick_note"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
 });

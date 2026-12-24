@@ -671,12 +671,14 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 66;
+        const int NewsVersion = 67;
+        const string TeamNews = "menu.news.city_team";
         const string GreetingNews = "menu.news.greetings";
-        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories" || key == GreetingNews;
+        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories" || key == GreetingNews || key == TeamNews;
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            (TeamNews, "24.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.greetings", "24.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.accessories", "23.12.2026", MenuIcon.Glyph.Palette),
             ("menu.news.citizens", "23.12.2026", MenuIcon.Glyph.Person),
@@ -1036,7 +1038,9 @@ namespace CityHighways.Presentation
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(box) || !HasCitizenGallery(News[index].Key)) return;
                     CloseHomeDialog(false);
-                    if (News[index].Key == GreetingNews)
+                    if (News[index].Key == TeamNews)
+                        _profile.OpenCitizenGallery(PixelCitizen.Find(PixelCitizen.CityTeam[0]));
+                    else if (News[index].Key == GreetingNews)
                         _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), PixelCitizen.Greeting(Profiles.Active));
                     else _profile.OpenCitizenGallery();
                     ShowPage(Page.Profile);
@@ -1154,10 +1158,12 @@ namespace CityHighways.Presentation
                         trial.text = LocalizationService.Get(greeting ? "menu.news.try_gesture" : "menu.news.try_look");
                         for (int i = 0; i < samples.Count; i++)
                         {
-                            bool visible = !greeting || i < PixelCitizen.Greetings.Length - 1;
+                            bool visible = item.Key == TeamNews ? i < PixelCitizen.CityTeam.Length :
+                                !greeting || i < PixelCitizen.Greetings.Length - 1;
                             Ui.Show(samples[i].button, visible);
                             if (!visible) continue;
-                            var look = greeting ? active : item.Key == "menu.news.accessories" && i < PixelCitizen.Accessories.Length
+                            var look = item.Key == TeamNews ? PixelCitizen.Find(PixelCitizen.CityTeam[i]) :
+                                greeting ? active : item.Key == "menu.news.accessories" && i < PixelCitizen.Accessories.Length
                                 ? active.WithAccessory(PixelCitizen.Accessories[i]) : samples[i].citizen;
                             offered.Add(look);
                             samples[i].button.tooltip = greeting

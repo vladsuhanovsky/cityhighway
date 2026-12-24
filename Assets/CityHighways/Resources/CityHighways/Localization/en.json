@@ -8905,6 +8905,94 @@
       "value": "Avoids deliberately drawing luck cards."
     },
     {
+      "key": "citizen.name.mechanic",
+      "value": "Mechanic"
+    },
+    {
+      "key": "citizen.name.dispatcher",
+      "value": "Dispatcher"
+    },
+    {
+      "key": "citizen.name.painter",
+      "value": "Painter"
+    },
+    {
+      "key": "citizen.name.botanist",
+      "value": "Botanist"
+    },
+    {
+      "key": "citizen.name.astronomer",
+      "value": "Astronomer"
+    },
+    {
+      "key": "citizen.color.midnight",
+      "value": "Midnight"
+    },
+    {
+      "key": "citizen.color.amber",
+      "value": "Amber"
+    },
+    {
+      "key": "citizen.looks",
+      "value": "Style sets"
+    },
+    {
+      "key": "citizen.looks_hint",
+      "value": "Preview a colour and accessory together. Confirm your choice to keep the look."
+    },
+    {
+      "key": "citizen.look.night",
+      "value": "Night patrol"
+    },
+    {
+      "key": "citizen.look.festival",
+      "value": "Festival"
+    },
+    {
+      "key": "citizen.look.winter",
+      "value": "Winter walk"
+    },
+    {
+      "key": "citizen.look.office",
+      "value": "Meeting"
+    },
+    {
+      "key": "citizen.look.park",
+      "value": "In the park"
+    },
+    {
+      "key": "menu.news.city_team",
+      "value": "City residents"
+    },
+    {
+      "key": "menu.news.city_team.short",
+      "value": "Five new characters"
+    },
+    {
+      "key": "menu.news.city_team.body",
+      "value": "Unlock the mechanic at level 4 and the dispatcher at level 11. The painter, botanist and astronomer cost influence. Select a character to preview them.\n\nOpen Style sets to try a night patrol with a lantern or a festival with a flag. You can change the colour and accessory separately."
+    },
+    {
+      "key": "magnate.dispatch.filter",
+      "value": "On time"
+    },
+    {
+      "key": "magnate.dispatch.hint",
+      "value": "Each estimate uses the first available truck for that load. Traffic and rivals can change the result. An empty trip does not reserve cargo."
+    },
+    {
+      "key": "magnate.dispatch.truck",
+      "value": "Truck {0} · {1}"
+    },
+    {
+      "key": "magnate.dispatch.busy",
+      "value": "No available truck can reach the hub"
+    },
+    {
+      "key": "magnate.dispatch.assigned",
+      "value": "Assigned to truck {0}"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

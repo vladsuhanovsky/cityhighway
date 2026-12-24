@@ -216,7 +216,7 @@ namespace CityHighways.Presentation
                 _citizenFilter = 0;
                 _portraitStill = _portraitLeft = _comparePortraits = false;
                 _stageLight = 0;
-                _showPresets = _showGreetings = _showProgress = _progressShop = false;
+                _showPresets = _showGreetings = _showProgress = _progressShop = _showLooks = false;
                 _previewGreeting = null;
                 ++_scrollRevision;
                 _restoringTab = false;

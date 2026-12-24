@@ -8905,6 +8905,94 @@
       "value": "Не выбирает взятие карт удачи."
     },
     {
+      "key": "citizen.name.mechanic",
+      "value": "Механик"
+    },
+    {
+      "key": "citizen.name.dispatcher",
+      "value": "Диспетчер"
+    },
+    {
+      "key": "citizen.name.painter",
+      "value": "Художник"
+    },
+    {
+      "key": "citizen.name.botanist",
+      "value": "Ботаник"
+    },
+    {
+      "key": "citizen.name.astronomer",
+      "value": "Астроном"
+    },
+    {
+      "key": "citizen.color.midnight",
+      "value": "Полночь"
+    },
+    {
+      "key": "citizen.color.amber",
+      "value": "Янтарь"
+    },
+    {
+      "key": "citizen.looks",
+      "value": "Готовые образы"
+    },
+    {
+      "key": "citizen.looks_hint",
+      "value": "Примерьте сочетание цвета и аксессуара. Чтобы сохранить его, подтвердите выбор."
+    },
+    {
+      "key": "citizen.look.night",
+      "value": "Ночной обход"
+    },
+    {
+      "key": "citizen.look.festival",
+      "value": "Фестиваль"
+    },
+    {
+      "key": "citizen.look.winter",
+      "value": "Прогулка"
+    },
+    {
+      "key": "citizen.look.office",
+      "value": "Встреча"
+    },
+    {
+      "key": "citizen.look.park",
+      "value": "В парке"
+    },
+    {
+      "key": "menu.news.city_team",
+      "value": "Люди города"
+    },
+    {
+      "key": "menu.news.city_team.short",
+      "value": "Пять новых героев"
+    },
+    {
+      "key": "menu.news.city_team.body",
+      "value": "Механик откроется на 4-м уровне, диспетчер — на 11-м. Художника, ботаника и астронома можно открыть за влияние. Нажмите на героя, чтобы увидеть его в примерочной.\n\nВ разделе «Готовые образы» попробуйте ночной обход с фонарём или фестиваль с флажком. Цвет и аксессуар можно менять по отдельности."
+    },
+    {
+      "key": "magnate.dispatch.filter",
+      "value": "Успеваем"
+    },
+    {
+      "key": "magnate.dispatch.hint",
+      "value": "Для каждого груза показана ближайшая свободная фура. Прогноз без пробок и действий соперников. Пустой рейс не бронирует груз."
+    },
+    {
+      "key": "magnate.dispatch.truck",
+      "value": "Фура {0} · {1}"
+    },
+    {
+      "key": "magnate.dispatch.busy",
+      "value": "Нет свободной фуры с путём до хаба"
+    },
+    {
+      "key": "magnate.dispatch.assigned",
+      "value": "Назначена фура {0}"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

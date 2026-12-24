@@ -9,6 +9,32 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void OnTimeFilterRequiresOpenRouteAndAnAvailableTrip()
+        {
+            var filter = MagnateView.RouteFilter.OnTime;
+            Assert.IsFalse(MagnateView.MatchesRoute(filter, false, true, true));
+            Assert.IsFalse(MagnateView.MatchesRoute(filter, true));
+            Assert.IsTrue(MagnateView.MatchesRoute(filter, true, false, true));
+            Assert.IsTrue(MagnateView.MatchesRoute(MagnateView.RouteFilter.Open, true, false, false));
+        }
+
+        [Test]
+        public void DispatchChecksFreshnessStorageAndFinalRoundSeparately()
+        {
+            var cargo = new Cargo { SpawnRound = 14, Norm = 4, Kind = CargoKind.Perishable };
+            bool Fits(int? empty, int? trip, int lifetime = 6) =>
+                new MagnateView.PickupTiming(cargo, 16, 20, lifetime, empty, trip).OnTime;
+            Assert.IsTrue(Fits(1, 2));
+            Assert.IsFalse(Fits(1, 3));
+            Assert.IsFalse(Fits(1, 2, 2));
+            Assert.IsFalse(Fits(null, 1));
+            Assert.IsFalse(Fits(1, null));
+            cargo.Kind = CargoKind.Heavy;
+            Assert.IsTrue(Fits(1, 4));
+            Assert.IsFalse(Fits(1, 5));
+        }
+
+        [Test]
         public void ArrivalEstimateDoesNotSplitRoadsAcrossRounds()
         {
             Assert.AreEqual(0, MagnateView.TravelRounds(new int[0], 6));

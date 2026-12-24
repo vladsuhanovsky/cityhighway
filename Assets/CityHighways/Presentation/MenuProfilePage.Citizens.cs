@@ -9,7 +9,7 @@ namespace CityHighways.Presentation
         internal System.Action<PixelCitizen> CitizenChanged;
         CitizenPortrait _walkingPreview, _comparisonPreview;
         bool _showPresets, _showGreetings, _showProgress;
-        bool _progressShop;
+        bool _progressShop, _showLooks;
         string _previewGreeting;
         float _greetingStart;
         bool _comparePortraits;
@@ -28,6 +28,7 @@ namespace CityHighways.Presentation
         internal void OpenCitizenGallery(PixelCitizen target = null)
         {
             _citizenFilter = 0;
+            _showLooks = false;
             _showProgress = _showPresets = _showGreetings = false;
             _previewGreeting = null;
             _citizenQuery = _status = "";
@@ -405,6 +406,50 @@ namespace CityHighways.Presentation
             return shelf;
         }
 
+        VisualElement LookShelf(PixelCitizen look, System.Func<bool> current, System.Action<string> refresh)
+        {
+            var shelf = Ui.Column();
+            var hint = Ui.Text(CitizenText("looks_hint"), 12, Theme.TextDim);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            shelf.Add(hint);
+            var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
+            shelf.Add(row);
+            for (int i = 0; i < PixelCitizen.Looks.Length; i++)
+            {
+                var variant = look.TryLook(i);
+                string key = PixelCitizen.Looks[i].key;
+                string target = "gamepad-citizen-look-" + key;
+                var tile = Btn("", () =>
+                {
+                    if (!current() || look == variant) return;
+                    _previewCitizen = variant;
+                    _confirmCitizen = null;
+                    _status = "";
+                    refresh(target);
+                }, ButtonKind.Secondary, 12);
+                tile.name = target;
+                tile.tooltip = variant.OutfitLabel;
+                tile.style.width = 104;
+                tile.style.height = 96;
+                tile.style.marginRight = tile.style.marginBottom = 4;
+                tile.style.flexDirection = FlexDirection.Column;
+                tile.style.alignItems = Align.Center;
+                tile.style.justifyContent = Justify.Center;
+                Ui.Padding(tile, 0, 0);
+                var portrait = new CitizenPortrait(40);
+                portrait.Set(variant);
+                portrait.pickingMode = PickingMode.Ignore;
+                tile.Add(portrait);
+                var label = Ui.Text(CitizenText("look." + key), 12, look == variant ? Theme.Gold : Theme.Text, true);
+                label.pickingMode = PickingMode.Ignore;
+                tile.Add(label);
+                if (look == variant) Ui.Border(tile, 2, Theme.Gold);
+                row.Add(tile);
+            }
+            return shelf;
+        }
+
         void CitizenGallery(PlayerProfile profile)
         {
             var matches = new System.Collections.Generic.List<PixelCitizen>();
@@ -573,6 +618,18 @@ namespace CityHighways.Presentation
                 }, ButtonKind.Ghost, 13);
                 reset.name = "gamepad-citizen-default";
                 gearRow.Add(reset);
+            }
+            if (!confirming)
+            {
+                var toggle = Chip(CitizenText("looks"), _showLooks, () =>
+                {
+                    if (!Current()) return;
+                    _showLooks = !_showLooks;
+                    Update("gamepad-citizen-looks");
+                });
+                toggle.name = "gamepad-citizen-looks";
+                gearRow.Add(toggle);
+                if (_showLooks) detail.Add(LookShelf(look, Current, Update));
             }
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
