@@ -394,6 +394,7 @@ namespace CityHighways.Tests
         {
             var p = new PlayerProfile { pixelCitizen = "builder", wallet = 67 };
             p.citizenPresets.Add("builder/ice");
+            foreach (var gear in PixelCitizen.CaseGear) p.owned.Add(PixelCitizen.GearId(gear));
             var seen = new System.Collections.Generic.HashSet<string>();
             for (int i = 0; i < PixelCitizen.Looks.Length; i++)
             {
@@ -409,7 +410,7 @@ namespace CityHighways.Tests
                 Assert.AreEqual(67, p.wallet);
                 Assert.AreEqual("builder/ice", p.citizenPresets[0]);
             }
-            Assert.AreEqual(11, seen.Count);
+            Assert.AreEqual(16, seen.Count);
         }
 
         [Test]
@@ -435,9 +436,12 @@ namespace CityHighways.Tests
         {
             var p = new PlayerProfile { pixelCitizen = "courier" };
             p.citizenPaints.Add("courier/ice+phones");
+            p.owned.Add(PixelCitizen.GearId("camera"));
             var old = PixelCitizen.Selected(p);
             Assert.AreEqual("ice+phones", old.StyleKey);
-            Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, old, 6, old.TryLook(6), () => false));
+            int writes = 0;
+            Assert.IsNotNull(MainMenuView.ApplyQuickStyle(p, old, 6, old.TryLook(6), () => { writes++; return false; }));
+            Assert.AreEqual(1, writes);
             Assert.AreSame(old, PixelCitizen.Selected(p));
         }
 
@@ -500,11 +504,16 @@ namespace CityHighways.Tests
                 Assert.IsTrue(team.Add(id));
                 Assert.AreEqual(id, look.Id);
                 Assert.IsFalse(look.Available(profile));
-                Assert.IsTrue(look.Price > 0 ^ look.Level > 1);
+                Assert.IsTrue(look.CaseOnly);
+                Assert.IsTrue(MenuProfilePage.MatchesFilter(look, profile, 6));
+                Assert.IsFalse(MenuProfilePage.MatchesFilter(look, profile, 5));
+                Assert.IsFalse(MenuProfilePage.MatchesFilter(look, profile, 3));
+                Assert.IsFalse(MenuProfilePage.MatchesFilter(look, profile, 2));
+                Assert.IsFalse(look.GoalReady(profile));
+                Assert.IsTrue(look.Painted("ice").WithAccessory("hood").CaseOnly);
             }
             Assert.AreEqual(5, team.Count);
-            Assert.AreEqual(11, PixelCitizen.Find("dispatcher").Level);
-            Assert.AreEqual(4, PixelCitizen.Find("mechanic").Level);
+            Assert.AreEqual(5, System.Array.FindAll(PixelCitizen.All, c => c.CaseOnly).Length);
         }
 
         [Test]
@@ -1163,11 +1172,12 @@ namespace CityHighways.Tests
         {
             var names = new System.Collections.Generic.HashSet<string>();
             var faces = new System.Collections.Generic.HashSet<string>();
-            int free = 0, levels = 0, paid = 0;
+            int free = 0, levels = 0, paid = 0, cases = 0;
             foreach (var citizen in PixelCitizen.All)
             {
                 Assert.IsTrue(names.Add(citizen.Id));
-                if (citizen.Price > 0) paid++;
+                if (citizen.CaseOnly) cases++;
+                else if (citizen.Price > 0) paid++;
                 else if (citizen.Level > 1) levels++;
                 else free++;
                 var face = new System.Text.StringBuilder();
@@ -1183,8 +1193,9 @@ namespace CityHighways.Tests
                 CollectionAssert.AreNotEqual(citizen.Pixels(0), citizen.Pixels(2));
             }
             Assert.AreEqual(4, free);
-            Assert.AreEqual(12, levels);
-            Assert.AreEqual(13, paid);
+            Assert.AreEqual(10, levels);
+            Assert.AreEqual(10, paid);
+            Assert.AreEqual(5, cases);
         }
 
         [Test]

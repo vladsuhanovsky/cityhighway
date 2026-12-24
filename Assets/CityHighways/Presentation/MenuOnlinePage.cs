@@ -37,6 +37,8 @@ namespace CityHighways.Presentation
         readonly Label _lobbyTitle;
         readonly Label _lobbyHint;
         readonly VisualElement _seatsList;
+        readonly VisualElement _seatStrip;
+        PixelCitizen _localCitizen;
         readonly VisualElement _hostControls;
         readonly MainMenuView.CityDiagram _diagram;
         readonly System.Collections.Generic.Dictionary<string, CityMap> _maps =
@@ -274,6 +276,10 @@ namespace CityHighways.Presentation
             _rosterSummary = Note("");
             _rosterSummary.name = "online-roster-summary";
             seatsCard.Add(_rosterSummary);
+            _seatStrip = Ui.Row();
+            _seatStrip.name = "online-seat-strip";
+            _seatStrip.style.marginTop = 8;
+            seatsCard.Add(_seatStrip);
             _seatsList = Ui.Column();
             _seatsList.style.marginTop = 10f;
             seatsCard.Add(_seatsList);
@@ -590,6 +596,7 @@ namespace CityHighways.Presentation
         {
             // Оформление из активного профиля: хосту — на своё место, клиенту — в приветствие.
             var look = Profiles.Active.Look;
+            _localCitizen = PixelCitizen.Selected(Profiles.Active);
             if (session is HostSession && session.Seats.Count > 0)
             {
                 session.Seats[0].emblem = look.Emblem;
@@ -749,6 +756,38 @@ namespace CityHighways.Presentation
             return controls;
         }
 
+        internal static string SeatStyle(string id, ShopKind expected) =>
+            !string.IsNullOrEmpty(id) && Profiles.Item(id)?.Kind == expected ? id : null;
+
+        VisualElement SeatPortrait(NetSeat seat, int index, bool local)
+        {
+            var tile = Ui.Column();
+            tile.style.justifyContent = Justify.Center;
+            tile.style.alignItems = Align.Center;
+            tile.style.width = tile.style.height = 44;
+            tile.style.flexShrink = 0;
+            tile.style.backgroundColor = MenuSkin.Inset;
+            tile.style.marginRight = 10;
+            Ui.Radius(tile, 3);
+            var frame = SeatStyle(seat.frame, ShopKind.Frame);
+            Ui.Border(tile, 2, frame != null ? Profiles.FrameColor(frame) : Palette.PlayerColor(index));
+            var emblem = SeatStyle(seat.emblem, ShopKind.Emblem);
+            if (local && _localCitizen != null)
+            {
+                var portrait = new CitizenPortrait(36, true);
+                portrait.Set(_localCitizen);
+                tile.Add(portrait);
+            }
+            else if (!seat.isBot && emblem != null)
+            {
+                var badge = new ProfileBadge(26);
+                badge.Set(emblem, Palette.PlayerColor(index));
+                tile.Add(badge);
+            }
+            else tile.Add(Ui.Number((index + 1).ToString("00"), 18, Theme.Text, true));
+            return tile;
+        }
+
         void RefreshLobby()
         {
             var session = _session;
@@ -767,6 +806,17 @@ namespace CityHighways.Presentation
             _rosterSummary.text = string.Format(LocalizationService.Get("menu.new_game.seats_summary"),
                 session.Seats.Count - bots, bots) + "   ·   " +
                 string.Format(LocalizationService.Get("menu.online.dynamic.free_seats"), NetSession.MaxSeats - session.Seats.Count);
+            _seatStrip.Clear();
+            for (int i = 0; i < NetSession.MaxSeats; i++)
+            {
+                var slot = Ui.Box();
+                slot.style.flexGrow = 1;
+                slot.style.flexBasis = 0;
+                slot.style.marginRight = 4;
+                slot.style.height = 6;
+                slot.style.backgroundColor = i < session.Seats.Count ? Palette.PlayerColor(i) : MenuSkin.Edge;
+                _seatStrip.Add(slot);
+            }
             _seatsList.Clear();
             for (int i = 0; i < session.Seats.Count; i++)
             {
@@ -774,13 +824,15 @@ namespace CityHighways.Presentation
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
                 row.style.marginBottom = 8f;
-                var chip = Ui.Box();
-                chip.style.width = 18f;
-                chip.style.height = 18f;
-                chip.style.marginRight = 12f;
-                chip.style.backgroundColor = Palette.PlayerColor(i);
-                Ui.Radius(chip, 4f);
-                row.Add(chip);
+                bool local = i == session.LocalSeat;
+                row.name = "online-seat-" + i;
+                row.style.backgroundColor = local ? MenuSkin.Blue : MenuSkin.Inset;
+                Ui.Radius(row, 3);
+                Ui.Padding(row, 6, 9);
+                Ui.Border(row, 1, local ? Theme.Gold : MenuSkin.Edge);
+                row.style.borderLeftWidth = 4;
+                row.style.borderLeftColor = Palette.PlayerColor(i);
+                row.Add(SeatPortrait(seat, i, local));
                 // Логотип клуба строителей — рядом с именем (награда за цели недели).
                 if (!seat.isBot && !string.IsNullOrEmpty(seat.clubLogo))
                 {
@@ -799,10 +851,26 @@ namespace CityHighways.Presentation
                 name.style.whiteSpace = WhiteSpace.NoWrap;
                 name.style.flexGrow = 1f;
                 row.style.flexWrap = Wrap.Wrap;
-                row.Add(name);
+                var identity = Ui.Column();
+                identity.style.flexGrow = 1;
+                identity.style.flexShrink = 1;
+                identity.style.flexBasis = 176;
+                identity.style.minWidth = 0;
+                name.tooltip = name.text;
+                identity.Add(name);
+                var title = SeatStyle(seat.title, ShopKind.Title);
+                if (!seat.isBot && title != null)
+                {
+                    var subtitle = Ui.Text(Profiles.TitleText(title), 13, Theme.Gold);
+                    subtitle.enableRichText = false;
+                    subtitle.style.whiteSpace = WhiteSpace.Normal;
+                    identity.Add(subtitle);
+                }
+                row.Add(identity);
                 string tag = i == 0 ? LocalizationService.Get("menu.online.040") : seat.isBot ? LocalizationService.Get("menu.online.041") : LocalizationService.Get("menu.online.042");
                 if (i == session.LocalSeat) tag += LocalizationService.Get("menu.online.043");
-                var tagLabel = Ui.Text(tag, 14f, MenuSkin.Muted);
+                var tagLabel = Ui.Text(tag, 14f, local ? Theme.Gold : MenuSkin.Muted, local);
+                tagLabel.style.whiteSpace = WhiteSpace.Normal;
                 tagLabel.style.marginRight = 12f;
                 row.Add(tagLabel);
                 if (host && i > 0) row.Add(RemovalControls((HostSession)session, i, seat));
