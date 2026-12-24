@@ -1219,6 +1219,10 @@ namespace CityHighways.Presentation
             left.Add(Ui.Text(LocalizationService.Get("citizen.active"), 13, Theme.TextDim, true));
             left.Add(CitizenStage(selected, 114));
             left.Add(Ui.Text(selected.Title, 23, Theme.Gold, true));
+            var outfitCaption = Caption(CitizenText("color." + selected.ColorKey) +
+                (selected.AccessoryKey == "none" ? "" : " · " + selected.AccessoryTitle), 13, Theme.TextDim, 0, 4);
+            outfitCaption.style.whiteSpace = WhiteSpace.Normal;
+            left.Add(outfitCaption);
             var summary = Caption(CollectionProgress(profile), 14, Theme.Text, 0, 6);
             summary.style.marginBottom = 10;
             left.Add(summary);

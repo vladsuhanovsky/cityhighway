@@ -1,8 +1,72 @@
 {
   "entries": [
     {
+      "key": "menu.news.accessories",
+      "value": "Finishing touches"
+    },
+    {
+      "key": "menu.news.accessories.short",
+      "value": "Try on four new accessories"
+    },
+    {
+      "key": "menu.news.accessories.body",
+      "value": "Your scarf flutters and your lantern swings as you walk. You can also try a suitcase or a flag in the gallery. All four accessories are free.\n\nSave your look to see it on the sidewalk and in the city. Store your favorites in My looks and click the pedestrian in the menu to switch between them."
+    },
+    {
+      "key": "citizen.gear.none",
+      "value": "None"
+    },
+    {
+      "key": "citizen.gear.scarf",
+      "value": "Scarf"
+    },
+    {
+      "key": "citizen.gear.lantern",
+      "value": "Lantern"
+    },
+    {
+      "key": "citizen.gear.case",
+      "value": "Suitcase"
+    },
+    {
+      "key": "citizen.gear.flag",
+      "value": "Flag"
+    },
+    {
+      "key": "citizen.gear_hint",
+      "value": "Accessories are free. Save the look to see it in your city."
+    },
+    {
+      "key": "citizen.base_look",
+      "value": "Original look"
+    },
+    {
+      "key": "magnate.impact.ready",
+      "value": "This action opens a route for the selected cargo."
+    },
+    {
+      "key": "magnate.impact.partial",
+      "value": "The selected cargo will still need more road work."
+    },
+    {
+      "key": "magnate.impact.others",
+      "value": "Other shipments gaining a route ({0})"
+    },
+    {
+      "key": "magnate.impact.row",
+      "value": "{0} · {1} · {2} pts"
+    },
+    {
+      "key": "magnate.impact.more",
+      "value": "Show all shipments"
+    },
+    {
+      "key": "magnate.impact.less",
+      "value": "Collapse list"
+    },
+    {
       "key": "citizen.quick_search",
-      "value": "Character or color"
+      "value": "Character, color or accessory"
     },
     {
       "key": "citizen.quick_no_stars",
@@ -26,7 +90,7 @@
     },
     {
       "key": "citizen.preset_hint",
-      "value": "Save a character and color to one of three slots. Select a look to preview it. Click the pedestrian on the main menu to switch looks."
+      "value": "Save a character, color and accessory to one of three slots. Select a look to preview it. Click the pedestrian on the main menu to switch looks."
     },
     {
       "key": "citizen.preset_locked",
@@ -294,11 +358,11 @@
     },
     {
       "key": "citizen.recolor_note",
-      "value": "This color is saved for this character. Recoloring is free."
+      "value": "Colors and accessories are free and saved separately for each character."
     },
     {
       "key": "citizen.apply_color",
-      "value": "Save color"
+      "value": "Save look"
     },
     {
       "key": "citizen.walk",
@@ -318,7 +382,7 @@
     },
     {
       "key": "citizen.quick_note",
-      "value": "Only unlocked characters appear here. Visit your profile for more characters and colors."
+      "value": "Preview an unlocked look and select it to wear it."
     },
     {
       "key": "citizen.gallery",
@@ -398,7 +462,7 @@
     },
     {
       "key": "citizen.search",
-      "value": "Find a character"
+      "value": "Find a character, color or accessory"
     },
     {
       "key": "citizen.choose",

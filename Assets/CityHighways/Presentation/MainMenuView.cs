@@ -670,10 +670,12 @@ namespace CityHighways.Presentation
 
         // ------------------------------------------------------------------ Новости
 
-        const int NewsVersion = 64;
+        const int NewsVersion = 65;
+        static bool HasCitizenGallery(string key) => key == "menu.news.citizens" || key == "menu.news.accessories";
         const string NewsSeenKey = "CityHighways.NewsSeen";
         static readonly (string Key, string Date, MenuIcon.Glyph Art)[] News =
         {
+            ("menu.news.accessories", "23.12.2026", MenuIcon.Glyph.Palette),
             ("menu.news.citizens", "23.12.2026", MenuIcon.Glyph.Person),
             ("menu.news.highways", "23.12.2026", MenuIcon.Glyph.Road),
             ("menu.news.paths", "22.12.2026", MenuIcon.Glyph.Person),
@@ -704,6 +706,33 @@ namespace CityHighways.Presentation
             Color ink = new Color32(23, 40, 65, 255);
             Color blue = new Color32(55, 87, 118, 255);
             Color light = new Color32(255, 230, 160, 255);
+            if (scene == MenuIcon.Glyph.Palette)
+            {
+                Box(0, 0, 28, 20, ink);
+                Box(0, 15, 28, 5, blue);
+                for (int i = 0; i < 6; i++)
+                {
+                    Box(2 + i * 4, 17, 3, 1, i % 2 == 0 ? Theme.Gold : light);
+                    Box(1 + i * 5, 1 + i * 7 % 11, 1, 1, light);
+                }
+                // Signal lantern with a red scarf draped over the handle.
+                Box(10, 2, 8, 1, light);
+                Box(10, 3, 1, 4, light);
+                Box(17, 3, 1, 4, light);
+                Box(8, 6, 12, 10, new Color32(210, 89, 46, 255));
+                Box(9, 7, 10, 8, ink);
+                Box(10, 8, 8, 6, Theme.Gold);
+                Box(12, 9, 4, 4, light);
+                Box(13, 10, 2, 3, Color.white);
+                Box(7, 5, 14, 2, Theme.Gold);
+                Box(7, 15, 14, 1, light);
+                Color red = new Color32(244, 72, 85, 255);
+                Box(15, 2, 5, 2, red);
+                Box(19, 3, 3, 6, red);
+                Box(21, 7, 3, 5, red);
+                Box(21, 10, 3, 1, Color.white);
+                return;
+            }
             if (bridge)
             {
                 // A river, two towers and lit suspension cables at dusk.
@@ -864,6 +893,7 @@ namespace CityHighways.Presentation
                 Ui.StyleScroller(reader);
                 reader.Add(body);
                 var collection = Ui.Column();
+                var samples = new List<(CitizenPortrait portrait, PixelCitizen citizen)>();
                 var lineup = Ui.Row();
                 lineup.style.justifyContent = Justify.Center;
                 lineup.style.flexWrap = Wrap.Wrap;
@@ -873,12 +903,13 @@ namespace CityHighways.Presentation
                     var figure = new CitizenPortrait(42);
                     figure.Set(look);
                     figure.style.marginLeft = figure.style.marginRight = 5;
+                    samples.Add((figure, look));
                     lineup.Add(figure);
                 }
                 collection.Add(lineup);
                 var gallery = Ui.Button(LocalizationService.Get("menu.news.collection"), () =>
                 {
-                    if (!_homeDialogOpen || !_overlay.Contains(box) || News[index].Key != "menu.news.citizens") return;
+                    if (!_homeDialogOpen || !_overlay.Contains(box) || !HasCitizenGallery(News[index].Key)) return;
                     CloseHomeDialog(false);
                     _profile.OpenCitizenGallery();
                     ShowPage(Page.Profile);
@@ -925,9 +956,19 @@ namespace CityHighways.Presentation
                     date.text = $"{newsLabel} · {item.Date} · {index + 1}/{News.Length}";
                     title.text = headline.text = LocalizationService.Get(item.Key);
                     tile.tooltip = LocalizationService.Get(item.Key + ".short");
-                    if (item.Key != "menu.news.citizens" && gallery.focusController?.focusedElement == gallery)
+                    if (!HasCitizenGallery(item.Key) && gallery.focusController?.focusedElement == gallery)
                         close.Focus();
-                    Ui.Show(collection, item.Key == "menu.news.citizens");
+                    Ui.Show(collection, HasCitizenGallery(item.Key));
+                    if (HasCitizenGallery(item.Key))
+                    {
+                        var active = PixelCitizen.Selected(Profiles.Active);
+                        for (int i = 0; i < samples.Count; i++)
+                        {
+                            var look = item.Key == "menu.news.accessories" && i < PixelCitizen.Accessories.Length
+                                ? active.WithAccessory(PixelCitizen.Accessories[i]) : samples[i].citizen;
+                            samples[i].portrait.Set(look);
+                        }
+                    }
                     body.text = LocalizationService.Get(item.Key + ".body");
                     art.MarkDirtyRepaint();
                     illustration.MarkDirtyRepaint();
@@ -2449,7 +2490,33 @@ namespace CityHighways.Presentation
             var note = Ui.Text(LocalizationService.Get("citizen.quick_note"), 14, Theme.TextDim);
             note.style.whiteSpace = WhiteSpace.Normal;
             note.style.marginBottom = 8;
-            panel.Add(note);
+            var sample = Ui.Row();
+            sample.style.alignItems = Align.Center;
+            sample.style.flexShrink = 0;
+            var figure = new CitizenPortrait(44);
+            figure.style.marginRight = 10;
+            sample.Add(figure);
+            var description = Ui.Column();
+            description.style.minWidth = 0;
+            description.style.flexShrink = 1;
+            var caption = Ui.Text("", 15, Theme.Gold, true);
+            caption.style.whiteSpace = WhiteSpace.Normal;
+            description.Add(caption);
+            description.Add(note);
+            sample.Add(description);
+            panel.Add(sample);
+            var equipped = PixelCitizen.Selected(profile);
+            void Preview(PixelCitizen item)
+            {
+                figure.Set(item);
+                caption.text = (item == equipped ? "✓ " : "") + item.OutfitLabel;
+            }
+            Preview(equipped);
+            if (!Ui.ReducedMotion)
+            {
+                float started = Time.unscaledTime;
+                figure.schedule.Execute(() => figure.Walk(Time.unscaledTime - started)).Every(80);
+            }
             var entries = new List<(Button button, PixelCitizen look, int slot)>();
             var filterBar = Ui.Row();
             filterBar.style.flexWrap = Wrap.Wrap;
@@ -2464,6 +2531,7 @@ namespace CityHighways.Presentation
             void FilterLooks(string value)
             {
                 query = value;
+                Preview(equipped);
                 var words = MenuSearchBar.Terms(value);
                 int hits = 0;
                 foreach (var entry in entries)
@@ -2501,7 +2569,6 @@ namespace CityHighways.Presentation
             Ui.StyleScroller(scroll);
             panel.Add(scroll);
             Button selected = null;
-            var equipped = PixelCitizen.Selected(profile);
             var shown = new HashSet<PixelCitizen>();
             void AddChoice(PixelCitizen item, int slot)
             {
@@ -2536,14 +2603,20 @@ namespace CityHighways.Presentation
                 }, active ? ButtonKind.Primary : ButtonKind.Secondary, 16);
                 option.name = slot >= 0 ? "seat-preset-" + slot : "seat-look-" + item.Id;
                 option.style.flexShrink = 0;
-                option.style.height = 58;
+                option.style.height = StyleKeyword.Auto;
+                option.style.minHeight = 58;
                 option.style.marginBottom = 5;
                 option.style.paddingLeft = 54;
                 option.style.whiteSpace = WhiteSpace.Normal;
                 option.style.unityTextAlign = TextAnchor.MiddleLeft;
                 AddSeatPortrait(option, item, 32);
                 entries.Add((option, item, slot));
-                option.RegisterCallback<FocusInEvent>(_ => scroll.ScrollTo(option));
+                option.RegisterCallback<PointerEnterEvent>(_ => Preview(item));
+                option.RegisterCallback<FocusInEvent>(_ =>
+                {
+                    Preview(item);
+                    scroll.ScrollTo(option);
+                });
                 scroll.Add(option);
                 if (active) selected = option;
             }

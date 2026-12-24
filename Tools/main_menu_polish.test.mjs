@@ -250,7 +250,7 @@ test("the profile replaces wardrobe navigation with a searchable citizen gallery
     assert.doesNotMatch(profile, /new ProfileAvatarPreviewStage|new TurntableCharacter|CharacterTab\(/);
     assert.ok(profile.includes("CitizenStage(selected, 114)"));
     assert.ok(gallery.includes("CitizenSearch(Filter)") && gallery.includes("MenuSearchBar.Matches"));
-    assert.ok(gallery.includes("Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey)"));
+    assert.ok(gallery.includes("Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey, accessory: look.AccessoryKey)"));
     assert.ok(gallery.includes("if (buying && !confirming)") && gallery.includes("Profiles.Active == profile"));
     for (const match of gallery.matchAll(/CitizenText\("([a-z]+)"\)/g))
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + match[1]), match[1]);
@@ -391,6 +391,36 @@ test("cargo construction estimates are localized and do not spend points", () =>
     assert.doesNotMatch(summary, /BuildOrUpgrade\(/);
     for (const key of ["unavailable", "opening", "short", "ready", "filter", "sort", "hint"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.budget." + key), key);
+});
+
+test("accessory choices only change the preview and invalidate pending purchases", () => {
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const options = gallery.slice(gallery.indexOf("var gearRow ="), gallery.indexOf("if (look != selected && (available || buying))"));
+    assert.ok(options.includes("look.WithAccessory(key)"));
+    assert.ok(options.includes("_previewCitizen = variant"));
+    assert.ok(options.includes("_confirmCitizen = null"));
+    assert.doesNotMatch(options, /ChooseCitizen|Purchase\(/);
+    for (const key of ["gear.none", "gear.scarf", "gear.lantern", "gear.case", "gear.flag", "base_look", "gear_hint"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
+});
+
+test("quick picker previews a walk for pointer and keyboard focus", () => {
+    const picker = view.slice(view.indexOf("void OpenCitizenPicker("), view.indexOf("static void AddSeatPortrait("));
+    assert.ok(picker.includes("if (!Ui.ReducedMotion)"));
+    assert.ok(picker.includes("figure.Walk("));
+    assert.ok(picker.includes("PointerEnterEvent") && picker.includes("FocusInEvent"));
+    assert.equal((picker.match(/Preview\(item\)/g) || []).length, 2);
+});
+
+test("road impact preview does not edit the game or include loaded cargo", () => {
+    const panel = get("Assets/CityHighways/Presentation/Magnate/MagnateView.Panel.cs");
+    const impact = panel.slice(panel.indexOf("internal static List<Cargo> NewlyConnectedCargo"), panel.indexOf("void AddConstructionSteps"));
+    assert.ok(impact.includes("c.Truck < 0"));
+    assert.ok(impact.includes("game.RoutePreparationCost("));
+    assert.ok(impact.includes("game.Allowed(link, kind)"));
+    assert.doesNotMatch(impact, /BuildOrUpgrade\(|PlanTruck\(/);
+    for (const key of ["ready", "partial", "others", "row", "more", "less"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.impact." + key), key);
 });
 
 const shade = get("Assets/CityHighways/Presentation/MenuLegibilityVeil.cs");

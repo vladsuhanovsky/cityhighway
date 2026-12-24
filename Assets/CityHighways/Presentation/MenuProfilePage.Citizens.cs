@@ -378,6 +378,42 @@ namespace CityHighways.Presentation
             }
             colors.Add(Ui.Text("✓ " + CitizenText("color." + look.ColorKey), 13, Theme.Gold, true));
 
+            var gearRow = Ui.Row();
+            gearRow.style.flexWrap = Wrap.Wrap;
+            gearRow.style.alignItems = Align.Center;
+            gearRow.style.marginTop = 6;
+            detail.Add(gearRow);
+            foreach (string key in PixelCitizen.Accessories)
+            {
+                var variant = look.WithAccessory(key);
+                string name = "gamepad-citizen-gear-" + key;
+                var chip = Chip((variant == look ? "✓ " : "") + variant.AccessoryTitle,
+                    variant == look, () =>
+                    {
+                        if (!Current() || variant == look) return;
+                        _previewCitizen = variant;
+                        _confirmCitizen = null;
+                        _status = "";
+                        Update(name);
+                    });
+                chip.name = name;
+                chip.tooltip = CitizenText("gear_hint");
+                chip.style.marginBottom = 4;
+                gearRow.Add(chip);
+            }
+            if (look.StyleKey != "original")
+            {
+                var reset = Btn(CitizenText("base_look"), () =>
+                {
+                    if (!Current()) return;
+                    _previewCitizen = PixelCitizen.Find(look.Id);
+                    _confirmCitizen = null;
+                    _status = "";
+                    Update("gamepad-citizen-color-original");
+                }, ButtonKind.Ghost, 13);
+                reset.name = "gamepad-citizen-default";
+                gearRow.Add(reset);
+            }
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
             actions.style.marginTop = 8;
@@ -397,7 +433,7 @@ namespace CityHighways.Presentation
                     }
                     if (confirming && _confirmCitizen != look) return;
                     _confirmCitizen = null;
-                    string error = Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey);
+                    string error = Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey, accessory: look.AccessoryKey);
                     _status = error ?? string.Format(CitizenText("chosen"), look.Title);
                     if (error == null)
                     {
@@ -602,7 +638,8 @@ namespace CityHighways.Presentation
                     if (Current() && tile.panel != null) _scroll.ScrollTo(tile);
                 });
                 grid.Add(tile);
-                tiles.Add((tile, item.Title + " " + access.text + " " + CitizenText("color." + savedLook.ColorKey), item));
+                tile.tooltip = savedLook.OutfitLabel;
+                tiles.Add((tile, savedLook.OutfitLabel + " " + access.text, item));
             }
             Filter(_citizenQuery);
         }

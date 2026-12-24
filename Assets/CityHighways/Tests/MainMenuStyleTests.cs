@@ -7,6 +7,85 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void AccessoryFramesFitTheCityAtlasAndAreCached()
+        {
+            foreach (var item in PixelCitizen.All)
+            foreach (var color in PixelCitizen.Colors)
+            {
+                var painted = item.Painted(color.key);
+                foreach (string gear in PixelCitizen.Accessories)
+                {
+                    var look = painted.WithAccessory(gear);
+                    Assert.AreSame(look, item.WithAccessory(gear).Painted(color.key));
+                    Assert.AreSame(painted, look.WithAccessory("none"));
+                    Assert.AreEqual(painted.Price, look.Price);
+                    Assert.AreEqual(painted.Level, look.Level);
+                    for (int step = -1; step < PixelCitizen.Frames; step++)
+                    {
+                        var frame = look.Pixels(step);
+                        Assert.AreEqual(PixelCitizen.Width * PixelCitizen.Height, frame.Length);
+                        Assert.AreSame(frame, look.Pixels(step));
+                        if (gear != "none") Assert.IsFalse(System.Linq.Enumerable.SequenceEqual(frame, painted.Pixels(step)));
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void OldColorAndPresetTokensRemainCompatible()
+        {
+            var p = new PlayerProfile { pixelCitizen = "builder" };
+            p.citizenPaints.Add("builder/ice");
+            p.citizenPresets.Add("builder/plum");
+            var old = PixelCitizen.Selected(p);
+            Assert.AreEqual("ice", old.ColorKey);
+            Assert.AreEqual("none", old.AccessoryKey);
+            var preset = PixelCitizen.Preset(p, 0);
+            Assert.AreEqual("plum", preset.StyleKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, accessory: "flag"));
+            Assert.AreEqual("ice+flag", PixelCitizen.Selected(p).StyleKey);
+            Assert.IsNull(Profiles.WearCitizenPreset(p, 0, preset, () => true));
+            Assert.AreSame(preset, PixelCitizen.Selected(p));
+            CollectionAssert.AreEqual(new[] { "builder/plum" }, p.citizenPaints);
+        }
+
+        [Test]
+        public void GearAndColorRoundTripAcrossSlotsAndProfiles()
+        {
+            var p = new PlayerProfile { wallet = 25 };
+            var look = PixelCitizen.Find("skater").Painted("sunset").WithAccessory("scarf");
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "skater", false, () => true, "sunset", "scarf"));
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", true, () => true, "sunset", "scarf"));
+            Assert.AreSame(look, PixelCitizen.Selected(p));
+            Assert.IsNull(Profiles.SaveCitizenPreset(p, 1, null, look, () => true));
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", false, () => true, "forest"));
+            Assert.AreEqual("forest+scarf", PixelCitizen.Selected(p).StyleKey);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "skater", false, () => true, accessory: "case"));
+            Assert.AreEqual("forest+case", PixelCitizen.Selected(p).StyleKey);
+            Assert.IsNull(Profiles.WearCitizenPreset(p, 1, look, () => true));
+            Assert.AreSame(look, PixelCitizen.Selected(p));
+            Assert.AreEqual(0, p.wallet);
+            Assert.AreEqual(1, p.history.Count);
+            Assert.IsNull(PixelCitizen.Preset(new PlayerProfile(), 1));
+            Assert.IsTrue(MainMenuView.QuickMatch(p, look, 1, 2, MenuSearchBar.Terms(look.AccessoryTitle)));
+        }
+
+        [Test]
+        public void InvalidOrFailedGearChangesDoNotSpendOrOverwrite()
+        {
+            var p = new PlayerProfile { wallet = 100 };
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "robot", true, () => true, "ice", "broken"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "robot", true, () => false, "plum", "lantern"));
+            Assert.AreEqual(100, p.wallet);
+            Assert.IsEmpty(p.owned);
+            Assert.IsNull(Profiles.ChooseCitizen(p, "builder", false, () => true, "ice", "lantern"));
+            Assert.IsNotNull(Profiles.ChooseCitizen(p, "builder", false, () => false, "original", "none"));
+            Assert.AreEqual("ice+lantern", PixelCitizen.Selected(p).StyleKey);
+            p.citizenPresets.AddRange(new[] { "builder/ice+unknown", "builder/ice+", "builder/ice+case+flag" });
+            for (int i = 0; i < 3; i++) Assert.IsNull(PixelCitizen.Preset(p, i));
+        }
+
+        [Test]
         public void QuickLookSearchCombinesColorWithUnlockedFavoritesAndSlots()
         {
             var p = new PlayerProfile();

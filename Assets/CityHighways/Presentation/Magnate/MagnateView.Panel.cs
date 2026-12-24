@@ -1647,6 +1647,100 @@ namespace CityHighways.Presentation
                 .Any(s => s.road.Id == quote.Id && (s.build > 0 ? s.build : s.upgrade) == quote.Cost);
         }
 
+        // A single action opens a route exactly when it joins two previously separate
+        // road networks. Narrow and wide freight may have different networks.
+        internal static List<Cargo> NewlyConnectedCargo(LogisticsGame game, LinkQuote quote,
+            IEnumerable<Cargo> waiting)
+        {
+            var result = new List<Cargo>();
+            if (!quote.Valid(game)) return result;
+            var road = game.Map.GetRoad(quote.Id);
+            HashSet<string> Reach(string origin, CargoKind kind)
+            {
+                var visited = new HashSet<string> { origin };
+                var queue = new Queue<string>();
+                queue.Enqueue(origin);
+                while (queue.Count > 0)
+                {
+                    string at = queue.Dequeue();
+                    foreach (var link in game.Map.RoadsAt(at))
+                    {
+                        if (!game.Allowed(link, kind)) continue;
+                        string next = link.OtherEnd(at);
+                        if (visited.Add(next)) queue.Enqueue(next);
+                    }
+                }
+                return visited;
+            }
+            var candidates = waiting.Where(c => c != null && c.Truck < 0 &&
+                c.From != null && c.To != null && c.From != c.To);
+            foreach (var group in candidates.GroupBy(c =>
+                c.Kind == CargoKind.Heavy || c.Kind == CargoKind.Oversized))
+            {
+                var kind = group.Key ? CargoKind.Heavy : CargoKind.Regular;
+                // Skip an already passable road, a storm closure or a build that still
+                // needs a separate widening action before the cargo can pass.
+                if (game.Allowed(road, kind) ||
+                    game.RoutePreparationCost(quote.Player, road, kind) != quote.Cost) continue;
+                var a = Reach(road.A, kind);
+                if (a.Contains(road.B)) continue;
+                var b = Reach(road.B, kind);
+                foreach (var cargo in group)
+                    if ((a.Contains(cargo.From) && b.Contains(cargo.To)) ||
+                        (b.Contains(cargo.From) && a.Contains(cargo.To))) result.Add(cargo);
+            }
+            return result.OrderBy(c => CargoPriority(c, game.Round)).ThenByDescending(c => c.Value)
+                .ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
+        }
+
+        void AddLinkImpact(VisualElement parent, string cargoId, LinkQuote quote)
+        {
+            var affected = NewlyConnectedCargo(_game, quote,
+                _game.AllCargo.Where(c => _game.HubAt(c.From) != null));
+            bool opensSelected = affected.Any(c => c.Id == cargoId);
+            var outcome = Ui.Text(LocalizationService.Get(opensSelected
+                ? "magnate.impact.ready" : "magnate.impact.partial"), 13,
+                opensSelected ? GameColors.Success : Theme.Gold, true);
+            outcome.style.whiteSpace = WhiteSpace.Normal;
+            outcome.style.marginTop = 6;
+            parent.Add(outcome);
+            var other = affected.Where(c => c.Id != cargoId).ToList();
+            if (other.Count == 0) return;
+            parent.Add(Hint(string.Format(LocalizationService.Get("magnate.impact.others"), other.Count)));
+            var list = Ui.Column();
+            int visible = Math.Min(3, other.Count);
+            void Show(int count)
+            {
+                list.Clear();
+                for (int i = 0; i < count; i++)
+                {
+                    var item = other[i];
+                    string route = Place(_game.Map.LocationName(item.From)) + " → " +
+                        Place(_game.Map.LocationName(item.To));
+                    var label = Ui.Text(string.Format(LocalizationService.Get("magnate.impact.row"),
+                        QuickCargoTitle(item.Kind), route, item.Value), 12,
+                        Urgent(item) ? Theme.Gold : Theme.TextDim);
+                    label.style.whiteSpace = WhiteSpace.Normal;
+                    list.Add(label);
+                }
+            }
+            Show(visible);
+            parent.Add(list);
+            if (other.Count > visible)
+            {
+                bool expanded = false;
+                Button more = null;
+                more = Ui.Button(LocalizationService.Get("magnate.impact.more"), () =>
+                {
+                    expanded = !expanded;
+                    Show(expanded ? other.Count : visible);
+                    more.text = LocalizationService.Get(expanded ? "magnate.impact.less" : "magnate.impact.more");
+                }, ButtonKind.Ghost, 12);
+                more.name = "gamepad-route-impact-" + quote.Id;
+                parent.Add(more);
+            }
+        }
+
         void AddConstructionSteps(string cargoId, List<(Road road, int build, int upgrade)> work)
         {
             if (_inspectedLink != null && !work.Any(w => w.road.Id == _inspectedLink)) _inspectedLink = null;
@@ -1676,10 +1770,12 @@ namespace CityHighways.Presentation
                 string format = LocalizationService.Get(quote.Upgrade ? "magnate.link.upgrade" : "magnate.link.build");
                 action.Add(Hint(string.Format(format, link, quote.Cost, quote.Balance, quote.Balance - quote.Cost)));
                 if (_game.IsPublic(quote.Id)) action.Add(Hint(LocalizationService.Get("magnate.link.free")));
+                AddLinkImpact(action, cargoId, quote);
                 bool submitted = false;
-                var confirm = Ui.Button(LocalizationService.Get("magnate.link.confirm"), () =>
+                Button confirm = null;
+                confirm = Ui.Button(LocalizationService.Get("magnate.link.confirm"), () =>
                 {
-                    if (submitted || action.childCount == 0 || !HumanTurn || _popupKind != "cargoDetail" || _popupCargo != cargoId ||
+                    if (submitted || !action.Contains(confirm) || !HumanTurn || _popupKind != "cargoDetail" || _popupCargo != cargoId ||
                         _planCargo != cargoId || _inspectedLink != quote.Id || !_popupBody.Contains(action)) return;
                     submitted = true;
                     if (!StillNeeded(_game, _game.GetCargo(cargoId), quote))
@@ -1736,6 +1832,12 @@ namespace CityHighways.Presentation
                 {
                     _inspectedLink = _inspectedLink == road.Id ? null : road.Id;
                     Repaint();
+                    if (_inspectedLink == road.Id && action.childCount > 0)
+                        action.schedule.Execute(() =>
+                        {
+                            if (action.panel != null && _popupBody.Contains(action) && _inspectedLink == road.Id)
+                                _popupScroll.ScrollTo(action[0]);
+                        });
                 }, ButtonKind.Secondary, 13);
                 button.name = "gamepad-route-link-" + road.Id;
                 button.style.whiteSpace = WhiteSpace.Normal;

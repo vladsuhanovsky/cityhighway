@@ -628,7 +628,7 @@ namespace CityHighways.Presentation
                 var copy = new List<string>(PixelCitizen.PresetCount);
                 for (int i = 0; i < PixelCitizen.PresetCount; i++)
                 {
-                    if (i == slot) copy.Add(next == null ? "" : next.Id + "/" + next.ColorKey);
+                    if (i == slot) copy.Add(next == null ? "" : next.Id + "/" + next.StyleKey);
                     else copy.Add(profile.citizenPresets != null && i < profile.citizenPresets.Count
                         ? profile.citizenPresets[i] ?? "" : "");
                 }
@@ -641,7 +641,7 @@ namespace CityHighways.Presentation
         {
             if (expected == null || PixelCitizen.Preset(profile, slot) != expected)
                 return LocalizationService.Get("citizen.preset_changed");
-            return ChooseCitizen(profile, expected.Id, false, persist, expected.ColorKey);
+            return ChooseCitizen(profile, expected.Id, false, persist, expected.ColorKey, expected.AccessoryKey);
         }
 
         internal static string SetCitizenGoal(PlayerProfile profile, string id, Func<bool> persist = null)
@@ -677,15 +677,17 @@ namespace CityHighways.Presentation
         }
 
         internal static string ChooseCitizen(PlayerProfile profile, string id, bool confirmPurchase,
-            Func<bool> persist = null, string paint = null)
+            Func<bool> persist = null, string paint = null, string accessory = null)
         {
             var choice = PixelCitizen.Find(id);
             if (choice == null || profile?.owned == null || profile.cloudBanned ||
                 (persist == null && (profile != Active || CloudProfiles.ConflictFor(profile) != null)))
                 return LocalizationService.Get("citizen.unavailable");
             var saved = choice.Saved(profile);
-            var next = paint == null ? saved : choice.Painted(paint);
-            if (paint != null && paint != next.ColorKey) return LocalizationService.Get("citizen.unavailable");
+            var next = paint == null ? saved : saved.Painted(paint);
+            if (accessory != null) next = next.WithAccessory(accessory);
+            if ((paint != null && paint != next.ColorKey) || (accessory != null && accessory != next.AccessoryKey))
+                return LocalizationService.Get("citizen.unavailable");
 
             void EquipCitizen()
             {
@@ -697,7 +699,7 @@ namespace CityHighways.Presentation
                 foreach (var item in PixelCitizen.All)
                 {
                     var color = item.Id == choice.Id ? next : item.Saved(profile);
-                    if (color.ColorKey != "original") paints.Add(item.Id + "/" + color.ColorKey);
+                    if (color.StyleKey != "original") paints.Add(item.Id + "/" + color.StyleKey);
                 }
                 profile.citizenPaints = paints;
             }
