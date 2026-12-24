@@ -28,6 +28,8 @@ namespace CityHighways.Presentation
             parent.Add(summary);
 
             var details = new List<string>();
+            if (!string.IsNullOrEmpty(c.DistrictUpgrade))
+                details.Add(string.Format(LocalizationService.Get("mastery.district.upgrade"), c.DistrictUpgrade));
             if (c.Unlocked != null)
                 foreach (var award in c.Unlocked) details.Add($"{award.Title} +{award.Reward}");
             if (c.Mastery != null)

@@ -834,6 +834,7 @@ namespace CityHighways.Presentation
             public int Compensation => Bonus - AchievementReward - DailyReward - MasteryReward;
             /// <summary>Узлы древа мастерства, открытые этой партией.</summary>
             public List<MasteryNode> Mastery;
+            internal string DistrictUpgrade;
         }
 
         /// <summary>
@@ -863,13 +864,17 @@ namespace CityHighways.Presentation
                 if (profile.achievements == null) profile.achievements = new List<string>();
                 Record(profile, Math.Max(0, player.Influence), "game",
                     winners.Contains(i) ? "Остаток влияния с партии · победа" : "Остаток влияния с партии");
-                var outcome = Achievements.Apply(profile, GameFacts.Of(game, i), DateTime.Now);
+                var facts = GameFacts.Of(game, i);
+                var outcome = Achievements.Apply(profile, facts, DateTime.Now);
                 // Мастерство персонажа: счётчики и новые узлы древа (награды — сразу в профиль).
-                var mastery = CharacterMastery.AfterGame(profile, GameFacts.Of(game, i));
+                var branch = MasteryBranch.For(facts.Character);
+                int priorStages = branch?.Count(profile) ?? 0;
+                var mastery = CharacterMastery.AfterGame(profile, facts);
                 credits.Add(new Credit
                 {
                     Profile = profile.name, WalletAfter = profile.wallet, Seat = i, Amount = Math.Max(0, player.Influence),
-                    Unlocked = outcome.Unlocked, DailyDone = outcome.DailyDone, Bonus = profile.wallet - before - Math.Max(0, player.Influence), Mastery = mastery
+                    Unlocked = outcome.Unlocked, DailyDone = outcome.DailyDone, Bonus = profile.wallet - before - Math.Max(0, player.Influence), Mastery = mastery,
+                    DistrictUpgrade = mastery.Count > 0 ? branch?.Upgrade(profile, priorStages) : null
                 });
             }
             saved = FinishMatch(credits, id);

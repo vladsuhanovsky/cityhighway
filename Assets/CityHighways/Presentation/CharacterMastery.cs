@@ -16,6 +16,56 @@ namespace CityHighways.Presentation
         public int metric;
     }
 
+    /// <summary>Один участок района. Строительство восстанавливается из этапов ролей без отдельного сохранения.</summary>
+    internal sealed class MasteryBranch
+    {
+        internal static readonly IReadOnlyList<MasteryBranch> All = System.Array.AsReadOnly(new[]
+        {
+            new MasteryBranch("build", CharacterKind.Foreman, CharacterKind.Bridger),
+            new MasteryBranch("logistics", CharacterKind.Official),
+            new MasteryBranch("economy", CharacterKind.Tollman, CharacterKind.Lucky),
+            new MasteryBranch("traffic", CharacterKind.Insurer)
+        });
+
+        internal readonly string Key;
+        internal readonly IReadOnlyList<CharacterKind> Roles;
+        internal const int MaxLevel = 3;
+        internal string Title => LocalizationService.Get("mastery.district." + Key);
+        internal string Building(int level) => LocalizationService.Get(level == 0
+            ? "mastery.district.plot" : "mastery.district." + Key + "." + level);
+
+        MasteryBranch(string key, params CharacterKind[] roles)
+        {
+            Key = key;
+            Roles = Array.AsReadOnly(roles);
+        }
+
+        internal static MasteryBranch For(CharacterKind role) => All.FirstOrDefault(b => b.Roles.Contains(role));
+        internal int Capacity => Roles.Count * CharacterMastery.StagesPerRole;
+        internal int Count(PlayerProfile profile) => Roles.Sum(role => CharacterMastery.DoneCount(profile, role));
+
+        // Первая постройка за один этап, расширение за половину, финальный вид за все этапы.
+        internal int Threshold(int level) => level == 1 ? 1 : level == 2 ? (Capacity + 1) / 2 : Capacity;
+        internal int Level(int count)
+        {
+            for (int level = MaxLevel; level > 0; level--)
+                if (count >= Threshold(level)) return level;
+            return 0;
+        }
+
+        internal string Upgrade(PlayerProfile profile, int previousCount)
+        {
+            int level = Level(Count(profile));
+            return level > Level(previousCount) ? Building(level) : null;
+        }
+
+        // Из доступных задач показываем ближайшую к выполнению, при равенстве — первую в списке.
+        internal static MasteryNode Next(PlayerProfile profile, CharacterKind kind, CharacterProgress progress) =>
+            CharacterMastery.Tree(kind)
+                .Where(n => !CharacterMastery.Done(profile, n) && CharacterMastery.Available(profile, n))
+                .OrderByDescending(n => (double)n.Current(progress) / n.Target).FirstOrDefault();
+    }
+
     /// <summary>Узел древа мастерства.</summary>
     public sealed class MasteryNode
     {
@@ -93,6 +143,7 @@ namespace CityHighways.Presentation
         }
 
         public const string MasterFrame = "frame_gold";
+        internal const int StagesPerRole = 5;
         public const int WinsForWinner = 3;
 
         static string Key(CharacterKind kind) => kind.ToString();
@@ -135,7 +186,15 @@ namespace CityHighways.Presentation
         public static bool Available(PlayerProfile profile, MasteryNode node) => node.Requires.All(r => profile.masteryDone != null && profile.masteryDone.Contains(r));
 
         /// <summary>Сколько узлов персонажа открыто.</summary>
-        public static int DoneCount(PlayerProfile profile, CharacterKind kind) => Tree(kind).Count(n => Done(profile, n));
+        public static int DoneCount(PlayerProfile profile, CharacterKind kind)
+        {
+            if (profile?.masteryDone == null) return 0;
+            int count = 0;
+            string prefix = Key(kind) + ".";
+            for (int i = 1; i <= StagesPerRole; i++)
+                if (profile.masteryDone.Contains(prefix + i)) count++;
+            return count;
+        }
 
         /// <summary>Итог партии: счётчики персонажа и новые узлы с наградами. Магнат и партии без персонажа не считаются.</summary>
         public static List<MasteryNode> AfterGame(PlayerProfile profile, GameFacts facts)

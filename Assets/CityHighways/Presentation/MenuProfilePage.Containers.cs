@@ -320,7 +320,7 @@ namespace CityHighways.Presentation
             _spinTicked = -1;
             _spinJitter = (float)(random.NextDouble() - 0.5) * SpinCard * 0.7f;
             bool calm = DisplaySettings.Active != null && DisplaySettings.Active.reducedMotion;
-            _spinDuration = 2.2f;
+            _spinDuration = 3.5f;
             if (calm) FinishSpin(false);
             if (!calm) _status = kind.DisplayName + "…";
             _setupChanged?.Invoke();
@@ -382,7 +382,7 @@ namespace CityHighways.Presentation
             float width = _spinWindow.layout.width;
             if (float.IsNaN(width) || width < 50f) return;
             float t = _spinActive ? Mathf.Clamp01(_spinTime / Mathf.Max(0.01f, _spinDuration)) : 1f;
-            float ease = 1f - Mathf.Pow(1f - t, 4f);
+            float ease = 1f - Mathf.Pow(1f - t, 3f);
             float final = width / 2f - (SpinWinner * SpinStep + SpinCard / 2f + _spinJitter);
             float offset = final * ease;
             _spinStrip.style.translate = new Translate(new Length(offset), new Length(0f));
