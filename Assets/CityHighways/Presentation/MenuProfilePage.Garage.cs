@@ -17,7 +17,7 @@ namespace CityHighways.Presentation
             var company = CompanyIdentity.Read(Profiles.Book, profile);
             if (!string.IsNullOrEmpty(company.Name))
                 garage.Add(Caption(company.Name, 14f, GameColors.Accent, 0f, 4f));
-            garage.Add(Btn(LocalizationService.Get("profile.garage.edit_company"), () => Navigate(ProfileSection.Overview), ButtonKind.Secondary, 13f));
+            garage.Add(Btn(LocalizationService.Get("profile.garage.edit_company"), () => { _overviewPane = 1; Navigate(ProfileSection.Overview); }, ButtonKind.Secondary, 13f));
             var stage = new FleetGarageStage();
             stage.Show(FleetLivery.Read(Profiles.Book, profile, FleetLivery.VehicleIds[0]));
             garage.Add(stage);
@@ -35,7 +35,8 @@ namespace CityHighways.Presentation
             var current = FleetLivery.Read(Profiles.Book, profile, vehicle);
             var card = Card(10f);
             card.name = "garage-" + vehicle;
-            card.style.width = 224f;
+            card.style.flexBasis = 224f;
+            card.style.flexGrow = 1;
             card.style.marginRight = 8f;
             card.style.marginBottom = 8f;
             card.style.alignItems = Align.Stretch;
@@ -52,11 +53,11 @@ namespace CityHighways.Presentation
             colors.AddRange(CompanyIdentity.ColorIds);
             var colorLabels = colors.Select(id => LocalizationService.Get(id.Length == 0 ?
                 "profile.garage.color.inherit" : "profile.company.color." + id)).ToList();
-            card.Add(Ui.Text(LocalizationService.Get("profile.garage.color.primary"), 12f, Theme.TextDim));
+            card.Add(Ui.Text(LocalizationService.Get("profile.garage.color.primary"), 14f, ProfileMuted));
             var primary = new DropdownField("", new List<string>(colorLabels), colors.IndexOf(current.PrimaryOverride));
             primary.name = "garage-primary-" + vehicle;
             card.Add(primary);
-            card.Add(Ui.Text(LocalizationService.Get("profile.garage.color.secondary"), 12f, Theme.TextDim));
+            card.Add(Ui.Text(LocalizationService.Get("profile.garage.color.secondary"), 14f, ProfileMuted));
             var secondary = new DropdownField("", new List<string>(colorLabels), colors.IndexOf(current.SecondaryOverride));
             secondary.name = "garage-secondary-" + vehicle;
             card.Add(secondary);

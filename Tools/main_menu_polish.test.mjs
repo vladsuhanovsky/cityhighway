@@ -585,6 +585,37 @@ test("comparing fleet priorities never issues a dispatch command", () => {
         for (const lang of [ru, en]) assert.ok(translated(lang, "magnate.priority." + key), key);
 });
 
+test("profile separates account, company, rewards, exhibit and garage", () => {
+    const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");
+    assert.ok(profile.includes('ProfileSections(profile, false, "summary", "company", "account")'));
+    assert.ok(cases.includes('ProfileSections(profile, true, "cases", "inventory", "exhibition", "garage")'));
+    assert.ok(profile.includes("ProfileRed") && profile.includes("ProfileBlue"));
+    for (const key of ["summary", "company", "account", "cases", "inventory", "exhibition", "garage", "stages", "available", "requires", "mastered"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "profile.nav." + key), key);
+});
+
+test("case inspection and reward tier selection cannot spend influence", () => {
+    const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");
+    const inspect = cases.slice(cases.indexOf("void InspectCase("), cases.indexOf("void RewardGrid("));
+    assert.ok(inspect.includes("_casePreview = kind"));
+    assert.doesNotMatch(inspect, /Containers\.Open|OpenContainer/);
+    assert.ok(cases.includes("Containers.Candidates(profile, pool, _caseTier)"));
+    assert.ok(cases.includes("if (!Current()) return;"));
+    assert.ok(cases.includes("Profiles.Active != profile || _casePreview != kind"));
+    assert.ok(cases.includes("figure.Set(item.Citizen.Saved(profile))"));
+    for (const key of ["back", "inspect", "chance", "owned", "citizen", "rules"])
+        for (const lang of [ru, en]) assert.ok(translated(lang, "profile.case." + key), key);
+});
+
+test("mastery cards wrap and show missing prerequisites at full contrast", () => {
+    const mastery = get("Assets/CityHighways/Presentation/MenuProfilePage.Mastery.cs");
+    assert.ok(mastery.includes("node.Requires.Contains(n.Id)"));
+    assert.ok(mastery.includes("area.style.flexWrap = Wrap.Wrap"));
+    assert.ok(mastery.includes("GamepadSelectable.Attach(chip, SelectRole)"));
+    assert.doesNotMatch(mastery, /box\.style\.opacity|Position\.Absolute/);
+});
+
 test("street preview uses the same outfit and pauses the entire scene", () => {
     const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
     const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));

@@ -7462,11 +7462,11 @@
     },
     {
       "key": "profile.containers.header",
-      "value": "Контейнеры"
+      "value": "Кейсы города"
     },
     {
       "key": "profile.containers.intro",
-      "value": "Открывайте за влияние: внутри одежда персонажа и оформление. Вещей с пометкой «только из контейнеров» нет в продаже. Выпадает то, чего у вас ещё нет; если вся редкость собрана — дубликат, за него возвращается половина ценности."
+      "value": "Герои и оформление за влияние. Смотрите состав и шансы до открытия."
     },
     {
       "key": "profile.containers.wallet",
@@ -7518,7 +7518,7 @@
     },
     {
       "key": "profile.containers.collection_detail",
-      "value": "Что из содержимого контейнеров у вас уже есть (одежда — для вашего пола персонажа)."
+      "value": "Здесь можно выбрать открытого героя или применить оформление."
     },
     {
       "key": "profile.containers.out_of",
@@ -9259,6 +9259,82 @@
     {
       "key": "magnate.priority.none",
       "value": "У грузов нет свободных фур с доставкой в срок. Откройте сравнение, чтобы разрешить пустую подачу."
+    },
+    {
+      "key": "profile.nav.summary",
+      "value": "Сводка"
+    },
+    {
+      "key": "profile.nav.company",
+      "value": "Компания"
+    },
+    {
+      "key": "profile.nav.account",
+      "value": "Аккаунт"
+    },
+    {
+      "key": "profile.nav.cases",
+      "value": "Кейсы"
+    },
+    {
+      "key": "profile.nav.inventory",
+      "value": "Награды"
+    },
+    {
+      "key": "profile.nav.exhibition",
+      "value": "Выставка"
+    },
+    {
+      "key": "profile.nav.garage",
+      "value": "Гараж"
+    },
+    {
+      "key": "profile.nav.stages",
+      "value": "Все этапы"
+    },
+    {
+      "key": "profile.nav.available",
+      "value": "Доступные цели"
+    },
+    {
+      "key": "profile.nav.mastered",
+      "value": "Все этапы пройдены"
+    },
+    {
+      "key": "profile.nav.requires",
+      "value": "Сначала пройдите «{0}»"
+    },
+    {
+      "key": "citizen.customize",
+      "value": "Цвет и аксессуары"
+    },
+    {
+      "key": "citizen.collapse",
+      "value": "Свернуть"
+    },
+    {
+      "key": "profile.case.citizen",
+      "value": "Персонаж"
+    },
+    {
+      "key": "profile.case.back",
+      "value": "К кейсам"
+    },
+    {
+      "key": "profile.case.inspect",
+      "value": "Состав"
+    },
+    {
+      "key": "profile.case.owned",
+      "value": "Получено"
+    },
+    {
+      "key": "profile.case.chance",
+      "value": "≈ {0}%"
+    },
+    {
+      "key": "profile.case.rules",
+      "value": "Вкладки показывают состав кейса. Выбор вкладки не меняет шансы. Сначала определяется редкость, затем случайная новая награда. Если редкость собрана, за повтор вернётся половина цены предмета. Для героя возврат ограничен ценой кейса."
     },
     {
       "key": "menu.new_game.bot_style.help",

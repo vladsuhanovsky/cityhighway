@@ -62,6 +62,57 @@ namespace CityHighways.Presentation
 
         public VisualElement Root { get; }
 
+        static readonly Color ProfileSurface = new Color32(20, 39, 62, 250);
+        static readonly Color ProfileBlue = new Color32(34, 73, 113, 255);
+        static readonly Color ProfileHover = new Color32(45, 99, 150, 255);
+        static readonly Color ProfileRed = new Color32(204, 37, 64, 255);
+        static readonly Color ProfileMuted = new Color32(186, 208, 228, 255);
+        int _overviewPane, _collectionPane;
+        bool _customize;
+        ContainerKind _casePreview;
+        int _caseTier;
+
+        void ProfileSections(PlayerProfile profile, bool collection, params string[] labels)
+        {
+            var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
+            row.style.marginBottom = 8;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int index = i;
+                bool selected = (collection ? _collectionPane : _overviewPane) == index;
+                string id = "gamepad-profile-section-" + labels[i];
+                var button = Chip(LocalizationService.Get("profile.nav." + labels[i]), selected, () =>
+                {
+                    if (!_content.Contains(row) || Profiles.Active != profile || selected) return;
+                    if (collection)
+                    {
+                        if (_spinActive) FinishSpin(false);
+                        _collectionPane = index;
+                        _casePreview = null;
+                    }
+                    else _overviewPane = index;
+                    _status = "";
+                    RefreshProfileSection(id);
+                });
+                button.name = id;
+                button.style.flexGrow = 1;
+                row.Add(button);
+            }
+            _content.Add(row);
+        }
+
+        void RefreshProfileSection(string id)
+        {
+            Rebuild();
+            _scroll.scrollOffset = Vector2.zero;
+            var button = _content.Q<VisualElement>(id);
+            button?.schedule.Execute(() =>
+            {
+                if (button.panel != null && _content.Contains(button)) button.Focus();
+            });
+        }
+
         public MenuProfilePage(GameSetup setup, Action back, Action setupChanged, Action showStats = null)
         {
             _setup = setup;
@@ -72,8 +123,9 @@ namespace CityHighways.Presentation
             Root = Ui.Column();
             Root.style.minHeight = 0f;
             Root.style.flexShrink = 1f;
-            Root.style.backgroundColor = new Color(GameColors.Background.r, GameColors.Background.g, GameColors.Background.b, 0.94f);
-            Ui.Radius(Root, 16f);
+            Root.style.backgroundColor = (Color)new Color32(10, 23, 43, 246);
+            Ui.Radius(Root, 5f);
+            Ui.Border(Root, 2, new Color32(53, 89, 128, 255));
             Ui.Padding(Root, 16f, 18f);
 
             var backButton = Btn(LocalizationService.Get("menu.profile.001"), () => _back(), ButtonKind.Ghost, 15f);
@@ -161,7 +213,15 @@ namespace CityHighways.Presentation
 
         void AddTab(VisualElement row, Tab tab, MenuIcon.Glyph glyph, string caption)
         {
-            var button = Btn("", () => Navigate(tab), ButtonKind.Secondary, 14f);
+            var button = Btn("", () =>
+            {
+                if (tab == Tab.Achievements && _tab != tab)
+                {
+                    _achievementQuery = "";
+                    _achievementFilter = AchievementFilter.All;
+                }
+                Navigate(tab);
+            }, ButtonKind.Secondary, 14f);
             button.name = "profile-tab-" + tab.ToString().ToLowerInvariant();
             button.tooltip = caption;
             button.style.flexDirection = FlexDirection.Row;
@@ -198,8 +258,10 @@ namespace CityHighways.Presentation
             foreach (var pair in _tabButtons)
             {
                 bool active = pair.Key == ProfileNavigation.Primary(_tab);
-                var ink = active ? GameColors.AccentText : Theme.Text;
-                pair.Value.button.style.backgroundColor = active ? GameColors.Accent : GameColors.Button;
+                var ink = Theme.Text;
+                pair.Value.button.style.backgroundColor = active ? ProfileRed : ProfileBlue;
+                pair.Value.button.style.borderBottomColor = active ? Theme.Gold : Theme.Line;
+                pair.Value.button.style.borderBottomWidth = 3;
                 pair.Value.icon.SetColor(ink);
                 pair.Value.label.style.color = ink;
             }
@@ -238,6 +300,10 @@ namespace CityHighways.Presentation
                 _spinActive = false;
                 _spinItems = null;
                 _lastResult = null;
+                _overviewPane = _collectionPane = 0;
+                _casePreview = null;
+                _customize = _masteryActiveOnly = false;
+                _masteryKind = CityHighways.Core.CharacterKind.None;
                 _spinCrate = null;
             }
             if (_tab != Tab.Collection) FinishSpin(false);
@@ -493,16 +559,18 @@ namespace CityHighways.Presentation
             bool celebrate = _celebrating.Contains(achievement.Id);
 
             var card = Ui.Column();
-            card.style.width = 260f;
+            card.style.flexBasis = 258f;
+            card.style.flexGrow = 1;
+            card.style.maxWidth = 420;
             card.style.marginRight = 10f;
             card.style.marginBottom = 10f;
-            card.style.backgroundColor = unlocked ? GameColors.Button : GameColors.PanelBackground;
-            Ui.Radius(card, 10f);
-            Ui.Padding(card, 10f, 12f);
+            card.style.backgroundColor = unlocked ? ProfileBlue : ProfileSurface;
+            Ui.Radius(card, 4f);
+            Ui.Padding(card, 12f, 14f);
             Ui.Border(card, unlocked ? 2f : 1f, unlocked ? GameColors.Accent : Theme.Line);
-            if (celebrate)
+            if (celebrate && !Ui.ReducedMotion)
             {
-                var frame = new AnimatedFrame(10f);
+                var frame = new AnimatedFrame(4f);
                 frame.SetColor(GameColors.Accent);
                 card.Add(frame);
                 _frames.Add(frame);
@@ -513,6 +581,7 @@ namespace CityHighways.Presentation
             var name = Ui.Text(achievement.Title, 15f, unlocked ? GameColors.Accent : Theme.Text, true);
             name.style.flexGrow = 1f;
             name.style.flexShrink = 1f;
+            name.style.whiteSpace = WhiteSpace.Normal;
             head.Add(name);
             if (celebrate)
             {
@@ -1059,7 +1128,7 @@ namespace CityHighways.Presentation
             cell.style.marginRight = 10f;
             cell.style.marginBottom = 10f;
             cell.style.alignItems = Align.Center;
-            cell.style.backgroundColor = equipped ? GameColors.ButtonHover : GameColors.Button;
+            cell.style.backgroundColor = equipped ? ProfileHover : ProfileSurface;
             Ui.Radius(cell, 10f);
             Ui.Padding(cell, 10f, 8f);
             Ui.Border(cell, previewing || equipped ? 2f : 1f, previewing ? GameColors.Warning : equipped ? GameColors.Accent : new Color(rarity.r, rarity.g, rarity.b, 0.7f));
@@ -1122,7 +1191,7 @@ namespace CityHighways.Presentation
             else if (item.Exclusive)
             {
                 // В продаже не бывает: только из контейнеров.
-                button = Btn(LocalizationService.Get("menu.profile.074"), () => Navigate(Tab.Collection), ButtonKind.Secondary, 13f);
+                button = Btn(LocalizationService.Get("menu.profile.074"), () => { _collectionPane = 0; _casePreview = null; Navigate(Tab.Collection); }, ButtonKind.Secondary, 13f);
                 button.tooltip = LocalizationService.Get("menu.profile.075");
             }
             else
@@ -1223,6 +1292,9 @@ namespace CityHighways.Presentation
         {
             _visibleConflict = CloudProfiles.ConflictFor(profile);
             if (_visibleConflict != null) ConflictCard(profile, _visibleConflict);
+            ProfileSections(profile, false, "summary", "company", "account");
+            if (_overviewPane == 1) { CompanyCard(profile); return; }
+            if (_overviewPane == 2) { ProfilesCard(profile); return; }
             var row = Ui.Row();
             row.style.alignItems = Align.Stretch;
             row.style.marginBottom = 12f;
@@ -1273,7 +1345,7 @@ namespace CityHighways.Presentation
             }, ButtonKind.Ghost, 14);
             track.name = "gamepad-profile-track";
             left.Add(track);
-            var next = PixelCitizen.All.FirstOrDefault(c => c.Level > PixelCitizen.Rank(profile));
+            var next = PixelCitizen.All.Where(c => c.Level > PixelCitizen.Rank(profile)).OrderBy(c => c.Level).FirstOrDefault();
             if (next != null && next != citizenGoal)
                 left.Add(Caption(string.Format(LocalizationService.Get("citizen.next"), next.Level, next.Title),
                     13, Theme.TextDim, 0, 10));
@@ -1318,15 +1390,15 @@ namespace CityHighways.Presentation
             Tile("menu.profile.083", unlocked.Count + "/" + Achievements.All.Count, GameColors.Accent);
             right.Add(tiles);
 
-            var showcase = Card(14f);
-            showcase.Add(Ui.Text(LocalizationService.Get("profile.v2.unlocked"), 16f, Theme.Text, true));
-            if (unlocked.Count == 0)
-                showcase.Add(Caption(LocalizationService.Get("profile.v2.no_achievements"), 13f, Theme.TextDim, 0f, 4f));
-            else
-                foreach (var achievement in unlocked.Take(4))
-                    showcase.Add(Caption(achievement.Title, 14f, GameColors.Accent, 0f, 4f));
-            showcase.Add(Btn(LocalizationService.Get("menu.profile.006"), () => Navigate(Tab.Achievements), ButtonKind.Secondary, 14f));
-            right.Add(showcase);
+            if (unlocked.Count > 0)
+            {
+                var showcase = Card(14f);
+                showcase.style.marginBottom = 8;
+                showcase.Add(Ui.Text(LocalizationService.Get("profile.v2.unlocked"), 16f, Theme.Text, true));
+                foreach (var achievement in unlocked.Take(2))
+                    showcase.Add(Caption(achievement.Title, 14f, Theme.Gold, 0f, 4f));
+                right.Add(showcase);
+            }
 
             var goal = NextGoal(profile, Achievements.All);
             if (goal != null)
@@ -1364,8 +1436,7 @@ namespace CityHighways.Presentation
             if (_showStats != null)
                 actions.Add(Btn(LocalizationService.Get("profile.v2.full_stats"), _showStats, ButtonKind.Secondary, 14f));
             _content.Add(actions);
-            CompanyCard(profile);
-            ProfilesCard(profile);
+
         }
 
         void CompanyCard(PlayerProfile profile)
@@ -1393,6 +1464,20 @@ namespace CityHighways.Presentation
                 emblems.Select(id => string.IsNullOrEmpty(id) ? LocalizationService.Get("profile.company.none") : Profiles.Item(id).DisplayName).ToList(),
                 Mathf.Max(0, emblems.IndexOf(current.Emblem)));
             card.Add(emblem);
+            foreach (var field in new[] { primary, secondary, emblem })
+            {
+                field.style.marginTop = 10;
+                field.style.fontSize = 15;
+                field.style.color = ProfileMuted;
+                field.labelElement.style.color = ProfileMuted;
+                var input = field.Q(className: DropdownField.inputUssClassName);
+                if (input == null) continue;
+                input.style.backgroundColor = ProfileBlue;
+                input.style.color = Theme.Text;
+                input.style.minHeight = 38;
+                Ui.Padding(input, 6, 10);
+                Ui.Radius(input, 3);
+            }
             var swatches = Ui.Row();
             swatches.style.alignItems = Align.Center;
             swatches.style.marginTop = 8f;
@@ -1565,27 +1650,36 @@ namespace CityHighways.Presentation
         /// <summary>Кнопка в палитре профиля: главная — оранжевая с тёмным текстом, обычная — сине-серая, «призрак» — прозрачная.</summary>
         static UnityEngine.UIElements.Button Btn(string text, Action onClick, ButtonKind kind = ButtonKind.Primary, float fontSize = 16f)
         {
-            switch (kind)
-            {
-                case ButtonKind.Primary: return Ui.Button(text, onClick, GameColors.Accent, GameColors.AccentHover, GameColors.AccentText, fontSize);
-                case ButtonKind.Secondary: return Ui.Button(text, onClick, GameColors.Button, GameColors.ButtonHover, Theme.Text, fontSize);
-                default: return Ui.Button(text, onClick, kind, fontSize);
-            }
+            float size = Mathf.Max(14, fontSize);
+            var button = kind == ButtonKind.Primary
+                ? Ui.Button(text, onClick, ProfileRed, new Color32(240, 56, 76, 255), Theme.Text, size)
+                : kind == ButtonKind.Secondary
+                    ? Ui.Button(text, onClick, ProfileBlue, ProfileHover, Theme.Text, size)
+                    : Ui.Button(text, onClick, kind, size);
+            Ui.Radius(button, 3);
+            button.style.minHeight = 36;
+            button.style.borderBottomWidth = 3;
+            button.style.borderBottomColor = (Color)new Color32(8, 23, 45, 190);
+            return button;
         }
 
         /// <summary>Карточка в палитре профиля.</summary>
         static VisualElement Card(float padding = 14f)
         {
             var card = Ui.Card(padding);
-            card.style.backgroundColor = GameColors.PanelBackground;
+            card.style.backgroundColor = ProfileSurface;
+            Ui.Radius(card, 4);
+            Ui.Border(card, 1, new Color32(53, 82, 116, 255));
             return card;
         }
 
-        /// <summary>Кнопка-фильтр: активная — оранжевая, остальные — сине-серые.</summary>
+        /// <summary>Фильтры профиля.</summary>
         static UnityEngine.UIElements.Button Chip(string text, bool active, Action onClick)
         {
             var chip = Btn(text, onClick, active ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
-            chip.style.minHeight = 32f;
+            chip.style.minHeight = 35f;
+            chip.style.marginBottom = 5;
+            if (active) chip.style.borderBottomColor = Theme.Gold;
             chip.style.marginRight = 6f;
             Ui.Padding(chip, 4f, 12f);
             return chip;
@@ -1611,10 +1705,10 @@ namespace CityHighways.Presentation
             field.style.color = Theme.Text;
             Ui.Margin(field, 0f);
             var input = field.Q(className: TextField.inputUssClassName) ?? field;
-            input.style.backgroundColor = GameColors.Background;
+            input.style.backgroundColor = (Color)new Color32(9, 24, 43, 255);
             input.style.color = Theme.Text;
             input.style.minHeight = 36f;
-            Ui.Radius(input, 8f);
+            Ui.Radius(input, 3f);
             Ui.Border(input, 1f, Theme.TextDim);
             Ui.Padding(input, 6f, 10f);
             GamepadTextEntry.InstallFocusBorder(field, input, Theme.TextDim);
@@ -1623,7 +1717,7 @@ namespace CityHighways.Presentation
 
         static Label Caption(string text, float size, Color color, float marginRight, float marginTop = 0f)
         {
-            var label = Ui.Text(text, size, color);
+            var label = Ui.Text(text, Mathf.Max(size, 14f), color == Theme.TextDim ? ProfileMuted : color);
             label.style.marginRight = marginRight;
             label.style.marginTop = marginTop;
             label.style.whiteSpace = WhiteSpace.Normal;
