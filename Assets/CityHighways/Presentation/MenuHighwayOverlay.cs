@@ -43,6 +43,26 @@ namespace CityHighways.Presentation
 
         string _weather = "clear";
         float _weatherClock;
+        int _weatherMotion;
+        internal int WeatherMotion
+        {
+            get => _weatherMotion;
+            set
+            {
+                int next = DisplaySettings.WeatherMode(value);
+                if (next == _weatherMotion) return;
+                _weatherMotion = next;
+                MarkDirtyRepaint();
+            }
+        }
+        internal float WeatherTime => _weatherClock;
+        internal bool WeatherMoving => DisplaySettings.WeatherMoves(WeatherMotion, Ui.ReducedMotion);
+
+        internal static float AdvanceWeather(float time, float dt, bool moving, string season)
+        {
+            if (!moving || season == "clear" || dt <= 0 || float.IsNaN(dt) || float.IsInfinity(dt)) return time;
+            return time + dt;
+        }
         internal string Weather
         {
             get => _weather;
@@ -134,12 +154,10 @@ namespace CityHighways.Presentation
             if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             if (!reducedMotion) _trafficTime += dt * _trafficSpeed;
             bool still = Ui.ReducedMotion;
-            if (!still)
-            {
-                _walkTime += dt;
-                if (_weather != "clear") _weatherClock += dt;
-            }
-            if (_still != still || !still) MarkDirtyRepaint();
+            if (!still) _walkTime += dt;
+            float previous = _weatherClock;
+            _weatherClock = AdvanceWeather(previous, dt, WeatherMoving, WeatherFor(Weather, Citizen));
+            if (_still != still || !still || previous != _weatherClock) MarkDirtyRepaint();
             _still = still;
             bool repaintDeparture = _departing;
             if (_departing)
@@ -331,15 +349,19 @@ namespace CityHighways.Presentation
             float startX = Mathf.Repeat(i * .618034f + i % 13 * .031f, 1) * width;
             float startY = Mathf.Repeat(i * .414214f + i % 17 * .023f, 1) * height;
             bool rain = weather == "rain";
-            float speed = rain ? 301 + i % 7 * 18 : weather == "snow" ? 29 + i % 9 * 4 : 42 + i % 7 * 5;
-            float offset = rain ? -72 * time : 17 * time + 12 * Mathf.Sin(i + time * 1.4f);
+            bool snow = weather == "snow";
+            float speed = rain ? 360 + i % 7 * 35 : snow ? 38 + i % 9 * 7 : 53 + i % 7 * 7;
+            float gust = Mathf.Sin(time * .92f + i % 3 * .28f);
+            float offset = rain ? -.19f * speed * time + 8 * gust :
+                (snow ? 12 : 29) * time + (snow ? 14 : 32) * gust +
+                (snow ? 7 : 16) * Mathf.Sin(i + time * (1.2f + i % 5 * .25f));
             return (Mathf.Floor(Mathf.Repeat(startX + offset, Mathf.Max(1f, width))),
                 Mathf.Floor(Mathf.Repeat(startY + time * speed, Mathf.Max(1f, height))));
         }
 
         internal static void DrawWeather(ColorMesh mesh, float width, float height, float time, string weather)
         {
-            if (weather == "clear") return;
+            if (weather == "clear" || !(width > 0 && height > 0)) return;
             bool rain = weather == "rain", leaves = weather == "autumn";
             int count = Mathf.Clamp(Mathf.RoundToInt(width * height / (leaves ? 23000f : 7600f)), 12, 520);
             for (int i = 0; i < count; i++)
@@ -348,26 +370,36 @@ namespace CityHighways.Presentation
                 float x = point.x, y = point.y;
                 if (rain)
                 {
-                    var color = new Color32(154, 207, 240, (byte)(65 + i % 4 * 19));
-                    mesh.Rect(new Rect(x, y, 1, 4), color);
-                    mesh.Rect(new Rect(x - 1, y + 4, 1, 4), color);
+                    int length = 3 + i % 4;
+                    int thickness = i % 4 == 3 ? 2 : 1;
+                    var color = new Color32(164, 220, 255, (byte)(95 + i % 4 * 25));
+                    mesh.Rect(new Rect(x, y, thickness, length), color);
+                    mesh.Rect(new Rect(x - 1, y + length, thickness, length), color);
+                    if (thickness == 2) mesh.Rect(new Rect(x - 2, y + 2 * length, 2, 2), Color.white);
                 }
                 else if (leaves)
                 {
                     var color = i % 3 == 0 ? new Color32(247, 185, 57, 210) :
                         i % 3 == 1 ? new Color32(222, 90, 43, 216) : new Color32(183, 68, 32, 215);
-                    mesh.Rect(new Rect(x, y, 6, 3), color);
-                    mesh.Rect(new Rect(x + 2, y - 2, 2, 6), color);
+                    int tilt = Mathf.RoundToInt(2 * Mathf.Sin(i + time * 5));
+                    mesh.Rect(new Rect(x, y, tilt == 0 ? 3 : 6, 3), color);
+                    mesh.Rect(new Rect(x + 1 + tilt, y - 2, 2, 6), color);
                 }
                 else
                 {
                     int size = 1 + i % 4;
-                    mesh.Rect(new Rect(x, y, size, size), new Color32(228, 245, 255, (byte)(110 + size * 28)));
+                    var flake = new Color32(228, 245, 255, (byte)(110 + size * 28));
+                    if (size == 4)
+                    {
+                        mesh.Rect(new Rect(x - 2, y, 6, 2), flake);
+                        mesh.Rect(new Rect(x, y - 2, 2, 6), flake);
+                    }
+                    else mesh.Rect(new Rect(x, y, size, size), flake);
                 }
             }
         }
 
-        static void WeatherOnPavement(ColorMesh mesh, float width, float curb, float bottom, string weather)
+        static void WeatherOnPavement(ColorMesh mesh, float width, float curb, float bottom, string weather, float time, bool moving)
         {
             if (weather == "clear") return;
             if (weather == "snow")
@@ -388,6 +420,15 @@ namespace CityHighways.Presentation
                     mesh.Rect(new Rect(x, y, 36, 4), new Color32(42, 72, 101, 175));
                     mesh.Rect(new Rect(x + 5, y - 2, 23, 3), new Color32(46, 75, 96, 180));
                     mesh.Rect(new Rect(x + 8, y, 12, 2), new Color32(175, 219, 233, 190));
+                    float phase = Mathf.Repeat(time * 1.65f + i * .618f, 1);
+                    if (moving && phase < .7f)
+                    {
+                        float r = Mathf.Round(phase * 16);
+                        var foam = new Color32(192, 230, 255, (byte)(210 - 230 * phase));
+                        mesh.Rect(new Rect(x + 19 - r, y + 2, 2 * r + 2, 1), foam);
+                        mesh.Rect(new Rect(x + 18 - r, y - r * .35f, 2, 2), foam);
+                        mesh.Rect(new Rect(x + 20 + r, y - r * .35f, 2, 2), foam);
+                    }
                 }
                 else
                 {
@@ -435,7 +476,7 @@ namespace CityHighways.Presentation
             for (float x = 0; x < width; x += 108)
                 _mesh.Rect(new Rect(x, top + 2*k, 6, 4*k), Theme.Gold);
 
-            WeatherOnPavement(_mesh, width, curb, top + height, WeatherFor(Weather, Citizen));
+            WeatherOnPavement(_mesh, width, curb, top + height, WeatherFor(Weather, Citizen), _weatherClock, WeatherMoving);
             bool still = Ui.ReducedMotion;
             float unit = Mathf.Max(1f, Mathf.Floor(height * .76f / PixelCitizen.Height));
             bool reverse;
@@ -543,7 +584,7 @@ namespace CityHighways.Presentation
                 var p = MenuRoadDeparture.Position(DepartureProgress, r.width, r.height);
                 PixelCar(_mesh, p.x, p.y, new Color(1f, 0.79f, 0.31f), true, Mathf.Min(2.6f, h / 32f), Vehicle.Car, Darkness);
             }
-            DrawWeather(_mesh, r.width, r.height, _still ? 0f : _weatherClock, WeatherFor(Weather, Citizen));
+            if (WeatherMoving) DrawWeather(_mesh, r.width, r.height, _weatherClock, WeatherFor(Weather, Citizen));
             _mesh.Flush(context);
         }
     }

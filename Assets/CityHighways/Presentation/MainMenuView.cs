@@ -86,7 +86,7 @@ namespace CityHighways.Presentation
             BuildKeyArt();
             // These overlays are drawn above both live background and optional
             // key art, but below all real controls.
-            _highway = new MenuHighwayOverlay { Weather = _display.menuWeather };
+            _highway = new MenuHighwayOverlay { Weather = _display.menuWeather, WeatherMotion = _display.menuWeatherMotion };
             Root.Add(_highway);
             _legibility = new MenuLegibilityVeil();
             Root.Add(_legibility);
@@ -129,6 +129,14 @@ namespace CityHighways.Presentation
             _profile.CitizenChanged = citizen => _highway.Citizen = citizen;
             _profile.GreetingChanged = greeting => _highway.Greeting = greeting;
             _profile.ReadMenuWeather = () => _highway.Weather;
+            _profile.ReadWeatherMotion = () => _highway.WeatherMotion;
+            _profile.NextWeatherMotion = () =>
+            {
+                _display.menuWeatherMotion = (_highway.WeatherMotion + 1) % 3;
+                _highway.WeatherMotion = _display.menuWeatherMotion;
+                _display.Save();
+            };
+            _profile.TrafficPaused = () => _display.PauseMenuTraffic;
             _profile.SetMenuWeather = mode =>
             {
                 _display.menuWeather = MenuHighwayOverlay.NormalizeWeather(mode);
@@ -1449,7 +1457,7 @@ namespace CityHighways.Presentation
 
         internal sealed class SceneryOptions
         {
-            internal int Light, Palette, Traffic;
+            internal int Light, Palette, Traffic, WeatherMotion;
             internal bool Festive, Artwork;
             internal string Weather;
             internal void NextWeather()
@@ -1466,6 +1474,7 @@ namespace CityHighways.Presentation
                 Traffic = Mathf.Clamp(source.menuTrafficMode, 0, 2);
                 Festive = source.menuFestive;
                 Weather = MenuHighwayOverlay.NormalizeWeather(source.menuWeather);
+                WeatherMotion = DisplaySettings.WeatherMode(source.menuWeatherMotion);
                 Artwork = source.menuKeyArt;
                 _lessMotion = source.reducedMotion;
             }
@@ -1479,6 +1488,7 @@ namespace CityHighways.Presentation
                 target.menuTrafficMode = Traffic;
                 target.menuFestive = Festive;
                 target.menuWeather = MenuHighwayOverlay.NormalizeWeather(Weather);
+                target.menuWeatherMotion = DisplaySettings.WeatherMode(WeatherMotion);
                 target.menuKeyArt = Artwork;
             }
         }
@@ -1492,18 +1502,18 @@ namespace CityHighways.Presentation
             _pageHost.style.opacity = 0;
             _overlay.style.backgroundColor = Color.clear;
             _background.InteractiveBuildings = true;
-            var panel = Ui.Card(10);
+            var panel = MenuSkin.Card(10);
             panel.name = "settings-city-preview";
             panel.style.position = Position.Absolute;
             panel.style.top = Length.Percent(3);
             panel.style.width = 750;
             panel.style.maxWidth = Length.Percent(94);
-            panel.style.backgroundColor = Theme.Panel;
+            panel.style.backgroundColor = MenuSkin.Surface;
             var controls = Ui.Row();
             controls.style.flexWrap = Wrap.Wrap;
             controls.style.justifyContent = Justify.Center;
             panel.Add(controls);
-            Button light = null, palette = null, traffic = null, festive = null, artwork = null, weather = null;
+            Button light = null, palette = null, traffic = null, festive = null, artwork = null, weather = null, particles = null;
             string[] lights = { "menu.settings.detail.014", "menu.settings.detail.015", "menu.settings.detail.016" };
             string[] motion = { "menu.traffic.auto", "menu.traffic.on", "menu.traffic.off" };
 
@@ -1513,6 +1523,9 @@ namespace CityHighways.Presentation
                 _background.PaletteIndex = options.Palette;
                 _highway.Festive = options.Festive;
                 _highway.Weather = options.Weather;
+                _highway.WeatherMotion = options.WeatherMotion;
+                particles.text = DisplaySettings.WeatherMotionLabel(options.WeatherMotion, _display.reducedMotion);
+                particles.tooltip = LocalizationService.Get("menu.weather_motion.hint");
                 weather.text = string.Format(LocalizationService.Get("menu.scenery.weather"),
                     LocalizationService.Get("citizen.weather." + options.Weather));
                 weather.tooltip = LocalizationService.Get("citizen.weather.hint");
@@ -1531,7 +1544,7 @@ namespace CityHighways.Presentation
 
             Button Choice(string id, Action change)
             {
-                var button = Ui.Button("", () =>
+                var button = MenuSkin.Button("", () =>
                 {
                     if (!_overlay.Contains(panel)) return;
                     change();
@@ -1549,6 +1562,7 @@ namespace CityHighways.Presentation
             traffic = Choice("traffic", () => options.Traffic = (options.Traffic + 1) % motion.Length);
             festive = Choice("festive", () => options.Festive = !options.Festive);
             weather = Choice("weather", options.NextWeather);
+            particles = Choice("motion", () => options.WeatherMotion = (options.WeatherMotion + 1) % 3);
             RefreshScene();
 
             var actions = Ui.Row();
@@ -1585,6 +1599,7 @@ namespace CityHighways.Presentation
                 _keyArtImage.style.translate = new Translate(0, 0);
             _highway.Festive = _display.menuFestive;
             _highway.Weather = _display.menuWeather;
+            _highway.WeatherMotion = _display.menuWeatherMotion;
             _background.Mode = (MenuBackground.LightMode)Mathf.Clamp(_display.menuLight, 0, 2);
             _background.PaletteIndex = Mathf.Clamp(_display.menuPalette, 0, MenuBackground.PaletteNames.Length - 1);
             ApplyKeyArt();

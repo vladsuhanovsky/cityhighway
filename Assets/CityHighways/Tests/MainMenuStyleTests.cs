@@ -99,6 +99,127 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void WeatherMotionSettingsOverrideOnlyWeather()
+        {
+            foreach (bool reduced in new[] { false, true })
+            foreach (int mode in new[] { -1, 0, 1, 2, 99 })
+            {
+                var display = new DisplaySettings { reducedMotion = reduced, menuTrafficMode = 2,
+                    menuWeather = "outfit", menuWeatherMotion = mode };
+                var preview = new MainMenuView.SceneryOptions(display);
+                Assert.AreEqual(mode == 1 || mode == 2 ? mode : 0, preview.WeatherMotion);
+                Assert.AreEqual(mode == 1 || (mode != 2 && !reduced), DisplaySettings.WeatherMoves(mode, reduced));
+                preview.WeatherMotion = 1;
+                Assert.AreEqual(mode, display.menuWeatherMotion);
+                preview.CopyTo(display);
+                Assert.IsTrue(DisplaySettings.WeatherMoves(display.menuWeatherMotion, reduced));
+                Assert.AreEqual(reduced, display.reducedMotion);
+                Assert.AreEqual("outfit", display.menuWeather);
+                Assert.IsTrue(display.PauseMenuTraffic);
+            }
+        }
+
+        [Test]
+        public void AllOutfitSeasonsFallAndWrapOnBothSurfaces()
+        {
+            foreach (string key in new[] { "rain", "snow", "autumn" })
+            {
+                var look = PixelCitizen.Find("builder").SeasonalLook(key);
+                string weather = MenuHighwayOverlay.WeatherFor("outfit", look);
+                Assert.AreEqual(key, weather);
+                float t = MenuHighwayOverlay.AdvanceWeather(0, .24f, true, weather);
+                for (int i = 0; i < 80; i++)
+                {
+                    var p = MenuHighwayOverlay.Particle(i, 1280, 720, 0, weather);
+                    var q = MenuHighwayOverlay.Particle(i, 1280, 720, t, weather);
+                    float dy = Mathf.Repeat(q.y - p.y, 720);
+                    Assert.IsTrue(dy > 0 && dy < 150);
+                    var a = MenuProfilePage.WeatherPoint(i, 220, 0, weather);
+                    var b = MenuProfilePage.WeatherPoint(i, 220, t, weather);
+                    int delta = (b.y - a.y + 78) % 78;
+                    Assert.IsTrue(delta > 0 && delta < 32);
+                }
+            }
+        }
+
+        [Test]
+        public void WeatherClockIgnoresInvalidFramesAndClearSkies()
+        {
+            foreach (float dt in new[] { float.NaN, float.NegativeInfinity, float.PositiveInfinity, 0, -2 })
+                Assert.AreEqual(12, MenuHighwayOverlay.AdvanceWeather(12, dt, true, "snow"));
+            Assert.AreEqual(12, MenuHighwayOverlay.AdvanceWeather(12, .5f, false, "rain"));
+            Assert.AreEqual(12, MenuHighwayOverlay.AdvanceWeather(12, .5f, true, "clear"));
+            Assert.AreEqual(12.5f, MenuHighwayOverlay.AdvanceWeather(12, .5f, true, "rain"));
+        }
+
+        [Test]
+        public void DistrictCarsReturnOnlyAfterClearingTheEdge()
+        {
+            Assert.AreEqual(16, MenuProfilePage.DistrictCar(16, 0));
+            Assert.AreEqual(48, MenuProfilePage.DistrictCar(16, 1));
+            Assert.AreEqual(-16, MenuProfilePage.DistrictCar(0, 10));
+            Assert.AreEqual(0, MenuProfilePage.DistrictCar(0, 10.5f));
+        }
+
+        [Test]
+        public void PinnedOneGameGoalWinsUntilCompletedThenFallsBack()
+        {
+            var profile = new PlayerProfile { pinnedAchievement = "single" };
+            var single = new Achievement { Id = "single", Reward = 1 };
+            var near = new Achievement { Id = "near", Progress = _ => 9, Target = 10, Reward = 50 };
+            var choices = new[] { near, single };
+            Assert.AreSame(single, MenuProfilePage.NextGoal(profile, choices));
+            profile.achievements.Add("single");
+            Assert.AreSame(near, MenuProfilePage.NextGoal(profile, choices));
+            profile.pinnedAchievement = "gone";
+            Assert.AreSame(near, MenuProfilePage.NextGoal(profile, choices));
+        }
+
+        [Test]
+        public void GoalSaveRejectsUnavailableIdsAndRollsBackOnFailure()
+        {
+            var p = new PlayerProfile { wallet = 25, citizenGoal = "astronaut" };
+            Assert.IsFalse(Profiles.SetAchievementGoal(p, "unknown", () => true));
+            Assert.IsTrue(Profiles.SetAchievementGoal(p, "first_win", () => true));
+            Assert.IsFalse(Profiles.SetAchievementGoal(p, "first_contract", () => false));
+            Assert.AreEqual("first_win", p.pinnedAchievement);
+            Assert.AreEqual("astronaut", p.citizenGoal);
+            Assert.AreEqual(25, p.wallet);
+            Assert.IsTrue(Profiles.SetAchievementGoal(p, null, () => true));
+            Assert.IsNull(p.pinnedAchievement);
+            p.achievements.Add("first_win");
+            Assert.IsFalse(Profiles.SetAchievementGoal(p, "first_win", () => true));
+            p.cloudBanned = true;
+            Assert.IsFalse(Profiles.SetAchievementGoal(p, "first_contract", () => true));
+        }
+
+        [Test]
+        public void AnimatedOutfitWeatherRepaintsWithPausedTrafficAndReducedMotion()
+        {
+            bool before = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = true;
+                var road = new MenuHighwayOverlay { Citizen = PixelCitizen.Find("builder").SeasonalLook("snow"),
+                    Weather = "outfit", WeatherMotion = 1 };
+                road.Tick(.5f, true);
+                Assert.AreEqual(.5f, road.WeatherTime);
+                Assert.AreEqual(0, road.TrafficTime);
+                road.WeatherMotion = 0;
+                road.Tick(.5f, true);
+                Assert.AreEqual(.5f, road.WeatherTime);
+                Assert.IsFalse(road.WeatherMoving);
+                Ui.ReducedMotion = false;
+                road.Tick(.5f, true);
+                Assert.AreEqual(1, road.WeatherTime);
+                road.Citizen = PixelCitizen.Find("builder").WithAccessory("phones");
+                road.Tick(.5f, true);
+                Assert.AreEqual(1, road.WeatherTime);
+            }
+            finally { Ui.ReducedMotion = before; }
+        }
+
+        [Test]
         public void MenuWeatherFollowsEquippedAccessoryOnlyInOutfitMode()
         {
             foreach (var item in PixelCitizen.All)

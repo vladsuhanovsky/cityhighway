@@ -48,6 +48,19 @@ namespace CityHighways.Presentation
         public bool menuKeyArt;
         public bool menuFestive;
         public string menuWeather = "clear";
+        // 0 follows reduced motion, 1 always animates, 2 keeps only the seasonal scenery.
+        public int menuWeatherMotion;
+
+        internal static int WeatherMode(int mode) => mode == 1 || mode == 2 ? mode : 0;
+        internal static bool WeatherMoves(int mode, bool reduced) =>
+            mode == 1 || (WeatherMode(mode) == 0 && !reduced);
+
+        internal static string WeatherMotionLabel(int mode, bool reduced)
+        {
+            string key = WeatherMode(mode) == 0 ? (reduced ? "auto_off" : "auto_on")
+                : mode == 1 ? "on" : "off";
+            return LocalizationService.Get("menu.weather_motion." + key);
+        }
         /// <summary>Звуки интерфейса: щелчки кнопок и тихие звуки наведения.</summary>
         public bool uiSounds = true;
         /// <summary>Доступность: меньше анимаций (переходы почти мгновенные).</summary>
