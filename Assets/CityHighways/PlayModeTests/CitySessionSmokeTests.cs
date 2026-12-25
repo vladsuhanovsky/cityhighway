@@ -1482,18 +1482,51 @@ namespace CityHighways.PlayModeTests
                 DisplaySettings.Panel = null;
                 owner.SetActive(true);
                 var host = new VisualElement();
-                host.style.width = 800;
-                host.style.height = 520;
+                // The runner's Game View may be shorter than the simulated viewport.
+                // Keep the host out of the parent flex layout so it cannot shrink to fit.
+                host.style.position = Position.Absolute;
+                host.style.left = host.style.top = 0;
                 document.rootVisualElement.Add(host);
                 var display = new DisplaySettings();
                 var menu = new MenuSettingsPage(null, new GameSetup(), display, () => { }, null);
                 var root = menu.Root;
                 host.Add(root);
                 void Submit(string id) => SubmitRuleControl(root, "gamepad-settings-" + id);
-                yield return null;
-                yield return null;
-                yield return null;
-                Assert.AreEqual(DisplayStyle.Flex, root.Q("settings-compact-feedback").resolvedStyle.display);
+                var feedback = root.Q("settings-compact-feedback");
+                var scroll = root.Q<ScrollView>("settings-category-scroll");
+                var preview = root.Q("settings-preview-card");
+                Assert.IsNotNull(feedback);
+                Assert.IsNotNull(scroll);
+                Assert.IsNotNull(preview);
+
+                IEnumerator CheckLayout(int width, int height, bool inline)
+                {
+                    host.style.width = width;
+                    host.style.height = height;
+                    var expected = inline ? DisplayStyle.Flex : DisplayStyle.None;
+                    // PlacePreview runs on the panel scheduler after GeometryChangedEvent.
+                    // Require both the new geometry and a settled placement across two frames.
+                    int stable = 0;
+                    for (int frame = 0; frame < 12 && stable < 2; frame++)
+                    {
+                        yield return null;
+                        bool sized = Mathf.Abs(root.layout.width - width) <= 1f &&
+                                     Mathf.Abs(root.layout.height - height) <= 1f;
+                        bool placed = feedback.resolvedStyle.display == expected &&
+                                      scroll.Contains(preview) == inline && root.Contains(preview);
+                        stable = sized && placed ? stable + 1 : 0;
+                    }
+                    string context = $"Requested {width}×{height}, host {host.layout}, page {root.layout}, " +
+                                     $"body {scroll.parent.parent.contentRect}, inline {scroll.Contains(preview)}";
+                    Assert.AreEqual(width, root.layout.width, 1f, context);
+                    Assert.AreEqual(height, root.layout.height, 1f, context);
+                    Assert.AreEqual(expected, feedback.resolvedStyle.display, context);
+                    Assert.IsTrue(root.Contains(preview), context);
+                    Assert.AreEqual(inline, scroll.Contains(preview), context);
+                    Assert.AreEqual(2, stable, context);
+                }
+
+                yield return CheckLayout(800, 520, true);
                 Submit("category-review");
                 Assert.IsNotNull(root.Q("settings-review-empty"));
                 Submit("review-return");
@@ -1550,12 +1583,10 @@ namespace CityHighways.PlayModeTests
                 Assert.IsFalse(display.smoothCamera);
                 Submit("category-review");
                 Assert.IsNotNull(root.Q("settings-review-empty"));
-                host.style.width = 1440;
-                host.style.height = 900;
-                yield return null;
-                yield return null;
-                yield return null;
-                Assert.AreEqual(DisplayStyle.None, root.Q("settings-compact-feedback").resolvedStyle.display);
+                yield return CheckLayout(1440, 900, false);
+                yield return CheckLayout(800, 900, true);
+                yield return CheckLayout(1440, 900, false);
+                Assert.IsNotNull(root.Q("settings-review-empty"));
             }
             finally
             {
