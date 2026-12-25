@@ -9893,6 +9893,218 @@
       "value": "The guest list is empty. Choose walkers to invite."
     },
     {
+      "key": "menu.road_demo.previous",
+      "value": "Back"
+    },
+    {
+      "key": "menu.road_demo.next",
+      "value": "Next"
+    },
+    {
+      "key": "menu.road_demo.pause",
+      "value": "Pause"
+    },
+    {
+      "key": "menu.road_demo.play",
+      "value": "Resume"
+    },
+    {
+      "key": "menu.road_demo.restart",
+      "value": "Restart"
+    },
+    {
+      "key": "menu.road_demo.segment",
+      "value": "Building the road · segment {0} of {1}"
+    },
+    {
+      "key": "menu.road_demo.built",
+      "value": "Road complete. You can now use it for contracts."
+    },
+    {
+      "key": "menu.road_demo.highway",
+      "value": "Highway complete. Tolls are higher and traffic jams are gone."
+    },
+    {
+      "key": "menu.road_demo.upper",
+      "value": "Upper route"
+    },
+    {
+      "key": "menu.road_demo.lower",
+      "value": "Lower route"
+    },
+    {
+      "key": "menu.road_demo.undo",
+      "value": "Undo"
+    },
+    {
+      "key": "menu.road_demo.detour",
+      "value": "Detour"
+    },
+    {
+      "key": "menu.road_demo.tie",
+      "value": "Equal cost"
+    },
+    {
+      "key": "menu.road_demo.blocked",
+      "value": "Broken route"
+    },
+    {
+      "key": "menu.road_demo.gap",
+      "value": "missing road"
+    },
+    {
+      "key": "menu.road_demo.no_own",
+      "value": "no road of your own"
+    },
+    {
+      "key": "menu.road_demo.limit",
+      "value": "{0} rival roads, limit {1}"
+    },
+    {
+      "key": "menu.road_demo.price",
+      "value": "toll {0} pts"
+    },
+    {
+      "key": "menu.road_demo.free",
+      "value": "Unclaimed"
+    },
+    {
+      "key": "menu.road_demo.own",
+      "value": "Yours"
+    },
+    {
+      "key": "menu.road_demo.rival",
+      "value": "Rival"
+    },
+    {
+      "key": "menu.road_demo.express",
+      "value": "Highway"
+    },
+    {
+      "key": "menu.road_demo.incomplete",
+      "value": "No eligible route yet"
+    },
+    {
+      "key": "menu.road_demo.same",
+      "value": "Both routes cost the same"
+    },
+    {
+      "key": "menu.road_demo.cheapest",
+      "value": "{0} · toll {1} pts"
+    },
+    {
+      "key": "menu.road_demo.repair",
+      "value": "Check for gaps, include your own road and stay within the rival road limit."
+    },
+    {
+      "key": "menu.road_demo.fixed",
+      "value": "This example excludes traffic jams, passes and discounts. Tolls apply when you complete the contract."
+    },
+    {
+      "key": "menu.road_demo.experiment",
+      "value": "Change your road length and add rival trips. Each trip uses the rate in effect when the contract was completed."
+    },
+    {
+      "key": "menu.road_demo.shorter",
+      "value": "Shorter"
+    },
+    {
+      "key": "menu.road_demo.longer",
+      "value": "Longer"
+    },
+    {
+      "key": "menu.road_demo.remove",
+      "value": "−1 trip"
+    },
+    {
+      "key": "menu.road_demo.add",
+      "value": "+1 trip"
+    },
+    {
+      "key": "menu.road_demo.threshold",
+      "value": "Reach jam"
+    },
+    {
+      "key": "menu.road_demo.upgrade",
+      "value": "Upgrade now · cards {0}"
+    },
+    {
+      "key": "menu.road_demo.early",
+      "value": "Compare with upgrading at the start"
+    },
+    {
+      "key": "menu.road_demo.disabled",
+      "value": "Upgrades are disabled for this game."
+    },
+    {
+      "key": "menu.road_demo.length",
+      "value": "Length · {0}"
+    },
+    {
+      "key": "menu.road_demo.traffic",
+      "value": "Trips · {0}"
+    },
+    {
+      "key": "menu.road_demo.revert",
+      "value": "Without upgrade"
+    },
+    {
+      "key": "menu.road_demo.jam",
+      "value": "Traffic jam"
+    },
+    {
+      "key": "menu.road_demo.regular",
+      "value": "Regular road"
+    },
+    {
+      "key": "menu.road_demo.income",
+      "value": "Road +{0} · toll income +{1}"
+    },
+    {
+      "key": "menu.road_demo.lost",
+      "value": "Rivals lost {0} pts to congestion. You receive none of those points."
+    },
+    {
+      "key": "menu.road_demo.next_trip",
+      "value": "The next trip will cost a rival {0} pts."
+    },
+    {
+      "key": "menu.road_demo.history",
+      "value": "Trips before upgrade · {0}   After upgrade · {1}. Earlier payments stay the same."
+    },
+    {
+      "key": "menu.road_demo.surcharge",
+      "value": "Each further trip costs an extra {0} pts on top of the toll."
+    },
+    {
+      "key": "menu.road_demo.remaining",
+      "value": "Trips until a jam · {0}"
+    },
+    {
+      "key": "menu.road_demo.no_jams",
+      "value": "Traffic jams are disabled for this game."
+    },
+    {
+      "key": "menu.road_demo.rules",
+      "value": "Select your road and spend a turn to upgrade it to a highway. Pay half its length in matching resource cards, rounded up. Gain {0} pts and multiply rival tolls by {1}. Highways are immune to traffic jams."
+    },
+    {
+      "key": "menu.road_demo.jam_rules",
+      "value": "A regular road jams after {0} rival trips. Each subsequent trip costs rivals an extra {1} pts. The owner receives only the normal toll."
+    },
+    {
+      "key": "menu.road_demo.contract",
+      "value": "Contract A–B needs at least one road of your own. The rival road limit is {0}."
+    },
+    {
+      "key": "menu.road_demo.cycle",
+      "value": "Select a road on the map or use its button to cycle through unclaimed, yours, rival and rival highway."
+    },
+    {
+      "key": "menu.road_demo.cycle_basic",
+      "value": "Select a road on the map or use its button to cycle through unclaimed, yours and rival."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

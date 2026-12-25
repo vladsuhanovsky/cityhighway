@@ -9893,6 +9893,218 @@
       "value": "В списке гостей никого нет. Выберите персонажей для прогулки."
     },
     {
+      "key": "menu.road_demo.previous",
+      "value": "Назад"
+    },
+    {
+      "key": "menu.road_demo.next",
+      "value": "Дальше"
+    },
+    {
+      "key": "menu.road_demo.pause",
+      "value": "Пауза"
+    },
+    {
+      "key": "menu.road_demo.play",
+      "value": "Продолжить"
+    },
+    {
+      "key": "menu.road_demo.restart",
+      "value": "Сначала"
+    },
+    {
+      "key": "menu.road_demo.segment",
+      "value": "Строим дорогу · участок {0} из {1}"
+    },
+    {
+      "key": "menu.road_demo.built",
+      "value": "Дорога готова. Теперь по ней можно выполнить контракт."
+    },
+    {
+      "key": "menu.road_demo.highway",
+      "value": "Магистраль готова. У неё выше тариф и нет пробок."
+    },
+    {
+      "key": "menu.road_demo.upper",
+      "value": "Верхний путь"
+    },
+    {
+      "key": "menu.road_demo.lower",
+      "value": "Нижний путь"
+    },
+    {
+      "key": "menu.road_demo.undo",
+      "value": "Отменить ход"
+    },
+    {
+      "key": "menu.road_demo.detour",
+      "value": "Объезд"
+    },
+    {
+      "key": "menu.road_demo.tie",
+      "value": "Равная цена"
+    },
+    {
+      "key": "menu.road_demo.blocked",
+      "value": "Разрыв пути"
+    },
+    {
+      "key": "menu.road_demo.gap",
+      "value": "не хватает дороги"
+    },
+    {
+      "key": "menu.road_demo.no_own",
+      "value": "нет своей дороги"
+    },
+    {
+      "key": "menu.road_demo.limit",
+      "value": "чужих дорог {0} из {1} допустимых"
+    },
+    {
+      "key": "menu.road_demo.price",
+      "value": "за проезд {0} очк."
+    },
+    {
+      "key": "menu.road_demo.free",
+      "value": "Свободна"
+    },
+    {
+      "key": "menu.road_demo.own",
+      "value": "Своя"
+    },
+    {
+      "key": "menu.road_demo.rival",
+      "value": "Чужая"
+    },
+    {
+      "key": "menu.road_demo.express",
+      "value": "Магистраль"
+    },
+    {
+      "key": "menu.road_demo.incomplete",
+      "value": "Пока нет подходящего пути"
+    },
+    {
+      "key": "menu.road_demo.same",
+      "value": "Оба пути стоят одинаково"
+    },
+    {
+      "key": "menu.road_demo.cheapest",
+      "value": "{0} · за проезд {1} очк."
+    },
+    {
+      "key": "menu.road_demo.repair",
+      "value": "Проверьте разрывы, наличие своей дороги и лимит чужих участков."
+    },
+    {
+      "key": "menu.road_demo.fixed",
+      "value": "Здесь считаем проезд без пробок, пропусков и скидок. Плата взимается при выполнении контракта."
+    },
+    {
+      "key": "menu.road_demo.experiment",
+      "value": "Меняйте длину своей дороги и добавляйте проезды соперников. Каждый проезд оплачивается по тарифу на момент выполнения контракта."
+    },
+    {
+      "key": "menu.road_demo.shorter",
+      "value": "Короче"
+    },
+    {
+      "key": "menu.road_demo.longer",
+      "value": "Длиннее"
+    },
+    {
+      "key": "menu.road_demo.remove",
+      "value": "−1 проезд"
+    },
+    {
+      "key": "menu.road_demo.add",
+      "value": "+1 проезд"
+    },
+    {
+      "key": "menu.road_demo.threshold",
+      "value": "До пробки"
+    },
+    {
+      "key": "menu.road_demo.upgrade",
+      "value": "Улучшить сейчас · карт {0}"
+    },
+    {
+      "key": "menu.road_demo.early",
+      "value": "Сравнить с улучшением в начале"
+    },
+    {
+      "key": "menu.road_demo.disabled",
+      "value": "В этой партии улучшение дорог отключено."
+    },
+    {
+      "key": "menu.road_demo.length",
+      "value": "Длина · {0}"
+    },
+    {
+      "key": "menu.road_demo.traffic",
+      "value": "Проезды · {0}"
+    },
+    {
+      "key": "menu.road_demo.revert",
+      "value": "Без улучшения"
+    },
+    {
+      "key": "menu.road_demo.jam",
+      "value": "Пробка"
+    },
+    {
+      "key": "menu.road_demo.regular",
+      "value": "Обычная дорога"
+    },
+    {
+      "key": "menu.road_demo.income",
+      "value": "За дорогу +{0} · доход от проезда +{1}"
+    },
+    {
+      "key": "menu.road_demo.lost",
+      "value": "Соперники потеряли в пробках {0} очк. Эти очки вам не начисляются."
+    },
+    {
+      "key": "menu.road_demo.next_trip",
+      "value": "Следующий проезд обойдётся сопернику в {0} очк."
+    },
+    {
+      "key": "menu.road_demo.history",
+      "value": "До улучшения проездов было {0}, после — {1}. Прошлые платежи сохраняются."
+    },
+    {
+      "key": "menu.road_demo.surcharge",
+      "value": "Каждый следующий проезд стоит ещё {0} очк. сверх тарифа."
+    },
+    {
+      "key": "menu.road_demo.remaining",
+      "value": "До пробки осталось проездов · {0}"
+    },
+    {
+      "key": "menu.road_demo.no_jams",
+      "value": "Пробки в этой партии отключены."
+    },
+    {
+      "key": "menu.road_demo.rules",
+      "value": "Выберите свою дорогу и потратьте ход на улучшение до магистрали. Отдайте карты её ресурса в количестве половины длины дороги с округлением вверх. Вы получите {0} очк. Тариф для соперников умножится на {1}. Магистрали не стоят в пробках."
+    },
+    {
+      "key": "menu.road_demo.jam_rules",
+      "value": "После {0} проездов соперников на обычной дороге возникает пробка. За каждый следующий проезд соперник теряет ещё {1} очк. Владелец получает только обычный тариф."
+    },
+    {
+      "key": "menu.road_demo.contract",
+      "value": "Для контракта А–Б нужна хотя бы одна своя дорога. Лимит чужих участков — {0}."
+    },
+    {
+      "key": "menu.road_demo.cycle",
+      "value": "Нажимайте на участки схемы или кнопки под ней. Дорога меняется по кругу — свободная, своя, чужая, магистраль соперника."
+    },
+    {
+      "key": "menu.road_demo.cycle_basic",
+      "value": "Нажимайте на участки схемы или кнопки под ней. Дорога меняется по кругу — свободная, своя, чужая."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

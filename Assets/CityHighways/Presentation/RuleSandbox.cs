@@ -13,6 +13,9 @@ namespace CityHighways.Presentation
     /// </summary>
     public static class RuleSandbox
     {
+        static string Text(string key) => LocalizationService.Get("menu.road_demo." + key);
+        static string Format(string key, params object[] args) => string.Format(Text(key), args);
+
         static bool En => LocalizationService.Language == "en";
         public enum Kind { Toll, Highway, Influence, Deal }
 
@@ -132,10 +135,12 @@ namespace CityHighways.Presentation
             var box = Ui.Column();
             box.style.marginTop = 10f;
             box.style.backgroundColor = new Color(0f, 0f, 0f, 0.25f);
-            Ui.Radius(box, 10f);
+            Ui.Radius(box, 3f);
             Ui.Padding(box, 10f, 14f);
             box.style.borderLeftWidth = 5f;
             title = Ui.Text("", 16f, Theme.Text, true);
+            title.style.whiteSpace = WhiteSpace.Normal;
+            title.name = "example-verdict";
             body = Ui.Text("", 13f, Theme.Text);
             body.style.whiteSpace = WhiteSpace.Normal;
             body.style.marginTop = 2f;
@@ -146,16 +151,60 @@ namespace CityHighways.Presentation
 
         // ================================================================== Контракт и проезд
 
-        /// <summary>
-        /// Контракт А — Б и пять дорог двух путей. Клик по дороге: свободна → ваша → чужая → чужая магистраль.
-        /// Песочница ищет самый дешёвый засчитываемый путь так же, как игра: хотя бы одна своя дорога,
-        /// чужих — не больше предела, плата — за каждую чужую.
-        /// </summary>
-        static VisualElement Toll(GameConfig config)
+        internal enum RouteStatus { Valid, Incomplete, NoOwnedRoad, TooManyRivals }
+
+        internal readonly struct RouteQuote
+        {
+            internal readonly RouteStatus Status;
+            internal readonly int Fee, Rivals;
+            internal bool Valid => Status == RouteStatus.Valid;
+
+            internal RouteQuote(RouteStatus status, int fee, int rivals)
+            {
+                Status = status;
+                Fee = fee;
+                Rivals = rivals;
+            }
+        }
+
+        // Standard contract with no discounts. The two paths are independent what-if scenarios.
+        internal static RouteQuote Quote(GameConfig config, int[] roads, int start, int count)
+        {
+            int own = 0, rivals = 0, cost = 0;
+            for (int i = start; i < start + count; i++)
+            {
+                switch (roads[i])
+                {
+                    case 1: own++; break;
+                    case 2: rivals++; cost += config.TollPerRoad; break;
+                    case 3: rivals++; cost += config.TollPerRoad * config.RushHourTollMultiplier; break;
+                    default: return new RouteQuote(RouteStatus.Incomplete, 0, 0);
+                }
+            }
+            var status = own == 0 ? RouteStatus.NoOwnedRoad :
+                rivals > config.MaxForeignRoadsPerContract ? RouteStatus.TooManyRivals : RouteStatus.Valid;
+            return new RouteQuote(status, cost, rivals);
+        }
+
+        internal static int BestRoute(RouteQuote upper, RouteQuote lower) =>
+            upper.Valid && (!lower.Valid || upper.Fee <= lower.Fee) ? 0 : lower.Valid ? 1 : -1;
+
+        static string Explain(RouteQuote route, int limit)
+        {
+            switch (route.Status)
+            {
+                case RouteStatus.Incomplete: return Text("gap");
+                case RouteStatus.NoOwnedRoad: return Text("no_own");
+                case RouteStatus.TooManyRivals: return Format("limit", route.Rivals, limit);
+                default: return Format("price", route.Fee);
+            }
+        }
+
+                static VisualElement Toll(GameConfig config)
         {
             var root = Ui.Column();
-            root.Add(Hint((En ? $"Contract A–B. Click roads to cycle them through: unclaimed, yours, rival’s, and rival’s highway. " : $"Контракт «А — Б». Нажимайте на дороги — каждое нажатие меняет их по кругу: свободна, ваша, соперника, магистраль соперника. ") +
-                          (En ? $"A route counts if it includes at least one of your roads and at most {config.MaxForeignRoadsPerContract} rival roads. Using rivals’ roads incurs tolls." : $"Засчитывается путь, где есть ваша дорога и не больше {config.MaxForeignRoadsPerContract} чужих; за каждую чужую — проезд.")));
+            root.Add(Hint(Format("contract", config.MaxForeignRoadsPerContract) + " " +
+                Text(config.UpgradeEnabled ? "cycle" : "cycle_basic")));
             var board = new SandboxBoard(640f, 220f)
                 .Place("a", 0.07f, 0.52f, MapView.FromColor, (En ? "District A" : "Район А"))
                 .Place("x", 0.33f, 0.18f, Spot, null)
@@ -163,191 +212,258 @@ namespace CityHighways.Presentation
                 .Place("z", 0.50f, 0.84f, Spot, null)
                 .Place("b", 0.93f, 0.52f, MapView.ToColor, (En ? "District B" : "Район Б"));
             var roads = new[] { board.Road("ax", "a", "x"), board.Road("xy", "x", "y"), board.Road("yb", "y", "b"), board.Road("az", "a", "z"), board.Road("zb", "z", "b") };
-            var state = new Dictionary<string, int> { ["ax"] = 1, ["xy"] = 2, ["yb"] = 2, ["az"] = 0, ["zb"] = 0 };
-            root.Add(board);
+            int[] state = { 1, 2, 2, 0, 0 };
+            int[] previous = null;
             var result = ResultBox(out var title, out var body);
+            Button undo = null;
+            board.name = "toll-board";
+            root.Add(board);
+            var switches = new Button[roads.Length];
+            var summaries = new Label[2];
+            string[] names = { Text("upper"), Text("lower") };
+            for (int path = 0; path < 2; path++)
+            {
+                var summary = Ui.Text("", 14, Theme.Text, true);
+                summary.name = "toll-route-" + path;
+                summary.style.marginTop = 6;
+                summary.style.whiteSpace = WhiteSpace.Normal;
+                root.Add(summary);
+                summaries[path] = summary;
+                var row = Ui.Row();
+                row.style.flexWrap = Wrap.Wrap;
+                row.style.marginTop = 4;
+                root.Add(row);
+                for (int i = path == 0 ? 0 : 3; i < (path == 0 ? 3 : 5); i++)
+                {
+                    int slot = i;
+                    var button = MenuSkin.Button("", () => Cycle(slot), ButtonKind.Secondary, 14f);
+                    button.name = "gamepad-toll-road-" + roads[i].Id;
+                    button.style.flexGrow = 1;
+                    button.style.flexBasis = 144;
+                    button.style.whiteSpace = WhiteSpace.Normal;
+                    button.style.marginRight = button.style.marginBottom = 4;
+                    button.RegisterCallback<FocusInEvent>(_ => board.FocusLink(roads[slot]));
+                    button.RegisterCallback<FocusOutEvent>(_ => board.FocusLink(null));
+                    row.Add(button);
+                    switches[i] = button;
+                }
+            }
+            var actions = Ui.Row();
+            actions.style.flexWrap = Wrap.Wrap;
+            root.Add(actions);
+            void Scenario(string key, int[] layout)
+            {
+                var button = MenuSkin.Button(Text(key), () =>
+                {
+                    previous = state;
+                    state = (int[])layout.Clone();
+                    Update();
+                }, ButtonKind.Ghost, 14);
+                button.name = "gamepad-toll-" + key;
+                button.style.marginRight = button.style.marginBottom = 4;
+                actions.Add(button);
+            }
+            undo = MenuSkin.Button(Text("undo"), () =>
+            {
+                if (previous == null) return;
+                state = previous;
+                previous = null;
+                Update();
+            }, ButtonKind.Ghost, 14);
+            undo.name = "gamepad-toll-undo";
+            Scenario("detour", new[] { 1, config.UpgradeEnabled ? 3 : 2, 2, 1, 2 });
+            Scenario("tie", new[] { 1, 1, 2, 1, 2 });
+            Scenario("blocked", new[] { 0, 1, 2, 2, 2 });
+            actions.Add(undo);
             root.Add(result);
+
+            void Cycle(int index)
+            {
+                if (index < 0 || index >= state.Length) return;
+                previous = (int[])state.Clone();
+                state[index] = (state[index] + 1) % (config.UpgradeEnabled ? 4 : 3);
+                Ui.Changed?.Invoke();
+                Update();
+            }
 
             void Update()
             {
-                foreach (var link in roads)
+                Ui.SetEnabled(undo, previous != null);
+                var upper = Quote(config, state, 0, 3);
+                var lower = Quote(config, state, 3, 2);
+                int best = BestRoute(upper, lower);
+                bool tied = upper.Valid && lower.Valid && upper.Fee == lower.Fee;
+                for (int path = 0; path < 2; path++)
                 {
-                    int s = state[link.Id];
+                    var quote = path == 0 ? upper : lower;
+                    bool cheapest = tied || best == path;
+                    summaries[path].text = (cheapest ? "✓ " : "") + names[path] + " · " +
+                        Explain(quote, config.MaxForeignRoadsPerContract);
+                    summaries[path].style.color = cheapest ? Theme.Gold : Theme.Text;
+                }
+                for (int i = 0; i < roads.Length; i++)
+                {
+                    var link = roads[i];
+                    int s = state[i];
                     link.Color = s == 0 ? Free : s == 1 ? Own : Rival;
                     link.Dashed = s == 0;
                     link.Frame = s == 3;
-                    link.Highlight = false;
-                    int toll = s == 3 ? config.TollPerRoad * config.RushHourTollMultiplier : config.TollPerRoad;
-                    link.Label = s == 0 ? (En ? "unclaimed" : "свободна") : s == 1 ? (En ? "yours" : "ваша") : (En ? $"rival −{toll}" : $"чужая −{toll}");
+                    link.Highlight = tied || (i < 3 ? best == 0 : best == 1);
+                    string prefix = $"{i + 1} · ";
+                    string type = Text(s == 0 ? "free" : s == 1 ? "own" : s == 2 ? "rival" : "express");
+                    int toll = config.TollPerRoad * (s == 3 ? config.RushHourTollMultiplier : 1);
+                    link.Label = prefix + type;
+                    switches[i].text = link.Label + (s >= 2 ? $" (−{toll})" : "");
                 }
-                var paths = new[] { new[] { "ax", "xy", "yb" }, new[] { "az", "zb" } };
-                string best = null;
-                int bestToll = int.MaxValue;
-                string[] bestPath = null;
-                var reasons = new List<string>();
-                foreach (var path in paths)
-                {
-                    if (path.Any(id => state[id] == 0))
-                    {
-                        reasons.Add(path.Length == 3 ? (En ? "upper route incomplete" : "верхний путь не достроен") : (En ? "lower route incomplete" : "нижний путь не достроен"));
-                        continue;
-                    }
-                    int own = path.Count(id => state[id] == 1);
-                    int foreign = path.Length - own;
-                    if (own == 0)
-                    {
-                        reasons.Add((path.Length == 3 ? (En ? "on the upper" : "на верхнем") : (En ? "on the lower" : "на нижнем")) + (En ? " route there are no roads of yours" : " пути нет ни одной вашей дороги"));
-                        continue;
-                    }
-                    if (foreign > config.MaxForeignRoadsPerContract)
-                    {
-                        reasons.Add((path.Length == 3 ? (En ? "on the upper" : "на верхнем") : (En ? "on the lower" : "на нижнем")) + (En ? $" route there are {foreign} rival roads, exceeding {config.MaxForeignRoadsPerContract}" : $" пути {foreign} чужих — больше {config.MaxForeignRoadsPerContract}"));
-                        continue;
-                    }
-                    int toll = path.Sum(id => state[id] == 2 ? config.TollPerRoad : state[id] == 3 ? config.TollPerRoad * config.RushHourTollMultiplier : 0);
-                    if (toll < bestToll)
-                    {
-                        bestToll = toll;
-                        bestPath = path;
-                        best = path.Length == 3 ? (En ? "upper route" : "верхний путь") : (En ? "lower route" : "нижний путь");
-                    }
-                }
-                if (bestPath != null)
-                {
-                    foreach (var link in roads) link.Highlight = bestPath.Contains(link.Id);
-                    title.text = (En ? "Contract completed" : "Контракт выполнен");
-                    title.style.color = GameColors.Success;
-                    result.style.borderLeftColor = GameColors.Success;
-                    body.text = bestToll == 0
-                        ? (En ? $"The {best} counts: all roads are yours, so no tolls are due." : $"Засчитан {best} — только ваши дороги, платить никому не нужно.")
-                        : (En ? $"The {best} counts: pay {bestToll} points to rival road owners. The game locks in the cheapest route, " : $"Засчитан {best}: проезд {bestToll} очк. владельцу чужих дорог. Игра сама выбирает самый дешёвый путь и закрепляет его — ") +
-                          (En ? "so future rival upgrades cannot increase its cost." : "если соперник потом улучшит дорогу, вы уже не переплатите.");
-                }
-                else
-                {
-                    title.text = (En ? "Contract not yet completed" : "Контракт пока не выполнен");
-                    title.style.color = GameColors.Danger;
-                    result.style.borderLeftColor = GameColors.Danger;
-                    body.text = string.Join("; ", reasons) + ".";
-                }
+                title.text = best < 0 ? Text("incomplete") : tied ? Text("same") :
+                    Format("cheapest", names[best], best == 0 ? upper.Fee : lower.Fee);
+                title.style.color = best < 0 ? Theme.Gold : GameColors.Success;
+                result.style.borderLeftColor = title.style.color.value;
+                body.text = best < 0 ? Text("repair") : Text("fixed");
                 board.Refresh();
             }
 
-            board.Clicked += link =>
-            {
-                state[link.Id] = (state[link.Id] + 1) % 4;
-                Ui.Changed?.Invoke();
-                Update();
-            };
+            board.Clicked += link => Cycle(Array.IndexOf(roads, link));
             Update();
             return root;
         }
 
         // ================================================================== Магистраль и пробки
 
+        internal readonly struct HighwayReport
+        {
+            internal readonly int Cards, Points, Income, Lost, Next, NormalTrips;
+            internal readonly bool Jammed, Upgraded;
+
+            internal HighwayReport(GameConfig config, int length, int traffic, int upgradedAt)
+            {
+                length = Math.Max(1, Math.Min(config.MaxRoadLength, length));
+                traffic = Math.Max(0, traffic);
+                Upgraded = config.UpgradeEnabled && upgradedAt >= 0;
+                NormalTrips = Upgraded ? Math.Min(traffic, upgradedAt) : traffic;
+                Cards = (length + 1) / 2;
+                Points = config.PointsForLength(length) + (Upgraded ? config.UpgradePoints : 0);
+                int normal = config.TollPerRoad;
+                int express = normal * config.RushHourTollMultiplier;
+                // Each completed contract keeps the rate that applied at the time.
+                Income = NormalTrips * normal + (traffic - NormalTrips) * express;
+                Lost = config.JamThreshold > 0
+                    ? Math.Max(0, NormalTrips - config.JamThreshold) * config.JamFee : 0;
+                Jammed = !Upgraded && config.JamThreshold > 0 && traffic >= config.JamThreshold;
+                Next = Upgraded ? express : normal + (Jammed ? config.JamFee : 0);
+            }
+        }
+
         static VisualElement Highway(GameConfig config)
         {
             var root = Ui.Column();
-            root.Add(Hint((En ? "This is your road and the rivals using it. Change its length, upgrade to a highway, and add rival contracts. " : "Своя дорога и соперники, которые по ней едут. Меняйте длину, улучшайте до магистрали и добавляйте контракты соперников — ") +
-                          (En ? "On the right, see how many points you earn and how many are lost to jams." : "справа видно, сколько получаете вы и сколько сгорает в пробке.")));
-            int length = Mathf.Min(3, config.MaxRoadLength);
-            bool upgraded = false;
-            int traffic = 1;
-
-            var row = Ui.Row();
-            row.style.alignItems = Align.FlexStart;
-            var board = new SandboxBoard(330f, 170f)
-                .Place("a", 0.12f, 0.55f, Spot, null)
-                .Place("b", 0.88f, 0.55f, Spot, null);
+            root.Add(Hint(Text("experiment")));
+            int length = Math.Min(3, config.MaxRoadLength);
+            int traffic = 1, upgradedAt = -1;
+            int maxTraffic = Math.Max(6, config.JamThreshold + 1);
+            var board = new SandboxBoard(640, 92) { name = "highway-board" };
+            board.Place("a", .08f, .5f, Spot, null).Place("b", .92f, .5f, Spot, null);
             var road = board.Road("r", "a", "b");
-            row.Add(board);
-
-            var controls = Ui.Column();
-            controls.style.marginLeft = 14f;
-            controls.style.flexGrow = 1f;
-            var lengthRow = Ui.Row();
-            lengthRow.style.alignItems = Align.Center;
-            lengthRow.Add(Ui.Text((En ? "Length:" : "Длина:"), 14f, Theme.Text, true));
-            var lengthButtons = new List<UnityEngine.UIElements.Button>();
-            var trafficLabel = Ui.Number("", 18f, Theme.Text, true);
-            var upgradeButton = Ui.Button("", () => { }, ButtonKind.Primary, 14f);
+            road.Color = Own;
+            root.Add(board);
             var result = ResultBox(out var title, out var body);
+            var line = Ui.Text("", 15, Theme.Gold, true);
+            line.name = "highway-next";
+            line.style.whiteSpace = WhiteSpace.Normal;
+            result.Add(line);
+            var history = Hint("");
+            history.name = "highway-history";
+            result.Add(history);
+
+            VisualElement Row()
+            {
+                var row = Ui.Row();
+                row.style.flexWrap = Wrap.Wrap;
+                row.style.alignItems = Align.Center;
+                row.style.marginTop = 6;
+                root.Add(row);
+                return row;
+            }
+            Button ActionButton(VisualElement row, string key, Action action, bool primary = false)
+            {
+                var b = MenuSkin.Button(Text(key), action, primary ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
+                b.name = "gamepad-highway-" + key;
+                b.style.marginRight = b.style.marginBottom = 4;
+                b.style.maxWidth = Length.Percent(100);
+                b.style.whiteSpace = WhiteSpace.Normal;
+                row.Add(b);
+                return b;
+            }
+            Label Value(VisualElement row, string key)
+            {
+                var label = Ui.Text("", 14, Theme.Text, true);
+                label.name = "highway-" + key;
+                label.style.minWidth = 144;
+                row.Add(label);
+                return label;
+            }
+            var lengths = Row();
+            var size = Value(lengths, "length");
+            var trips = Row();
+            var count = Value(trips, "traffic");
+            var actions = Row();
+            Button shorter = null, longer = null, remove = null, add = null, upgrade = null, early = null;
+            shorter = ActionButton(lengths, "shorter", () => { length--; Update(); });
+            longer = ActionButton(lengths, "longer", () => { length++; Update(); });
+            remove = ActionButton(trips, "remove", () =>
+            {
+                traffic--;
+                // Rewind the upgrade when removing a trip that preceded it.
+                if (upgradedAt > traffic) upgradedAt = -1;
+                Update();
+            });
+            add = ActionButton(trips, "add", () => { traffic++; Update(); });
+            if (config.JamThreshold > 0)
+                ActionButton(trips, "threshold", () =>
+                {
+                    traffic = config.JamThreshold;
+                    upgradedAt = -1;
+                    Update();
+                });
+            if (config.UpgradeEnabled)
+            {
+                upgrade = ActionButton(actions, "upgrade", () =>
+                {
+                    upgradedAt = upgradedAt < 0 ? traffic : -1;
+                    Update();
+                }, true);
+                early = ActionButton(actions, "early", () => { upgradedAt = 0; Update(); });
+            }
+            else actions.Add(Hint(Text("disabled")));
+            root.Add(result);
 
             void Update()
             {
-                for (int i = 0; i < lengthButtons.Count; i++)
+                var report = new HighwayReport(config, length, traffic, upgradedAt);
+                size.text = Format("length", length);
+                count.text = Format("traffic", traffic);
+                Ui.SetEnabled(shorter, length > 1);
+                Ui.SetEnabled(longer, length < config.MaxRoadLength);
+                Ui.SetEnabled(remove, traffic > 0);
+                Ui.SetEnabled(add, traffic < maxTraffic);
+                if (upgrade != null)
                 {
-                    bool active = i + 1 == length;
-                    lengthButtons[i].style.backgroundColor = active ? GameColors.Accent : GameColors.Button;
-                    lengthButtons[i].style.color = active ? GameColors.AccentText : Theme.Text;
+                    upgrade.text = report.Upgraded ? Text("revert") : Format("upgrade", report.Cards);
+                    Ui.SetEnabled(early, upgradedAt != 0 && traffic > 0);
                 }
-                trafficLabel.text = traffic.ToString();
-                int cost = (length + 1) / 2;
-                upgradeButton.text = En ? (upgraded ? "Remove upgrade" : $"Upgrade · {cost} cards") : (upgraded ? "Снять улучшение" : $"Улучшить · {cost} карт{(cost == 1 ? "а" : "ы")}");
-                bool jammed = !upgraded && config.JamThreshold > 0 && traffic >= config.JamThreshold;
-                road.Color = Own;
-                road.Dashed = false;
-                road.Frame = upgraded;
-                road.Label = upgraded ? (En ? "highway" : "магистраль") : jammed ? (En ? "jam!" : "пробка!") : (En ? $"regular · traffic {traffic}" : $"обычная · загрузка {traffic}");
+                road.Frame = report.Upgraded;
+                road.Highlight = report.Jammed;
+                road.Label = Text(report.Upgraded ? "express" : report.Jammed ? "jam" : "regular");
                 board.Refresh();
-
-                int toll = config.TollPerRoad * (upgraded ? config.RushHourTollMultiplier : 1);
-                int income = toll * traffic;
-                // Пробочный сбор: проезд, перед которым загрузка уже на пороге, платит ещё JamFee городу.
-                int burned = 0;
-                if (!upgraded && config.JamThreshold > 0)
-                    for (int before = 0; before < traffic; before++)
-                        if (before >= config.JamThreshold) burned += config.JamFee;
-                int points = config.PointsForLength(length) + (upgraded ? config.UpgradePoints : 0);
-                title.text = (En ? $"Road: +{points} pts · toll income: +{income}" : $"Дорога: +{points} очк. · проезд: +{income} вам");
-                title.style.color = upgraded ? GameColors.Accent : GameColors.Success;
-                result.style.borderLeftColor = jammed ? GameColors.Danger : upgraded ? GameColors.Accent : GameColors.Success;
-                body.text = (En ? $"Length {length}: {config.PointsForLength(length)} points." : $"За длину {length}: {config.PointsForLength(length)} очк.") + (upgraded ? (En ? $" Highway: +{config.UpgradePoints} more." : $" Магистраль: ещё +{config.UpgradePoints}.") : "") +
-                            (En ? $" Each of {traffic} rival contracts pays you {toll} points." : $" Каждый из {traffic} соперничьих контрактов платит вам {toll}.") +
-                            (burned > 0 ? (En ? $" Jam: rivals lose an additional {burned} points, which are not paid to you. Upgrade the road or wait for a detour." : $" Пробка: соперники дополнительно теряют {burned} очк. — они сгорают, вам не достаются. Улучшите дорогу или ждите объезда.")
-                                : jammed ? (En ? " Jammed road: the next crossing costs rivals more." : " Дорога в пробке: следующий проезд будет стоить соперникам дороже.")
-                                : upgraded ? (En ? " Highways cannot become jammed." : " Магистраль в пробку не встаёт.") : "");
+                title.text = Format("income", report.Points, report.Income);
+                body.text = Format("lost", report.Lost);
+                line.text = Format("next_trip", report.Next);
+                history.text = report.Upgraded ? Format("history", report.NormalTrips, traffic - report.NormalTrips)
+                    : report.Jammed ? Format("surcharge", config.JamFee)
+                    : config.JamThreshold > 0 ? Format("remaining", config.JamThreshold - traffic) : Text("no_jams");
+                result.style.borderLeftColor = report.Jammed ? GameColors.Danger : GameColors.Success;
             }
 
-            for (int l = 1; l <= config.MaxRoadLength; l++)
-            {
-                int value = l;
-                var button = Ui.Button(value.ToString(), () => { length = value; Ui.Changed?.Invoke(); Update(); }, ButtonKind.Secondary, 14f);
-                button.style.width = 40f;
-                button.style.marginLeft = 6f;
-                lengthButtons.Add(button);
-                lengthRow.Add(button);
-            }
-            controls.Add(lengthRow);
-
-            var trafficRow = Ui.Row();
-            trafficRow.style.alignItems = Align.Center;
-            trafficRow.style.marginTop = 10f;
-            trafficRow.Add(Ui.Text((En ? "Rival contracts on this road:" : "Контрактов соперников по ней:"), 14f, Theme.Text, true));
-            var less = Ui.Button("–", () => { traffic = Mathf.Max(0, traffic - 1); Ui.Changed?.Invoke(); Update(); }, ButtonKind.Secondary, 16f);
-            less.style.width = 40f;
-            less.style.marginLeft = 8f;
-            trafficRow.Add(less);
-            trafficLabel.style.width = 36f;
-            trafficLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
-            trafficRow.Add(trafficLabel);
-            var more = Ui.Button("+", () => { traffic = Mathf.Min(6, traffic + 1); Ui.Changed?.Invoke(); Update(); }, ButtonKind.Secondary, 16f);
-            more.style.width = 40f;
-            trafficRow.Add(more);
-            controls.Add(trafficRow);
-
-            upgradeButton.clicked += () =>
-            {
-                upgraded = !upgraded;
-                Update();
-            };
-            upgradeButton.style.marginTop = 12f;
-            upgradeButton.style.alignSelf = Align.FlexStart;
-            controls.Add(upgradeButton);
-            controls.Add(Hint((En ? $"An upgrade takes a turn and cards of the road’s resource equal to half its length (rounded up). Jams start at traffic {config.JamThreshold}." : $"Улучшение — это ход и половина длины дороги в картах её ресурса (с округлением вверх). Пробка начинается с загрузки {config.JamThreshold}.")));
-            row.Add(controls);
-            root.Add(row);
-            root.Add(result);
             Update();
             return root;
         }

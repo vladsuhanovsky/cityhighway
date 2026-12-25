@@ -1454,6 +1454,126 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void RoadDemoBuildsEachPieceBeforeShowingTheHighway()
+        {
+            const int pieces = 4;
+            float buildEnd = pieces * RoadBuildAnimation.PieceTime;
+            for (int i = 0; i < pieces; i++)
+            {
+                var frame = RoadBuildAnimation.Sample(pieces, true, (i + .5f) * RoadBuildAnimation.PieceTime);
+                Assert.AreEqual(i, frame.Stage);
+                Assert.AreEqual(i, frame.Built);
+                Assert.AreEqual(.5f, frame.Fraction, .0001f);
+                Assert.IsFalse(frame.Highway);
+            }
+            var road = RoadBuildAnimation.Sample(pieces, true, buildEnd);
+            Assert.AreEqual(pieces, road.Built);
+            Assert.IsFalse(road.Highway);
+            var upgraded = RoadBuildAnimation.Sample(pieces, true, buildEnd + RoadBuildAnimation.Hold);
+            Assert.IsTrue(upgraded.Highway);
+            Assert.AreEqual(pieces, upgraded.Built);
+            Assert.AreEqual(pieces + 1, upgraded.Stage);
+            float duration = RoadBuildAnimation.Duration(pieces, true);
+            Assert.AreEqual(1f, RoadBuildAnimation.Sample(pieces, true, duration - .1f).Glow);
+            Assert.AreEqual(0, RoadBuildAnimation.Sample(pieces, true, duration).Stage);
+        }
+
+        [Test]
+        public void RoadDemoRespectsDisabledUpgradesAndInvalidTime()
+        {
+            foreach (float t in new[] { -1, float.NaN, float.PositiveInfinity })
+                Assert.AreEqual(0, RoadBuildAnimation.Sample(0, true, t).Stage);
+            for (int pieces = 1; pieces <= 6; pieces++)
+            {
+                float duration = RoadBuildAnimation.Duration(pieces, false);
+                Assert.AreEqual(pieces, RoadBuildAnimation.Sample(pieces, false, duration - .01f).Stage);
+                for (int i = 0; i <= 160; i++)
+                    Assert.IsFalse(RoadBuildAnimation.Sample(pieces, false, i * .1f).Highway);
+            }
+        }
+
+        [Test]
+        public void TollDemoRejectsGapsAndCountsRivalHighwaysOnce()
+        {
+            var config = new CityHighways.Core.GameConfig
+            {
+                MaxForeignRoadsPerContract = 1, TollPerRoad = 3, RushHourTollMultiplier = 4
+            };
+            var roads = new[] { 1, 2, 3, 1, 0 };
+            var top = RuleSandbox.Quote(config, roads, 0, 3);
+            var bottom = RuleSandbox.Quote(config, roads, 3, 2);
+            Assert.AreEqual(RuleSandbox.RouteStatus.TooManyRivals, top.Status);
+            Assert.AreEqual(RuleSandbox.RouteStatus.Incomplete, bottom.Status);
+            Assert.AreEqual(-1, RuleSandbox.BestRoute(top, bottom));
+            roads[4] = 3;
+            bottom = RuleSandbox.Quote(config, roads, 3, 2);
+            Assert.AreEqual(1, bottom.Rivals);
+            Assert.AreEqual(12, bottom.Fee);
+            Assert.AreEqual(1, RuleSandbox.BestRoute(top, bottom));
+            roads[3] = 2;
+            Assert.AreEqual(RuleSandbox.RouteStatus.NoOwnedRoad, RuleSandbox.Quote(config, roads, 3, 2).Status);
+        }
+
+        [Test]
+        public void TollDemoChoosesTheCheapestEligiblePath()
+        {
+            var config = new CityHighways.Core.GameConfig();
+            var roads = new[] { 1, 1, 2, 1, 2 };
+            int Winner() => RuleSandbox.BestRoute(RuleSandbox.Quote(config, roads, 0, 3),
+                RuleSandbox.Quote(config, roads, 3, 2));
+            Assert.AreEqual(0, Winner());
+            roads[2] = 3;
+            Assert.AreEqual(1, Winner());
+            roads[2] = 1;
+            Assert.AreEqual(0, Winner());
+            roads[0] = 0;
+            Assert.AreEqual(1, Winner());
+        }
+
+        [Test]
+        public void HighwayDemoPreservesPastTollsAndJamFees()
+        {
+            var config = new CityHighways.Core.GameConfig
+            {
+                TollPerRoad = 3, RushHourTollMultiplier = 3, JamThreshold = 2, JamFee = 4, UpgradePoints = 5
+            };
+            var onset = new RuleSandbox.HighwayReport(config, 3, 2, -1);
+            Assert.IsTrue(onset.Jammed);
+            Assert.AreEqual(0, onset.Lost);
+            Assert.AreEqual(7, onset.Next);
+            var before = new RuleSandbox.HighwayReport(config, 3, 3, -1);
+            var now = new RuleSandbox.HighwayReport(config, 3, 3, 3);
+            Assert.AreEqual(2, now.Cards);
+            Assert.AreEqual(before.Points + 5, now.Points);
+            Assert.AreEqual(before.Income, now.Income);
+            Assert.AreEqual(4, now.Lost);
+            Assert.IsFalse(now.Jammed);
+            Assert.AreEqual(9, now.Next);
+            var later = new RuleSandbox.HighwayReport(config, 3, 5, 3);
+            Assert.AreEqual(27, later.Income);
+            Assert.AreEqual(4, later.Lost);
+            var early = new RuleSandbox.HighwayReport(config, 3, 5, 0);
+            Assert.AreEqual(45, early.Income);
+            Assert.AreEqual(0, early.Lost);
+        }
+
+        [Test]
+        public void HighwayDemoHandlesNoJamsAndNoUpgrades()
+        {
+            var config = new CityHighways.Core.GameConfig { JamThreshold = 0, UpgradeEnabled = false };
+            for (int i = 1; i <= config.MaxRoadLength; i++)
+            {
+                var report = new RuleSandbox.HighwayReport(config, i, 8, 0);
+                Assert.AreEqual(i / 2 + i % 2, report.Cards);
+                Assert.IsFalse(report.Jammed);
+                Assert.IsFalse(report.Upgraded);
+                Assert.AreEqual(8 * config.TollPerRoad, report.Income);
+                Assert.AreEqual(0, report.Lost);
+                Assert.AreEqual(config.PointsForLength(i), report.Points);
+            }
+        }
+
+        [Test]
         public void WalkerStaysBetweenFooterCardsAtEveryTurn()
         {
             foreach (float news in new[] { 360f, 385f, 410f })

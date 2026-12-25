@@ -127,96 +127,254 @@ namespace CityHighways.Presentation
     /// </summary>
     public sealed class RoadBuildAnimation : VisualElement
     {
+        // Phase 0..N-1 builds individual segments, N is the completed road, N+1 is the highway.
+        internal readonly struct Frame
+        {
+            internal readonly int Stage, Built;
+            internal readonly float Fraction, Glow;
+            internal readonly bool Highway;
+            internal Frame(int stage, int pieces, float fraction, float glow)
+            {
+                Stage = stage;
+                Built = Math.Min(stage, pieces);
+                Fraction = fraction;
+                Glow = glow;
+                Highway = stage > pieces;
+            }
+        }
+
+        internal const float PieceTime = .45f, Hold = 1.2f, Upgrade = 1.8f, Rest = .8f;
         readonly int _pieces;
         readonly Color _color;
         readonly Label _caption;
+        readonly bool _canUpgrade;
+        readonly VisualElement _canvas;
+        readonly Label _counter;
+        readonly Button _play, _previous, _next, _restart;
+        Frame _frame;
         float _time;
-        const float PieceTime = 0.45f, Hold = 1.2f, Upgrade = 1.8f, Rest = 0.8f;
+        bool _paused, _reduced;
+        int _captionStage = -1;
+        string _language;
 
-        public RoadBuildAnimation(float width, float height, int pieces, Color color)
+        internal int Stage => _frame.Stage;
+        internal bool Playing => !_paused && !_reduced;
+        int Last => _pieces + (_canUpgrade ? 1 : 0);
+
+        static string Text(string key) => LocalizationService.Get("menu.road_demo." + key);
+
+        internal static float Duration(int pieces, bool canUpgrade) =>
+            Math.Max(1, pieces) * PieceTime + Hold + (canUpgrade ? Upgrade : 0) + Rest;
+
+        internal static Frame Sample(int pieces, bool canUpgrade, float elapsed)
         {
-            _pieces = Mathf.Max(1, pieces);
-            _color = color;
-            style.width = width;
-            style.height = height;
-            style.flexShrink = 0f;
-            style.backgroundColor = new Color(0.11f, 0.12f, 0.15f);
-            Ui.Radius(this, 10f);
-            pickingMode = PickingMode.Ignore;
-            generateVisualContent += Draw;
-            _caption = Ui.Text("", 13f, Theme.Text, true);
-            _caption.style.position = Position.Absolute;
-            _caption.style.left = 0f;
-            _caption.style.right = 0f;
-            _caption.style.bottom = 10f;
-            _caption.style.unityTextAlign = TextAnchor.MiddleCenter;
-            Add(_caption);
-            schedule.Execute(() =>
+            pieces = Math.Max(1, pieces);
+            float duration = Duration(pieces, canUpgrade);
+            float time = elapsed >= 0 && !float.IsInfinity(elapsed) ? elapsed % duration : 0;
+            float buildEnd = pieces * PieceTime;
+            if (time < buildEnd)
             {
-                _time += 0.033f;
-                MarkDirtyRepaint();
+                int index = Math.Min(pieces - 1, (int)(time / PieceTime));
+                return new Frame(index, pieces, Math.Max(0, Math.Min(1, time / PieceTime - index)), 0);
+            }
+            if (!canUpgrade || time < buildEnd + Hold) return new Frame(pieces, pieces, 1, 0);
+            float upgradeTime = time - (buildEnd + Hold);
+            float light = upgradeTime < Upgrade ? .5f + .5f * (float)Math.Sin(upgradeTime * 9f) : 1f;
+            return new Frame(pieces + 1, pieces, 1, light);
+        }
+
+        public RoadBuildAnimation(float width, float height, int pieces, Color color, bool canUpgrade = true)
+        {
+            _pieces = Math.Max(1, pieces);
+            _color = color;
+            _canUpgrade = canUpgrade;
+            name = "rules-road-animation";
+            style.width = width;
+            style.maxWidth = Length.Percent(100);
+            style.flexShrink = 0f;
+            MenuSkin.Panel(this);
+            Ui.Padding(this, 8, 10);
+
+            _canvas = new VisualElement { name = "rules-road-canvas", pickingMode = PickingMode.Ignore };
+            _canvas.style.height = Mathf.Max(56, height - 58);
+            _canvas.style.flexShrink = 0;
+            _canvas.style.backgroundColor = MenuSkin.Inset;
+            Ui.Radius(_canvas, 3f);
+            _canvas.generateVisualContent += Draw;
+            Add(_canvas);
+            _caption = Ui.Text("", 14f, Theme.Text, true);
+            _caption.name = "rules-road-caption";
+            _caption.style.whiteSpace = WhiteSpace.Normal;
+            _caption.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _caption.style.minHeight = 38;
+            Add(_caption);
+
+            var controls = Ui.Row();
+            controls.style.flexWrap = Wrap.Wrap;
+            controls.style.alignItems = Align.Center;
+            controls.style.justifyContent = Justify.Center;
+            Add(controls);
+            Button Control(string key, Action action)
+            {
+                var button = MenuSkin.Button(Text(key), action, ButtonKind.Secondary, 14f);
+                button.name = "gamepad-road-" + key;
+                button.style.marginRight = button.style.marginBottom = 4;
+                button.style.minHeight = 36;
+                controls.Add(button);
+                return button;
+            }
+            _previous = Control("previous", () => Seek(Stage - 1));
+            _counter = Ui.Text("", 14, Theme.Gold, true);
+            _counter.name = "rules-road-step";
+            Ui.Padding(_counter, 0, 8);
+            controls.Add(_counter);
+            _next = Control("next", () => Seek(Stage + 1));
+            _play = Control("pause", Toggle);
+            _restart = Control("restart", Restart);
+
+            _reduced = Ui.ReducedMotion;
+            if (_reduced) Seek(_pieces);
+            else Present(Sample(_pieces, _canUpgrade, 0), true);
+            schedule.Execute((TimerState tick) =>
+            {
+                // Scheduled items are suspended on detach. Discard elapsed time while hidden.
+                if (!OnScreen()) return;
+                Advance(Math.Min(100L, tick.deltaTime) * .001f, Ui.ReducedMotion);
             }).Every(33);
         }
 
-        float Cycle => _pieces * PieceTime + Hold + Upgrade + Rest;
+        bool OnScreen()
+        {
+            if (panel == null || !enabledInHierarchy || layout.width <= 0 || layout.height <= 0) return false;
+            for (VisualElement element = this; element != null; element = element.parent)
+            {
+                if (element.resolvedStyle.display == DisplayStyle.None ||
+                    element.resolvedStyle.visibility == Visibility.Hidden) return false;
+                if (element is ScrollView scroll && !scroll.contentViewport.worldBound.Overlaps(worldBound)) return false;
+            }
+            return true;
+        }
+
+        internal void Seek(int stage)
+        {
+            stage = Math.Max(0, Math.Min(Last, stage));
+            _paused = true;
+            _time = stage < _pieces ? (stage + 1) * PieceTime :
+                _pieces * PieceTime + (stage > _pieces ? Hold + Upgrade : 0);
+            Present(new Frame(stage, _pieces, 1, stage > _pieces ? 1 : 0), true);
+        }
+
+        void Toggle()
+        {
+            if (_reduced) return;
+            _paused = !_paused;
+            Present(_frame, true);
+        }
+
+        void Restart()
+        {
+            if (_reduced) { Seek(0); return; }
+            _paused = false;
+            _time = 0;
+            Present(Sample(_pieces, _canUpgrade, 0), true);
+        }
+
+        internal void Advance(float delta, bool reduced)
+        {
+            if (_reduced != reduced)
+            {
+                _reduced = reduced;
+                if (reduced) { Seek(_pieces); return; }
+                Restart();
+                return;
+            }
+            if (!Playing || !(delta > 0) || float.IsInfinity(delta))
+            {
+                if (_language != LocalizationService.Language) Present(_frame, true);
+                return;
+            }
+            _time = (_time + delta) % Duration(_pieces, _canUpgrade);
+            var next = Sample(_pieces, _canUpgrade, _time);
+            if (next.Stage != Stage || next.Fraction != _frame.Fraction || next.Glow != _frame.Glow ||
+                _language != LocalizationService.Language) Present(next, false);
+        }
+
+        // All UI changes happen in scheduler or input callbacks. Draw reads only the snapshot.
+        void Present(Frame frame, bool controlsChanged)
+        {
+            _frame = frame;
+            if (controlsChanged || _captionStage != frame.Stage || _language != LocalizationService.Language)
+            {
+                if (_language != LocalizationService.Language)
+                {
+                    _previous.text = Text("previous");
+                    _next.text = Text("next");
+                    _restart.text = Text("restart");
+                    _language = LocalizationService.Language;
+                }
+                _captionStage = frame.Stage;
+                _caption.text = frame.Highway ? Text("highway") : frame.Built == _pieces ? Text("built")
+                    : string.Format(Text("segment"), frame.Stage + 1, _pieces);
+                _counter.text = $"{frame.Stage + 1} / {Last + 1}";
+                _play.text = Text(Playing ? "pause" : "play");
+                Ui.Show(_play, !_reduced);
+                Ui.SetEnabled(_previous, frame.Stage > 0);
+                Ui.SetEnabled(_next, frame.Stage < Last);
+            }
+            _canvas.MarkDirtyRepaint();
+        }
 
         void Draw(MeshGenerationContext context)
         {
-            var r = contentRect;
-            if (r.width < 20f) return;
-            float t = _time % Cycle;
-            float buildEnd = _pieces * PieceTime;
-            int built = Mathf.Min(_pieces, Mathf.FloorToInt(t / PieceTime));
-            float partial = t < buildEnd ? (t % PieceTime) / PieceTime : 1f;
-            bool upgrading = t >= buildEnd + Hold && t < buildEnd + Hold + Upgrade;
-            bool upgraded = t >= buildEnd + Hold;
-
-            _caption.text = LocalizationService.Language == "en"
-                ? (t < buildEnd ? $"Construction: segment {Mathf.Min(_pieces, built + 1)} of {_pieces}"
-                    : !upgraded ? "Road built — score points for its length"
-                    : "Highway upgrade: orange outline and higher tolls")
-                : (t < buildEnd ? $"Стройка: участок {Mathf.Min(_pieces, built + 1)} из {_pieces}"
-                    : !upgraded ? "Дорога построена — очки за длину"
-                    : "Улучшение до магистрали: оранжевая рамка, проезд дороже");
-
+            var r = _canvas.contentRect;
+            if (!(r.width >= 56 && r.height > 0)) return;
+            var frame = _frame;
             var p = context.painter2D;
-            float y = r.height * 0.45f;
-            var a = new Vector2(r.xMin + 50f, y);
-            var b = new Vector2(r.xMax - 50f, y);
+            float y = r.center.y;
+            float pad = Mathf.Min(r.width * .15f, 42f);
+            var a = new Vector2(r.xMin + pad, y);
+            var b = new Vector2(r.xMax - pad, y);
             float segment = (b.x - a.x) / _pieces;
+            float gap = Mathf.Min(5f, segment * .18f);
             p.lineCap = LineCap.Round;
-
-            if (upgraded)
+            if (frame.Highway)
             {
-                float glow = upgrading ? 0.5f + 0.5f * Mathf.Sin((t - buildEnd - Hold) * 9f) : 1f;
-                p.strokeColor = new Color(1f, 0.60f, 0.20f, 0.35f + 0.6f * glow);
-                p.lineWidth = 20f + (upgrading ? 6f * glow : 0f);
+                p.strokeColor = new Color(1f, .60f, .20f, .42f + .56f * frame.Glow);
+                p.lineWidth = 22f + 4f * frame.Glow;
                 Line(p, a, b);
             }
-            // Пустые места под участки — пунктиром.
             for (int i = 0; i < _pieces; i++)
             {
-                var from = new Vector2(a.x + segment * i + 4f, y);
-                var to = new Vector2(a.x + segment * (i + 1) - 4f, y);
-                bool done = i < built || t >= buildEnd;
-                bool current = i == built && t < buildEnd;
-                p.strokeColor = done ? _color : new Color(1f, 1f, 1f, 0.15f);
-                p.lineWidth = 12f;
-                if (done) Line(p, from, to);
-                else if (current) Line(p, from, Vector2.Lerp(from, to, Ui.EaseOutCubic(partial)));
-                else
+                var from = new Vector2(a.x + segment * i + gap, y);
+                var to = new Vector2(a.x + segment * (i + 1) - gap, y);
+                if (i >= frame.Built)
                 {
+                    p.strokeColor = new Color(1f, 1f, 1f, .22f);
                     p.lineWidth = 3f;
                     Line(p, from, to);
                 }
+                float fraction = i < frame.Built ? 1f : i == frame.Built ? frame.Fraction : 0f;
+                if (fraction <= 0) continue;
+                p.strokeColor = _color;
+                p.lineWidth = 12f;
+                Line(p, from, Vector2.Lerp(from, to, Ui.EaseOutCubic(fraction)));
+                if (frame.Highway)
+                {
+                    p.strokeColor = Color.white;
+                    p.lineWidth = 2;
+                    Line(p, Vector2.Lerp(from, to, .28f), Vector2.Lerp(from, to, .72f));
+                }
             }
-            foreach (var spot in new[] { a, b })
-            {
-                p.fillColor = new Color(0.08f, 0.09f, 0.11f);
-                Circle(p, spot, 13f);
-                p.fillColor = new Color(0.85f, 0.86f, 0.90f);
-                Circle(p, spot, 9f);
-            }
+            EndPoint(p, a);
+            EndPoint(p, b);
+        }
+
+        static void EndPoint(Painter2D p, Vector2 spot)
+        {
+            p.fillColor = new Color(.08f, .09f, .11f);
+            Circle(p, spot, 13f);
+            p.fillColor = new Color(.85f, .86f, .90f);
+            Circle(p, spot, 9f);
         }
 
         static void Line(Painter2D p, Vector2 a, Vector2 b)
@@ -258,17 +416,26 @@ namespace CityHighways.Presentation
         readonly Dictionary<string, Spot> _spots = new Dictionary<string, Spot>();
         readonly List<Link> _links = new List<Link>();
         public event Action<Link> Clicked;
-        Link _hover;
+        Link _hover, _focused;
+        readonly Dictionary<string, Label> _labels = new Dictionary<string, Label>();
+
+        internal void FocusLink(Link link)
+        {
+            if (_focused == link) return;
+            _focused = link;
+            MarkDirtyRepaint();
+        }
 
         public IReadOnlyList<Link> Links => _links;
 
         public SandboxBoard(float width, float height)
         {
             style.width = width;
+            style.maxWidth = Length.Percent(100);
             style.height = height;
             style.flexShrink = 0f;
-            style.backgroundColor = new Color(0.11f, 0.12f, 0.15f);
-            Ui.Radius(this, 10f);
+            style.backgroundColor = MenuSkin.Inset;
+            Ui.Radius(this, 3f);
             generateVisualContent += Draw;
             RegisterCallback<GeometryChangedEvent>(_ => PlaceLabels());
             RegisterCallback<PointerMoveEvent>(e =>
@@ -283,8 +450,9 @@ namespace CityHighways.Presentation
                 _hover = null;
                 MarkDirtyRepaint();
             });
-            RegisterCallback<PointerDownEvent>(e =>
+            RegisterCallback<ClickEvent>(e =>
             {
+                if (e.button != 0) return;
                 var link = Hit(e.localPosition);
                 if (link == null) return;
                 Ui.ButtonClicked?.Invoke();
@@ -348,7 +516,7 @@ namespace CityHighways.Presentation
                     p.lineWidth = 24f;
                     Line(p, a, b);
                 }
-                if (link == _hover)
+                if (link == _hover || link == _focused)
                 {
                     p.strokeColor = new Color(1f, 1f, 1f, 0.18f);
                     p.lineWidth = 22f;
@@ -384,35 +552,42 @@ namespace CityHighways.Presentation
             }
         }
 
+        // Keep label instances across pointer changes, resets and viewport resizes.
         void PlaceLabels()
         {
-            foreach (var child in new List<VisualElement>(Children())) child.RemoveFromHierarchy();
+            if (!(contentRect.width > 0 && contentRect.height > 0)) return;
             foreach (var spot in _spots.Values)
-            {
-                if (string.IsNullOrEmpty(spot.Label)) continue;
-                var c = P(spot.At);
-                var label = Ui.Text(spot.Label, 12f, Theme.Text, true);
-                label.pickingMode = PickingMode.Ignore;
-                label.style.position = Position.Absolute;
-                label.style.left = c.x - 60f;
-                label.style.width = 120f;
-                label.style.top = c.y + 13f;
-                label.style.unityTextAlign = TextAnchor.UpperCenter;
-                Add(label);
-            }
+                Caption("spot-" + spot.Id, spot.Label, P(spot.At), false);
             foreach (var link in _links)
             {
-                if (string.IsNullOrEmpty(link.Label)) continue;
-                var c = (P(_spots[link.From].At) + P(_spots[link.To].At)) / 2f;
-                var label = Ui.Text(link.Label, 11f, Theme.Text, true);
+                var center = (P(_spots[link.From].At) + P(_spots[link.To].At)) * .5f;
+                Caption("link-" + link.Id, link.Label, center, true);
+            }
+        }
+
+        void Caption(string id, string text, Vector2 center, bool road)
+        {
+            if (!_labels.TryGetValue(id, out var label))
+            {
+                if (string.IsNullOrEmpty(text)) return;
+                label = Ui.Text("", road ? 12f : 13f, Theme.Text, true);
+                label.name = "example-" + id;
                 label.pickingMode = PickingMode.Ignore;
                 label.style.position = Position.Absolute;
-                label.style.left = c.x - 60f;
-                label.style.width = 120f;
-                label.style.top = c.y - 26f;
-                label.style.unityTextAlign = TextAnchor.LowerCenter;
+                label.style.unityTextAlign = TextAnchor.MiddleCenter;
+                label.style.overflow = Overflow.Hidden;
+                label.style.textOverflow = TextOverflow.Ellipsis;
+                label.style.whiteSpace = WhiteSpace.NoWrap;
+                label.style.height = 20;
+                _labels.Add(id, label);
                 Add(label);
             }
+            Ui.Show(label, !string.IsNullOrEmpty(text));
+            label.text = text ?? "";
+            float width = Mathf.Min(170, contentRect.width * (road ? .33f : .26f));
+            label.style.width = width;
+            label.style.left = Mathf.Clamp(center.x - width * .5f, 0, contentRect.width - width);
+            label.style.top = Mathf.Clamp(center.y + (road ? -32 : 14), 0, Mathf.Max(0, contentRect.height - 20));
         }
 
         static void Line(Painter2D p, Vector2 a, Vector2 b)

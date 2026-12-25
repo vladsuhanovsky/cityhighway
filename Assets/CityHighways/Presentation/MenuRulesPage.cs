@@ -623,6 +623,7 @@ namespace CityHighways.Presentation
                 _index.Add((i, _sections[i].Title));
                 foreach (var label in element.Query<Label>().ToList())
                 {
+                    if (label.name == "rules-road-caption" || label.name == "rules-road-step") continue;
                     string plain = Plain(label.text).Trim();
                     if (plain.Length > 2) _index.Add((i, plain));
                 }
@@ -822,6 +823,8 @@ namespace CityHighways.Presentation
         VisualElement TryButton(RuleSandbox.Kind kind, string caption)
         {
             var button = MenuSkin.Button("", () => OpenSandbox(kind), ButtonKind.Primary, 14f);
+            button.name = "gamepad-rules-example-" + kind;
+            button.style.maxWidth = Length.Percent(100);
             button.style.flexDirection = FlexDirection.Row;
             button.style.alignItems = Align.Center;
             button.style.alignSelf = Align.FlexStart;
@@ -830,6 +833,8 @@ namespace CityHighways.Presentation
             icon.style.marginRight = 8f;
             button.Add(icon);
             var label = Ui.Text(caption, 14f, Color.white, true);
+            label.style.flexShrink = 1;
+            label.style.whiteSpace = WhiteSpace.Normal;
             label.pickingMode = PickingMode.Ignore;
             button.Add(label);
             return button;
@@ -894,11 +899,22 @@ namespace CityHighways.Presentation
             examples.style.flexShrink = 1f;
             examples.style.minHeight = 0f;
             Ui.StyleScroller(examples);
-            examples.Add(RuleSandbox.Build(kind, _config));
             var note = Ui.Text(LocalizationService.Get("menu.rules.detail.002"), 11f, MenuSkin.Muted);
             note.style.marginTop = 10f;
             note.style.whiteSpace = WhiteSpace.Normal;
-            examples.Add(note);
+            void ResetExample()
+            {
+                examples.Clear();
+                examples.Add(RuleSandbox.Build(kind, _config));
+                examples.Add(note);
+                examples.scrollOffset = Vector2.zero;
+            }
+            ResetExample();
+            var reset = MenuSkin.Button(LocalizationService.Get("game.book_demo.reset"), ResetExample, ButtonKind.Secondary, 14f);
+            reset.name = "gamepad-rules-example-reset";
+            reset.style.marginRight = 6;
+            head.Insert(head.IndexOf(close), reset);
+            head.style.flexWrap = Wrap.Wrap;
             window.Add(examples);
             foreach (var child in Root.Children())
             {
@@ -1266,28 +1282,32 @@ namespace CityHighways.Presentation
         VisualElement Deals()
         {
             var s = Section(LocalizationService.Get("menu.rules.011"));
-            Paragraph(s, (En ? $"Deal: once per turn before your main action, trade 1–{_config.TradeMaxCards} cards of one resource for 1–{_config.TradeMaxCards} cards of another with one rival. They may accept or decline. No turn is spent." : $"Сделка: раз в ход, до основного действия, предложите одному сопернику обмен — от 1 до {_config.TradeMaxCards} карт одного ресурса на 1–{_config.TradeMaxCards} карты другого. Он соглашается или отказывается. Ход сделка не тратит."));
-            s.Add(TryButton(RuleSandbox.Kind.Deal, LocalizationService.Get("menu.rules.detail.028")));
-            Paragraph(s, (En ? $"Highway: click your own road and spend your turn plus cards equal to half its length to upgrade it. Gain +{_config.UpgradePoints} points and multiply rivals’ tolls by {_config.RushHourTollMultiplier}." : $"Магистраль: кликните по своей дороге — её можно улучшить за ход и половину её длины в картах её ресурса. Она приносит +{_config.UpgradePoints} очка, а проезд по ней для соперников становится в {_config.RushHourTollMultiplier} раза дороже."));
-            Picture(s, new RoadBuildAnimation(640f, 130f, Mathf.Min(4, _config.MaxRoadLength), Own),
-                LocalizationService.Get("menu.rules.detail.029"));
-            var diagram = new RuleDiagram(640f, 150f)
-                .Place("a", 0.10f, 0.55f, Spot, null)
-                .Place("b", 0.50f, 0.55f, Spot, null)
-                .Place("c", 0.90f, 0.55f, Spot, null)
-                .Road("a", "b", Own, (En ? "regular road: toll " : "обычная: проезд ") + _config.TollPerRoad)
-                .Road("b", "c", Own, (En ? "highway: toll " : "магистраль: проезд ") + _config.TollPerRoad * _config.RushHourTollMultiplier, frame: true);
-            Picture(s, diagram, LocalizationService.Get("menu.rules.detail.030"));
+            if (_config.TradesEnabled)
+            {
+                Paragraph(s, (En ? $"Deal: once per turn before your main action, trade 1–{_config.TradeMaxCards} cards of one resource for 1–{_config.TradeMaxCards} cards of another with one rival. They may accept or decline. No turn is spent." : $"Сделка: раз в ход, до основного действия, предложите одному сопернику обмен — от 1 до {_config.TradeMaxCards} карт одного ресурса на 1–{_config.TradeMaxCards} карты другого. Он соглашается или отказывается. Ход сделка не тратит."));
+                s.Add(TryButton(RuleSandbox.Kind.Deal, LocalizationService.Get("menu.rules.detail.028")));
+            }
+            Paragraph(s, _config.UpgradeEnabled
+                ? string.Format(LocalizationService.Get("menu.road_demo.rules"), _config.UpgradePoints, _config.RushHourTollMultiplier)
+                : LocalizationService.Get("menu.road_demo.disabled"));
+            Picture(s, new RoadBuildAnimation(640f, 130f, Mathf.Min(4, _config.MaxRoadLength), Own, _config.UpgradeEnabled));
+            if (_config.UpgradeEnabled)
+            {
+                var diagram = new RuleDiagram(640f, 150f)
+                    .Place("a", 0.10f, 0.55f, Spot, null)
+                    .Place("b", 0.50f, 0.55f, Spot, null)
+                    .Place("c", 0.90f, 0.55f, Spot, null)
+                    .Road("a", "b", Own, (En ? "regular road: toll " : "обычная: проезд ") + _config.TollPerRoad)
+                    .Road("b", "c", Own, (En ? "highway: toll " : "магистраль: проезд ") + _config.TollPerRoad * _config.RushHourTollMultiplier, frame: true);
+                Picture(s, diagram, LocalizationService.Get("menu.rules.detail.030"));
+            }
 
             if (_config.JamThreshold > 0)
             {
-                Paragraph(s, (En ? $"Traffic jam: road traffic is measured by rival contracts completed along it (visible via cars and tooltips). " : $"Пробки. Загрузка дороги — сколько выполненных контрактов соперников по ней едет (видно по машинкам и в подсказке). ") +
-                             (En ? $"A regular road with traffic of {_config.JamThreshold} or more is jammed and flashes red. Every further crossing " : $"Обычная дорога с загрузкой {_config.JamThreshold} и больше стоит в пробке — рамка мигает красным. Каждый следующий проезд по ней ") +
-                             (En ? $"costs +{_config.JamFee} extra points, which are lost rather than paid to its owner. Rivals can build detours, " : $"стоит ещё +{_config.JamFee} очка, и они сгорают: владельцу не достаются. Соперникам выгодно построить объезд, ") +
-                             (En ? "while the owner can upgrade to a highway, which cannot get jammed and charges higher tolls." : "а владельцу — улучшить дорогу: магистраль в пробку не встаёт, а проезд по ней дороже."));
+                Paragraph(s, string.Format(LocalizationService.Get("menu.road_demo.jam_rules"), _config.JamThreshold, _config.JamFee));
             }
             s.Add(TryButton(RuleSandbox.Kind.Highway, LocalizationService.Get("menu.rules.detail.031")));
-            if (_config.PassesEnabled)
+            if (_config.TradesEnabled && _config.PassesEnabled)
                 Paragraph(s, (En ? "Pass: sell a rival a pass in a deal so they can use all your roads without paying you for the rest of the game. " : "Пропуск. В сделке можно продать сопернику пропуск: до конца партии он ездит по всем вашим дорогам, не платя вам. ") +
                              (En ? "Passes may be traded for cards, influence or another pass. They do not waive traffic-jam fees." : "Пропуск продаётся за карты, влияние или в обмен на его пропуск. Пробочный сбор городу пропуск не отменяет."));
             return s;
