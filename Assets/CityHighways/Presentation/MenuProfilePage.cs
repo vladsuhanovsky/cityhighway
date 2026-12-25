@@ -179,6 +179,8 @@ namespace CityHighways.Presentation
             Ui.StyleScroller(_scroll);
             Root.Add(_scroll);
             _content = Ui.Column();
+            _content.style.flexShrink = 0;
+            _content.style.minWidth = 0;
             _scroll.Add(_content);
 
             Rebuild();
@@ -399,6 +401,57 @@ namespace CityHighways.Presentation
             return false;
         }
 
+        // Give wrapped text a real width before Yoga measures the height of each line.
+        // Equal-width cells stretch within that line, even with missing actions or a short last row.
+        internal sealed class ProfileGrid : VisualElement
+        {
+            readonly int _limit;
+            int _columns;
+            internal static int Columns(float width, int limit) =>
+                Math.Max(1, Math.Min(limit, (int)(width / 268f)));
+
+            internal ProfileGrid(string id, int limit)
+            {
+                _limit = limit;
+                name = id;
+                style.flexDirection = FlexDirection.Row;
+                style.flexWrap = Wrap.Wrap;
+                style.alignItems = Align.Stretch;
+                style.alignContent = Align.FlexStart;
+                style.flexShrink = 0;
+                style.minWidth = 0;
+                RegisterCallback<GeometryChangedEvent>(e =>
+                {
+                    int columns = Columns(e.newRect.width, _limit);
+                    if (columns == _columns) return;
+                    _columns = columns;
+                    foreach (var cell in Children()) SizeCell(cell);
+                });
+            }
+
+            void SizeCell(VisualElement cell)
+            {
+                // Leave a subpixel allowance so that the last third never wraps on rounding.
+                cell.style.width = Length.Percent(99.99f / Math.Max(1, _columns));
+            }
+
+            internal VisualElement AddCard(VisualElement card)
+            {
+                var cell = Ui.Column();
+                cell.style.flexShrink = 0;
+                cell.style.minWidth = 0;
+                cell.style.paddingRight = 10;
+                cell.style.paddingBottom = 10;
+                card.style.flexGrow = 1;
+                card.style.minWidth = 0;
+                card.style.flexShrink = 0;
+                cell.Add(card);
+                SizeCell(cell);
+                Add(cell);
+                return cell;
+            }
+        }
+
         void AchievementsTab(PlayerProfile profile)
         {
             int done = Achievements.All.Count(a => Achievements.Unlocked(profile, a));
@@ -414,6 +467,7 @@ namespace CityHighways.Presentation
             summary.style.marginRight = 12f;
             summary.Add(Ui.Text((IsEnglish ? $"Unlocked {done} of {Achievements.All.Count}" : $"Открыто {done} из {Achievements.All.Count}"), 20f, Theme.Text, true));
             var bar = new ProgressBar(260f, 8f, GameColors.Accent);
+            bar.style.maxWidth = Length.Percent(100);
             bar.Set(done / (float)Mathf.Max(1, Achievements.All.Count));
             bar.style.marginTop = 8f;
             summary.Add(bar);
@@ -486,15 +540,14 @@ namespace CityHighways.Presentation
                 var title = Ui.SectionTitle(string.Format(LocalizationService.Get("profile.achievement.category_format"), AchievementCategoryLabel(category), openedHere, items.Count));
                 title.style.marginTop = 4f;
                 _content.Add(title);
-                var grid = Ui.Row();
-                grid.style.flexWrap = Wrap.Wrap;
-                var cards = new List<(VisualElement card, string text, bool earned)>();
+                var grid = new ProfileGrid("achievement-grid", 4);
+                var cards = new List<(VisualElement cell, string text, bool earned)>();
                 string group = AchievementCategoryLabel(category);
                 foreach (var achievement in items)
                 {
                     var card = AchievementCard(profile, achievement, out bool fresh);
-                    grid.Add(card);
-                    cards.Add((card, $"{group} {achievement.Title} {achievement.Description}", Achievements.Unlocked(profile, achievement)));
+                    var cell = grid.AddCard(card);
+                    cards.Add((cell, $"{group} {achievement.Title} {achievement.Description}", Achievements.Unlocked(profile, achievement)));
                     anyNew |= fresh;
                 }
                 _content.Add(grid);
@@ -505,7 +558,7 @@ namespace CityHighways.Presentation
                     foreach (var item in cards)
                     {
                         bool show = MatchesGoal(item.text, _achievementQuery);
-                        Ui.Show(item.card, show);
+                        Ui.Show(item.cell, show);
                         if (!show) continue;
                         matches++;
                         if (item.earned) earned++;
@@ -594,6 +647,8 @@ namespace CityHighways.Presentation
                 });
             }, pinned ? ButtonKind.Primary : ButtonKind.Secondary, 14);
             pin.name = id;
+            pin.style.height = StyleKeyword.Auto;
+            pin.style.minHeight = 38;
             pin.style.marginTop = 8;
             pin.style.whiteSpace = WhiteSpace.Normal;
             parent.Add(pin);
@@ -622,11 +677,9 @@ namespace CityHighways.Presentation
             bool celebrate = _celebrating.Contains(achievement.Id);
 
             var card = Ui.Column();
-            card.style.flexBasis = 258f;
-            card.style.flexGrow = 1;
-            card.style.maxWidth = 420;
-            card.style.marginRight = 10f;
-            card.style.marginBottom = 10f;
+            card.name = "achievement-" + achievement.Id;
+            card.AddToClassList("achievement-card");
+            card.style.minHeight = 152;
             card.style.backgroundColor = unlocked ? ProfileBlue : ProfileSurface;
             Ui.Radius(card, 4f);
             Ui.Padding(card, 12f, 14f);
@@ -637,7 +690,6 @@ namespace CityHighways.Presentation
                 frame.SetColor(GameColors.Accent);
                 card.Add(frame);
                 _frames.Add(frame);
-                _pulsing.Add(card);
             }
 
             var head = Ui.Row();
@@ -645,6 +697,7 @@ namespace CityHighways.Presentation
             name.style.flexGrow = 1f;
             name.style.flexShrink = 1f;
             name.style.whiteSpace = WhiteSpace.Normal;
+            name.style.minWidth = 0;
             head.Add(name);
             if (celebrate)
             {
@@ -653,9 +706,13 @@ namespace CityHighways.Presentation
                 Ui.Radius(tag, 6f);
                 Ui.Padding(tag, 2f, 6f);
                 tag.style.marginRight = 6f;
+                if (!Ui.ReducedMotion) _pulsing.Add(tag);
                 head.Add(tag);
             }
-            head.Add(Ui.Number($"+{achievement.Reward}", 13f, unlocked ? Theme.TextDim : GameColors.Accent, true));
+            var reward = Ui.Number($"+{achievement.Reward}", 13f, unlocked ? Theme.TextDim : GameColors.Accent, true);
+            reward.style.flexShrink = 0;
+            reward.style.marginLeft = 4;
+            head.Add(reward);
             card.Add(head);
             card.Add(Caption(achievement.Description, 12f, Theme.TextDim, 0f, 2f));
 
@@ -665,6 +722,7 @@ namespace CityHighways.Presentation
             progressRow.style.marginTop = 8f;
             var bar = new ProgressBar(140f, 6f, unlocked ? GameColors.Success : GameColors.Accent);
             bar.style.flexShrink = 1;
+            bar.style.minWidth = 0;
             bar.style.flexGrow = 1;
             bar.Set(progress / (float)Mathf.Max(1, target));
             progressRow.Add(bar);

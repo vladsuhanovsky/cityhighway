@@ -1123,10 +1123,13 @@ namespace CityHighways.Presentation
                     ScenarioMenuLocalization.Summary(scenario);
                 if (_setup.cooperative && session.Seats.Count >= 2)
                     _matchDetails.text += "\n" + MainMenuView.CoopDetails(_setup.coopDifficulty, session.Seats.Count);
-                _startHint.text = LocalizationService.Get("menu.online.need_player");
-                Ui.Show(_startHint, session.Seats.Count < 2);
+                var mode = _setup.cooperative ? GameMode.Coop : GameMode.Classic;
+                bool available = ModeAccess.Open(Profiles.Active, mode);
+                _startHint.text = available ? LocalizationService.Get("menu.online.need_player") :
+                    ModeTabs.Title(mode) + " · " + LocalizationService.Get("menu.access.guide");
+                Ui.Show(_startHint, !available || session.Seats.Count < 2);
                 Ui.SetEnabled(_inviteButton, hostSession.CanAddSeat);
-                Ui.SetEnabled(_startButton, session.Seats.Count >= 2);
+                Ui.SetEnabled(_startButton, available && session.Seats.Count >= 2);
             }
         }
 
@@ -1161,6 +1164,7 @@ namespace CityHighways.Presentation
         void StartGame()
         {
             if (!(_session is HostSession host) || host.Seats.Count < 2) return;
+            if (!ModeAccess.Open(Profiles.Active, _setup.cooperative ? GameMode.Coop : GameMode.Classic)) return;
             // Те же правила раздачи персонажей и участков, что и в обычной партии.
             var setup = new GameSetup { roadPieces = _setup.roadPieces, scenario = _setup.scenario, cooperative = _setup.cooperative, coopDifficulty = _setup.coopDifficulty };
             // В сети персонажа в лобби не выбирают: каждый выберет из двух в начале партии.

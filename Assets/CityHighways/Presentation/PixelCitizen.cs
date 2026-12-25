@@ -98,6 +98,11 @@ namespace CityHighways.Presentation
             index < 0 || index >= Looks.Length ? this :
             Painted(Looks[index].paint).WithAccessory(Looks[index].gear);
 
+        // Stable per seat, independent of the local player's cosmetics, progress and locale.
+        static readonly string[] BotCitizens = { "driver", "engineer", "pilot", "courier", "ranger", "captain" };
+        internal static PixelCitizen BotPortrait(int seat) =>
+            PixelCitizen.Find(BotCitizens[Math.Max(0, seat) % BotCitizens.Length]);
+
         internal static PixelCitizen Find(string id)
         {
             foreach (var citizen in All) if (citizen.Id == id) return citizen;

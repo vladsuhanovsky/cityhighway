@@ -53,6 +53,12 @@ namespace CityHighways.Presentation
             RequireSmoke(_menu?.Root.panel != null && _menu.CurrentPageName == "home", "Главное меню не открылось.");
             RequireSmoke(Screen.width == Display.width && Screen.height == Display.height, "Не применилось разрешение окна.");
 
+            // The isolated benchmark times ordinary game startup with all lessons complete.
+            foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+            {
+                for (int i = 0; i < BookPractice.Exercises; i++) ModeAccess.Solve(Profiles.Active, mode, i);
+                ModeAccess.Finish(Profiles.Active, mode, true);
+            }
             var directory = Path.Combine(Application.persistentDataPath, "standalone-smoke-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             Debug.Log("Отчёт самостоятельной сборки: " + directory);

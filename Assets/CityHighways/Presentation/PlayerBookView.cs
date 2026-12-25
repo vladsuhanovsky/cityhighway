@@ -228,7 +228,7 @@ namespace CityHighways.Presentation
             scroll.style.minHeight = 0f;
             scroll.style.marginTop = 16f;
             scroll.style.marginBottom = 12f;
-            Button footerJump = null;
+            Button footerJump = null, footerTraining = null;
             var body = Ui.Column();
             body.style.paddingLeft = 8f;
             body.style.paddingRight = 8f;
@@ -251,10 +251,14 @@ namespace CityHighways.Presentation
                 body.Add(Overview(practice, startExercise ?? navigate));
             if (mode.HasValue)
             {
+                var train = MenuSkin.Button(LocalizationService.Get(mode == GameMode.Coop ? "menu.access.win" : "menu.access.train"),
+                    () => start(mode.Value), ButtonKind.Primary, 14f);
+                train.name = "gamepad-book-training-" + ModeTabs.Key(mode.Value);
                 void RefreshProgress()
                 {
                     var tab = chapters.Q<Button>("player-book-chapter-" + index);
                     if (tab != null) tab.text = ChapterCaption(index);
+                    Ui.Show(train, practice != null && practice.Score(mode.Value) == BookPractice.Exercises);
                 }
                 var lesson = BookLessonView.Build(mode.Value, practice, RefreshProgress);
                 var jump = MenuSkin.Button(LocalizationService.Get("menu.player_book.example"), () =>
@@ -267,12 +271,20 @@ namespace CityHighways.Presentation
                 jump.style.marginRight = 5;
                 footerJump = jump;
                 body.Add(lesson);
+                footerTraining = train;
+                RefreshProgress();
             }
             if (index == PageCount - 1)
             {
-                AddTraining(body, GameMode.Classic, "classic", LocalizationService.Get("menu.player_book.start_classic"), start);
-                AddTraining(body, GameMode.Coop, "coop", LocalizationService.Get("menu.player_book.start_coop"), start);
-                AddTraining(body, GameMode.Magnate, "magnate", LocalizationService.Get("menu.player_book.start_magnate"), start);
+                void Begin(GameMode target)
+                {
+                    if (practice != null && practice.Score(target) < BookPractice.Exercises)
+                        (startExercise ?? navigate)(LessonPage(target));
+                    else start(target);
+                }
+                AddTraining(body, GameMode.Classic, "classic", LocalizationService.Get("menu.player_book.start_classic"), Begin);
+                AddTraining(body, GameMode.Coop, "coop", LocalizationService.Get("menu.player_book.start_coop"), Begin);
+                AddTraining(body, GameMode.Magnate, "magnate", LocalizationService.Get("menu.player_book.start_magnate"), Begin);
             }
             scroll.Add(body);
             card.Add(scroll);
@@ -286,6 +298,7 @@ namespace CityHighways.Presentation
             back.SetEnabled(index > 0);
             footer.Add(back);
             if (footerJump != null) footer.Add(footerJump);
+            if (footerTraining != null) footer.Add(footerTraining);
             var skip = MenuSkin.Button(index == PageCount - 1 ? LocalizationService.Get("menu.player_book.close") : LocalizationService.Get("menu.player_book.later"), dismiss, ButtonKind.Ghost, 14f);
             skip.name = "gamepad-player-book-close";
             footer.Add(skip);
@@ -359,7 +372,11 @@ namespace CityHighways.Presentation
         {
             if (IsOpen || profile == null) return;
             Profile = profile;
-            _practice = new BookPractice();
+            _practice = new BookPractice(profile, (mode, exercise) =>
+            {
+                if (ReferenceEquals(Profile, profile) && ReferenceEquals(profile, Profiles.Active) &&
+                    ModeAccess.Solve(profile, mode, exercise)) Profiles.TrySaveLocal();
+            });
             Screen = new VisualElement { name = "player-book-page", pickingMode = PickingMode.Position };
             Ui.Fill(Screen);
             Screen.style.backgroundColor = Theme.Background;
@@ -521,7 +538,7 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) return;
             _bookReturn = _page;
             _bookOrigin = Root.panel?.focusController?.focusedElement as VisualElement;
-            BookPage.Open(Profiles.Active, page, _page == Page.Tutorial && PlayerBookView.ChapterMode(page).HasValue);
+            BookPage.Open(Profiles.Active, page, (_page == Page.Tutorial || _page == Page.NewGame) && PlayerBookView.ChapterMode(page).HasValue);
             if (BookPage.IsOpen) _page = Page.Book;
         }
 
@@ -532,6 +549,8 @@ namespace CityHighways.Presentation
                 _app.BookSession.Dismiss(_playerBook.Profile, Profiles.Active, _playerBook.CurrentPage, Profiles.TrySaveLocal);
             _playerBook.Close();
             _page = _bookReturn;
+            if (_page == Page.Tutorial) RefreshTutorial();
+            if (_page == Page.NewGame) Refresh();
             var origin = _bookOrigin;
             _bookOrigin = null;
             if (acknowledge && (_gamepadActive || _keyboardNavigation))

@@ -5370,7 +5370,7 @@
     },
     {
       "key": "menu.tutorial.002",
-      "value": "Choose a mode. Each has its own tutorial to guide you through your first turns, with rules always available."
+      "value": "For each mode, solve two exercises in the book and finish a training match. In co-op your team must win."
     },
     {
       "key": "menu.tutorial.003",
@@ -10110,7 +10110,7 @@
     },
     {
       "key": "game.practice.temporary",
-      "value": "Switch chapters or open the rules at any time. Exercise progress lasts until you close the book."
+      "value": "For each mode, solve two exercises and then complete a training match. Solved exercises are saved to your profile."
     },
     {
       "key": "game.practice.classic_0",
@@ -10587,6 +10587,42 @@
     {
       "key": "menu.settings_review.swap_hint",
       "value": "Key in use. Swap the bindings?\n{0} · {1}\n{2} · {3}"
+    },
+    {
+      "key": "menu.access.solve",
+      "value": "Open book  ·  Exercises {0}/2"
+    },
+    {
+      "key": "menu.access.train",
+      "value": "Play training match"
+    },
+    {
+      "key": "menu.access.win",
+      "value": "Win training match"
+    },
+    {
+      "key": "menu.access.open",
+      "value": "Unlocked"
+    },
+    {
+      "key": "menu.access.closed",
+      "value": "Locked"
+    },
+    {
+      "key": "menu.access.guide",
+      "value": "Locked. Solve two exercises in the book and complete the training match."
+    },
+    {
+      "key": "menu.access.hint",
+      "value": "Each mode has its own progress. Co-op requires a team win."
+    },
+    {
+      "key": "menu.access.play",
+      "value": "Unlocked · Set up game"
+    },
+    {
+      "key": "menu.access.retry",
+      "value": "Locked · Training"
     },
     {
       "key": "menu.new_game.bot_style.help",

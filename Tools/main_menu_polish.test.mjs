@@ -737,6 +737,33 @@ test("club actions check the account and display available clubs before paginati
     assert.ok(clubs.includes("menu.clubs.previous"));
 });
 
+test("players reach ordinary modes only through their profile progress", () => {
+    const source = file => get("Assets/CityHighways/Presentation/" + file + ".cs");
+    const app = source("CityHighwaysApp");
+    assert.ok(app.includes("!ModeAccess.Ready(Profiles.Active, lesson)"));
+    assert.ok(app.includes("!RequireMode(setup.Mode)"));
+    assert.ok(app.includes("!RequireMode(file.setup.Mode)"));
+    assert.ok(app.includes("!RequireMode(replay.IsCoop"));
+    assert.ok(app.includes("ReferenceEquals(owner, Profiles.Active)"));
+    assert.ok(source("MenuOnlinePage").includes("available && session.Seats.Count >= 2"));
+    assert.ok(view.includes("ShowPlayerBook(PlayerBookView.LessonPage(_setup.Mode))"));
+    for (const locale of ["ru", "en"]) {
+        const { entries } = JSON.parse(get("Assets/CityHighways/Resources/CityHighways/Localization/" + locale + ".json"));
+        for (const id of ["solve", "train", "win", "guide", "open", "closed", "hint", "play", "retry"])
+            assert.ok(entries.some(row => row.key === "menu.access." + id && row.value.trim()));
+    }
+});
+
+test("setup keeps retired maps out of selection and opens rules on demand", () => {
+    const setup = get("Assets/CityHighways/Presentation/GameSetup.cs");
+    const choices = setup.slice(setup.indexOf("MapChoice[] Maps ="), setup.indexOf("internal const string RetiredBerlin"));
+    assert.match(choices, /Maps\/paris/);
+    assert.doesNotMatch(choices, /berlin/i);
+    assert.doesNotMatch(view, /_scenarioHint/);
+    assert.ok(view.includes("OpenRules(_modePicker.Selected, Page.NewGame)"));
+    assert.ok(view.includes("PixelCitizen.BotPortrait(index)"));
+});
+
 test("settings comparison covers the saved display fields and keeps stable, distinct row ids", () => {
     const model = get("Assets/CityHighways/Presentation/SettingsReview.cs");
     const display = get("Assets/CityHighways/Presentation/DisplaySettings.cs").split("public class DisplaySettings")[1];

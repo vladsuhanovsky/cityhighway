@@ -31,9 +31,10 @@ namespace CityHighways.Presentation
             return null;
         }
 
-        bool MagnateTutorialDone => GameSetup.Load().magnateTutorialDone;
-        bool CoopTrainingDone => Profiles.Active?.coopTrainingCompleted == true;
-        bool AnyTutorialDone => TutorialCoach.IsDone || MagnateTutorialDone || CoopTrainingDone;
+        bool MagnateTutorialDone => ModeAccess.Open(Profiles.Active, GameMode.Magnate);
+        bool ClassicTrainingDone => ModeAccess.Open(Profiles.Active, GameMode.Classic);
+        bool CoopTrainingDone => ModeAccess.Open(Profiles.Active, GameMode.Coop);
+        bool AnyTutorialDone => ClassicTrainingDone || MagnateTutorialDone || CoopTrainingDone;
 
         TutorialDeck _lessons;
 
@@ -143,7 +144,7 @@ namespace CityHighways.Presentation
             _nextLesson.style.whiteSpace = WhiteSpace.Normal;
             _nextLesson.clicked += () =>
             {
-                var mode = NextLesson(MagnateTutorialDone, TutorialCoach.IsDone, CoopTrainingDone);
+                var mode = NextLesson(MagnateTutorialDone, ClassicTrainingDone, CoopTrainingDone);
                 if (!mode.HasValue) return;
                 _lessons.Select(mode.Value);
                 var target = _tutorialCards.Q<Button>("tutorial-start-" + mode.Value);
@@ -174,7 +175,7 @@ namespace CityHighways.Presentation
         {
             if (_tutorialCards == null) return;
             _tutorialCards.Clear();
-            bool magnate = MagnateTutorialDone, classic = TutorialCoach.IsDone, coop = CoopTrainingDone;
+            bool magnate = MagnateTutorialDone, classic = ClassicTrainingDone, coop = CoopTrainingDone;
             int done = (magnate ? 1 : 0) + (classic ? 1 : 0) + (coop ? 1 : 0);
             _tutorialProgress.text = string.Format(LocalizationService.Get("menu.tutorial.progress"), done);
             _tutorialProgress.style.color = done == 3 ? GameColors.Success : Theme.Text;
@@ -235,7 +236,7 @@ namespace CityHighways.Presentation
             var title = Ui.Text(ModeTabs.Title(mode), 20f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             titles.Add(title);
-            titles.Add(Ui.Text(done ? LocalizationService.Get("menu.tutorial.020") : LocalizationService.Get("menu.tutorial.021"), 12f, done ? GameColors.Success : MenuSkin.Muted, true));
+            titles.Add(Ui.Text(done ? LocalizationService.Get("menu.access.open") : LocalizationService.Get("menu.access.closed"), 12f, done ? GameColors.Success : MenuSkin.Muted, true));
             head.Add(titles);
             card.Add(head);
 
@@ -270,13 +271,19 @@ namespace CityHighways.Presentation
             spacer.style.flexGrow = 1f;
             spacer.style.minHeight = 14f;
             card.Add(spacer);
+            bool needsBook = !ModeAccess.Ready(Profiles.Active, mode);
+            if (needsBook)
+            {
+                primary = ModeAccess.Step(Profiles.Active, mode);
+                onPrimary = () => ShowPlayerBook(PlayerBookView.LessonPage(mode));
+            }
             var start = MenuSkin.Button(done ? primary.Replace(LocalizationService.Get("menu.tutorial.023"), LocalizationService.Get("menu.tutorial.024")) : primary, onPrimary, ButtonKind.Primary, 15f);
             start.name = "tutorial-start-" + mode;
             start.style.whiteSpace = WhiteSpace.Normal;
             start.style.minHeight = 42;
             start.style.marginTop = 6f;
             card.Add(start);
-            if (secondary != null)
+            if (secondary != null && (!needsBook || mode != GameMode.Coop))
             {
                 var more = MenuSkin.Button(secondary, onSecondary, ButtonKind.Secondary, 14f);
                 more.name = "tutorial-extra-" + mode;
@@ -291,6 +298,7 @@ namespace CityHighways.Presentation
             lesson.style.minHeight = 38;
             lesson.style.marginTop = 6f;
             lesson.style.whiteSpace = WhiteSpace.Normal;
+            Ui.Show(lesson, !needsBook);
             card.Add(lesson);
             var rules = MenuSkin.Button(LocalizationService.Get("menu.tutorial.025"), () => OpenRules(mode, Page.Tutorial), ButtonKind.Ghost, 13f);
             rules.name = "tutorial-rules-" + mode;

@@ -58,12 +58,11 @@ namespace CityHighways.Presentation
             intro.Add(numbers);
             _content.Add(intro);
 
-            var row = Ui.Row();
-            row.style.flexWrap = Wrap.Wrap;
+            var row = new ProfileGrid("collection-cases", 3);
             row.style.marginBottom = 4f;
             _spinCrate = null;
             var pool = Containers.Pool(profile);
-            foreach (var kind in Containers.Kinds) row.Add(ContainerCard(profile, kind, pool));
+            foreach (var kind in Containers.Kinds) row.AddCard(ContainerCard(profile, kind, pool));
             _content.Add(row);
             if (!_spinActive) _content.Add(CityTeamShelf(profile, pool));
 
@@ -444,11 +443,8 @@ namespace CityHighways.Presentation
         VisualElement ContainerCard(PlayerProfile profile, ContainerKind kind, List<LootItem> pool)
         {
             var card = Card(14f);
-            card.style.flexBasis = 258f;
-            card.style.flexGrow = 1;
-            card.style.minWidth = 232;
-            card.style.marginRight = 10f;
-            card.style.marginBottom = 10f;
+            card.name = "collection-case-" + kind.Id;
+            card.AddToClassList("collection-case");
             card.style.alignItems = Align.Center;
             card.style.borderTopWidth = 4f;
             card.style.borderTopColor = kind.Color;
@@ -460,6 +456,8 @@ namespace CityHighways.Presentation
             card.Add(name);
             var description = Caption(kind.DisplayDescription, 12f, Theme.TextDim, 0f, 2f);
             description.style.unityTextAlign = TextAnchor.MiddleCenter;
+            description.style.alignSelf = Align.Stretch;
+            description.style.minHeight = 38;
             card.Add(description);
 
             // Шансы — открыто, по редкостям.
@@ -499,9 +497,16 @@ namespace CityHighways.Presentation
             open.style.marginTop = 10f;
             open.style.alignSelf = Align.Stretch;
             Ui.SetEnabled(open, !_spinActive);
-            if (profile.wallet < kind.Price)
-                card.Add(Caption(string.Format(LocalizationService.Get("profile.containers.insufficient"),
-                    kind.Price - profile.wallet), 14, Theme.Gold, 0, 5));
+            // Reserve the same line whether this box is affordable or not.
+            var balance = Caption(profile.wallet < kind.Price
+                ? string.Format(LocalizationService.Get("profile.containers.insufficient"), kind.Price - profile.wallet)
+                : "", 14, Theme.Gold, 0, 5);
+            balance.style.minHeight = 20;
+            balance.style.alignSelf = Align.Stretch;
+            balance.style.unityTextAlign = TextAnchor.MiddleCenter;
+            card.Add(balance);
+            open.style.height = StyleKeyword.Auto;
+            open.style.whiteSpace = WhiteSpace.Normal;
             card.Add(open);
             return card;
         }

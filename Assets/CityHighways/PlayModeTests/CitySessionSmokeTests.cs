@@ -407,6 +407,100 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ProfileCardsContainTheirActionsAfterSearchScrollAndResize()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Profile card bounds");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            bool reduced = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = true;
+                owner.SetActive(true);
+                var page = new MenuProfilePage(GameSetup.CreateDefault(), () => { }, () => { });
+                var root = page.Root;
+                root.style.position = Position.Absolute;
+                root.style.left = root.style.top = 0;
+                root.style.width = 1240;
+                root.style.height = 700;
+                document.rootVisualElement.Add(root);
+
+                IEnumerator Settle()
+                {
+                    for (int i = 0; i < 5; i++) yield return null;
+                }
+                void CheckCards(string className, bool cases)
+                {
+                    var cards = root.Query<VisualElement>(className: className).ToList();
+                    Assert.IsNotEmpty(cards);
+                    if (cases) Assert.AreEqual(3, cards.Count);
+                    var first = cards[0].worldBound;
+                    float baseline = 0;
+                    for (int i = 0; i < cards.Count; i++)
+                    {
+                        var card = cards[i];
+                        Rect bounds = card.worldBound;
+                        Assert.Greater(bounds.width, 0, card.name);
+                        Assert.Greater(bounds.height, 0, card.name);
+                        for (int j = 0; j < i; j++)
+                            Assert.IsFalse(bounds.Overlaps(cards[j].worldBound), card.name + " / " + cards[j].name);
+                        var button = card.Q<Button>();
+                        if (cases)
+                        {
+                            Assert.IsNotNull(button, card.name);
+                            Assert.AreEqual(first.yMin, bounds.yMin, 1.5f, card.name);
+                            Assert.AreEqual(first.yMax, bounds.yMax, 1.5f, card.name);
+                            if (i == 0) baseline = button.worldBound.yMax;
+                            Assert.AreEqual(baseline, button.worldBound.yMax, 1.5f, card.name);
+                        }
+                        if (button == null) continue;
+                        Assert.GreaterOrEqual(button.worldBound.yMin, bounds.yMin - 1, card.name);
+                        Assert.LessOrEqual(button.worldBound.yMax, bounds.yMax + 1, card.name);
+                        Assert.LessOrEqual(button.worldBound.xMax, bounds.xMax + 1, card.name);
+                    }
+                }
+
+                yield return Settle();
+                SubmitRuleControl(root, "profile-tab-collection");
+                yield return Settle();
+                CheckCards("collection-case", true);
+                SubmitRuleControl(root, "profile-tab-achievements");
+                yield return Settle();
+                var search = root.Q<TextField>("achievement-search");
+                Assert.IsNotNull(search);
+                var scroll = root.Q<ScrollView>();
+                foreach (float width in new[] { 1240f, 880f, 620f, 1240f })
+                {
+                    root.style.width = width;
+                    yield return Settle();
+                    scroll.scrollOffset = new Vector2(0, scroll.verticalScroller.highValue * .5f);
+                    yield return null;
+                    CheckCards("achievement-card", false);
+                }
+                search.value = "not-a-goal-435";
+                yield return Settle();
+                Assert.AreEqual(DisplayStyle.None, root.Q("achievement-grid").resolvedStyle.display);
+                search.value = "";
+                yield return Settle();
+                CheckCards("achievement-card", false);
+                SubmitRuleControl(root, "profile-tab-collection");
+                yield return Settle();
+                CheckCards("collection-case", true);
+            }
+            finally
+            {
+                Ui.ReducedMotion = reduced;
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PersonalHistoryCombinesResultsRecordsAndSearchWithoutChangingProfile()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

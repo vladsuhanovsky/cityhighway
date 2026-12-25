@@ -68,6 +68,7 @@ namespace CityHighways.Presentation
         {
             _app = app;
             _setup = setup;
+            _setup.mapResourcePath = GameSetup.NewGameMap(_setup.mapResourcePath);
             _display = app.Display ?? DisplaySettings.Load();
 
             Root = new VisualElement();
@@ -1820,6 +1821,8 @@ namespace CityHighways.Presentation
 
         internal static string SaveMapTitle(GameSetup setup)
         {
+            if (string.Equals(setup?.mapResourcePath, GameSetup.RetiredBerlin, StringComparison.OrdinalIgnoreCase))
+                return LocalizationService.Language == "en" ? "Berlin" : "Берлин";
             var map = Array.Find(GameSetup.Maps, m => string.Equals(m.Path, setup?.mapResourcePath, StringComparison.OrdinalIgnoreCase));
             return map?.DisplayTitle ?? LocalizationService.Get("menu.save.other_map");
         }
@@ -2347,6 +2350,7 @@ namespace CityHighways.Presentation
                 marker.style.backgroundColor = Theme.Gold;
                 Ui.Radius(marker, 2f);
                 button.Add(marker);
+                button.Add(LockIcon());
                 _choices.Add(mode, (button, marker));
                 Add(button);
             }
@@ -2359,12 +2363,44 @@ namespace CityHighways.Presentation
                 _changed();
             }
 
+            static VisualElement LockIcon()
+            {
+                var icon = new VisualElement { name = "mode-lock", pickingMode = PickingMode.Ignore };
+                icon.style.position = Position.Absolute;
+                icon.style.right = 10;
+                icon.style.top = 16;
+                icon.style.width = 14;
+                icon.style.height = 16;
+                void Pixels(int x, int y, int width, int height, Color color)
+                {
+                    var block = new VisualElement { pickingMode = PickingMode.Ignore };
+                    block.style.position = Position.Absolute;
+                    block.style.left = x;
+                    block.style.top = y;
+                    block.style.width = width;
+                    block.style.height = height;
+                    block.style.backgroundColor = color;
+                    icon.Add(block);
+                }
+                Pixels(4, 0, 6, 2, Theme.Text);
+                Pixels(2, 2, 2, 5, Theme.Text);
+                Pixels(10, 2, 2, 5, Theme.Text);
+                Pixels(0, 6, 14, 10, Theme.Gold);
+                Pixels(6, 9, 2, 4, MenuSkin.Surface);
+                return icon;
+            }
+
             internal void Sync()
             {
                 foreach (var pair in _choices)
                 {
                     bool selected = pair.Key == Selected;
                     Ui.Show(pair.Value.Marker, selected);
+                    bool locked = !ModeAccess.Open(Profiles.Active, pair.Key);
+                    var button = pair.Value.Button;
+                    Ui.Show(button.Q("mode-lock"), locked);
+                    button.style.paddingRight = locked ? 30f : 10f;
+                    button.tooltip = locked ? ModeAccess.Step(Profiles.Active, pair.Key) : ModeTabs.Tagline(pair.Key);
                     pair.Value.Button.style.color = selected ? Theme.Gold : Theme.Text;
                 }
             }
@@ -2372,6 +2408,8 @@ namespace CityHighways.Presentation
 
         ModePicker _modePicker;
         Label _launchSummary;
+        Button _launchButton;
+        string _launchCaption;
 
         VisualElement BuildNewGame(SaveFile saved, out VisualElement playersList, out UnityEngine.UIElements.Button addPlayer,
             out Label characterHint, out Label piecesValue, out UnityEngine.UIElements.Button hideCards,
@@ -2404,6 +2442,7 @@ namespace CityHighways.Presentation
             _modeHint.style.marginTop = 4f;
             _modeHint.style.whiteSpace = WhiteSpace.Normal;
             modes.Add(_modeHint);
+            _modeHint.name = "new-game-magnate-summary";
             content.Add(modes);
 
             var cards = Ui.Row();
@@ -2467,12 +2506,6 @@ namespace CityHighways.Presentation
             _scenarioButton = AddChoice(scenarioRow, "scenario", ChangeScenario);
             gameCard.Add(scenarioRow);
             _scenarioRow = scenarioRow;
-            _scenarioHint = Ui.Text("", 12f, MenuSkin.Muted);
-            _scenarioHint.style.whiteSpace = WhiteSpace.Normal;
-            _scenarioHint.style.marginTop = -4f;
-            _scenarioHint.style.marginBottom = 12f;
-            gameCard.Add(_scenarioHint);
-
             var piecesRow = SettingRow(LocalizationService.Get("menu.new_game.road_pieces"));
             var minus = MenuSkin.Button("–", () => ChangePieces(-1), ButtonKind.Secondary, 18f);
             _lessPieces = minus;
@@ -2557,6 +2590,8 @@ namespace CityHighways.Presentation
             Ui.Padding(_launchSummary, 5f, 10f);
             Ui.Radius(_launchSummary, 3f);
             page.Add(_launchSummary);
+            _launchButton = start;
+            _launchCaption = start.text;
             start.name = "new-game-start";
             start.style.marginTop = 6f;
             start.style.minHeight = 54f;
@@ -2786,7 +2821,6 @@ namespace CityHighways.Presentation
                 _mapButton.text = map.DisplayTitle;
                 _mapHint.text = map.DisplayHint;
                 _modePicker.Sync();
-                var rules = _setup.CreateConfig();
                 var magnateRules = _setup.magnate ? _setup.CreateMagnateConfig() : null;
                 if (_setup.magnate)
                 {
@@ -2800,22 +2834,17 @@ namespace CityHighways.Presentation
                     int rounds = magnateRules.Rounds + (magnateRules.OpeningBuildRound ? 1 : 0);
                     _launchSummary.text += "   ·   " + string.Format(LocalizationService.Get("menu.new_game.total_rounds"), rounds);
                 }
+                Ui.Show(_modeHint, _setup.magnate);
                 _modeHint.text = _setup.magnate
                     ? string.Format(LocalizationService.Get(magnateRules.OpeningBuildRound
                         ? "menu.new_game.magnate_mode_help" : "menu.new_game.magnate_direct_help"), magnateRules.Rounds)
-                    : _setup.cooperative
-                    ? string.Format(LocalizationService.Get("menu.new_game.coop_mode_help"), rules.CoopOrdersToWin(_setup.players.Count), rules.CoopCrisisMax)
-                      + " " + CoopDifficultyText.Hint(_setup.coopDifficulty)
-                    : LocalizationService.Get("menu.new_game.competitive_hint");
+                    : "";
             }
             if (_scenarioButton != null)
             {
                 var scenario = (ScenarioKind)Mathf.Clamp(_setup.scenario, 0, Scenarios.All.Count - 1);
                 _scenarioButton.text = ScenarioMenuLocalization.Title(scenario);
                 if (!_setup.magnate) _launchSummary.text += "   ·   " + _scenarioButton.text;
-                _scenarioHint.text = scenario == ScenarioKind.Standard
-                    ? ScenarioMenuLocalization.Summary(scenario)
-                    : string.Join("\n", ScenarioMenuLocalization.Changes(scenario).Select(c => "• " + c));
             }
             int pieces = _setup.CreateConfig().RoadPiecesFor(_setup.players.Count);
             _trainsValue.text = _setup.roadPieces > 0 ? pieces.ToString()
@@ -2833,7 +2862,6 @@ namespace CityHighways.Presentation
             Ui.Show(_cityDiagram, classic);
             if (classic) _cityDiagram.ShowCity(GameSetup.MapOf(_setup.mapResourcePath).Path, _previewMaps);
             Ui.Show(_scenarioRow, classic);
-            Ui.Show(_scenarioHint, classic);
             Ui.Show(_piecesRow, classic);
             Ui.Show(_hideRow, classic);
             Ui.Show(_timerRow, classic);
@@ -2857,6 +2885,15 @@ namespace CityHighways.Presentation
                 : humans == 1
                     ? LocalizationService.Get("menu.new_game.solo_hint")
                     : LocalizationService.Get("menu.new_game.hotseat_hint");
+
+            var mode = _modePicker.Selected;
+            bool available = ModeAccess.Open(Profiles.Active, mode);
+            _launchButton.text = available ? _launchCaption : ModeAccess.Step(Profiles.Active, mode);
+            if (!available)
+            {
+                _launchSummary.text = ModeTabs.Title(mode) + "   ·   " + LocalizationService.Get("menu.access.guide");
+                _hint.text = LocalizationService.Get("menu.access.hint");
+            }
         }
 
         ScrollView _playerScroll;
@@ -3180,6 +3217,13 @@ namespace CityHighways.Presentation
             Ui.Radius(chip, 15f);
             Ui.Border(chip, 2f, color);
             row.Add(chip);
+            if (slot.isBot && !setup.magnate)
+            {
+                var bot = new CitizenPortrait(36, true) { name = "seat-bot-portrait-" + index };
+                bot.Set(PixelCitizen.BotPortrait(index));
+                bot.style.marginRight = 8;
+                row.Add(bot);
+            }
 
             var field = new TextField { name = "seat-name-" + index };
             field.style.minWidth = 0f;
@@ -3335,7 +3379,6 @@ namespace CityHighways.Presentation
         }
 
         UnityEngine.UIElements.Button _scenarioButton;
-        Label _scenarioHint;
         UnityEngine.UIElements.Button _mapButton;
         Label _mapHint, _modeHint;
         CityDiagram _cityDiagram;
@@ -3699,6 +3742,23 @@ namespace CityHighways.Presentation
             Refresh();
         }
 
-        void StartGame() => _app.StartGame(_setup);
+        internal void ShowRequirements(GameMode mode)
+        {
+            ShowPage(Page.Tutorial);
+            _lessons.Select(mode);
+            if (!ModeAccess.Ready(Profiles.Active, mode))
+                ShowPlayerBook(PlayerBookView.LessonPage(mode));
+        }
+
+        void StartGame()
+        {
+            if (_page == Page.NewGame && !ModeAccess.Open(Profiles.Active, _setup.Mode))
+            {
+                if (ModeAccess.Ready(Profiles.Active, _setup.Mode)) _app.StartTraining(_setup.Mode);
+                else ShowPlayerBook(PlayerBookView.LessonPage(_setup.Mode));
+                return;
+            }
+            _app.StartGame(_setup);
+        }
     }
 }

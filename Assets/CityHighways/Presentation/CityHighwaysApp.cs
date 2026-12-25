@@ -167,12 +167,31 @@ namespace CityHighways.Presentation
 
         public void ShowMenu() => OpenMenu(null);
 
+        bool RequireMode(GameMode mode)
+        {
+            if (ModeAccess.Open(Profiles.Active, mode)) return true;
+            _menu?.ShowRequirements(mode);
+            return false;
+        }
+
+        internal static void FinishTraining(GameSetup setup, bool won)
+        {
+            var owner = setup.trainingOwner;
+            if (owner != null && ReferenceEquals(owner, Profiles.Active) && setup.TrainingMode is GameMode mode &&
+                ModeAccess.Finish(owner, mode, won)) Profiles.TrySaveLocal();
+        }
+
         internal void AddTrainingActions(VisualElement buttons, GameMode mode)
         {
             bool english = LocalizationService.Language == "en";
             buttons.style.flexWrap = Wrap.Wrap;
-            var configure = Ui.Button(english ? "Set up a game" : "Настроить партию",
-                () => OpenMenu(mode), ButtonKind.Primary, 16f);
+            bool unlocked = ModeAccess.Open(Profiles.Active, mode);
+            var configure = Ui.Button(LocalizationService.Get(unlocked ? "menu.access.play" : "menu.access.retry"),
+                () =>
+                {
+                    if (unlocked) OpenMenu(mode);
+                    else { ShowMenu(); _menu?.ShowRequirements(mode); }
+                }, ButtonKind.Primary, 16f);
             configure.name = "gamepad-training-new-game";
             configure.style.marginRight = 10f;
             buttons.Add(configure);
@@ -250,6 +269,19 @@ namespace CityHighways.Presentation
         public void StartOnlineGame()
         {
             if (Net == null || Net.Game == null) return;
+            var mode = Net.Game.Config.Cooperative ? GameMode.Coop : GameMode.Classic;
+            if (!ModeAccess.Open(Profiles.Active, mode))
+            {
+                // Started is raised inside the transport poll. Only close this specific session.
+                var session = Net;
+                Tweener.After(0.01f, () =>
+                {
+                    if (Net != session) return;
+                    ShowMenu();
+                    _menu?.ShowRequirements(mode);
+                });
+                return;
+            }
             var local = GameSetup.Load();
             var setup = new GameSetup
             {
@@ -287,6 +319,7 @@ namespace CityHighways.Presentation
         {
             var replay = ghost?.Replay;
             if (replay?.start?.players == null || _game != null || _magnate != null || _loading != null) return;
+            if (!RequireMode(replay.IsCoop ? GameMode.Coop : GameMode.Classic)) return;
             var setup = GameSetup.Load();
             setup.magnate = false;
             setup.cooperative = replay.IsCoop;
@@ -397,6 +430,16 @@ namespace CityHighways.Presentation
         public void StartGame(GameSetup setup)
         {
             if (setup == null) return;
+            if (setup.TrainingMode is GameMode lesson)
+            {
+                if (!ModeAccess.Ready(Profiles.Active, lesson))
+                {
+                    _menu?.ShowRequirements(lesson);
+                    return;
+                }
+                setup.trainingOwner = Profiles.Active;
+            }
+            else if (!RequireMode(setup.Mode)) return;
             if (setup.daily != null && !setup.daily.CanStart(setup, CampaignStorage.Owner(Profiles.Active))) return;
             if (setup.IsCampaign && !CampaignStorage.CanEnter(setup)) return;
             if (setup.tutorial)
@@ -406,7 +449,7 @@ namespace CityHighways.Presentation
             }
             if (setup.magnate)
             {
-                StartMagnate(setup);
+                StartMagnate(setup, requestedSeed: null, recordResults: !setup.practice);
                 return;
             }
             if (!setup.practice && !setup.IsCampaign) setup.Save();
@@ -443,13 +486,14 @@ namespace CityHighways.Presentation
             throw new InvalidOperationException("Не удалось сгенерировать город без ошибок на воде.");
         }
 
-        public void StartMagnate(GameSetup setup) => StartMagnate(setup, requestedSeed: null, recordResults: !setup.practice);
+        public void StartMagnate(GameSetup setup) => StartGame(setup);
 
         internal void ContinueMagnatePreview(string owner)
         {
             if (_root == null || _game != null || _magnate != null || _loading != null ||
                 owner != MagnatePreviewPersistence.CurrentOwner())
                 throw new InvalidOperationException("The active profile or session changed.");
+            if (!RequireMode(GameMode.Magnate)) return;
             var loaded = MagnatePreviewPersistence.Read(Application.persistentDataPath, owner);
             if (loaded == null) throw new InvalidDataException("No saved preview.");
             var setup = MagnatePreviewPersistence.RestoreSetup(loaded, GameSetup.Load());
@@ -557,6 +601,7 @@ namespace CityHighways.Presentation
         public void ContinueGame(SaveFile file)
         {
             if (file?.setup == null || (file.setup.IsCampaign && (!CampaignMenuPolicy.MatchesMission(file) || !CampaignStorage.CanEnter(file.setup)))) return;
+            if (!RequireMode(file.setup.Mode)) return;
             Sound.Enabled = file.setup.sound;
             CloseNet();
             Tweener.Clear();

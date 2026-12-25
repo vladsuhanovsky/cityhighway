@@ -40,6 +40,9 @@ namespace CityHighways.Presentation
         // Local onboarding acknowledgement, independent of achievements and tutorial completion.
         public int playerBookVersion;
         public bool coopTrainingCompleted;
+        // Local to this profile, independent of wallet, statistics and device-wide coach tips.
+        public int modeLessons;
+        public int modeTraining;
 
         public bool IsSteam => !string.IsNullOrEmpty(steamId);
 

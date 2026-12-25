@@ -106,15 +106,6 @@ namespace CityHighways.Presentation
 
         PlayerLook LookOf(int index) => index >= 0 && index < _looks.Length ? _looks[index] : PlayerLook.None;
 
-        /// <summary>Наряд персонажа игрока: из профиля; у ботов — случайный, но постоянный для имени.</summary>
-        Outfit OutfitOf(int index)
-        {
-            bool bot;
-            if (Online) bot = index < _net.Seats.Count && _net.Seats[index].isBot && string.IsNullOrEmpty(_net.Seats[index].peer);
-            else bot = index < _setup.players.Count && _setup.players[index].isBot;
-            return bot ? Outfit.ForBot(_game.Players[index].Name) : Outfit.Parse(LookOf(index).Outfit);
-        }
-
         bool _seatLooksDirty;
 
         internal static PlayerLook SeatLook(NetSeat seat)
@@ -872,12 +863,11 @@ namespace CityHighways.Presentation
             Ui.Shadow(bottomBar, 0f, 12f, 0.5f);
             Root.Add(bottomBar);
 
-            // Три части: слева вкладки, по центру «Игроки», справа от них — ресурсы.
-            // Левая и правая части одинаково тянутся (основа 0), поэтому «Игроки» стоят ровно по центру.
+            // Allocate a little more room for the hand on narrow screens.
             var bottomLeft = Ui.Row();
             bottomLeft.style.flexGrow = 1f;
             bottomLeft.style.flexBasis = 0f;
-            bottomLeft.style.minWidth = 0f;
+            bottomLeft.style.minWidth = 226f;
             bottomLeft.style.height = Length.Percent(100f);
             bottomBar.Add(bottomLeft);
             var bottomCenter = Ui.Row();
@@ -885,7 +875,8 @@ namespace CityHighways.Presentation
             bottomCenter.style.height = Length.Percent(100f);
             bottomBar.Add(bottomCenter);
             var resourcesRow = Ui.Row();
-            resourcesRow.style.flexGrow = 1f;
+            resourcesRow.name = "match-resources";
+            resourcesRow.style.flexGrow = 1.15f;
             resourcesRow.style.flexBasis = 0f;
             resourcesRow.style.minWidth = 0f;
             resourcesRow.style.height = Length.Percent(100f);
@@ -924,10 +915,17 @@ namespace CityHighways.Presentation
 
             // Ресурсы: карты в руке (деления + число) и оставшиеся участки дороги.
             _resourcesCaption = Ui.Text(LocalizationService.Get("game.hud.resources"), 11f, Theme.TextDim, true);
-            _resourcesCaption.style.letterSpacing = 1.5f;
+            _resourcesCaption.style.letterSpacing = 1;
+            _resourcesCaption.style.whiteSpace = WhiteSpace.NoWrap;
+            _resourcesCaption.style.flexShrink = 0;
             _resourcesCaption.style.marginRight = 10f;
             resourcesRow.Add(_resourcesCaption);
             _handRow = Ui.Row();
+            _handRow.name = "match-hand";
+            _handRow.style.flexGrow = 1;
+            _handRow.style.flexBasis = 0;
+            _handRow.style.minWidth = 0;
+            _handRow.style.justifyContent = Justify.Center;
             resourcesRow.Add(_handRow);
             foreach (var color in ResourceInfo.Building.Concat(new[] { Resource.Machinery }))
             {
@@ -940,8 +938,10 @@ namespace CityHighways.Presentation
             var pieces = Ui.Column();
             pieces.pickingMode = PickingMode.Position;
             pieces.style.marginLeft = 6f;
+            pieces.style.flexShrink = 0;
             var piecesTop = Ui.Row();
-            piecesTop.Add(Ui.Text(LocalizationService.Get("game.ui.024"), 11f, Theme.TextDim, true));
+            var piecesCaption = Ui.Text(LocalizationService.Get("game.ui.024"), 11f, Theme.TextDim, true);
+            piecesTop.Add(piecesCaption);
             _piecesLabel = Ui.Number("", 14f, Theme.Text, true);
             _piecesLabel.style.marginLeft = 6f;
             piecesTop.Add(_piecesLabel);
@@ -953,7 +953,33 @@ namespace CityHighways.Presentation
             resourcesRow.Add(pieces);
             _handTitle = Ui.Text("", 12f, Theme.TextDim, true);
             _handTitle.style.marginLeft = 10f;
+            _handTitle.style.maxWidth = 118;
+            _handTitle.style.whiteSpace = WhiteSpace.NoWrap;
+            _handTitle.style.overflow = Overflow.Hidden;
+            _handTitle.style.textOverflow = TextOverflow.Ellipsis;
             resourcesRow.Add(_handTitle);
+            resourcesRow.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                float width = evt.newRect.width;
+                Ui.Show(_resourcesCaption, width >= 725);
+                Ui.Show(_handTitle, width >= 850);
+                Ui.Show(piecesCaption, width >= 360);
+                _piecesBar.style.width = width >= 360 ? 86f : 34f;
+            });
+            bottomLeft.RegisterCallback<GeometryChangedEvent>(evt => Ui.Show(_viewHint, evt.newRect.width >= 645));
+            bottomBar.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                bool tight = evt.newRect.width < 1360;
+                Ui.Show(playersCaption, !tight);
+                resourcesRow.style.flexGrow = tight ? 1.45f : 1.15f;
+                Ui.Padding(_playersTab, 2, tight ? 4 : 12);
+            });
+            _handRow.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                if (_hand.Count == 0 || evt.newRect.width <= 0) return;
+                float slot = Mathf.Min(104, Mathf.Floor(evt.newRect.width / _hand.Count));
+                foreach (var item in _hand.Values) item.Fit(slot, BottomBarHeight);
+            });
 
 
             // ---------- Боковое меню (☰): событие, цели мэрии, правила, выход
@@ -1448,8 +1474,6 @@ namespace CityHighways.Presentation
         public void Release3D()
         {
             _characterObservationControl?.Sync(null);
-            foreach (var stage in _heroStages.Values) stage.Release();
-            _heroStages.Clear();
             if (_city3D == null) return;
             _city3D.Dispose();
             _city3D = null;
@@ -1596,11 +1620,11 @@ namespace CityHighways.Presentation
             return index >= 0 && index < _setup.players.Count && _setup.players[index].isBot;
         }
 
-        /// <summary>Настоящий бот (в сетевой партии — и место отключившегося игрока).</summary>
         VisualElement MatchPortrait(int index, float width, bool head)
         {
-            var citizen = Online ? null : ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
-                _game.Players[index].Name, false, IsRealBot(index))?.Citizen;
+            var citizen = IsRealBot(index) ? PixelCitizen.BotPortrait(index)
+                : Online ? null : ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
+                    _game.Players[index].Name, false, false)?.Citizen;
             if (citizen != null)
             {
                 var portrait = new CitizenPortrait(width, head);
@@ -1608,8 +1632,37 @@ namespace CityHighways.Presentation
                 return portrait;
             }
             var fallback = new CharacterView(width, head);
-            fallback.Set(OutfitOf(index));
+            fallback.Set(Outfit.Parse(LookOf(index).Outfit));
             return fallback;
+        }
+
+        // Keep the seat control (and its focus/tooltip) when a bot takes over or the player returns.
+        VisualElement RefreshPortrait(VisualElement old, int index, float size)
+        {
+            if (old is CitizenPortrait pixel && IsRealBot(index))
+            {
+                pixel.Set(PixelCitizen.BotPortrait(index));
+                return old;
+            }
+            if (old is CharacterView human && !IsRealBot(index))
+            {
+                human.Set(Outfit.Parse(LookOf(index).Outfit));
+                return old;
+            }
+            if (!Online) return old;
+            var parent = old.parent;
+            int position = parent.IndexOf(old);
+            var next = MatchPortrait(index, size, true);
+            next.style.backgroundColor = Theme.Panel;
+            if (size > 32)
+            {
+                next.style.marginRight = 10;
+                Ui.Border(next, 2, Palette.PlayerColor(index));
+            }
+            Ui.Radius(next, size > 32 ? 12 : 16);
+            old.RemoveFromHierarchy();
+            parent.Insert(position, next);
+            return next;
         }
 
         bool IsRealBot(int index)
@@ -1834,6 +1887,7 @@ namespace CityHighways.Presentation
             // Автосохранение после каждого хода; по окончании партии — запись статистики.
             if (finished)
             {
+                if (!Online && _setup.TrainingMode.HasValue) CityHighwaysApp.FinishTraining(_setup, _game.CoopWon);
                 if (_setup.IsCampaign)
                 {
                     var mission = CampaignCatalog.Find(_setup.campaignMission);
@@ -2886,9 +2940,9 @@ namespace CityHighways.Presentation
                 BuildLooks();
                 foreach (var player in _game.Players)
                 {
-                    var outfit = OutfitOf(player.Index);
-                    (_playerRows[player.Index].Portrait as CharacterView)?.Set(outfit);
-                    (_playerChips[player.Index].Portrait as CharacterView)?.Set(outfit);
+                    int i = player.Index;
+                    _playerRows[i].Portrait = RefreshPortrait(_playerRows[i].Portrait, i, 56);
+                    _playerChips[i].Portrait = RefreshPortrait(_playerChips[i].Portrait, i, 32);
                 }
             }
             foreach (var player in _game.Players)
@@ -2969,6 +3023,7 @@ namespace CityHighways.Presentation
             var viewer = _game.Players[Viewer];
             bool hidden = NeedsHandoff;
             _handTitle.text = hidden ? LocalizationService.Get("game.ui.103") : HumanCount > 1 ? viewer.Name : "";
+            _handTitle.tooltip = _handTitle.text;
             foreach (var pair in _hand) pair.Value.Set(viewer.CardCount(pair.Key), hidden);
 
             int start = Math.Max(1, _game.Config.RoadPiecesFor(_game.Players.Count));
@@ -4209,9 +4264,6 @@ namespace CityHighways.Presentation
             _redoButton.style.marginRight = gap;
             _logTab.style.marginRight = gap;
             _menuButton.style.marginRight = gap;
-            Ui.Show(_resourcesCaption, width >= 1500f);
-            Ui.Show(_handTitle, width >= 1700f);
-            Ui.Show(_viewHint, width >= 1800f);
             void Fit(VisualElement sheet, float preferred)
             {
                 float w = GameFxTuning.SheetWidth(width, preferred);

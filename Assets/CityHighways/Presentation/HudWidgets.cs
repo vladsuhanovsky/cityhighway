@@ -44,6 +44,34 @@ namespace CityHighways.Presentation
     {
         public const int Pips = 8;
         readonly VisualElement[] _pips = new VisualElement[Pips];
+        readonly CardView _art;
+        readonly VisualElement _meter;
+        readonly VisualElement _details;
+
+        // Budget includes the gap to the next chip; never rely on the width of the monitor.
+        internal static (float art, bool pips, bool badge) Layout(float slot, float height)
+        {
+            bool badge = slot < 66;
+            float art = Math.Min(42f, (height - 8f) * 32f / 44f);
+            float available = badge ? slot - 6f : slot - 36f;
+            return (Math.Max(16f, (float)Math.Floor(Math.Min(art, available))), slot >= 86f, badge);
+        }
+
+        internal void Fit(float slot, float height)
+        {
+            var fit = Layout(slot, height);
+            style.width = Math.Max(0, slot - 4f);
+            style.height = height - 4f;
+            _art.style.width = fit.art;
+            _art.style.height = (float)Math.Round(fit.art * 44f / 32f);
+            _details.style.position = fit.badge ? Position.Absolute : Position.Relative;
+            _details.style.right = fit.badge ? 1f : StyleKeyword.Auto;
+            _details.style.bottom = fit.badge ? 1f : StyleKeyword.Auto;
+            _details.style.marginLeft = fit.badge ? 0f : 4f;
+            _details.style.backgroundColor = fit.badge ? MenuSkin.Inset : Color.clear;
+            _count.style.fontSize = fit.badge ? 15 : 18;
+            Ui.Show(_meter, fit.pips);
+        }
         readonly Label _count;
         readonly Color _color;
 
@@ -52,38 +80,44 @@ namespace CityHighways.Presentation
             pickingMode = PickingMode.Position;
             style.flexDirection = FlexDirection.Row;
             style.alignItems = Align.Center;
-            style.marginRight = 10f;
-            Ui.Padding(this, 3f, 6f);
-            Ui.Radius(this, 8f);
+            name = "hand-" + resource;
+            style.flexShrink = 0;
+            style.justifyContent = Justify.Center;
+            style.marginRight = 4;
+            Ui.Radius(this, 3f);
             style.backgroundColor = new Color(0f, 0f, 0f, 0.18f);
             _color = Palette.Card(resource);
             tooltip = Palette.CardTitle(resource);
 
-            var art = new CardView(20f, 28f, false) { pickingMode = PickingMode.Ignore };
+            var art = _art = new CardView(42f, 58f, false) { pickingMode = PickingMode.Ignore };
             art.Set(resource);
-            art.style.marginRight = 6f;
             Add(art);
 
-            var column = Ui.Column();
-            var pips = Ui.Row();
+            var column = _details = Ui.Column();
+            column.style.alignItems = Align.Center;
+            column.style.flexShrink = 0;
+            Ui.Radius(column, 2);
+            var pips = _meter = Ui.Row();
             for (int i = 0; i < Pips; i++)
             {
                 var pip = Ui.Box();
-                pip.style.width = 5f;
-                pip.style.height = 12f;
-                pip.style.marginRight = 1.5f;
+                pip.style.width = 3f;
+                pip.style.height = 7f;
+                pip.style.marginRight = 1f;
                 Ui.Radius(pip, 1.5f);
                 Ui.Transitions(pip, "background-color");
                 _pips[i] = pip;
                 pips.Add(pip);
             }
+            _count = Ui.Number("0", 18f, Theme.Text, true);
+            _count.name = "hand-count";
+            _count.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _count.style.whiteSpace = WhiteSpace.NoWrap;
+            _count.style.minWidth = 22;
+            column.Add(_count);
             column.Add(pips);
             Add(column);
-
-            _count = Ui.Number("0", 16f, Theme.Text, true);
-            _count.style.marginLeft = 6f;
-            _count.style.minWidth = 22f;
-            Add(_count);
+            Fit(90, 72);
             Ui.Transitions(this, "scale");
         }
 
@@ -92,7 +126,7 @@ namespace CityHighways.Presentation
         {
             for (int i = 0; i < Pips; i++)
                 _pips[i].style.backgroundColor = !hidden && i < count ? _color : new Color(1f, 1f, 1f, 0.10f);
-            _count.text = hidden ? "?" : count > Pips ? $"{count}" : count.ToString();
+            _count.text = hidden ? "?" : count.ToString();
             _count.style.color = hidden || count == 0 ? Theme.TextDim : Theme.Text;
             style.opacity = !hidden && count == 0 ? 0.65f : 1f;
         }
@@ -100,7 +134,8 @@ namespace CityHighways.Presentation
         /// <summary>Короткий «пульс», когда в руку прилетела карта.</summary>
         public void Pulse()
         {
-            style.scale = new Scale(new Vector3(1.12f, 1.12f, 1f));
+            if (Ui.ReducedMotion) return;
+            style.scale = new Scale(new Vector3(1.06f, 1.06f, 1f));
             schedule.Execute(() => style.scale = new Scale(Vector3.one)).ExecuteLater(160);
         }
     }
