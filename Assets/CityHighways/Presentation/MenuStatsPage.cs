@@ -18,6 +18,73 @@ namespace CityHighways.Presentation
         public static VisualElement Build(Action back, Action show, Action rebuild) => new StatsView(back, rebuild).Root;
     }
 
+    // The journal is local. Account totals can include matches from other devices.
+    internal sealed class ProfileJournal
+    {
+        internal sealed class Results
+        {
+            internal int Played { get; private set; }
+            internal int Wins { get; private set; }
+            internal int High { get; private set; }
+            internal long Score { get; private set; }
+            internal long Completed { get; private set; }
+            internal string LastDate { get; private set; }
+            internal double Average => Played == 0 ? 0 : Score / (double)Played;
+            internal bool Add(GameStat game, PlayerStat row)
+            {
+                bool record = Played == 0 || row.total > High;
+                if (record) High = row.total;
+                Played++;
+                if (row.winner) Wins++;
+                Score += row.total;
+                Completed += Math.Max(0, ModeTabs.Of(game) == GameMode.Magnate ? row.delivered : row.completedContracts);
+                LastDate = game.date;
+                return record;
+            }
+        }
+
+        readonly Results[] _modes = { new Results(), new Results(), new Results() };
+        internal Results For(GameMode mode) => _modes[(int)mode];
+        internal readonly string Owner;
+        internal int Count { get; private set; }
+
+        internal ProfileJournal(IEnumerable<GameStat> games, string playerId)
+        {
+            Owner = playerId;
+            if (string.IsNullOrWhiteSpace(playerId) || games == null) return;
+            string key = "id:" + playerId;
+            foreach (var game in games)
+            {
+                var row = Player(game, key);
+                if (row == null) continue;
+                For(ModeTabs.Of(game)).Add(game, row);
+                Count++;
+            }
+        }
+
+        internal static PlayerStat Player(GameStat game, string key)
+        {
+            if (game?.results == null || string.IsNullOrEmpty(key)) return null;
+            foreach (var row in game.results)
+                if (row?.kind == "human" && string.Equals(StatsLog.Identity(row), key, StringComparison.OrdinalIgnoreCase))
+                    return row;
+            return null;
+        }
+
+        // Calculate records in journal order, before applying date or text filters.
+        internal static HashSet<GameStat> Records(IEnumerable<GameStat> games, string key)
+        {
+            var records = new HashSet<GameStat>();
+            var modes = new[] { new Results(), new Results(), new Results() };
+            foreach (var game in games)
+            {
+                var row = Player(game, key);
+                if (row != null && modes[(int)ModeTabs.Of(game)].Add(game, row)) records.Add(game);
+            }
+            return records;
+        }
+    }
+
     sealed class StatsView
     {
         static bool En => LocalizationService.Language == "en";
@@ -65,15 +132,35 @@ namespace CityHighways.Presentation
         }
 
         [Flags]
-        internal enum HistoryFilter { All = 0, Wins = 1, Online = 2, Week = 4, Replay = 8, Personal = 16 }
+        internal enum HistoryFilter { All = 0, Wins = 1, Online = 2, Week = 4, Replay = 8, Personal = 16, Losses = 32, Records = 64, Month = 128 }
+
+        internal static HistoryFilter ToggleHistory(HistoryFilter current, HistoryFilter flag)
+        {
+            if (flag == HistoryFilter.All) return HistoryFilter.All;
+            if (flag == HistoryFilter.Wins) current &= ~HistoryFilter.Losses;
+            if (flag == HistoryFilter.Losses) current &= ~HistoryFilter.Wins;
+            if (flag == HistoryFilter.Week) current &= ~HistoryFilter.Month;
+            if (flag == HistoryFilter.Month) current &= ~HistoryFilter.Week;
+            return current ^ flag;
+        }
+
+        internal static bool MatchesResult(HistoryFilter filter, PlayerStat row, bool record)
+        {
+            if ((filter & HistoryFilter.Losses) != 0 && (row == null || row.winner)) return false;
+            if ((filter & HistoryFilter.Records) != 0 && (!record || row == null)) return false;
+            return true;
+        }
+
+        internal static string Progress(string key) => LocalizationService.Get("profile.progress." + key);
+        internal static string Progress(string key, params object[] values) => string.Format(Progress(key), values);
 
         internal static bool IncludesGame(HistoryFilter filter, GameStat game, bool won, bool replay, DateTime now)
         {
             if (game == null || ((filter & HistoryFilter.Wins) != 0 && !won) ||
                 ((filter & HistoryFilter.Online) != 0 && !game.online) ||
                 ((filter & HistoryFilter.Replay) != 0 && !replay)) return false;
-            if ((filter & HistoryFilter.Week) == 0) return true;
-            return ParseDate(game.date) is DateTime d && d >= now.AddDays(-7) && d <= now;
+            int days = (filter & HistoryFilter.Week) != 0 ? 7 : (filter & HistoryFilter.Month) != 0 ? 30 : 0;
+            return days == 0 || (ParseDate(game.date) is DateTime d && d >= now.AddDays(-days) && d <= now);
         }
 
         readonly Action _rebuild;
@@ -83,7 +170,8 @@ namespace CityHighways.Presentation
         readonly VisualElement _body, _tabs;
         List<string> _humans;
         /// <summary>Выбранная вкладка режима — запоминается, пока игра открыта.</summary>
-        static GameMode s_mode = GameMode.Magnate;
+        static GameMode s_lastMode = GameMode.Magnate;
+        GameMode _mode;
         string _player;
         readonly Dictionary<string, string> _labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string PlayerLabel(string key) => key != null && _labels.TryGetValue(key, out var label) ? label : "—";
@@ -91,7 +179,7 @@ namespace CityHighways.Presentation
         static string DisplayPlayer(PlayerStat row, string ownerKey)
         {
             if (row.kind != "human") return LocalizationService.Get(row.kind == "random" ? "menu.stats.095" : "menu.stats.096");
-            if (Key(row) == ownerKey) return Profiles.Active.name;
+            if (string.Equals(Key(row), ownerKey, StringComparison.OrdinalIgnoreCase)) return Profiles.Active.name;
             if (row.guest) return row.name + (En ? " · Guest " : " · Гость ") + (row.seat + 1);
             return row.name + (En ? " · Archive" : " · Архив");
         }
@@ -108,10 +196,30 @@ namespace CityHighways.Presentation
 
         public VisualElement Root { get; }
 
-        public StatsView(Action back, Action rebuild)
+        ProfileJournal _journal;
+        internal ProfileJournal Journal
+        {
+            get
+            {
+                string id = Profiles.Book.playerId;
+                if (_journal == null || _journal.Owner != id) _journal = new ProfileJournal(_all, id);
+                return _journal;
+            }
+        }
+
+        public StatsView(Action back, Action rebuild, GameMode? personalMode = null)
+            : this(back, rebuild, personalMode, StatsLog.LoadAll()) { }
+
+        internal StatsView(Action back, Action rebuild, GameMode? personalMode, List<GameStat> games)
         {
             _rebuild = rebuild;
-            _all = StatsLog.LoadAll();
+            _all = games;
+            _mode = personalMode ?? s_lastMode;
+            if (personalMode.HasValue)
+            {
+                _pane = Pane.History;
+                _filter = HistoryFilter.Personal;
+            }
             Root = Ui.Column();
             Root.style.minHeight = 0f;
             Root.style.flexShrink = 1f;
@@ -143,14 +251,20 @@ namespace CityHighways.Presentation
         /// <summary>Партии и игроки выбранного режима; игрок по умолчанию — активный профиль.</summary>
         void ApplyMode()
         {
-            _games = _all.Where(g => ModeTabs.Of(g) == s_mode).ToList();
+            _games = _all.Where(g => ModeTabs.Of(g) == _mode).ToList();
             string ownerKey = "id:" + Profiles.EnsurePlayerId(Profiles.Book);
             _labels.Clear();
             var groups = _games.SelectMany(g => g.results).GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToList();
             foreach (var group in groups) _labels[group.Key] = DisplayPlayer(group.Last(), ownerKey);
             _humans = groups.Where(g => g.First().kind == "human")
-                .OrderByDescending(g => g.Key == ownerKey).ThenByDescending(g => g.Count())
+                .OrderByDescending(g => string.Equals(g.Key, ownerKey, StringComparison.OrdinalIgnoreCase)).ThenByDescending(g => g.Count())
                 .Select(g => g.Key).ToList();
+            // A profile shortcut can outlive a journal reset. Never substitute a guest.
+            if ((_filter & HistoryFilter.Personal) != 0 && _player == null && !_humans.Contains(ownerKey, StringComparer.OrdinalIgnoreCase))
+            {
+                _labels[ownerKey] = Profiles.Active.name;
+                _humans.Insert(0, ownerKey);
+            }
             _player = _humans.FirstOrDefault(n => string.Equals(n, _player, StringComparison.OrdinalIgnoreCase))
                 ?? _humans.FirstOrDefault();
         }
@@ -166,11 +280,11 @@ namespace CityHighways.Presentation
             var empty = MenuSkin.Card(30f);
             empty.style.backgroundColor = MenuSkin.Surface;
             empty.style.alignItems = Align.Center;
-            empty.Add(new MenuIcon(ModeTabs.Glyph(s_mode), 48f, Theme.Gold));
-            empty.Add(Ui.Text((En ? $"No games played in {ModeTabs.Title(s_mode)} mode yet" : $"В режиме «{ModeTabs.Title(s_mode)}» ещё ни одной партии"), 22f, Theme.Text, true));
-            string hint = s_mode == GameMode.Magnate
+            empty.Add(new MenuIcon(ModeTabs.Glyph(_mode), 48f, Theme.Gold));
+            empty.Add(Ui.Text((En ? $"No games played in {ModeTabs.Title(_mode)} mode yet" : $"В режиме «{ModeTabs.Title(_mode)}» ещё ни одной партии"), 22f, Theme.Text, true));
+            string hint = _mode == GameMode.Magnate
                 ? LocalizationService.Get("menu.stats.007")
-                : s_mode == GameMode.Coop
+                : _mode == GameMode.Coop
                 ? LocalizationService.Get("menu.stats.008")
                 : LocalizationService.Get("menu.stats.009");
             var label = Ui.Text(hint, 14f, MenuSkin.Muted);
@@ -251,10 +365,10 @@ namespace CityHighways.Presentation
         void Rebuild()
         {
             _tabs.Clear();
-            _tabs.Add(ModeTabs.Build(s_mode, mode =>
+            _tabs.Add(ModeTabs.Build(_mode, mode =>
             {
                 _history.scrollOffset = Vector2.zero;
-                s_mode = mode;
+                _mode = s_lastMode = mode;
                 _filter = HistoryFilter.All;
                 _historyQuery = "";
                 _pieByCharacter = false;
@@ -268,7 +382,7 @@ namespace CityHighways.Presentation
                 Ui.Appear(_body);
                 return;
             }
-            bool magnate = s_mode == GameMode.Magnate;
+            bool magnate = _mode == GameMode.Magnate;
             var navigation = Ui.Row();
             navigation.style.flexWrap = Wrap.Wrap;
             navigation.style.marginBottom = 8;
@@ -293,6 +407,14 @@ namespace CityHighways.Presentation
             Tab(Pane.Compare, "compare");
             _tabs.Add(navigation);
             if (_humans.Count > 1) _body.Add(PlayerChooser());
+            if (_player != null && !string.Equals(_player, "id:" + Profiles.Book.playerId, StringComparison.OrdinalIgnoreCase))
+            {
+                var note = Caption(Progress("archive", PlayerLabel(_player)), 14, MenuSkin.Muted, 4);
+                note.name = "stats-archive-note";
+                note.enableRichText = false;
+                note.style.marginBottom = 8;
+                _body.Add(note);
+            }
 
             if (_pane == Pane.History) _body.Add(History());
             else
@@ -415,7 +537,7 @@ namespace CityHighways.Presentation
 
         /// <summary>Партии выбранного игрока: (партия, его строка), от старых к новым.</summary>
         List<(GameStat game, PlayerStat me)> MyGames() =>
-            _games.Select(g => (game: g, me: g.results.FirstOrDefault(r => r.kind == "human" && string.Equals(Key(r), _player, StringComparison.OrdinalIgnoreCase))))
+            _games.Select(g => (game: g, me: Mine(g)))
                 .Where(x => x.me != null).ToList();
 
         // ================================================================== Дашборд
@@ -525,7 +647,7 @@ namespace CityHighways.Presentation
         {
             var card = Widget(_pieByCharacter ? LocalizationService.Get("menu.stats.022") : LocalizationService.Get("menu.stats.023"), 300f);
             card.style.alignItems = Align.Center;
-            if (s_mode != GameMode.Magnate)
+            if (_mode != GameMode.Magnate)
             {
                 var toggle = Ui.Row();
                 toggle.style.marginBottom = 8f;
@@ -920,8 +1042,23 @@ namespace CityHighways.Presentation
             var filters = new List<(HistoryFilter flag, Button button, string caption)>();
             card.Add(head);
             var summary = Caption("", 14f, MenuSkin.Muted, 4f);
+            summary.name = "stats-selection-summary";
             summary.style.whiteSpace = WhiteSpace.Normal;
             card.Add(summary);
+            var recordsNote = Caption(Progress("record_note"), 13, MenuSkin.Muted, 4);
+            recordsNote.name = "stats-record-note";
+            card.Add(recordsNote);
+            GameStat top = null;
+            var inspect = MenuSkin.Button("", null, ButtonKind.Secondary, 14);
+            inspect.name = "gamepad-history-top";
+            inspect.enableRichText = false;
+            inspect.style.whiteSpace = WhiteSpace.Normal;
+            inspect.style.marginTop = 5;
+            inspect.clicked += () =>
+            {
+                if (top != null && _body.Contains(card) && _overlay == null) OpenSummary(top, inspect);
+            };
+            card.Add(inspect);
             var bestRow = Ui.Row();
             bestRow.style.alignItems = Align.Center;
             bestRow.style.marginBottom = 4f;
@@ -939,6 +1076,7 @@ namespace CityHighways.Presentation
             watch.style.flexShrink = 0;
             bestRow.Add(watch);
             card.Add(bestRow);
+            var records = ProfileJournal.Records(_games, _player);
             var filtered = HistoryMatches(_games, _ => true);
             var searchRow = Ui.Row();
             searchRow.style.marginBottom = 8;
@@ -963,10 +1101,16 @@ namespace CityHighways.Presentation
             clear.style.marginLeft = 8;
             searchRow.Add(clear);
             card.Add(searchRow);
+            var reset = MenuSkin.Button(Progress("reset"), null, ButtonKind.Ghost, 14f);
+            reset.name = "gamepad-history-reset";
+            reset.style.whiteSpace = WhiteSpace.Normal;
+            reset.style.marginTop = 4;
+            card.Add(reset);
             var empty = Caption("", 14f, MenuSkin.Muted, 4f);
             card.Add(empty);
             var list = new List<GameStat>();
             var rows = Ui.Column();
+            rows.name = "stats-history-results";
             int page = 0;
             var range = Ui.Text("", 14f, Theme.Text, true);
             range.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -1005,7 +1149,12 @@ namespace CityHighways.Presentation
             {
                 list.Clear();
                 var now = DateTime.Now;
-                int played = 0, wins = 0, seconds = 0;
+                int played = 0, wins = 0;
+                long seconds = 0;
+                long points = 0;
+                int recordCount = 0;
+                top = null;
+                int topPoints = int.MinValue;
                 best = null;
                 int high = int.MinValue;
                 foreach (var game in filtered)
@@ -1013,12 +1162,20 @@ namespace CityHighways.Presentation
                     var mine = Mine(game);
                     bool canReplay = replayable.Contains(game);
                     if ((_filter & HistoryFilter.Personal) != 0 && mine == null) continue;
+                    if (!MatchesResult(_filter, mine, records.Contains(game))) continue;
                     if (!IncludesGame(_filter, game, mine?.winner == true, canReplay, now)) continue;
                     if (MatchesQuery(game, _historyQuery)) list.Add(game);
                     else continue;
                     seconds += Math.Max(0, game.seconds);
                     if (mine == null) continue;
                     played++;
+                    points += mine.total;
+                    if (top == null || mine.total > topPoints)
+                    {
+                        top = game;
+                        topPoints = mine.total;
+                    }
+                    if (records.Contains(game)) recordCount++;
                     if (mine.winner) wins++;
                     if (canReplay && mine.total > high) { high = mine.total; best = game; }
                 }
@@ -1029,7 +1186,13 @@ namespace CityHighways.Presentation
                     item.button.style.color = active ? Theme.Gold : Theme.Text;
                 }
                 summary.text = string.Format(LocalizationService.Get("menu.stats.selection_summary"),
-                    list.Count, Duration(seconds), wins, played);
+                    list.Count, Duration((int)Math.Min(int.MaxValue, seconds)), wins, played);
+                if (played > 0)
+                    summary.text += "\n" + Progress("selection", points / (double)played, recordCount);
+                Ui.Show(inspect, top != null);
+                if (top != null) inspect.text = Progress("inspect", topPoints, ShortDate(top.date));
+                Ui.Show(recordsNote, (_filter & HistoryFilter.Records) != 0);
+                Ui.Show(reset, _filter != HistoryFilter.All || _historyQuery.Length > 0);
                 Ui.Show(summary, list.Count > 0);
                 Ui.Show(bestRow, best != null);
                 if (best != null)
@@ -1049,7 +1212,7 @@ namespace CityHighways.Presentation
                 var button = Chip(caption, false, () =>
                 {
                     pending?.Pause();
-                    _filter = flag == HistoryFilter.All ? HistoryFilter.All : _filter ^ flag;
+                    _filter = ToggleHistory(_filter, flag);
                     ApplyQuery();
                 });
                 button.name = "gamepad-history-filter-" + flag;
@@ -1057,12 +1220,26 @@ namespace CityHighways.Presentation
                 head.Add(button);
             }
             AddFilter(HistoryFilter.All, "menu.stats.063");
-            if (_humans.Count > 1) AddFilter(HistoryFilter.Personal, "menu.stats.personal");
+            if (_humans.Count > 0)
+                AddFilter(HistoryFilter.Personal, "menu.stats.personal");
             AddFilter(HistoryFilter.Wins, "menu.stats.064");
+            AddFilter(HistoryFilter.Losses, "profile.progress.losses");
+            AddFilter(HistoryFilter.Records, "profile.progress.records");
             AddFilter(HistoryFilter.Online, "menu.stats.065");
             AddFilter(HistoryFilter.Week, "menu.stats.066");
+            AddFilter(HistoryFilter.Month, "profile.progress.month");
             if (replayable.Count > 0) AddFilter(HistoryFilter.Replay, "menu.stats.has_replay");
             else _filter &= ~HistoryFilter.Replay;
+            reset.clicked += () =>
+            {
+                pending?.Pause();
+                _historyQuery = "";
+                _filter = HistoryFilter.All;
+                search.SetValueWithoutNotify("");
+                Ui.SetEnabled(clear, false);
+                ApplyQuery();
+                filters[0].button.Focus();
+            };
             search.RegisterValueChangedCallback(evt =>
             {
                 _historyQuery = evt.newValue ?? "";
@@ -1082,8 +1259,7 @@ namespace CityHighways.Presentation
             return card;
         }
 
-        PlayerStat Mine(GameStat game) =>
-            game.results.FirstOrDefault(r => r.kind == "human" && string.Equals(Key(r), _player, StringComparison.OrdinalIgnoreCase));
+        PlayerStat Mine(GameStat game) => ProfileJournal.Player(game, _player);
 
         VisualElement HistoryRow(GameStat game)
         {
@@ -1093,6 +1269,7 @@ namespace CityHighways.Presentation
             var stripe = me == null ? MenuSkin.Muted : me.winner ? GameColors.Success : GameColors.Danger;
 
             var row = Ui.Row();
+            row.name = "stats-history-match";
             row.pickingMode = PickingMode.Position;
             row.style.alignItems = Align.Center;
             row.style.marginTop = 6f;
@@ -1214,6 +1391,7 @@ namespace CityHighways.Presentation
             _tabs.SetEnabled(false);
             _history.SetEnabled(false);
             _overlay = Ui.Box();
+            _overlay.name = "stats-match-summary";
             _overlay.pickingMode = PickingMode.Position;
             _overlay.style.position = Position.Absolute;
             _overlay.style.left = -20f;
@@ -1251,6 +1429,7 @@ namespace CityHighways.Presentation
                 head.Add(watch);
             }
             var close = MenuSkin.Button(LocalizationService.Get("menu.stats.074"), CloseSummary, ButtonKind.Ghost, 14f);
+            close.name = "gamepad-stats-close-summary";
             Ui.MarkBack(close, CloseSummary);
             head.Add(close);
             head.style.flexShrink = 0f;
@@ -1452,7 +1631,7 @@ namespace CityHighways.Presentation
                     Orders = group.Sum(r => r.mayorOrders)
                 })
                 .OrderByDescending(x => x.Human).ThenByDescending(x => x.Games).ToList();
-            bool magnate = s_mode == GameMode.Magnate;
+            bool magnate = _mode == GameMode.Magnate;
             float[] widths = { 170f, 60f, 130f, 70f, 70f, 120f };
             var scroll = new ScrollView(ScrollViewMode.Horizontal);
             scroll.style.minWidth = 0;
@@ -1546,7 +1725,7 @@ namespace CityHighways.Presentation
         static DateTime? ParseDate(string date) =>
             DateTime.TryParseExact(date ?? "", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null;
 
-        static string ShortDate(string date) => ParseDate(date) is DateTime d ? d.ToString("dd.MM HH:mm") : date ?? "";
+        internal static string ShortDate(string date) => ParseDate(date) is DateTime d ? d.ToString("dd.MM HH:mm") : date ?? "";
 
         static UnityEngine.UIElements.Button Chip(string text, bool active, Action onClick)
         {

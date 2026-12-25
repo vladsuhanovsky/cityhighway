@@ -10257,6 +10257,130 @@
       "value": "Две задачи на схеме города. Можно пробовать разные решения без влияния на профиль."
     },
     {
+      "key": "profile.progress.remaining",
+      "value": "До уровня {0} осталось {1} XP"
+    },
+    {
+      "key": "profile.progress.games",
+      "value": "Партии · по {0} XP"
+    },
+    {
+      "key": "profile.progress.wins",
+      "value": "Бонус за победы · по {0} XP"
+    },
+    {
+      "key": "profile.progress.goals",
+      "value": "Достижения · по {0} XP"
+    },
+    {
+      "key": "profile.progress.days",
+      "value": "Ежедневные задания · по {0} XP"
+    },
+    {
+      "key": "profile.progress.total",
+      "value": "Всего заработано {0} XP"
+    },
+    {
+      "key": "profile.progress.collapse",
+      "value": "Скрыть расчёт"
+    },
+    {
+      "key": "profile.progress.expand",
+      "value": "Откуда мой опыт?"
+    },
+    {
+      "key": "profile.progress.journal",
+      "value": "Мои партии по режимам"
+    },
+    {
+      "key": "profile.progress.empty",
+      "value": "В местном журнале ещё нет партий с ID вашего профиля. Результаты гостей и старые записи без ID можно посмотреть в статистике."
+    },
+    {
+      "key": "profile.progress.scope",
+      "value": "Здесь учтены только партии этого профиля в журнале на устройстве. Общие показатели профиля могут отличаться."
+    },
+    {
+      "key": "profile.progress.no_mode",
+      "value": "В этом режиме пока нет личных партий."
+    },
+    {
+      "key": "profile.progress.played",
+      "value": "Партий {0} · побед {1}"
+    },
+    {
+      "key": "profile.progress.cargo",
+      "value": "Доставлено грузов · {0}"
+    },
+    {
+      "key": "profile.progress.contracts",
+      "value": "Выполнено контрактов · {0}"
+    },
+    {
+      "key": "profile.progress.best",
+      "value": "Рекорд {0} · в среднем {1:0.#}"
+    },
+    {
+      "key": "profile.progress.last",
+      "value": "Последняя партия · {0}"
+    },
+    {
+      "key": "profile.progress.open",
+      "value": "Мои партии  ›"
+    },
+    {
+      "key": "profile.progress.unlock",
+      "value": "{0} · уровень {1} · ещё {2} XP"
+    },
+    {
+      "key": "profile.progress.missing",
+      "value": "Только недостающие"
+    },
+    {
+      "key": "profile.progress.case_help",
+      "value": "Для каждого закрытого героя указан кейс с наибольшим шансом. В примерочной выберите «Где найти», чтобы сравнить все кейсы."
+    },
+    {
+      "key": "profile.progress.collected",
+      "value": "Все персонажи этой группы открыты."
+    },
+    {
+      "key": "profile.progress.chance",
+      "value": "{0} · {1:0.##}%"
+    },
+    {
+      "key": "profile.progress.losses",
+      "value": "Поражения"
+    },
+    {
+      "key": "profile.progress.records",
+      "value": "Личные рекорды"
+    },
+    {
+      "key": "profile.progress.month",
+      "value": "За 30 дней"
+    },
+    {
+      "key": "profile.progress.reset",
+      "value": "Сбросить фильтры и поиск"
+    },
+    {
+      "key": "profile.progress.selection",
+      "value": "В среднем {0:0.#} очк. · личных рекордов {1}"
+    },
+    {
+      "key": "profile.progress.archive",
+      "value": "{0} · результаты этого игрока не влияют на прогресс основного профиля."
+    },
+    {
+      "key": "profile.progress.record_note",
+      "value": "Первая партия задаёт рекорд режима. Новый рекорд засчитывается, когда игрок набирает больше очков, чем во всех предыдущих партиях этого режима. Поиск и даты не меняют рекорды."
+    },
+    {
+      "key": "profile.progress.inspect",
+      "value": "Открыть лучший результат выборки · {0} очк. · {1}"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

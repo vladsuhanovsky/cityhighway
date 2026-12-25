@@ -21,6 +21,9 @@ namespace CityHighways.Presentation
         readonly Action _back;
         readonly Action _setupChanged;
         readonly Action _showStats;
+        internal Func<ProfileJournal> ReadJournal;
+        internal Action<GameMode> OpenPersonalHistory;
+        bool _showExperience;
         readonly Button _walletButton;
         PlayerProfile _shownProfile;
         readonly Label _title;
@@ -274,6 +277,7 @@ namespace CityHighways.Presentation
             if (_shownProfile != profile)
             {
                 _shownProfile = profile;
+                _showExperience = false;
                 _previewCitizen = _confirmCitizen = null;
                 _citizenFilter = 0;
                 _portraitStill = _portraitLeft = _comparePortraits = false;
@@ -282,7 +286,8 @@ namespace CityHighways.Presentation
                 _districtClock = _districtFrame = 0;
                 _weather = "clear";
                 _streetClock = _streetFrame = 0;
-                _showPresets = _showGreetings = _showProgress = _progressShop = _showLooks = false;
+                _showPresets = _showGreetings = _showProgress = _missingOnly = _showLooks = false;
+                _progressTrack = CitizenTrack.Levels;
                 _pendingGreeting = _previewGreeting = null;
                 ++_scrollRevision;
                 _restoringTab = false;
@@ -1367,6 +1372,143 @@ namespace CityHighways.Presentation
             _content.Add(card);
         }
 
+        internal readonly struct Experience
+        {
+            internal readonly int Games, Wins, Achievements, Dailies, Total, Level, Into, Needed;
+            internal int Remaining => Needed - Into;
+
+            internal Experience(PlayerProfile profile)
+            {
+                Games = (profile?.games ?? 0) * ProfileLevel.XpPerGame;
+                Wins = (profile?.wins ?? 0) * ProfileLevel.XpPerWin;
+                Achievements = (profile?.achievements?.Count ?? 0) * ProfileLevel.XpPerAchievement;
+                Dailies = (profile?.dailyTotal ?? 0) * ProfileLevel.XpPerDaily;
+                Total = ProfileLevel.Xp(profile);
+                Level = ProfileLevel.Of(Total, out Into, out Needed);
+            }
+        }
+
+        static Label ProgressText(string value, int size, Color color, bool bold = false)
+        {
+            var label = Ui.Text(value, size, color, bold);
+            label.enableRichText = false;
+            label.style.whiteSpace = WhiteSpace.Normal;
+            label.style.flexShrink = 1;
+            return label;
+        }
+
+        internal static VisualElement ExperiencePanel(PlayerProfile profile, bool expanded, Action<bool> remember)
+        {
+            var xp = new Experience(profile);
+            var panel = Ui.Column();
+            panel.name = "profile-experience";
+            panel.style.marginTop = 6;
+            var target = ProgressText(StatsView.Progress("remaining", xp.Level + 1, xp.Remaining), 15, Theme.Gold, true);
+            target.name = "profile-next-level";
+            panel.Add(target);
+            var facts = Ui.Column();
+            facts.name = "profile-xp-sources";
+            facts.style.backgroundColor = MenuSkin.Inset;
+            Ui.Padding(facts, 8, 10);
+            Ui.Radius(facts, 3);
+            void Source(string key, int rate, int value)
+            {
+                var row = Ui.Row();
+                row.style.flexWrap = Wrap.Wrap;
+                row.style.marginBottom = 3;
+                var text = ProgressText(StatsView.Progress(key, rate), 14, Theme.Text);
+                text.style.flexGrow = 1;
+                text.style.flexBasis = 182;
+                row.Add(text);
+                var amount = Ui.Number("+" + value, 15, value > 0 ? Theme.Gold : MenuSkin.Muted, true);
+                amount.name = "profile-xp-" + key;
+                row.Add(amount);
+                facts.Add(row);
+            }
+            Source("games", ProfileLevel.XpPerGame, xp.Games);
+            Source("wins", ProfileLevel.XpPerWin, xp.Wins);
+            Source("goals", ProfileLevel.XpPerAchievement, xp.Achievements);
+            Source("days", ProfileLevel.XpPerDaily, xp.Dailies);
+            facts.Add(ProgressText(StatsView.Progress("total", xp.Total), 15, Theme.Gold, true));
+            var toggle = Btn("", null, ButtonKind.Ghost, 14);
+            toggle.name = "gamepad-profile-xp";
+            toggle.style.whiteSpace = WhiteSpace.Normal;
+            toggle.style.marginTop = 4;
+            panel.Add(toggle);
+            panel.Add(facts);
+            void Show(bool value)
+            {
+                expanded = value;
+                toggle.text = StatsView.Progress(value ? "collapse" : "expand");
+                Ui.Show(facts, value);
+            }
+            toggle.clicked += () =>
+            {
+                Show(!expanded);
+                remember?.Invoke(expanded);
+            };
+            Show(expanded);
+            return panel;
+        }
+
+        internal static string JournalButtonName(GameMode mode) => "gamepad-profile-log-" + ModeTabs.Key(mode);
+
+        internal static VisualElement JournalPanel(ProfileJournal journal, Action<GameMode> open)
+        {
+            var panel = Card(12);
+            panel.name = "profile-personal-log";
+            panel.style.marginBottom = 10;
+            panel.Add(ProgressText(StatsView.Progress("journal"), 16, Theme.Gold, true));
+            panel.Add(ProgressText(StatsView.Progress(journal.Count == 0 ? "empty" : "scope"), 13, MenuSkin.Muted));
+            if (journal.Count == 0) return panel;
+            var modes = Ui.Row();
+            modes.style.flexWrap = Wrap.Wrap;
+            modes.style.alignItems = Align.Stretch;
+            modes.style.marginTop = 7;
+            panel.Add(modes);
+            foreach (var mode in new[] { GameMode.Magnate, GameMode.Classic, GameMode.Coop })
+            {
+                var stats = journal.For(mode);
+                var tile = Ui.Column();
+                tile.name = "profile-log-" + ModeTabs.Key(mode);
+                tile.style.flexGrow = 1;
+                tile.style.flexBasis = 212;
+                tile.style.minWidth = 0;
+                tile.style.maxWidth = Length.Percent(100);
+                tile.style.marginRight = tile.style.marginBottom = 5;
+                tile.style.backgroundColor = MenuSkin.Inset;
+                Ui.Padding(tile, 10, 10);
+                Ui.Radius(tile, 3);
+                modes.Add(tile);
+                var header = Ui.Row();
+                var icon = new MenuIcon(ModeTabs.Glyph(mode), 20, Theme.Gold);
+                icon.style.marginRight = 6;
+                header.Add(icon);
+                header.Add(ProgressText(ModeTabs.Title(mode), 16, Theme.Text, true));
+                tile.Add(header);
+                if (stats.Played == 0)
+                {
+                    tile.Add(ProgressText(StatsView.Progress("no_mode"), 14, MenuSkin.Muted));
+                    continue;
+                }
+                var totals = ProgressText(StatsView.Progress("played", stats.Played, stats.Wins), 15, Theme.Text, true);
+                totals.style.marginTop = 6;
+                tile.Add(totals);
+                tile.Add(ProgressText(StatsView.Progress(mode == GameMode.Magnate ? "cargo" : "contracts", stats.Completed),
+                    14, MenuSkin.Muted));
+                tile.Add(ProgressText(StatsView.Progress("best", stats.High, stats.Average), 14, Theme.Gold));
+                var last = ProgressText(StatsView.Progress("last", StatsView.ShortDate(stats.LastDate)), 13, MenuSkin.Muted);
+                last.style.flexGrow = 1;
+                tile.Add(last);
+                var button = Btn(StatsView.Progress("open"), () => open(mode), ButtonKind.Secondary, 14);
+                button.name = JournalButtonName(mode);
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.style.marginTop = 8;
+                tile.Add(button);
+            }
+            return panel;
+        }
+
         void OverviewTab(PlayerProfile profile)
         {
             _visibleConflict = CloudProfiles.ConflictFor(profile);
@@ -1384,7 +1526,9 @@ namespace CityHighways.Presentation
             left.style.alignItems = Align.Center;
             var selected = PixelCitizen.Selected(profile);
             left.Add(Ui.Text(LocalizationService.Get("citizen.active"), 13, Theme.TextDim, true));
-            left.Add(CitizenStage(selected, 114));
+            var stage = CitizenStage(selected, 126);
+            stage.name = "profile-active-hero";
+            left.Add(stage);
             left.Add(Ui.Text(selected.Title, 23, Theme.Gold, true));
             var outfitCaption = Caption(CitizenText("color." + selected.ColorKey) +
                 (selected.AccessoryKey == "none" ? "" : " · " + selected.AccessoryTitle), 13, Theme.TextDim, 0, 4);
@@ -1414,20 +1558,39 @@ namespace CityHighways.Presentation
                 meter.Set(citizenGoal.GoalProgress(profile) / (float)Mathf.Max(1, citizenGoal.GoalCost));
                 if (!citizenGoal.CaseOnly) left.Add(meter);
             }
-            var track = Btn(CitizenText("track"), () =>
+            var tracks = Ui.Column();
+            tracks.style.alignSelf = Align.Stretch;
+            tracks.style.marginTop = 6;
+            left.Add(tracks);
+            foreach (var group in new[] { CitizenTrack.Levels, CitizenTrack.Shop, CitizenTrack.Cases })
             {
-                if (Profiles.Active != profile) return;
-                OpenCitizenGallery();
-                _showProgress = true;
-                _progressShop = false;
-                Rebuild();
-            }, ButtonKind.Ghost, 14);
-            track.name = "gamepad-profile-track";
-            left.Add(track);
-            var next = PixelCitizen.All.Where(c => c.Level > PixelCitizen.Rank(profile)).OrderBy(c => c.Level).FirstOrDefault();
+                var entries = ProgressTrack(profile, group, false);
+                int have = entries.Count(c => c.Available(profile));
+                string caption = CitizenText(TrackKey(group)) + $"  {have}/{entries.Length}";
+                var track = Btn(caption, () =>
+                {
+                    if (_content.Contains(row) && Profiles.Active == profile) OpenProgress(group);
+                }, ButtonKind.Ghost, 14);
+                track.name = group == CitizenTrack.Levels ? "gamepad-profile-track" : "gamepad-profile-track-" + TrackKey(group);
+                track.style.whiteSpace = WhiteSpace.Normal;
+                track.style.marginBottom = 3;
+                tracks.Add(track);
+            }
+            var next = ProgressTrack(profile, false).FirstOrDefault(c => !c.Available(profile));
             if (next != null && next != citizenGoal)
-                left.Add(Caption(string.Format(LocalizationService.Get("citizen.next"), next.Level, next.Title),
-                    13, Theme.TextDim, 0, 10));
+            {
+                var preview = Btn(StatsView.Progress("unlock", next.Title, next.Level, next.RemainingXp(profile)), () =>
+                {
+                    if (_content.Contains(row) && Profiles.Active == profile) OpenCitizenGallery(next);
+                }, ButtonKind.Secondary, 14);
+                preview.name = "gamepad-profile-next-citizen";
+                preview.style.marginTop = 6;
+                preview.style.maxWidth = Length.Percent(100);
+                preview.style.whiteSpace = WhiteSpace.Normal;
+                preview.style.height = StyleKeyword.Auto;
+                preview.style.minHeight = 48;
+                left.Add(preview);
+            }
             row.Add(left);
 
             var right = Ui.Column();
@@ -1447,9 +1610,14 @@ namespace CityHighways.Presentation
             string rank = ProfileLevel.Rank(level);
             identity.Add(Ui.Text(IsEnglish && rank == "Инженер" ? "Engineer" : LocalizationService.TranslateLegacy(rank), 16f, GameColors.Accent, true));
             var progress = new ProgressBar(260f, 8f, GameColors.Accent);
+            progress.style.maxWidth = Length.Percent(100);
             progress.Set(into / (float)Mathf.Max(1, need));
             identity.Add(progress);
             identity.Add(Caption(string.Format(LocalizationService.Get("profile.v2.xp"), into, need), 13f, Theme.TextDim, 0f, 5f));
+            identity.Add(ExperiencePanel(profile, _showExperience, value =>
+            {
+                if (_content.Contains(identity) && Profiles.Active == profile) _showExperience = value;
+            }));
             right.Add(identity);
 
             var tiles = Ui.Row();
@@ -1523,6 +1691,16 @@ namespace CityHighways.Presentation
             MenuViewport.Columns(row, left, right, InterfaceLayout.ProfileSidebarWidth, 520f, 12f);
             _content.Add(row);
 
+            if (ReadJournal != null && OpenPersonalHistory != null)
+            {
+                var journal = ReadJournal();
+                _content.Add(JournalPanel(journal, mode =>
+                {
+                    if (!_content.Contains(row) || Profiles.Active != profile || journal.Owner != Profiles.Book.playerId) return;
+                    OpenPersonalHistory(mode);
+                }));
+            }
+
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
             actions.style.marginBottom = 10f;
@@ -1530,7 +1708,11 @@ namespace CityHighways.Presentation
             style.style.marginRight = 8f;
             actions.Add(style);
             if (_showStats != null)
-                actions.Add(Btn(LocalizationService.Get("profile.v2.full_stats"), _showStats, ButtonKind.Secondary, 14f));
+            {
+                var full = Btn(LocalizationService.Get("profile.v2.full_stats"), _showStats, ButtonKind.Secondary, 14f);
+                full.name = "gamepad-profile-full-stats";
+                actions.Add(full);
+            }
             _content.Add(actions);
 
         }
