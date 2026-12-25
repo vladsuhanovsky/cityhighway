@@ -34,29 +34,11 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        /// <summary>3D-герои в выборе персонажа (по одному на персонажа, переиспользуются при перестройке окна).</summary>
-        readonly Dictionary<CharacterKind, Avatar3DStage> _heroStages = new Dictionary<CharacterKind, Avatar3DStage>();
-
-        /// <summary>Крупный герой персонажа: вращающаяся 3D-модель или картинка; нет арта — нарисованный значок.</summary>
-        VisualElement HeroOf(CharacterKind kind, Color color)
+        static CharacterIcon HeroOf(CharacterKind kind, Color color)
         {
-            if (!Avatar3DCatalog.HasArt(kind))
-            {
-                var icon = new CharacterIcon(34f, kind, color);
-                icon.style.marginRight = 10f;
-                return icon;
-            }
-            if (!_heroStages.TryGetValue(kind, out var stage))
-            {
-                stage = new Avatar3DStage(84f, 122f);
-                stage.Show(Avatar3DCatalog.For(kind));
-                _heroStages[kind] = stage;
-            }
-            stage.RemoveFromHierarchy();
-            stage.style.marginRight = 10f;
-            stage.style.backgroundColor = new Color(color.r, color.g, color.b, 0.12f);
-            Ui.Radius(stage, 10f);
-            return stage;
+            var icon = new CharacterIcon(64, kind, color);
+            icon.style.marginRight = 12;
+            return icon;
         }
 
         /// <summary>Выбор компании в начале партии: предложенные персонажи с их способностями.</summary>
@@ -84,13 +66,15 @@ namespace CityHighways.Presentation
                 var texts = Ui.Column();
                 texts.style.flexGrow = 1f;
                 texts.style.flexShrink = 1f;
-                texts.Add(Ui.Text(Characters.Title(kind), 15f, Theme.Text, true));
-                var ability = Ui.Text(Characters.Ability(kind, _game.Config), 12f, Theme.TextDim);
+                texts.style.minWidth = 0;
+                texts.Add(Ui.Text(CharacterLocalization.Title(kind), 16f, Theme.Text, true));
+                var ability = Ui.Text(CharacterLocalization.Ability(kind, _game.Config), 14f, Theme.TextDim);
                 ability.style.whiteSpace = WhiteSpace.Normal;
                 texts.Add(ability);
                 row.Add(texts);
                 var pick = Ui.Button(LocalizationService.Get("game.ui.075"), () => Act(() => _game.ChooseCharacter(player.Index, chosen)), ButtonKind.Primary, 14f);
                 pick.style.marginLeft = 10f;
+                pick.style.flexShrink = 0;
                 row.Add(pick);
                 card.Add(row);
             }

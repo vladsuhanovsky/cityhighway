@@ -121,6 +121,8 @@ namespace CityHighways.Presentation
             nameRow.style.marginBottom = 14f;
             nameRow.Add(Ui.Text(LocalizationService.Get("menu.online.002"), 16f, MenuSkin.Muted));
             _nameField = Field(DefaultName(), 16);
+            _nameField.isReadOnly = true;
+            _nameField.tooltip = LocalizationService.Language == "en" ? "Change in Profile → Account" : "Изменить в профиле → Аккаунт";
             _nameField.style.width = InterfaceLayout.OnlineNameFieldWidth;
             _nameField.style.maxWidth = Length.Percent(95);
             _nameField.style.marginLeft = 14f;
@@ -408,14 +410,10 @@ namespace CityHighways.Presentation
 
         const string AddressKey = "CityHighways.Net.Address";
 
-        string DefaultName()
-        {
-            var steam = NetPlatforms.Steam;
-            if (steam != null && steam.Available && !string.IsNullOrEmpty(steam.PersonaName)) return steam.PersonaName;
-            return Profiles.Active.name;
-        }
+        string DefaultName() => Profiles.Active.name;
+        internal void RefreshNickname() => _nameField.SetValueWithoutNotify(DefaultName());
 
-        string PlayerName => string.IsNullOrWhiteSpace(_nameField.value) ? LocalizationService.Get("menu.online.025") : _nameField.value.Trim();
+        string PlayerName => DefaultName();
 
         // ================================================================== Подключение
 
@@ -745,7 +743,7 @@ namespace CityHighways.Presentation
                 session.Seats[0].emblem = look.Emblem;
                 session.Seats[0].title = look.Title;
                 session.Seats[0].frame = look.Frame;
-                session.Seats[0].outfit = look.Outfit;
+                session.Seats[0].outfit = _localCitizen.NetworkLook;
                 session.Seats[0].clubTag = SocialCloud.ClubTag;
                 session.Seats[0].clubLogo = SocialCloud.ClubLogoId;
             }
@@ -756,7 +754,7 @@ namespace CityHighways.Presentation
                 client.ClubTag = SocialCloud.ClubTag;
                 client.ClubLogo = SocialCloud.ClubLogoId;
                 client.Frame = look.Frame;
-                client.Outfit = look.Outfit;
+                client.Outfit = _localCitizen.NetworkLook;
             }
             _app.OpenNet(session);
             _session = session;
@@ -942,10 +940,12 @@ namespace CityHighways.Presentation
             var frame = SeatStyle(seat.frame, ShopKind.Frame);
             Ui.Border(tile, 2, frame != null ? Profiles.FrameColor(frame) : Palette.PlayerColor(index));
             var emblem = SeatStyle(seat.emblem, ShopKind.Emblem);
-            if (local && _localCitizen != null)
+            var citizen = seat.isBot ? PixelCitizen.BotPortrait(index) :
+                local ? _localCitizen : PixelCitizen.FromNetwork(seat.outfit);
+            if (citizen != null)
             {
                 var portrait = new CitizenPortrait(36, true);
-                portrait.Set(_localCitizen);
+                portrait.Set(citizen);
                 tile.Add(portrait);
             }
             else if (!seat.isBot && emblem != null)
@@ -1123,10 +1123,13 @@ namespace CityHighways.Presentation
                     ScenarioMenuLocalization.Summary(scenario);
                 if (_setup.cooperative && session.Seats.Count >= 2)
                     _matchDetails.text += "\n" + MainMenuView.CoopDetails(_setup.coopDifficulty, session.Seats.Count);
-                _startHint.text = LocalizationService.Get("menu.online.need_player");
-                Ui.Show(_startHint, session.Seats.Count < 2);
+                var mode = _setup.cooperative ? GameMode.Coop : GameMode.Classic;
+                bool available = ModeAccess.Open(Profiles.Active, mode);
+                _startHint.text = available ? LocalizationService.Get("menu.online.need_player") :
+                    ModeTabs.Title(mode) + " · " + LocalizationService.Get("menu.access.guide");
+                Ui.Show(_startHint, !available || session.Seats.Count < 2);
                 Ui.SetEnabled(_inviteButton, hostSession.CanAddSeat);
-                Ui.SetEnabled(_startButton, session.Seats.Count >= 2);
+                Ui.SetEnabled(_startButton, available && session.Seats.Count >= 2);
             }
         }
 
@@ -1161,6 +1164,7 @@ namespace CityHighways.Presentation
         void StartGame()
         {
             if (!(_session is HostSession host) || host.Seats.Count < 2) return;
+            if (!ModeAccess.Open(Profiles.Active, _setup.cooperative ? GameMode.Coop : GameMode.Classic)) return;
             // Те же правила раздачи персонажей и участков, что и в обычной партии.
             var setup = new GameSetup { roadPieces = _setup.roadPieces, scenario = _setup.scenario, cooperative = _setup.cooperative, coopDifficulty = _setup.coopDifficulty };
             // В сети персонажа в лобби не выбирают: каждый выберет из двух в начале партии.

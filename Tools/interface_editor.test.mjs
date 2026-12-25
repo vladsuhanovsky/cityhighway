@@ -170,7 +170,8 @@ test("profile has five primary routes and retains wallet, style, account managem
   assert.match(s.profile, /case Tab\.Wallet: AddOverviewReturn\(\); WalletTab\(profile\)/);
   assert.match(s.profile, /case Tab\.Style: AddOverviewReturn\(\); StyleTab\(profile\)/);
   assert.match(s.profile, /case Tab\.Collection: ContainersTab\(profile\)/);
-  assert.match(s.profile, /ProfilesCard\(profile\);/);
+  assert.match(s.profile, /NicknameEditor\(identity, profile\);/);
+  assert.match(s.profile, /Profiles\.SetNickname\(profile, field.value, _setup\)/);
   assert.match(s.profile, /"profile\.v2\.full_stats"\), _showStats/);
   assert.doesNotMatch(s.profile, /void StatsTab\(|StatsLog\.LoadAll\(/);
   assert.match(s.profile, /_lastResult = null;/);

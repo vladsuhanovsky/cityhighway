@@ -1299,6 +1299,7 @@ namespace CityHighways.Presentation
         {
             if (_resultsShown) return;
             _resultsShown = true;
+            if (_setup.TrainingMode == GameMode.Magnate) CityHighwaysApp.FinishTraining(_setup, true);
             FinishPreviewCheckpoint();
             bool rewardsSaved = true;
             var credits = _recordResults ? Profiles.CreditAfterMagnate(_game, _setup, Guid.NewGuid().ToString("N"), out rewardsSaved) : new List<Profiles.Credit>();

@@ -8,7 +8,8 @@ namespace CityHighways.Presentation
     // Practice only. Freeze the UTC day at launch, including retries after midnight.
     public sealed class DailyMatch
     {
-        static readonly string[] Cities = { "moscow", "amsterdam", "chongqing", "paris", "berlin" };
+        // Scores for the old five-map rotation only belong to the same map.
+        internal readonly string ScoreFile;
         public readonly string Owner;
         public readonly string Day;
         public readonly string MapPath;
@@ -64,7 +65,9 @@ namespace CityHighways.Presentation
             var date = instant.UtcDateTime.Date;
             Day = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             int number = (int)(date.Ticks / TimeSpan.TicksPerDay);
-            MapPath = "CityHighways/Maps/" + Cities[number % Cities.Length];
+            int slot = number % GameSetup.Maps.Length;
+            MapPath = GameSetup.Maps[slot].Path;
+            ScoreFile = slot == number % 5 ? Day + ".txt" : Day + "-" + Path.GetFileName(MapPath) + ".txt";
             Seed = 10000000 + number * 4;
         }
 
@@ -113,7 +116,7 @@ namespace CityHighways.Presentation
             if (IsArchive && score.HasValue) return false;
             try
             {
-                string path = Path.Combine(folder, "daily-v1", Day + ".txt");
+                string path = Path.Combine(folder, "daily-v1", ScoreFile);
                 if (File.Exists(path))
                 {
                     if (!int.TryParse(ReplayStorageIO.ReadBoundedUtf8(path, 32), NumberStyles.Integer,

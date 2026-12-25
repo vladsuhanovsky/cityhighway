@@ -1454,6 +1454,78 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ProfileGridKeepsIncompleteRowsAtTheSameWidth()
+        {
+            Assert.AreEqual(1, MenuProfilePage.ProfileGrid.Columns(216, 4));
+            Assert.AreEqual(1, MenuProfilePage.ProfileGrid.Columns(535, 4));
+            Assert.AreEqual(2, MenuProfilePage.ProfileGrid.Columns(536, 4));
+            Assert.AreEqual(3, MenuProfilePage.ProfileGrid.Columns(804, 4));
+            Assert.AreEqual(3, MenuProfilePage.ProfileGrid.Columns(1380, 3));
+            Assert.AreEqual(4, MenuProfilePage.ProfileGrid.Columns(1380, 4));
+        }
+
+        [Test]
+        public void ResourceCardsFitShortAndNarrowHandsWithoutLosingTheirCount()
+        {
+            foreach (float height in new[] { 50f, 72f, 120f })
+            foreach (float slot in new[] { 40f, 56f, 65f, 66f, 74f, 86f, 104f })
+            {
+                var fit = ResourceChip.Layout(slot, height);
+                Assert.LessOrEqual(fit.art * 44 / 32 + 8, height);
+                Assert.LessOrEqual(fit.art + (fit.badge ? 6 : 36), slot);
+                Assert.AreEqual(slot < 66, fit.badge);
+                Assert.AreEqual(slot >= 86, fit.pips);
+                Assert.IsFalse(fit.pips && fit.badge);
+                Assert.Greater(fit.art, 20f);
+            }
+            Assert.AreEqual(42, ResourceChip.Layout(104, 72).art);
+        }
+
+        [Test]
+        public void BotPixelsFollowTheSeatAndRemainDistinctWithoutAProfile()
+        {
+            var ids = new System.Collections.Generic.HashSet<string>();
+            for (int seat = 0; seat < 5; seat++)
+            {
+                var look = PixelCitizen.BotPortrait(seat);
+                Assert.IsNotNull(look);
+                Assert.AreSame(look, PixelCitizen.BotPortrait(seat));
+                Assert.IsTrue(ids.Add(look.Id));
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BotSetupUsesAPixelPortraitAndKeepsTheRolePicker(bool coop)
+        {
+            var setup = GameSetup.CreateDefault();
+            setup.magnate = false;
+            setup.cooperative = coop;
+            var card = MainMenuView.PlayerCard(setup, 1, _ => { }, _ => { });
+            Assert.IsNotNull(card.Q<CitizenPortrait>("seat-bot-portrait-1"));
+            Assert.IsNull(card.Q<Button>("seat-citizen-1"));
+            Assert.IsNotNull(card.Q<Button>("seat-character-1").Q<CharacterIcon>());
+            var saved = new GameSetup { mapResourcePath = GameSetup.RetiredBerlin };
+            Assert.AreNotEqual(GameSetup.MapOf(saved.mapResourcePath).DisplayTitle, MainMenuView.SaveMapTitle(saved));
+            Assert.AreEqual(GameSetup.RetiredBerlin, saved.mapResourcePath);
+        }
+
+        [Test]
+        public void HandCountsRemainPrivateAcrossResponsiveLayoutChanges()
+        {
+            var chip = new ResourceChip(CityHighways.Core.Resource.Steel);
+            foreach (float slot in new[] { 104f, 56f, 72f, 90f })
+            {
+                chip.Fit(slot, 72);
+                chip.Set(14, false);
+                Assert.AreEqual("14", chip.Q<Label>("hand-count").text);
+                chip.Set(14, true);
+                Assert.AreEqual("?", chip.Q<Label>("hand-count").text);
+                Assert.AreEqual(CityHighways.Core.Resource.Steel, chip.Q<CardView>().Resource);
+            }
+        }
+
+        [Test]
         public void SettingsReviewIgnoresRoundTripsAndKeepsTheOriginalBaseline()
         {
             var display = new DisplaySettings { volume = .4f };
@@ -1943,6 +2015,96 @@ namespace CityHighways.Tests
             Assert.IsEmpty(MenuProfilePage.ProgressTrack(p, MenuProfilePage.CitizenTrack.Cases, true));
             Assert.IsNull(MenuProfilePage.CitizenSource(p, pool, cases[0]).source);
             Assert.AreEqual(100, p.wallet);
+        }
+
+        [Test]
+        public void MenuUnlocksStopAtFiftyAndUnreadStoriesRemainIndependent()
+        {
+            for (int level = 1; level < 70; level++)
+                Assert.AreEqual(System.Math.Min(10, level / 5), MainMenuView.Milestones(level));
+            Assert.AreEqual(0, MainMenuView.NextUnread(3, 0));
+            Assert.AreEqual(1, MainMenuView.NextUnread(3, 4));
+            Assert.AreEqual(2, MainMenuView.NextUnread(3, 6));
+            Assert.AreEqual(3, MainMenuView.NextUnread(3, 7));
+            Assert.AreEqual(0, MainMenuView.NextUnread(4, 7));
+            Assert.AreEqual(-1f, MenuHighwayOverlay.RaceTime(49, 21, false));
+            Assert.AreEqual(-1f, MenuHighwayOverlay.RaceTime(50, 21, true));
+            Assert.AreEqual(3f, MenuHighwayOverlay.RaceTime(50, 21, false));
+            Assert.AreEqual(-1f, MenuHighwayOverlay.RaceTime(50, 28, false));
+            Assert.AreEqual(3f, MenuHighwayOverlay.RaceTime(55, 86, false));
+        }
+
+        [Test]
+        public void NetworkLooksRoundTripOnlyKnownCitizensAndStyles()
+        {
+            foreach (var citizen in PixelCitizen.All)
+            {
+                var painted = citizen.TryLook(1);
+                Assert.AreSame(painted, PixelCitizen.FromNetwork(painted.NetworkLook));
+            }
+            foreach (var invalid in new[] { null, "", "hat=old", "pixel:builder", "pixel:builder:unknown",
+                "pixel:unknown:original", "pixel:builder:original+fake", "pixel:builder:" + new string('x', 100) })
+                Assert.IsNull(PixelCitizen.FromNetwork(invalid));
+        }
+
+        [Test]
+        public void NicknamesRejectMarkupAndBrokenText()
+        {
+            Assert.IsNull(Profiles.ValidateNickname("  Город 42 "));
+            Assert.IsNull(Profiles.ValidateNickname("Driver🚚"));
+            foreach (var invalid in new[] { "", "  ", "<b>John</b>", "12345678901234567", "one\ntwo", "bad\ud800" })
+                Assert.IsNotNull(Profiles.ValidateNickname(invalid));
+        }
+
+        [Test]
+        public void EachModeNeedsBothExercisesThenItsOwnTrainingResult()
+        {
+            foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+            {
+                var old = new PlayerProfile { coopTrainingCompleted = true, playerBookVersion = PlayerBookView.Version };
+                Assert.IsFalse(ModeAccess.Open(old, mode));
+                Assert.IsFalse(ModeAccess.Finish(old, mode, true));
+                Assert.IsFalse(ModeAccess.Solve(old, mode, -1));
+                Assert.IsFalse(ModeAccess.Solve(old, mode, 2));
+                Assert.IsTrue(ModeAccess.Solve(old, mode, 1));
+                Assert.IsFalse(ModeAccess.Solve(old, mode, 1));
+                Assert.IsFalse(ModeAccess.Finish(old, mode, true));
+                Assert.IsTrue(ModeAccess.Solve(old, mode, 0));
+                Assert.IsTrue(ModeAccess.Ready(old, mode));
+                Assert.IsFalse(ModeAccess.Open(old, mode));
+                if (mode == GameMode.Coop) Assert.IsFalse(ModeAccess.Finish(old, mode, false));
+                Assert.IsTrue(ModeAccess.Finish(old, mode, mode == GameMode.Coop));
+                Assert.IsFalse(ModeAccess.Finish(old, mode, true));
+                foreach (var other in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+                {
+                    Assert.AreEqual(mode == other, ModeAccess.Open(old, other));
+                    Assert.AreEqual(mode == other, ModeAccess.Ready(old, other));
+                }
+                Assert.IsFalse(ModeAccess.Open(new PlayerProfile(), mode));
+            }
+        }
+
+        [Test]
+        public void ReopenedBookResumesTheMissingExerciseForItsOwner()
+        {
+            var owner = new PlayerProfile();
+            var first = new BookPractice(owner, (mode, index) => ModeAccess.Solve(owner, mode, index));
+            var lesson = first.Current(GameMode.Classic);
+            Assert.IsFalse(first.Record(lesson));
+            Assert.AreEqual(0, owner.modeLessons);
+            lesson.EditRoad(1);
+            Assert.IsTrue(first.Record(lesson));
+            var reopened = new BookPractice(owner, (mode, index) => ModeAccess.Solve(owner, mode, index));
+            Assert.AreEqual(1, reopened.Total);
+            var next = reopened.Current(GameMode.Classic);
+            Assert.AreEqual(1, next.Scenario);
+            next.EditRoad(3);
+            next.EditRoad(4);
+            Assert.IsTrue(reopened.Record(next));
+            Assert.IsTrue(ModeAccess.Ready(owner, GameMode.Classic));
+            Assert.IsFalse(ModeAccess.Open(owner, GameMode.Classic));
+            Assert.AreEqual(0, new BookPractice(new PlayerProfile()).Total);
+            Assert.AreEqual(2, new BookPractice(owner).NextPage());
         }
 
         [Test]

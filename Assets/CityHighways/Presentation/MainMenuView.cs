@@ -68,6 +68,7 @@ namespace CityHighways.Presentation
         {
             _app = app;
             _setup = setup;
+            _setup.mapResourcePath = GameSetup.NewGameMap(_setup.mapResourcePath);
             _display = app.Display ?? DisplaySettings.Load();
 
             Root = new VisualElement();
@@ -106,6 +107,11 @@ namespace CityHighways.Presentation
             Root.RegisterCallback<PointerLeaveEvent>(_ => _background.ResetHover());
             MenuButton.Hovered = () => { if (_display.uiSounds) _app.Sound.Play(Sfx.Tick, 0.35f); };
             Profiles.SyncSteam();
+            if (Profiles.Active.customNickname)
+            {
+                var human = setup.players.FirstOrDefault(p => !p.isBot);
+                if (human != null) human.name = Profiles.Active.name;
+            }
             // С сервера пришли изменения (начисление, вещь, бан) — обновить уголок профиля и уведомления.
             CloudProfiles.Changed += () =>
             {
@@ -224,13 +230,67 @@ namespace CityHighways.Presentation
 
             ShowPage(Page.Home);
             Refresh();
-            MaybeShowPlayerBook();
+            if (Profiles.Active.needsNickname && !Profiles.ReadFailed) ChooseNickname();
+            else MaybeShowPlayerBook();
+        }
+
+        ulong? _pendingNicknameInvite;
+        void ChooseNickname()
+        {
+            if (!BeginHomeDialog(null)) return;
+            var profile = Profiles.Active;
+            bool en = LocalizationService.Language == "en";
+            var panel = MenuSkin.Card(24);
+            panel.name = "nickname-dialog";
+            panel.style.width = 520;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.Add(Ui.Text(en ? "Welcome to City Highways!" : "Добро пожаловать в City Highways!", 24, Theme.Gold, true));
+            var hint = Ui.Text(en ? "Choose a nickname for local and online games. Change it in Profile → Account."
+                : "Выберите никнейм для обычных и сетевых партий. Позже его можно изменить в профиле на вкладке «Аккаунт».", 16, Theme.Text);
+            hint.style.whiteSpace = WhiteSpace.Normal;
+            hint.style.marginTop = hint.style.marginBottom = 12;
+            panel.Add(hint);
+            var field = MenuProfilePage.Field(profile.IsSteam ? profile.name : "", 16);
+            field.name = "first-nickname";
+            field.textEdition.placeholder = en ? "Nickname" : "Никнейм";
+            panel.Add(field);
+            var error = Ui.Text("", 15, Theme.Gold);
+            error.style.whiteSpace = WhiteSpace.Normal;
+            panel.Add(error);
+            void Accept()
+            {
+                if (!_overlay.Contains(panel) || profile != Profiles.Active) return;
+                var reason = Profiles.SetNickname(profile, field.value, _setup);
+                if (reason != null) { error.text = reason; field.Focus(); return; }
+                CloseHomeDialog(false);
+                Refresh();
+                RefreshProfileCorner();
+                _profile.Rebuild();
+                if (_pendingNicknameInvite is ulong lobby)
+                {
+                    _pendingNicknameInvite = null;
+                    JoinSteamLobby(lobby);
+                }
+                else MaybeShowPlayerBook();
+            }
+            var save = MenuSkin.Button(en ? "Continue" : "Продолжить", Accept, ButtonKind.Primary, 18);
+            save.name = "gamepad-confirm-nickname";
+            save.style.marginTop = 10;
+            panel.Add(save);
+            _overlay.Add(panel);
+            Ui.Show(_overlay, true);
+            field.schedule.Execute(() => field.Focus());
         }
 
         /// <summary>Друг пригласил нас в лобби Steam — открываем «Сетевую игру» и входим.</summary>
         public void JoinSteamLobby(ulong lobby)
         {
             if (Profiles.Active.cloudBanned) return;
+            if (_overlay.Q("nickname-dialog") != null)
+            {
+                _pendingNicknameInvite = lobby;
+                return;
+            }
             ShowPage(Page.Online);
             _online.JoinSteam(lobby);
         }
@@ -272,6 +332,7 @@ namespace CityHighways.Presentation
             // Единый переход: страница проявляется и чуть поднимается.
             if (page != Page.Home && _pages.TryGetValue(page, out var shown)) Ui.Appear(shown);
             if (page == Page.Settings && previous != page) _settings.Open();
+            if (page == Page.Online) _online.RefreshNickname();
             if (page == Page.Club) _club.Rebuild();
             if (page == Page.NewGame) { RefreshGhostBanner(); RefreshMagnatePreviewButton(); }
             if (page == Page.Tutorial) RefreshTutorial();
@@ -481,6 +542,13 @@ namespace CityHighways.Presentation
             _profileCard.Set(player);
             int level = ProfileLevel.Of(ProfileLevel.Xp(player), out _, out _);
             _background.SkylineLevel = level;
+            _highway.SkylineLevel = level;
+            if (!_homeDialogOpen && _newsBox != null && (_newsOwner != player || _newsCount != Milestones(level)))
+            {
+                _newsBox.Clear();
+                BuildBulletins();
+                RefreshNotifications();
+            }
             _background.Awards = player.achievements?.Count ?? 0;
             _highway.Citizen = PixelCitizen.Selected(player);
             _highway.SetVisitors(MenuProfilePage.DistrictTeam(player, _highway.Citizen));
@@ -799,6 +867,34 @@ namespace CityHighways.Presentation
         };
 
         Action _openLatestBulletin;
+        PlayerProfile _newsOwner;
+        int _newsCount;
+        (string Key, string Date, MenuIcon.Glyph Art)[] _stories = News;
+
+        internal static int Milestones(int level) => Math.Max(0, Math.Min(10, level / 5));
+        internal static int NextUnread(int count, int seen)
+        {
+            for (int i = count - 1; i >= 0; i--)
+                if ((seen & (1 << i)) == 0) return count - i - 1;
+            return count;
+        }
+
+        int FirstUnread => NextUnread(_newsCount, _newsOwner?.menuNewsSeen ?? 0);
+        bool Unread => FirstUnread < _newsCount || PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion;
+        void LoadStories()
+        {
+            _newsOwner = Profiles.Active;
+            _newsCount = Milestones(ProfileLevel.Of(ProfileLevel.Xp(_newsOwner), out _, out _));
+            var stories = new List<(string, string, MenuIcon.Glyph)>();
+            for (int n = _newsCount; n > 0; n--)
+            {
+                int level = n * 5;
+                stories.Add(("menu.reward." + level, string.Format(LocalizationService.Get("profile.v2.level"), level),
+                    level == 50 ? MenuIcon.Glyph.Road : MenuIcon.Glyph.Skyline));
+            }
+            stories.AddRange(News);
+            _stories = stories.ToArray();
+        }
 
         internal static int BulletinIndex(int current, int delta) =>
             (current + delta + News.Length) % News.Length;
@@ -1004,10 +1100,10 @@ namespace CityHighways.Presentation
             scroll.style.flexShrink = 1;
             Ui.StyleScroller(scroll);
             archive.Add(scroll);
-            for (int i = 0; i < News.Length; i++)
+            for (int i = 0; i < _stories.Length; i++)
             {
                 int index = i;
-                var item = News[i];
+                var item = _stories[i];
                 bool pinned = PlayerPrefs.GetInt(BookmarkKey(item.Key), 0) != 0;
                 string label = (pinned ? "★ " : "") + LocalizationService.Get(item.Key) + "\n" + item.Date;
                 var button = Ui.Button(label, () => select(index),
@@ -1039,7 +1135,8 @@ namespace CityHighways.Presentation
 
         void BuildBulletins()
         {
-            int index = 0;
+            LoadStories();
+            int index = Unread ? FirstUnread : 0;
             var tile = Ui.Button("", null, new Color(.075f, .13f, .21f, .94f),
                 Theme.PanelHover, Theme.Text, 16f, true);
             tile.name = "home-news";
@@ -1054,7 +1151,7 @@ namespace CityHighways.Presentation
             art.style.height = 60;
             art.style.flexShrink = 0;
             art.style.marginRight = 12;
-            art.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art, News[index].Key == "menu.news.citizens");
+            art.generateVisualContent += ctx => DrawBulletin(ctx, _stories[index].Art, _stories[index].Key == "menu.news.citizens");
             tile.Add(art);
             tile.Add(FooterDivider());
             var copy = Ui.Column();
@@ -1064,10 +1161,10 @@ namespace CityHighways.Presentation
             var heading = Ui.Text(LocalizationService.Get("menu.home.news").TrimEnd(':', '：'), 20, Theme.Gold, true);
             heading.style.unityTextAlign = TextAnchor.MiddleLeft;
             string newsLabel = heading.text;
-            if (PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
+            if (Unread)
                 heading.text = newsLabel + " •";
             copy.Add(heading);
-            var headline = Ui.Text(LocalizationService.Get(News[index].Key), 16, Theme.Text, true);
+            var headline = Ui.Text(LocalizationService.Get(_stories[index].Key), 16, Theme.Text, true);
             headline.style.unityTextAlign = TextAnchor.MiddleLeft;
             headline.style.whiteSpace = WhiteSpace.NoWrap;
             headline.style.overflow = Overflow.Hidden;
@@ -1075,9 +1172,9 @@ namespace CityHighways.Presentation
             copy.Add(headline);
             tile.Add(copy);
             tile.Add(Ui.Text("›", 30, Theme.Text, true));
-            tile.tooltip = LocalizationService.Get(News[index].Key + ".short");
+            tile.tooltip = LocalizationService.Get(_stories[index].Key + ".short");
             tile.clicked += () => Open(index);
-            _openLatestBulletin = () => Open(0);
+            _openLatestBulletin = () => Open(FirstUnread);
 
             void Open(int selected)
             {
@@ -1103,7 +1200,7 @@ namespace CityHighways.Presentation
                 illustration.style.height = 60;
                 illustration.style.marginRight = 12;
                 illustration.style.flexShrink = 0;
-                illustration.generateVisualContent += ctx => DrawBulletin(ctx, News[index].Art, News[index].Key == "menu.news.citizens");
+                illustration.generateVisualContent += ctx => DrawBulletin(ctx, _stories[index].Art, _stories[index].Key == "menu.news.citizens");
                 header.Add(illustration);
                 var summary = Ui.Column();
                 summary.style.flexShrink = 1;
@@ -1126,13 +1223,13 @@ namespace CityHighways.Presentation
                 void TryLook(int slot)
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(box) || slot >= offered.Count ||
-                        !HasCitizenGallery(News[index].Key)) return;
+                        !HasCitizenGallery(_stories[index].Key)) return;
                     var look = offered[slot];
-                    bool greeting = News[index].Key == GreetingNews;
+                    bool greeting = _stories[index].Key == GreetingNews;
                     CloseHomeDialog(false);
-                    _profile.TryNewsLook(look, greeting ? PixelCitizen.Greetings[slot] : null, News[index].Key == WalkNews ||
-                        News[index].Key == GearNews || News[index].Key == SeasonNews,
-                        News[index].Key == SeasonNews ? MenuProfilePage.StreetWeather[slot + 1] : "clear");
+                    _profile.TryNewsLook(look, greeting ? PixelCitizen.Greetings[slot] : null, _stories[index].Key == WalkNews ||
+                        _stories[index].Key == GearNews || _stories[index].Key == SeasonNews,
+                        _stories[index].Key == SeasonNews ? MenuProfilePage.StreetWeather[slot + 1] : "clear");
                     ShowPage(Page.Profile);
                 }
                 var lineup = Ui.Row();
@@ -1168,15 +1265,15 @@ namespace CityHighways.Presentation
                 collection.Add(lineup);
                 var gallery = Ui.Button(LocalizationService.Get("menu.news.collection"), () =>
                 {
-                    if (!_homeDialogOpen || !_overlay.Contains(box) || !HasCitizenGallery(News[index].Key)) return;
+                    if (!_homeDialogOpen || !_overlay.Contains(box) || !HasCitizenGallery(_stories[index].Key)) return;
                     CloseHomeDialog(false);
-                    if (News[index].Key == SeasonNews)
+                    if (_stories[index].Key == SeasonNews)
                         _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), null, true, "snow");
-                    else if (News[index].Key == WalkNews || News[index].Key == GearNews)
+                    else if (_stories[index].Key == WalkNews || _stories[index].Key == GearNews)
                         _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), null, true);
-                    else if (News[index].Key == TeamNews)
+                    else if (_stories[index].Key == TeamNews)
                         _profile.OpenCitizenGallery(PixelCitizen.Find(PixelCitizen.CityTeam[0]));
-                    else if (News[index].Key == GreetingNews)
+                    else if (_stories[index].Key == GreetingNews)
                         _profile.TryNewsLook(PixelCitizen.Selected(Profiles.Active), PixelCitizen.Greeting(Profiles.Active));
                     else _profile.OpenCitizenGallery();
                     ShowPage(Page.Profile);
@@ -1221,7 +1318,7 @@ namespace CityHighways.Presentation
                 nav.Add(next);
                 void MarkLabel()
                 {
-                    bool pinned = PlayerPrefs.GetInt(BookmarkKey(News[index].Key), 0) != 0;
+                    bool pinned = PlayerPrefs.GetInt(BookmarkKey(_stories[index].Key), 0) != 0;
                     mark.text = LocalizationService.Get(pinned ? "menu.news.unmark" : "menu.news.mark");
                     mark.tooltip = LocalizationService.Get("menu.news.bookmark_hint");
                 }
@@ -1268,7 +1365,7 @@ namespace CityHighways.Presentation
                 mark = Ui.Button("", () =>
                 {
                     if (!_homeDialogOpen || !_overlay.Contains(box) || archive != null) return;
-                    string key = BookmarkKey(News[index].Key);
+                    string key = BookmarkKey(_stories[index].Key);
                     if (PlayerPrefs.GetInt(key, 0) != 0) PlayerPrefs.DeleteKey(key);
                     else PlayerPrefs.SetInt(key, 1);
                     PlayerPrefs.Save();
@@ -1285,11 +1382,11 @@ namespace CityHighways.Presentation
                 void Render(int delta)
                 {
                     if (archive != null) return;
-                    index = BulletinIndex(index, delta);
+                    index = (index + delta + _stories.Length) % _stories.Length;
                     MarkLabel();
                     offered.Clear();
-                    var item = News[index];
-                    date.text = $"{newsLabel} · {item.Date} · {index + 1}/{News.Length}";
+                    var item = _stories[index];
+                    date.text = $"{newsLabel} · {item.Date} · {index + 1}/{_stories.Length}";
                     title.text = headline.text = LocalizationService.Get(item.Key);
                     tile.tooltip = LocalizationService.Get(item.Key + ".short");
                     if (!HasCitizenGallery(item.Key) && gallery.focusController?.focusedElement == gallery)
@@ -1337,10 +1434,21 @@ namespace CityHighways.Presentation
                     art.MarkDirtyRepaint();
                     illustration.MarkDirtyRepaint();
                     reader.scrollOffset = Vector2.zero;
-                    if (index != 0 || PlayerPrefs.GetInt(NewsSeenKey, 0) >= NewsVersion) return;
-                    heading.text = newsLabel;
-                    PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
-                    PlayerPrefs.Save();
+                    if (index < _newsCount)
+                    {
+                        if (_newsOwner != Profiles.Active) return;
+                        int mask = 1 << (_newsCount - index - 1);
+                        if ((_newsOwner.menuNewsSeen & mask) != 0) return;
+                        _newsOwner.menuNewsSeen |= mask;
+                        if (!Profiles.TrySaveLocal()) _newsOwner.menuNewsSeen &= ~mask;
+                    }
+                    else if (index == _newsCount && PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
+                    {
+                        PlayerPrefs.SetInt(NewsSeenKey, NewsVersion);
+                        PlayerPrefs.Save();
+                    }
+                    else return;
+                    heading.text = Unread ? newsLabel + " •" : newsLabel;
                     RefreshNotifications();
                 }
             }
@@ -1820,6 +1928,8 @@ namespace CityHighways.Presentation
 
         internal static string SaveMapTitle(GameSetup setup)
         {
+            if (string.Equals(setup?.mapResourcePath, GameSetup.RetiredBerlin, StringComparison.OrdinalIgnoreCase))
+                return LocalizationService.Language == "en" ? "Berlin" : "Берлин";
             var map = Array.Find(GameSetup.Maps, m => string.Equals(m.Path, setup?.mapResourcePath, StringComparison.OrdinalIgnoreCase));
             return map?.DisplayTitle ?? LocalizationService.Get("menu.save.other_map");
         }
@@ -2051,8 +2161,8 @@ namespace CityHighways.Presentation
             }
             var saved = SaveSystem.Load();
             if (saved != null) list.Add((MenuIcon.Glyph.Gamepad, LocalizationService.Get("menu.main.legacy.053"), () => _app.ContinueGame(saved)));
-            if (PlayerPrefs.GetInt(NewsSeenKey, 0) < NewsVersion)
-                list.Add((MenuIcon.Glyph.News, LocalizationService.Get("menu.main.legacy.054") + LocalizationService.Get(News[0].Key), _openLatestBulletin));
+            if (Unread)
+                list.Add((MenuIcon.Glyph.News, LocalizationService.Get("menu.main.legacy.054") + LocalizationService.Get(_stories[FirstUnread].Key), _openLatestBulletin));
             if (!AnyTutorialDone) list.Add((MenuIcon.Glyph.Cap, LocalizationService.Get("menu.main.legacy.055"), () => ShowPage(Page.Tutorial)));
             // Итоги рейдов, рекорды и вклад в клуб после последних партий; клик — открыть «Клубы и друзья».
             foreach (var news in SocialCloud.News.ToList())
@@ -2217,7 +2327,10 @@ namespace CityHighways.Presentation
                 {
                     if (!_playerBook.BackFromReference()) ClosePlayerBook(true);
                 }
-                else if (_homeDialogOpen) CloseHomeDialog(true);
+                else if (_homeDialogOpen)
+                {
+                    if (_overlay.Q("nickname-dialog") == null) CloseHomeDialog(true);
+                }
                 else if (_newGameTransition >= 0f) CancelDeparture();
                 else if (_page == Page.Rules)
                 {
@@ -2347,6 +2460,7 @@ namespace CityHighways.Presentation
                 marker.style.backgroundColor = Theme.Gold;
                 Ui.Radius(marker, 2f);
                 button.Add(marker);
+                button.Add(LockIcon());
                 _choices.Add(mode, (button, marker));
                 Add(button);
             }
@@ -2359,12 +2473,44 @@ namespace CityHighways.Presentation
                 _changed();
             }
 
+            static VisualElement LockIcon()
+            {
+                var icon = new VisualElement { name = "mode-lock", pickingMode = PickingMode.Ignore };
+                icon.style.position = Position.Absolute;
+                icon.style.right = 10;
+                icon.style.top = 16;
+                icon.style.width = 14;
+                icon.style.height = 16;
+                void Pixels(int x, int y, int width, int height, Color color)
+                {
+                    var block = new VisualElement { pickingMode = PickingMode.Ignore };
+                    block.style.position = Position.Absolute;
+                    block.style.left = x;
+                    block.style.top = y;
+                    block.style.width = width;
+                    block.style.height = height;
+                    block.style.backgroundColor = color;
+                    icon.Add(block);
+                }
+                Pixels(4, 0, 6, 2, Theme.Text);
+                Pixels(2, 2, 2, 5, Theme.Text);
+                Pixels(10, 2, 2, 5, Theme.Text);
+                Pixels(0, 6, 14, 10, Theme.Gold);
+                Pixels(6, 9, 2, 4, MenuSkin.Surface);
+                return icon;
+            }
+
             internal void Sync()
             {
                 foreach (var pair in _choices)
                 {
                     bool selected = pair.Key == Selected;
                     Ui.Show(pair.Value.Marker, selected);
+                    bool locked = !ModeAccess.Open(Profiles.Active, pair.Key);
+                    var button = pair.Value.Button;
+                    Ui.Show(button.Q("mode-lock"), locked);
+                    button.style.paddingRight = locked ? 30f : 10f;
+                    button.tooltip = locked ? ModeAccess.Step(Profiles.Active, pair.Key) : ModeTabs.Tagline(pair.Key);
                     pair.Value.Button.style.color = selected ? Theme.Gold : Theme.Text;
                 }
             }
@@ -2372,6 +2518,8 @@ namespace CityHighways.Presentation
 
         ModePicker _modePicker;
         Label _launchSummary;
+        Button _launchButton;
+        string _launchCaption;
 
         VisualElement BuildNewGame(SaveFile saved, out VisualElement playersList, out UnityEngine.UIElements.Button addPlayer,
             out Label characterHint, out Label piecesValue, out UnityEngine.UIElements.Button hideCards,
@@ -2404,6 +2552,7 @@ namespace CityHighways.Presentation
             _modeHint.style.marginTop = 4f;
             _modeHint.style.whiteSpace = WhiteSpace.Normal;
             modes.Add(_modeHint);
+            _modeHint.name = "new-game-magnate-summary";
             content.Add(modes);
 
             var cards = Ui.Row();
@@ -2467,12 +2616,6 @@ namespace CityHighways.Presentation
             _scenarioButton = AddChoice(scenarioRow, "scenario", ChangeScenario);
             gameCard.Add(scenarioRow);
             _scenarioRow = scenarioRow;
-            _scenarioHint = Ui.Text("", 12f, MenuSkin.Muted);
-            _scenarioHint.style.whiteSpace = WhiteSpace.Normal;
-            _scenarioHint.style.marginTop = -4f;
-            _scenarioHint.style.marginBottom = 12f;
-            gameCard.Add(_scenarioHint);
-
             var piecesRow = SettingRow(LocalizationService.Get("menu.new_game.road_pieces"));
             var minus = MenuSkin.Button("–", () => ChangePieces(-1), ButtonKind.Secondary, 18f);
             _lessPieces = minus;
@@ -2557,6 +2700,8 @@ namespace CityHighways.Presentation
             Ui.Padding(_launchSummary, 5f, 10f);
             Ui.Radius(_launchSummary, 3f);
             page.Add(_launchSummary);
+            _launchButton = start;
+            _launchCaption = start.text;
             start.name = "new-game-start";
             start.style.marginTop = 6f;
             start.style.minHeight = 54f;
@@ -2786,7 +2931,6 @@ namespace CityHighways.Presentation
                 _mapButton.text = map.DisplayTitle;
                 _mapHint.text = map.DisplayHint;
                 _modePicker.Sync();
-                var rules = _setup.CreateConfig();
                 var magnateRules = _setup.magnate ? _setup.CreateMagnateConfig() : null;
                 if (_setup.magnate)
                 {
@@ -2800,22 +2944,17 @@ namespace CityHighways.Presentation
                     int rounds = magnateRules.Rounds + (magnateRules.OpeningBuildRound ? 1 : 0);
                     _launchSummary.text += "   ·   " + string.Format(LocalizationService.Get("menu.new_game.total_rounds"), rounds);
                 }
+                Ui.Show(_modeHint, _setup.magnate);
                 _modeHint.text = _setup.magnate
                     ? string.Format(LocalizationService.Get(magnateRules.OpeningBuildRound
                         ? "menu.new_game.magnate_mode_help" : "menu.new_game.magnate_direct_help"), magnateRules.Rounds)
-                    : _setup.cooperative
-                    ? string.Format(LocalizationService.Get("menu.new_game.coop_mode_help"), rules.CoopOrdersToWin(_setup.players.Count), rules.CoopCrisisMax)
-                      + " " + CoopDifficultyText.Hint(_setup.coopDifficulty)
-                    : LocalizationService.Get("menu.new_game.competitive_hint");
+                    : "";
             }
             if (_scenarioButton != null)
             {
                 var scenario = (ScenarioKind)Mathf.Clamp(_setup.scenario, 0, Scenarios.All.Count - 1);
                 _scenarioButton.text = ScenarioMenuLocalization.Title(scenario);
                 if (!_setup.magnate) _launchSummary.text += "   ·   " + _scenarioButton.text;
-                _scenarioHint.text = scenario == ScenarioKind.Standard
-                    ? ScenarioMenuLocalization.Summary(scenario)
-                    : string.Join("\n", ScenarioMenuLocalization.Changes(scenario).Select(c => "• " + c));
             }
             int pieces = _setup.CreateConfig().RoadPiecesFor(_setup.players.Count);
             _trainsValue.text = _setup.roadPieces > 0 ? pieces.ToString()
@@ -2833,7 +2972,6 @@ namespace CityHighways.Presentation
             Ui.Show(_cityDiagram, classic);
             if (classic) _cityDiagram.ShowCity(GameSetup.MapOf(_setup.mapResourcePath).Path, _previewMaps);
             Ui.Show(_scenarioRow, classic);
-            Ui.Show(_scenarioHint, classic);
             Ui.Show(_piecesRow, classic);
             Ui.Show(_hideRow, classic);
             Ui.Show(_timerRow, classic);
@@ -2857,6 +2995,15 @@ namespace CityHighways.Presentation
                 : humans == 1
                     ? LocalizationService.Get("menu.new_game.solo_hint")
                     : LocalizationService.Get("menu.new_game.hotseat_hint");
+
+            var mode = _modePicker.Selected;
+            bool available = ModeAccess.Open(Profiles.Active, mode);
+            _launchButton.text = available ? _launchCaption : ModeAccess.Step(Profiles.Active, mode);
+            if (!available)
+            {
+                _launchSummary.text = ModeTabs.Title(mode) + "   ·   " + LocalizationService.Get("menu.access.guide");
+                _hint.text = LocalizationService.Get("menu.access.hint");
+            }
         }
 
         ScrollView _playerScroll;
@@ -3180,6 +3327,13 @@ namespace CityHighways.Presentation
             Ui.Radius(chip, 15f);
             Ui.Border(chip, 2f, color);
             row.Add(chip);
+            if (slot.isBot && !setup.magnate)
+            {
+                var bot = new CitizenPortrait(36, true) { name = "seat-bot-portrait-" + index };
+                bot.Set(PixelCitizen.BotPortrait(index));
+                bot.style.marginRight = 8;
+                row.Add(bot);
+            }
 
             var field = new TextField { name = "seat-name-" + index };
             field.style.minWidth = 0f;
@@ -3335,7 +3489,6 @@ namespace CityHighways.Presentation
         }
 
         UnityEngine.UIElements.Button _scenarioButton;
-        Label _scenarioHint;
         UnityEngine.UIElements.Button _mapButton;
         Label _mapHint, _modeHint;
         CityDiagram _cityDiagram;
@@ -3699,6 +3852,23 @@ namespace CityHighways.Presentation
             Refresh();
         }
 
-        void StartGame() => _app.StartGame(_setup);
+        internal void ShowRequirements(GameMode mode)
+        {
+            ShowPage(Page.Tutorial);
+            _lessons.Select(mode);
+            if (!ModeAccess.Ready(Profiles.Active, mode))
+                ShowPlayerBook(PlayerBookView.LessonPage(mode));
+        }
+
+        void StartGame()
+        {
+            if (_page == Page.NewGame && !ModeAccess.Open(Profiles.Active, _setup.Mode))
+            {
+                if (ModeAccess.Ready(Profiles.Active, _setup.Mode)) _app.StartTraining(_setup.Mode);
+                else ShowPlayerBook(PlayerBookView.LessonPage(_setup.Mode));
+                return;
+            }
+            _app.StartGame(_setup);
+        }
     }
 }

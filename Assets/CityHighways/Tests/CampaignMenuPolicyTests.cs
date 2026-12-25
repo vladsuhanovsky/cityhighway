@@ -43,9 +43,9 @@ namespace CityHighways.Tests
         }
 
         [Test]
-        public void DailyRetriesReproduceAllFiveMatchHistories()
+        public void DailyRetriesReproduceAllListedMatchHistories()
         {
-            for (int day = 0; day < 5; day++)
+            for (int day = 0; day < GameSetup.Maps.Length; day++)
             {
                 var daily = new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(day), OwnerA);
                 var path = Path.Combine(UnityEngine.Application.dataPath, "CityHighways/Resources", daily.MapPath + ".json");
@@ -96,8 +96,35 @@ namespace CityHighways.Tests
         [Test]
         public void DailyRotationCoversOfficialMapsOnly()
         {
-            var maps = Enumerable.Range(0, 5).Select(i => new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(i), OwnerA).MapPath);
+            var maps = Enumerable.Range(0, GameSetup.Maps.Length).Select(i => new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(i), OwnerA).MapPath);
             CollectionAssert.AreEquivalent(GameSetup.Maps.Select(m => m.Path), maps);
+            CollectionAssert.DoesNotContain(maps.ToArray(), GameSetup.RetiredBerlin);
+            Assert.AreEqual("CityHighways/Maps/paris", GameSetup.NewGameMap(GameSetup.RetiredBerlin));
+            Assert.AreEqual("custom/city", GameSetup.NewGameMap("custom/city"));
+        }
+
+        [Test]
+        public void DailyRotationDoesNotReuseScoresFromAnotherMap()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                string folder = Path.Combine(root, "daily-v1");
+                Directory.CreateDirectory(folder);
+                for (int i = 0; i < 20; i++)
+                {
+                    var date = DateTimeOffset.UnixEpoch.AddDays(i);
+                    var match = new DailyMatch(date, OwnerA);
+                    string original = Path.Combine(folder, match.Day + ".txt");
+                    File.WriteAllText(original, "99");
+                    int previous = (int)(date.UtcDateTime.Ticks / TimeSpan.TicksPerDay % 5);
+                    bool same = previous < GameSetup.Maps.Length && GameSetup.Maps[previous].Path == match.MapPath;
+                    Assert.IsTrue(match.TryScore(root, 12, out var best));
+                    Assert.AreEqual(same ? 99 : 12, best);
+                    Assert.AreEqual("99", File.ReadAllText(original));
+                }
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }
 
         [Test]
@@ -152,7 +179,7 @@ namespace CityHighways.Tests
                 Assert.AreEqual("2026-12-26", rows[6].match.Day);
                 Assert.IsTrue(rows.All(r => r.readable && r.match.Owner == OwnerA));
                 CollectionAssert.AreEqual(new int?[] { 0, null, -4, null, null, null, null }, rows.Select(r => r.score));
-                File.WriteAllText(Path.Combine(root, "daily-v1", match.Day + ".txt"), "bad");
+                File.WriteAllText(Path.Combine(root, "daily-v1", match.ScoreFile), "bad");
                 rows = match.Week(root);
                 Assert.IsFalse(rows[0].readable);
                 Assert.AreEqual(-4, rows[2].score);

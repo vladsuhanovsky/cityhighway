@@ -181,6 +181,8 @@ namespace CityHighways.Presentation
         [NonSerialized] public bool practice;
         [NonSerialized] public DailyMatch daily;
         [NonSerialized] public bool coopTraining;
+        [NonSerialized] internal PlayerProfile trainingOwner;
+        internal GameMode Mode => magnate ? GameMode.Magnate : cooperative ? GameMode.Coop : GameMode.Classic;
         public GameMode? TrainingMode
         {
             get
@@ -227,11 +229,17 @@ namespace CityHighways.Presentation
             new MapChoice { Path = "CityHighways/Maps/chongqing", Title = "Чунцин",
                 Hint = "Город мостов и гор: центр зажат между Янцзы и Цзялинцзян, к любому берегу — по мосту.", EnglishTitle = "Chongqing", EnglishHint = "A city of bridges and hills between the Yangtze and Jialing rivers." },
             new MapChoice { Path = "CityHighways/Maps/paris", Title = "Париж", EnglishTitle = "Paris", Hint = "Два берега Сены, музейные кварталы и три района расширения.", EnglishHint = "Two banks of the Seine, museum quarters and three expansion districts." },
-            new MapChoice { Path = "CityHighways/Maps/berlin", Title = "Берлин", EnglishTitle = "Berlin", Hint = "Сеть районов вдоль Шпрее, транспортные узлы и три района расширения.", EnglishHint = "Districts along the Spree, transport hubs and three expansion districts." },
         };
 
+        // Only migrate the preferences for a future game. Saved games and replay
+        // commands must keep the original map id, coordinates and road ids.
+        internal const string RetiredBerlin = "CityHighways/Maps/berlin";
+        internal static string NewGameMap(string path) =>
+            string.Equals(path, RetiredBerlin, StringComparison.OrdinalIgnoreCase)
+                ? "CityHighways/Maps/paris" : path;
+
         public static MapChoice MapOf(string path) =>
-            Array.Find(Maps, m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase)) ?? Maps[0];
+            Array.Find(Maps, m => string.Equals(m.Path, NewGameMap(path), StringComparison.OrdinalIgnoreCase)) ?? Maps[0];
         /// <summary>Обучающая партия: не сохраняется (ни настройки, ни партия) и не пишется в статистику.</summary>
         [NonSerialized] public bool tutorial;
 
@@ -370,7 +378,11 @@ namespace CityHighways.Presentation
                 if (!string.IsNullOrEmpty(json))
                 {
                     var setup = JsonUtility.FromJson<GameSetup>(json);
-                    if (setup != null && setup.players != null && setup.players.Count >= 2) return setup;
+                    if (setup != null && setup.players != null && setup.players.Count >= 2)
+                    {
+                        setup.mapResourcePath = NewGameMap(setup.mapResourcePath);
+                        return setup;
+                    }
                 }
             }
             catch (Exception e)

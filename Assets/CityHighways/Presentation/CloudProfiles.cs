@@ -118,6 +118,12 @@ namespace CityHighways.Presentation
                 chosen.avatar = local.avatar;
                 chosen.campaignId = local.campaignId;
                 chosen.playerBookVersion = local.playerBookVersion;
+                chosen.needsNickname = local.needsNickname;
+                chosen.customNickname = local.customNickname;
+                chosen.menuNewsSeen |= local.menuNewsSeen;
+                chosen.modeLessons |= local.modeLessons;
+                chosen.modeTraining |= local.modeTraining;
+                chosen.coopTrainingCompleted |= local.coopTrainingCompleted;
                 chosen.cloudBanned = local.cloudBanned;
                 chosen.cloudBanReason = local.cloudBanReason;
                 chosen.cloudRevision = cloud.cloudRevision;

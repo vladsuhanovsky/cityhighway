@@ -13,6 +13,54 @@ namespace CityHighways.Presentation
         readonly ColorMesh _mesh = new ColorMesh();
         readonly float _trafficSpeed;
         float _trafficTime, _walkTime;
+        internal int SkylineLevel = 1;
+
+        internal static float RaceTime(int level, float time, bool paused)
+        {
+            if (level < 50 || paused) return -1;
+            float t = time % 65f - 18f;
+            return t >= 0 && t < 10 ? t : -1;
+        }
+
+        static float TrafficOpacity(float t) => t < 0 ? 1 :
+            Mathf.SmoothStep(0, 1, Mathf.Clamp01(Mathf.Max(1f - t / 1.5f, (t - 8.5f) / 1.5f)));
+
+        void Race(float t, float width, float height, float scale)
+        {
+            // Each pair rolls into view before accelerating. The staggered lanes leave room to pass.
+            for (int i = 0; i < 4; i++)
+            {
+                float elapsed = t - .9f - (i/2)*.62f - (i%2)*.16f;
+                if (elapsed < 0) continue;
+                float run = Mathf.Max(0, elapsed - 2f);
+                float x = Mathf.Lerp(-90f, width*.21f, Mathf.Min(1, elapsed / 2f))
+                    + width * (run * .045f + run * run * (i%2 == 0 ? .08f : .092f));
+                if (x > width + 160) continue;
+                float y = MenuRoadDeparture.LaneY(height, i%2 == 0);
+                Color paint = i == 0 ? new Color32(255,58,68,255) : i == 1 ? new Color32(50,224,255,255) :
+                    i == 2 ? new Color32(255,194,44,255) : new Color32(168,107,255,255);
+                Color rubber = new Color32(20,25,40,255);
+                void Part(float dx, float dy, float w, float h, Color c) =>
+                    _mesh.Rect(new Rect(Mathf.Round(x+dx*scale), Mathf.Round(y+dy*scale), w*scale, h*scale), c);
+                if (run > 0) Part(-13-Mathf.Min(28,run*10),0,Mathf.Min(28,run*10),1,new Color(.5f,.85f,1,.6f));
+                Part(-12,-1,24,4,paint);
+                Part(-11,-2,19,1,paint);
+                Part(-7,-3,11,1,paint);
+                Part(-5,-5,7,2,paint);
+                Part(-4,-4,6,2,rubber);
+                Part(2,-3,2,1,Color.cyan);
+                Part(-11,-4,1,3,rubber);
+                Part(-13,-5,5,1,paint);
+                Part(-12,0,2,1,Color.red);
+                Part(9,-1,3,1,Color.white);
+                Part(-12,2,24,1,rubber);
+                for (int axle=-7; axle<=7; axle+=14)
+                {
+                    Part(axle-2,0,4,4,rubber);
+                    Part(axle-1,1,2,2,Color.white);
+                }
+            }
+        }
         PixelCitizen _citizen = PixelCitizen.All[0];
         internal PixelCitizen Citizen
         {
@@ -798,6 +846,8 @@ namespace CityHighways.Presentation
                 new Vector2(rampX - 12f, rampY - 3f),
                 Color.white, Color.white, Color.white, Color.white);
 
+            float race = RaceTime(SkylineLevel, _trafficTime, Ui.ReducedMotion || _trafficSpeed <= 0 || _departing);
+            _mesh.Opacity = TrafficOpacity(race);
             // Pixel cars remain identifiable even in neon windows / daytime.
             for (int lane = 0; lane < 2; lane++)
             {
@@ -823,6 +873,9 @@ namespace CityHighways.Presentation
                     PixelCar(_mesh, x, cy, paint, right, scale, kind, Darkness, Paver);
                 }
             }
+
+            _mesh.Opacity = 1f;
+            if (race >= 0) Race(race, r.width, r.height, Mathf.Min(2.4f, h / 33f));
 
             // The exit signal turns green only after New Game is pressed.
             float signalX = rampX + 16f;

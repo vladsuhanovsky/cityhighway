@@ -8,9 +8,30 @@ namespace CityHighways.Tests
 {
     public class AdditionalCityTests
     {
+        [Test]
+        public void NewGameCatalogUsesParisForRetiredBerlin()
+        {
+            const string paris = "CityHighways/Maps/paris";
+            const string berlin = "CityHighways/Maps/berlin";
+            Assert.IsFalse(GameSetup.Maps.Any(city => city.Path == berlin));
+            var choice = GameSetup.Maps.Single(city => city.Path == paris);
+            Assert.AreSame(choice, GameSetup.MapOf(paris));
+            Assert.AreSame(choice, GameSetup.MapOf(berlin));
+            string old = LocalizationService.Language;
+            try
+            {
+                LocalizationService.SetLanguage("en");
+                Assert.AreEqual("Paris", choice.DisplayTitle);
+                LocalizationService.SetLanguage("ru");
+                Assert.AreEqual("Париж", choice.DisplayTitle);
+            }
+            finally { LocalizationService.SetLanguage(old); }
+        }
+
+        // Saves and replays still load the original map by resource path.
         [TestCase("paris", "Париж", "Paris")]
         [TestCase("berlin", "Берлин", "Berlin")]
-        public void MapCatalogAndGeometryAreValid(string key, string russian, string english)
+        public void MapResourceAndGeometryAreValid(string key, string russian, string english)
         {
             string path = "CityHighways/Maps/" + key;
             var map = CityHighwaysApp.LoadMap(path);
@@ -24,18 +45,15 @@ namespace CityHighways.Tests
             Assert.IsNull(map.Ring);
             Assert.IsNotNull(map.GetDistrict("center"));
             Assert.IsNotNull(map.GetDistrict("airports"));
-            var choice = GameSetup.MapOf(path);
-            Assert.AreEqual(path, choice.Path);
             string old = LocalizationService.Language;
             try
             {
                 LocalizationService.SetLanguage("en");
-                Assert.AreEqual(english, choice.DisplayTitle);
                 Assert.AreEqual(english, CityMapText.Name(map.Name));
                 Assert.AreEqual(MagnateLocationText.Name("Центр"), CityMapText.Name("Центр"));
                 Assert.IsTrue(map.Locations.All(l => !System.Text.RegularExpressions.Regex.IsMatch(CityMapText.Name(l.Name), "[а-яё]", System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
                 LocalizationService.SetLanguage("ru");
-                Assert.AreEqual(russian, choice.DisplayTitle);
+                Assert.AreEqual(russian, CityMapText.Name(map.Name));
             }
             finally { LocalizationService.SetLanguage(old); }
             var open = new HashSet<string>(map.Locations.Where(l => !map.GetDistrict(l.DistrictId).IsExpansion).Select(l => l.Id));

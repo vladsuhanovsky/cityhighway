@@ -40,6 +40,12 @@ namespace CityHighways.Presentation
         // Local onboarding acknowledgement, independent of achievements and tutorial completion.
         public int playerBookVersion;
         public bool coopTrainingCompleted;
+        // Local to this profile, independent of wallet, statistics and device-wide coach tips.
+        public int modeLessons;
+        public int modeTraining;
+        public bool needsNickname;
+        public bool customNickname;
+        public int menuNewsSeen;
 
         public bool IsSteam => !string.IsNullOrEmpty(steamId);
 
@@ -432,7 +438,7 @@ namespace CityHighways.Presentation
 
         static PlayerProfile CreatePrimary(string name)
         {
-            var profile = new PlayerProfile { name = name, cityTeamMigrated = true };
+            var profile = new PlayerProfile { name = name, cityTeamMigrated = true, needsNickname = true };
             Book.profiles.Add(profile);
             Book.active = name;
             EnsurePlayerId(Book);
@@ -455,117 +461,48 @@ namespace CityHighways.Presentation
             }
         }
 
-        public static string Rename(PlayerProfile profile, string newName)
+        internal static string ValidateNickname(string text)
         {
-            if (profile.IsSteam) return "Имя профиля Steam берётся из Steam.";
-            newName = (newName ?? "").Trim();
-            if (newName.Length == 0) return "Имя не может быть пустым.";
-            if (newName.Length > 16) newName = newName.Substring(0, 16);
-            var other = Find(newName);
-            if (other != null && other != profile) return "Профиль с таким именем уже есть.";
-            bool active = Key(Book.active) == Key(profile.name);
-            string oldCompanyKey = CompanyIdentity.OwnerKey(profile);
-            profile.name = newName;
-            CompanyIdentity.Move(Book, oldCompanyKey, CompanyIdentity.OwnerKey(profile));
-            if (active) Book.active = newName;
-            Save();
+            string value = (text ?? "").Trim();
+            if (value.Length == 0 || value.Length > 16 || value.Any(c => char.IsControl(c) || c == '<' || c == '>') ||
+                value.Any(char.IsSurrogate) && System.Text.Encoding.UTF8.GetString(System.Text.Encoding.UTF8.GetBytes(value)) != value)
+                return LocalizationService.Language == "en" ? "Use 1–16 characters without markup." : "Введите от 1 до 16 символов без разметки.";
             return null;
         }
 
-        public static string AvatarFolder => Path.Combine(Application.persistentDataPath, "avatars");
-        const int AvatarSize = 256;
-        static readonly Dictionary<string, Texture2D> AvatarCache = new Dictionary<string, Texture2D>();
-
-        /// <summary>Картинка аватара: своя загруженная, иначе из Steam (для профиля Steam), иначе null.</summary>
-        public static Texture2D AvatarOf(PlayerProfile profile)
+        internal static string SetNickname(PlayerProfile profile, string text, GameSetup setup)
         {
-            if (profile == null) return null;
-            if (!string.IsNullOrEmpty(profile.avatar))
+            var error = ValidateNickname(text);
+            if (error != null) return error;
+            bool en = LocalizationService.Language == "en";
+            string value = text.Trim();
+            var seat = setup.players.FirstOrDefault(p => !p.isBot);
+            if (setup.players.Any(p => p != seat && Key(p.name) == Key(value)))
+                return en ? "Another seat uses this name." : "Это имя уже занято в партии.";
+            var old = profile.name;
+            bool pending = profile.needsNickname, custom = profile.customNickname;
+            void Apply(string name, bool ask, bool chosen)
             {
-                if (AvatarCache.TryGetValue(profile.avatar, out var cached) && cached != null) return cached;
-                string path = Path.Combine(AvatarFolder, profile.avatar);
-                if (File.Exists(path))
-                {
-                    var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    if (texture.LoadImage(File.ReadAllBytes(path)))
-                    {
-                        texture.wrapMode = TextureWrapMode.Clamp;
-                        AvatarCache[profile.avatar] = texture;
-                        return texture;
-                    }
-                }
+                string key = CompanyIdentity.OwnerKey(profile);
+                profile.name = Book.active = name;
+                profile.needsNickname = ask;
+                profile.customNickname = chosen;
+                CompanyIdentity.Move(Book, key, CompanyIdentity.OwnerKey(profile));
             }
-            var steam = NetPlatforms.Steam;
-            if (profile.IsSteam && steam != null && steam.Available && profile.steamId == steam.SteamId) return steam.Avatar;
+            Apply(value, false, true);
+            if (!TrySaveLocal())
+            {
+                Apply(old, pending, custom);
+                return en ? "Could not save your nickname." : "Не удалось сохранить никнейм.";
+            }
+            CloudProfiles.MarkDirty();
+            if (seat != null) seat.name = value;
+            setup.Save();
             return null;
         }
 
-        /// <summary>
-        /// Загрузить картинку (PNG/JPG) на аватар: обрезается по центру до квадрата, уменьшается до 256×256
-        /// и сохраняется в папку профилей. Возвращает текст ошибки или null.
-        /// </summary>
-        public static string ImportAvatar(PlayerProfile profile, string sourcePath)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath)) return "Файл не найден.";
-                if (new FileInfo(sourcePath).Length > 20 * 1024 * 1024) return "Файл больше 20 МБ.";
-                var source = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (!source.LoadImage(File.ReadAllBytes(sourcePath))) return "Это не PNG и не JPG.";
-
-                int side = Mathf.Min(source.width, source.height);
-                int x0 = (source.width - side) / 2, y0 = (source.height - side) / 2;
-                int size = Mathf.Min(AvatarSize, side);
-                var result = new Texture2D(size, size, TextureFormat.RGBA32, false);
-                var pixels = new Color[size * size];
-                for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    float u = (x0 + (x + 0.5f) * side / size) / source.width;
-                    float v = (y0 + (y + 0.5f) * side / size) / source.height;
-                    pixels[y * size + x] = source.GetPixelBilinear(u, v);
-                }
-                result.SetPixels(pixels);
-                result.Apply();
-                UnityEngine.Object.Destroy(source);
-
-                Directory.CreateDirectory(AvatarFolder);
-                string file = $"avatar_{Guid.NewGuid():N}.png";
-                File.WriteAllBytes(Path.Combine(AvatarFolder, file), result.EncodeToPNG());
-                RemoveAvatarFile(profile);
-                profile.avatar = file;
-                result.wrapMode = TextureWrapMode.Clamp;
-                AvatarCache[file] = result;
-                Save();
-                return null;
-            }
-            catch (Exception e)
-            {
-                return "Не удалось загрузить картинку: " + e.Message;
-            }
-        }
-
-        public static void RemoveAvatar(PlayerProfile profile)
-        {
-            RemoveAvatarFile(profile);
-            profile.avatar = "";
-            Save();
-        }
-
-        static void RemoveAvatarFile(PlayerProfile profile)
-        {
-            if (string.IsNullOrEmpty(profile.avatar)) return;
-            AvatarCache.Remove(profile.avatar);
-            try
-            {
-                string path = Path.Combine(AvatarFolder, profile.avatar);
-                if (File.Exists(path)) File.Delete(path);
-            }
-            catch (Exception)
-            {
-                // старый файл останется — не страшно
-            }
-        }
+        // Legacy AvatarView callers may still ask for a texture. User photos are no longer loaded.
+        public static Texture2D AvatarOf(PlayerProfile profile) => null;
 
         // ================================================================== Steam
 
@@ -579,7 +516,7 @@ namespace CityHighways.Presentation
             string persona = string.IsNullOrWhiteSpace(steam.PersonaName) ? "Игрок Steam" : steam.PersonaName.Trim();
             if (profile == null) profile = CreatePrimary(persona);
             profile.steamId = steam.SteamId;
-            profile.name = Book.active = persona;
+            if (!profile.customNickname) profile.name = Book.active = persona;
             Save();
         }
 

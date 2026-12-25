@@ -294,7 +294,49 @@ namespace CityHighways.Presentation
         }
     }
 
-    /// <summary>One open book. No state is written to the profile or shared with a match.</summary>
+    // Stable storage order independent of the order of tabs, enum values and language.
+    internal static class ModeAccess
+    {
+        static int Slot(GameMode mode) => mode switch
+        {
+            GameMode.Classic => 0,
+            GameMode.Coop => 1,
+            GameMode.Magnate => 2,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
+
+        static int Lessons(PlayerProfile player, GameMode mode) =>
+            ((player?.modeLessons ?? 0) >> (2 * Slot(mode))) & 3;
+
+        internal static bool Solved(PlayerProfile player, GameMode mode, int exercise) =>
+            exercise >= 0 && exercise < BookPractice.Exercises && (Lessons(player, mode) & (1 << exercise)) != 0;
+
+        internal static bool Ready(PlayerProfile player, GameMode mode) => Lessons(player, mode) == 3;
+
+        internal static bool Open(PlayerProfile player, GameMode mode) =>
+            Ready(player, mode) && (player.modeTraining & (1 << Slot(mode))) != 0;
+
+        internal static bool Solve(PlayerProfile player, GameMode mode, int exercise)
+        {
+            if (player == null || exercise < 0 || exercise >= BookPractice.Exercises || Solved(player, mode, exercise))
+                return false;
+            player.modeLessons |= 1 << (2 * Slot(mode) + exercise);
+            return true;
+        }
+
+        internal static bool Finish(PlayerProfile player, GameMode mode, bool won)
+        {
+            if (!Ready(player, mode) || Open(player, mode) || (mode == GameMode.Coop && !won)) return false;
+            player.modeTraining |= 1 << Slot(mode);
+            return true;
+        }
+
+        internal static string Step(PlayerProfile player, GameMode mode) =>
+            Ready(player, mode) ? LocalizationService.Get(mode == GameMode.Coop ? "menu.access.win" : "menu.access.train") :
+            string.Format(LocalizationService.Get("menu.access.solve"), Lessons(player, mode) == 0 ? 0 : 1);
+    }
+
+    /// <summary>Only solved exercises persist. Undo history and in-progress moves belong to one book.</summary>
     internal sealed class BookPractice
     {
         internal const int Exercises = 2;
@@ -302,6 +344,25 @@ namespace CityHighways.Presentation
         readonly BookLesson[] _lessons = new BookLesson[Count];
         readonly bool[] _solved = new bool[Count];
         readonly int[] _current = new int[Count / Exercises];
+
+        readonly Action<GameMode, int> _onSolved;
+
+        internal BookPractice(PlayerProfile player = null, Action<GameMode, int> onSolved = null)
+        {
+            _onSolved = onSolved;
+            if (player == null) return;
+            foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+            {
+                int slot = Slot(mode);
+                for (int i = 0; i < Exercises; i++)
+                {
+                    if (!ModeAccess.Solved(player, mode, i)) continue;
+                    _solved[slot * Exercises + i] = true;
+                    Total++;
+                }
+                if (Solved(mode, 0) && !Solved(mode, 1)) _current[slot] = 1;
+            }
+        }
 
         static int Slot(GameMode mode) => PlayerBookView.LessonPage(mode) - 1;
 
@@ -328,6 +389,7 @@ namespace CityHighways.Presentation
             if (_lessons[key] != lesson || _solved[key] || !lesson.Complete) return false;
             _solved[key] = true;
             Total++;
+            _onSolved?.Invoke(lesson.Mode, lesson.Scenario);
             return true;
         }
 
