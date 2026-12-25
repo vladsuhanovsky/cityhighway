@@ -117,8 +117,9 @@ namespace CityHighways.Presentation
         readonly List<SectionInfo> _sections = new List<SectionInfo>();
         readonly List<GroupInfo> _groups = new List<GroupInfo>();
         readonly VisualElement _nav;
-        readonly VisualElement _indicator;
         readonly ScrollView _content, _navScroll;
+        readonly VisualElement _reader, _navigation;
+        readonly Dictionary<GameMode, int> _lastSection = new Dictionary<GameMode, int>();
         readonly VisualElement _popup;
         readonly MenuIcon _popupIcon;
         readonly VisualElement _popupCard;
@@ -200,13 +201,8 @@ namespace CityHighways.Presentation
             clear.name = "rules-clear-search";
             clear.tooltip = LocalizationService.Get("menu.rules.clear_search");
             searchBox.Add(clear);
-            _returnResults = MenuSkin.Button(LocalizationService.Get("menu.rules.results_back"), () =>
-            {
-                string query = _returnQuery;
-                if (string.IsNullOrEmpty(query)) return;
-                _search.SetValueWithoutNotify(query);
-                OnSearch(query, _returnIndex);
-            }, ButtonKind.Secondary, 14);
+            _returnResults = MenuSkin.Button(LocalizationService.Get("menu.rules.results_back"),
+                RestoreSearch, ButtonKind.Secondary, 14);
             _returnResults.name = "gamepad-rules-results";
             Ui.Show(_returnResults, false);
             _contentsButton = MenuSkin.Button(LocalizationService.Get("menu.rules.contents"),
@@ -228,7 +224,6 @@ namespace CityHighways.Presentation
 
             _nav = Ui.Column();
             _nav.style.width = InterfaceLayout.RulesNavigationWidth;
-            _nav.style.marginRight = 16f;
             _nav.style.backgroundColor = MenuSkin.Surface;
             Ui.Radius(_nav, 3f);
             Ui.Padding(_nav, 10f, 8f);
@@ -236,34 +231,46 @@ namespace CityHighways.Presentation
             body.style.flexShrink = 1f;
             _navScroll = new ScrollView(ScrollViewMode.Vertical) { name = "rules-navigation-scroll" };
             _navScroll.style.height = InterfaceLayout.RulesContentHeight;
+            _navScroll.style.marginRight = 16f;
+            _navScroll.style.backgroundColor = MenuSkin.Surface;
+            Ui.Radius(_navScroll, 3f);
             _navScroll.style.maxHeight = Length.Percent(100f);
             _navScroll.style.flexShrink = 0f;
             Ui.StyleScroller(_navScroll);
             _navScroll.Add(_nav);
             body.Add(_navScroll);
-            // Индикатор активного раздела — полоска слева, едет к выбранному пункту.
-            _indicator = Ui.Box();
-            _indicator.pickingMode = PickingMode.Ignore;
-            _indicator.style.position = Position.Absolute;
-            _indicator.style.left = 2f;
-            _indicator.style.width = 4f;
-            _indicator.style.height = 34f;
-            _indicator.style.backgroundColor = Theme.Gold;
-            Ui.Radius(_indicator, 2f);
-            Ui.Transitions(_indicator, 0.25f, "top", "height", "opacity");
 
+            // The navigation row stays reachable even when a short window requires scrolling.
+            _reader = Ui.Column();
+            _reader.name = "rules-reader";
+            _reader.style.flexGrow = 1;
+            _reader.style.flexBasis = 0;
+            _reader.style.minWidth = 0;
+            _reader.style.minHeight = 0;
+            _reader.style.height = InterfaceLayout.RulesContentHeight;
+            _reader.style.maxHeight = Length.Percent(100);
+            _reader.style.backgroundColor = MenuSkin.Surface;
+            Ui.Radius(_reader, 3f);
+            body.Add(_reader);
             _content = new ScrollView(ScrollViewMode.Vertical);
             _content.name = "rules-article-scroll";
             _content.style.flexGrow = 1f;
             _content.style.flexShrink = 1f;
-            _content.style.height = InterfaceLayout.RulesContentHeight;
-            _content.style.maxHeight = Length.Percent(100f);
+            _content.style.flexBasis = 0;
+            _content.style.minHeight = 0;
             _content.style.minWidth = 0f;
             Ui.StyleScroller(_content);
             _content.style.backgroundColor = MenuSkin.Surface;
             Ui.Radius(_content, 3f);
-            Ui.Padding(_content.contentContainer, 22f, 26f);
-            body.Add(_content);
+            Ui.Padding(_content.contentContainer, 16f, 22f);
+            _reader.Add(_content);
+            _navigation = Ui.Row();
+            _navigation.name = "rules-section-links";
+            _navigation.style.flexShrink = 0;
+            _navigation.style.alignItems = Align.Center;
+            _navigation.style.backgroundColor = MenuSkin.Inset;
+            Ui.Padding(_navigation, 8, 12);
+            _reader.Add(_navigation);
             body.RegisterCallback<GeometryChangedEvent>(evt =>
             {
                 if (!(evt.newRect.width > 0f)) return;
@@ -277,8 +284,8 @@ namespace CityHighways.Presentation
                 _navScroll.style.flexBasis = compact ? new StyleLength(0f) : new StyleLength(StyleKeyword.Auto);
                 _nav.style.width = compact ? new StyleLength(Length.Percent(100)) :
                     new StyleLength(InterfaceLayout.RulesNavigationWidth);
-                _nav.style.marginRight = compact ? 0f : 16f;
-                Ui.Padding(_content.contentContainer, compact ? 14f : 22f, compact ? 12f : 26f);
+                _navScroll.style.marginRight = compact ? 0f : 16f;
+                Ui.Padding(_content.contentContainer, compact ? 12f : 16f, compact ? 12f : 22f);
                 ShowContents(compact && inNav, false);
                 if (!compact && focused == _contentsButton) FocusSection();
             });
@@ -316,7 +323,6 @@ namespace CityHighways.Presentation
             Ui.Show(_popup, false);
             Root.Add(_popup);
 
-            _nav.RegisterCallback<GeometryChangedEvent>(_ => MoveIndicator());
             BuildNav();
         }
 
@@ -339,6 +345,7 @@ namespace CityHighways.Presentation
             if (open && !_showingContents) _readingPosition = _content.scrollOffset;
             _showingContents = open;
             Ui.Show(_navScroll, !_compactReader || open);
+            Ui.Show(_reader, !open);
             Ui.Show(_content, !open);
             _contentsButton.text = LocalizationService.Get(!open ? "menu.rules.contents" :
                 (_search.value ?? "").Trim().Length >= 2 ? "menu.rules.back_search" : "menu.rules.read");
@@ -417,8 +424,8 @@ namespace CityHighways.Presentation
                     AddSection(LocalizationService.Get("menu.rules.019"), LocalizationService.Get("menu.rules.021"), MenuIcon.Glyph.Globe, ScenariosSection);
                     break;
             }
-            _nav.Add(_indicator);
-            Select(0);
+            _lastSection.TryGetValue(_mode, out int last);
+            Select(Mathf.Clamp(last, 0, _sections.Count - 1));
         }
 
         // ================================================================== Навигация
@@ -451,7 +458,6 @@ namespace CityHighways.Presentation
                 group.Chevron.Level = group.Open ? 1 : 0;
                 Ui.Show(group.Children, group.Open);
                 Ui.ButtonClicked?.Invoke();
-                _nav.schedule.Execute(MoveIndicator).ExecuteLater(20);
             }
             head.RegisterCallback<ClickEvent>(_ => ToggleGroup());
             GamepadSelectable.Attach(head, ToggleGroup, () => _navScroll.ScrollTo(head));
@@ -472,7 +478,8 @@ namespace CityHighways.Presentation
             item.style.alignItems = Align.Center;
             item.style.minHeight = 38f;
             item.style.marginBottom = 3;
-            item.style.marginLeft = 10f;
+            item.style.marginLeft = 4f;
+            item.style.borderLeftWidth = 4f;
             Ui.Padding(item, 0f, 10f);
             Ui.Radius(item, 3f);
             Ui.Transitions(item, "background-color", "translate");
@@ -512,10 +519,8 @@ namespace CityHighways.Presentation
             Ui.Show(_returnResults, false);
             _returnQuery = null;
             if (_showingContents) ShowContents(false, true);
-            // The first three Magnate articles include a navigation row below the example.
-            // Keep normal overflow for small panels, larger text and translated paragraphs.
-            bool expanded = _mode == GameMode.Magnate && index >= 0 && index < 3;
-            _content.style.height = expanded ? Mathf.Max(660f, InterfaceLayout.RulesContentHeight) : InterfaceLayout.RulesContentHeight;
+            _lastSection[_mode] = index;
+            Ui.Show(_navigation, true);
             _current = index;
             var targetItem = _sections[index].NavItem;
             _navScroll.schedule.Execute(() =>
@@ -528,6 +533,7 @@ namespace CityHighways.Presentation
                 bool active = i == index;
                 var s = _sections[i];
                 s.NavItem.style.backgroundColor = active ? MenuSkin.Blue : Color.clear;
+                s.NavItem.style.borderLeftColor = active ? Theme.Gold : Color.clear;
                 s.NavLabel.style.color = active ? Theme.Gold : Theme.Text;
                 s.NavLabel.style.unityFontStyleAndWeight = active ? FontStyle.Bold : FontStyle.Normal;
                 s.NavIcon.SetColor(active ? Theme.Gold : MenuSkin.Muted);
@@ -545,12 +551,17 @@ namespace CityHighways.Presentation
             _used = new HashSet<string>();
             var element = _sections[index].Build();
             _content.Add(element);
-            var navigation = Ui.Row();
-            navigation.style.flexWrap = Wrap.Wrap;
-            navigation.style.marginTop = 16;
+            _navigation.Clear();
             void Link(int target, string arrow)
             {
-                if (target < 0 || target >= _sections.Count) return;
+                if (target < 0 || target >= _sections.Count)
+                {
+                    var spacer = Ui.Box();
+                    spacer.style.flexGrow = 1;
+                    spacer.style.flexBasis = 0;
+                    _navigation.Add(spacer);
+                    return;
+                }
                 var section = _sections[target];
                 var link = MenuSkin.Button(arrow + "  " + section.Title, () =>
                 {
@@ -566,30 +577,24 @@ namespace CityHighways.Presentation
                 }, ButtonKind.Secondary, 14);
                 link.name = target < index ? "gamepad-rules-previous" : "gamepad-rules-next";
                 link.style.flexGrow = 1;
-                link.style.flexBasis = 180;
-                link.style.marginRight = 5;
+                link.style.flexBasis = 0;
+                link.style.minWidth = 0;
+                link.style.minHeight = 36;
+                link.style.unityTextAlign = target < index ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
                 link.style.whiteSpace = WhiteSpace.Normal;
-                navigation.Add(link);
+                _navigation.Add(link);
             }
             Link(index - 1, "‹");
+            var position = Ui.Text($"{index + 1} / {_sections.Count}", 14, Theme.Gold, true);
+            position.name = "rules-position";
+            position.style.flexShrink = 0;
+            Ui.Padding(position, 0, 12);
+            _navigation.Add(position);
             Link(index + 1, "›");
-            _content.Add(navigation);
             _content.scrollOffset = Vector2.zero;
             Ui.Appear(element);
-            _nav.schedule.Execute(MoveIndicator).ExecuteLater(20);
             if (highlight != null || termId != null)
                 element.schedule.Execute(() => Spotlight(element, highlight, termId)).ExecuteLater(80);
-        }
-
-        void MoveIndicator()
-        {
-            if (_current < 0) return;
-            var item = _sections[_current].NavItem;
-            bool visible = item.resolvedStyle.display != DisplayStyle.None && item.parent.resolvedStyle.display != DisplayStyle.None;
-            _indicator.style.opacity = visible ? 1f : 0f;
-            if (!visible || float.IsNaN(item.worldBound.y)) return;
-            _indicator.style.top = item.worldBound.y - _nav.worldBound.y + 4f;
-            _indicator.style.height = item.worldBound.height - 8f;
         }
 
         /// <summary>Прокрутить к найденному абзацу (или карточке термина) и коротко подсветить его.</summary>
@@ -644,13 +649,21 @@ namespace CityHighways.Presentation
                     item.text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 2).ToList();
         }
 
+        void RestoreSearch()
+        {
+            string query = _returnQuery;
+            if (string.IsNullOrEmpty(query)) return;
+            _search.SetValueWithoutNotify(query);
+            OnSearch(query, _returnIndex);
+        }
+
         void OnSearch(string query, int restore = -1)
         {
             Ui.Show(_returnResults, false);
             _returnQuery = null;
             if (_showingContents) ShowContents(false, false);
             query = (query ?? "").Trim();
-            if (query.Length >= 2) _content.style.height = InterfaceLayout.RulesContentHeight;
+            Ui.Show(_navigation, query.Length < 2);
             if (query.Length < 2)
             {
                 if (_current >= 0) Select(_current);
@@ -667,7 +680,7 @@ namespace CityHighways.Presentation
             list.Add(title);
             if (results.Count == 0) list.Add(Caption(LocalizationService.Get("menu.rules.detail.001"), 13f, MenuSkin.Muted, 4f));
             var rows = Ui.Column();
-            const int pageSize = 12;
+            const int pageSize = 6;
             var pager = new MenuPager("rules-pages", pageSize, (start, end) =>
             {
                 rows.Clear();
@@ -678,6 +691,7 @@ namespace CityHighways.Presentation
                     var (section, text) = results[i];
                     string term = text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ? query : words[0];
                     var row = Ui.Column();
+                    row.name = "gamepad-rules-hit-" + resultIndex;
                     row.pickingMode = PickingMode.Position;
                     row.style.marginTop = 8f;
                     row.style.backgroundColor = MenuSkin.Inset;
@@ -772,7 +786,7 @@ namespace CityHighways.Presentation
             var term = RulesGlossary.Find(_config, id);
             if (term == null) return;
             _popupTitle.text = term.Title;
-            _popupTitle.style.color = term.Color;
+            _popupTitle.style.color = TermInk(term);
             _popupText.text = term.Definition;
             _popupSection.text = (En ? $"More details: section '{term.Section}'. Click the word to open the glossary." : $"Подробнее — раздел «{term.Section}». Нажмите на слово, чтобы открыть глоссарий.");
             _popupCard.Clear();
@@ -851,9 +865,13 @@ namespace CityHighways.Presentation
         internal bool BackWithinReader()
         {
             if (_overlay != null) { CloseSandbox(); return true; }
-            if (!_showingContents) return false;
-            ShowContents(false, true);
-            return true;
+            if (_showingContents) { ShowContents(false, true); return true; }
+            if (!string.IsNullOrEmpty(_returnQuery))
+            {
+                RestoreSearch();
+                return true;
+            }
+            return false;
         }
 
         void OpenSandbox(RuleSandbox.Kind kind)
@@ -980,12 +998,33 @@ namespace CityHighways.Presentation
             return label;
         }
 
+        static VisualElement Grid(VisualElement parent)
+        {
+            var grid = Ui.Row();
+            grid.style.flexWrap = Wrap.Wrap;
+            grid.style.alignItems = Align.Stretch;
+            parent.Add(grid);
+            return grid;
+        }
+
+        // Wrap at a readable width. Allow a single cell to shrink on compact displays.
+        static void Cell(VisualElement grid, VisualElement item, float basis)
+        {
+            item.style.flexBasis = basis;
+            item.style.flexGrow = 1;
+            item.style.flexShrink = 1;
+            item.style.minWidth = 0;
+            item.style.marginRight = 7;
+            grid.Add(item);
+        }
+
         static void Picture(VisualElement parent, VisualElement picture, string caption = null)
         {
             var box = Ui.Column();
             box.style.alignItems = Align.Center;
             box.style.marginTop = 14f;
             box.style.marginBottom = 4f;
+            picture.style.maxWidth = Length.Percent(100);
             box.Add(picture);
             if (caption != null)
             {
@@ -993,7 +1032,7 @@ namespace CityHighways.Presentation
                 label.style.marginTop = 6f;
                 label.style.whiteSpace = WhiteSpace.Normal;
                 label.style.unityTextAlign = TextAnchor.MiddleCenter;
-                label.style.maxWidth = 640f;
+                label.style.maxWidth = Length.Percent(100);
                 box.Add(label);
             }
             parent.Add(box);
@@ -1201,7 +1240,7 @@ namespace CityHighways.Presentation
             Paragraph(s, (En ? $"A rival road is not a dead end. Your contract counts if the route includes one of your roads and at most {_config.MaxForeignRoadsPerContract} rival roads. Pay the owner {_config.TollPerRoad} points for each rival road." : $"Чужая дорога — не тупик. Контракт засчитается, если на пути есть хотя бы одна ваша дорога и не больше {_config.MaxForeignRoadsPerContract} чужих. За каждую чужую дорогу вы платите её владельцу {_config.TollPerRoad} очка."));
             Paragraph(s, LocalizationService.Get("menu.rules.detail.018"));
 
-            var diagram = new RuleDiagram(640f, 170f)
+            var diagram = new RuleDiagram(480f, 144f)
                 .Place("a", 0.08f, 0.55f, MapView.FromColor, LocalizationService.Get("menu.rules.detail.019"))
                 .Place("x", 0.36f, 0.30f, Spot, null)
                 .Place("y", 0.64f, 0.30f, Spot, null)
@@ -1209,31 +1248,30 @@ namespace CityHighways.Presentation
                 .Road("a", "x", Own, LocalizationService.Get("menu.rules.detail.021"))
                 .Road("x", "y", Rival, (En ? $"rival −{_config.TollPerRoad}" : $"чужая −{_config.TollPerRoad}"))
                 .Road("y", "b", Rival, (En ? $"rival −{_config.TollPerRoad}" : $"чужая −{_config.TollPerRoad}"));
-            Picture(s, diagram, (En ? $"Contract A–B completed: one owned and two rival roads. The rival owner gains {2 * _config.TollPerRoad} points." : $"Контракт А — Б выполнен: одна своя дорога и две чужие. Владелец чужих получит {2 * _config.TollPerRoad} очка."));
-            s.Add(TryButton(RuleSandbox.Kind.Toll, LocalizationService.Get("menu.rules.detail.022")));
-
             Paragraph(s, LocalizationService.Get("menu.rules.detail.023"));
-            var transit = new RuleDiagram(310f, 150f)
+            var routes = Grid(s);
+            var shared = Ui.Column();
+            Picture(shared, diagram, (En ? $"Contract A–B completed: one owned and two rival roads. The rival owner gains {2 * _config.TollPerRoad} points." : $"Контракт А — Б выполнен: одна своя дорога и две чужие. Владелец чужих получит {2 * _config.TollPerRoad} очка."));
+            Cell(routes, shared, 410);
+            var transit = new RuleDiagram(310f, 144f)
                 .Place("a", 0.10f, 0.50f, MapView.FromColor, (En ? "A" : "А"))
                 .Place("c", 0.50f, 0.25f, MapView.ThirdColor, (En ? "via C" : "через В"))
                 .Place("b", 0.90f, 0.50f, MapView.ToColor, (En ? "B" : "Б"))
                 .Road("a", "c", Own)
                 .Road("c", "b", Own);
-            var hub = new RuleDiagram(310f, 150f)
+            var hub = new RuleDiagram(310f, 144f)
                 .Place("a", 0.50f, 0.30f, MapView.FromColor, (En ? "A" : "А"))
                 .Place("b", 0.12f, 0.70f, MapView.ToColor, (En ? "B" : "Б"))
                 .Place("c", 0.88f, 0.70f, MapView.ThirdColor, (En ? "C" : "В"))
                 .Road("a", "b", Own)
                 .Road("a", "c", Own);
-            var pair = Ui.Row();
-            pair.style.justifyContent = Justify.SpaceBetween;
             var left = Ui.Column();
             Picture(left, transit, LocalizationService.Get("menu.rules.detail.024"));
             var right = Ui.Column();
             Picture(right, hub, LocalizationService.Get("menu.rules.detail.025"));
-            pair.Add(left);
-            pair.Add(right);
-            s.Add(pair);
+            Cell(routes, left, 266);
+            Cell(routes, right, 266);
+            s.Add(TryButton(RuleSandbox.Kind.Toll, LocalizationService.Get("menu.rules.detail.022")));
             return s;
         }
 
@@ -1295,16 +1333,21 @@ namespace CityHighways.Presentation
             Paragraph(s, _config.UpgradeEnabled
                 ? string.Format(LocalizationService.Get("menu.road_demo.rules"), _config.UpgradePoints, _config.RushHourTollMultiplier)
                 : LocalizationService.Get("menu.road_demo.disabled"));
-            Picture(s, new RoadBuildAnimation(640f, 130f, Mathf.Min(4, _config.MaxRoadLength), Own, _config.UpgradeEnabled));
+            var upgrades = Grid(s);
+            var build = Ui.Column();
+            Picture(build, new RoadBuildAnimation(640f, 130f, Mathf.Min(4, _config.MaxRoadLength), Own, _config.UpgradeEnabled));
+            Cell(upgrades, build, 465);
             if (_config.UpgradeEnabled)
             {
-                var diagram = new RuleDiagram(640f, 150f)
+                var diagram = new RuleDiagram(530f, 118f)
                     .Place("a", 0.10f, 0.55f, Spot, null)
                     .Place("b", 0.50f, 0.55f, Spot, null)
                     .Place("c", 0.90f, 0.55f, Spot, null)
                     .Road("a", "b", Own, (En ? "regular road: toll " : "обычная: проезд ") + _config.TollPerRoad)
                     .Road("b", "c", Own, (En ? "highway: toll " : "магистраль: проезд ") + _config.TollPerRoad * _config.RushHourTollMultiplier, frame: true);
-                Picture(s, diagram, LocalizationService.Get("menu.rules.detail.030"));
+                var tolls = Ui.Column();
+                Picture(tolls, diagram, LocalizationService.Get("menu.rules.detail.030"));
+                Cell(upgrades, tolls, 415);
             }
 
             if (_config.JamThreshold > 0)
@@ -1324,11 +1367,12 @@ namespace CityHighways.Presentation
             Paragraph(s, (En ? "Influence is City Hall currency. It never converts into points; spend it during the game, and keep the remainder in your profile." : "Влияние — особая валюта мэрии. В очки оно не превращается: его тратят во время партии, а остаток пригодится в профиле."));
             Paragraph(s, (En ? $"Gain influence from completed contracts +{_config.InfluencePerContract} (complex +{_config.InfluencePerComplexContract}); reaching a new district +{_config.InfluencePerNewDistrict} (except the first road); a City Hall goal +{_config.InfluencePerGoal}; a Grant card +{_config.LuckGrantInfluence}; or when trailing the leader by {_config.InfluenceCatchUpGap} points or more at round start, +{_config.InfluenceCatchUp}." : $"Откуда берётся: выполненный контракт +{_config.InfluencePerContract} (сложный +{_config.InfluencePerComplexContract}); дорога в новый для вашей сети район +{_config.InfluencePerNewDistrict} (кроме самой первой дороги); цель мэрии +{_config.InfluencePerGoal}; «Грант мэрии» из колоды удачи +{_config.LuckGrantInfluence}; в начале круга, если вы отстаёте от лидера на {_config.InfluenceCatchUpGap} очков и больше, +{_config.InfluenceCatchUp}."));
             Paragraph(s, LocalizationService.Get("menu.rules.detail.032"));
+            var actions = Grid(s);
             foreach (var action in InfluenceInfo.All)
-                s.Add(Tile((En ? $"{RuleInfluenceTitle(action)} · {InfluenceInfo.Cost(action, _config)} influence" : $"{InfluenceInfo.Title(action)} · {InfluenceInfo.Cost(action, _config)} вл."),
+                Cell(actions, Tile((En ? $"{RuleInfluenceTitle(action)} · {InfluenceInfo.Cost(action, _config)} influence" : $"{InfluenceInfo.Title(action)} · {InfluenceInfo.Cost(action, _config)} вл."),
                     RuleInfluenceDescription(action, _config) +
                     (action == InfluenceAction.RefreshMarket && _config.InfluenceRefreshStep > 0 ? (En ? $" Each next market refresh costs {_config.InfluenceRefreshStep} more." : $" Каждое следующее ваше обновление на {_config.InfluenceRefreshStep} дороже.") : ""),
-                    new Color(0.75f, 0.60f, 0.98f), new MenuIcon(InfluenceInfo.IsCityAction(action) ? MenuIcon.Glyph.Skyline : MenuIcon.Glyph.Coins, 26f, new Color(0.75f, 0.60f, 0.98f))));
+                    new Color(0.75f, 0.60f, 0.98f), new MenuIcon(InfluenceInfo.IsCityAction(action) ? MenuIcon.Glyph.Skyline : MenuIcon.Glyph.Coins, 26f, new Color(0.75f, 0.60f, 0.98f))), 420);
             s.Add(TryButton(RuleSandbox.Kind.Influence, LocalizationService.Get("menu.rules.detail.033")));
             Paragraph(s, (En ? $"Influence can sweeten deals or buy cards: up to {_config.TradeMaxInfluence} influence from each side." : $"В сделках влиянием можно доплатить или купить карты: до {_config.TradeMaxInfluence} влияния с каждой стороны."));
             Paragraph(s, (En ? $"City Hall auction: once per game at round start, when someone has built a third of their road pieces. The most valuable contract among the top cards is offered. All players bid influence secretly; the highest bidder receives the contract and pays their bid (ties favour the trailing player). Other players pay nothing. Completion earns +{_config.AuctionBonus} bonus points; failure incurs the normal penalty. With no bids, the contract returns to the bottom of the deck." : $"Аукцион мэрии — раз за партию, в начале круга, когда кто-то построил треть своих участков. Мэрия выставляет самый дорогой из верхних контрактов колоды. Каждый делает одну тайную ставку влиянием; самая высокая забирает контракт и платит свою ставку (при равенстве — отстающий по очкам), остальные не платят. Выполнен к концу партии — +{_config.AuctionBonus} очков сверх обычного, не выполнен — штраф как у любого контракта. Ставок нет — контракт уходит под колоду."));
@@ -1340,11 +1384,12 @@ namespace CityHighways.Presentation
         {
             var s = Section(LocalizationService.Get("menu.rules.021"));
             Paragraph(s, LocalizationService.Get("menu.rules.detail.034"));
+            var scenarios = Grid(s);
             foreach (var kind in Scenarios.All)
             {
                 if (kind == ScenarioKind.Standard) continue;
-                var card = MenuSkin.Card(14f);
-                card.style.marginTop = 10f;
+                var card = MenuSkin.Card(11f);
+                card.style.marginTop = 8f;
                 card.style.backgroundColor = MenuSkin.Inset;
                 var head = Ui.Row();
                 head.style.alignItems = Align.Center;
@@ -1362,7 +1407,7 @@ namespace CityHighways.Presentation
                     line.style.marginTop = 3f;
                     card.Add(line);
                 }
-                s.Add(card);
+                Cell(scenarios, card, 320);
             }
             return s;
         }
@@ -1403,7 +1448,9 @@ namespace CityHighways.Presentation
                 ((En ? "Luck" : "Удача"), LocalizationService.Get("menu.rules.detail.041"), MenuIcon.Glyph.Star),
                 ((En ? "Character" : "Персонаж"), LocalizationService.Get("menu.rules.detail.042"), MenuIcon.Glyph.Person)
             };
-            foreach (var (title, text, glyph) in lines) s.Add(Tile(title, text, Theme.Gold, new MenuIcon(glyph, 24f, Theme.Gold)));
+            var scores = Grid(s);
+            foreach (var (title, text, glyph) in lines)
+                Cell(scores, Tile(title, text, Theme.Gold, new MenuIcon(glyph, 24f, Theme.Gold)), 422);
             return s;
         }
 
@@ -1411,19 +1458,91 @@ namespace CityHighways.Presentation
         {
             var coop = _config.Cooperative ? _config : new GameConfig().MakeCooperative();
             var s = Section(LocalizationService.Get("menu.rules.006"));
-            Paragraph(s, string.Format(LocalizationService.Get("rules.coop.win"), coop.CoopOrdersToWin(2), coop.CoopOrdersToWin(3), coop.CoopOrdersToWin(4), coop.CoopOrdersToWin(5)));
-            Paragraph(s, string.Format(LocalizationService.Get("rules.coop.lose"), coop.CoopCrisisMax));
+            var panel = MenuSkin.Card(14);
+            panel.name = "rules-team-comparison";
+            panel.style.marginTop = 12;
+            panel.Add(Ui.Text(LocalizationService.Get("menu.rules.048"), 17, GameColors.Success, true));
+            var buttons = new List<(Button button, CoopDifficultyKind difficulty)>();
+            var targets = new List<Label>();
+            var options = Grid(panel);
+            options.style.marginTop = 8;
+            var teams = Grid(panel);
+            teams.style.marginTop = 8;
+            for (int players = 2; players <= 5; players++)
+            {
+                var cell = MenuSkin.Card(10);
+                cell.style.backgroundColor = MenuSkin.Inset;
+                cell.style.marginBottom = 6;
+                cell.Add(Ui.Text(string.Format(LocalizationService.Get("rules.team.players"), players), 14, MenuSkin.Muted, true));
+                var target = Ui.Text("", 17, Theme.Gold, true);
+                target.name = "rules-target-" + players;
+                target.style.whiteSpace = WhiteSpace.Normal;
+                target.style.marginTop = 4;
+                targets.Add(target);
+                cell.Add(target);
+                Cell(teams, cell, 190);
+            }
+            var crisis = Caption("", 15, Theme.Text, 6);
+            crisis.name = "rules-crisis-threshold";
+            panel.Add(crisis);
+            var loss = Caption("", 15, Theme.Text, 6);
+            s.Add(panel);
+            s.Add(Caption(LocalizationService.Get("menu.rules.049"), 17, GameColors.Danger, 14));
+            s.Add(loss);
             Paragraph(s, LocalizationService.Get("rules.coop.team_contracts"));
+
+            void Compare(GameConfig settings)
+            {
+                for (int i = 0; i < targets.Count; i++)
+                    targets[i].text = string.Format(LocalizationService.Get("rules.team.target"), settings.CoopOrdersToWin(i + 2));
+                crisis.text = string.Format(LocalizationService.Get("rules.team.crisis"),
+                    settings.CoopCrisisStart, settings.CoopCrisisMax, settings.CoopCrisisPerFailedOrder);
+                loss.text = string.Format(LocalizationService.Get("rules.coop.lose"), settings.CoopCrisisMax);
+                foreach (var (button, difficulty) in buttons)
+                {
+                    bool selected = (int)difficulty == settings.CoopDifficulty;
+                    button.style.color = selected ? Theme.Gold : Theme.Text;
+                    button.style.borderBottomColor = selected ? Theme.Gold : MenuSkin.Edge;
+                }
+            }
+
+            // In a live game the saved, concrete settings are authoritative, including training.
+            if (!_lockedMode.HasValue)
+            {
+                foreach (var kind in new[] { CoopDifficultyKind.Easy, CoopDifficultyKind.Normal, CoopDifficultyKind.Hard })
+                {
+                    var button = MenuSkin.Button(CoopDifficultyText.Title((int)kind),
+                        () => Compare(CooperativeDifficulty.Apply(new GameConfig(), kind)), ButtonKind.Secondary, 15);
+                    button.name = "gamepad-rules-team-" + (int)kind;
+                    button.style.marginBottom = 5;
+                    button.style.minHeight = 38;
+                    button.style.borderBottomWidth = 3;
+                    buttons.Add((button, kind));
+                    Cell(options, button, 155);
+                }
+            }
+            else options.Add(Caption(LocalizationService.Get("rules.team.current"), 14, MenuSkin.Muted, 0));
+            Compare(coop);
             return s;
         }
 
         VisualElement CoopBasics()
         {
             var s = Section(LocalizationService.Get("menu.rules.008"));
-            Paragraph(s, LocalizationService.Get("rules.coop.turn"));
             if (!_lockedMode.HasValue || _config.TradesEnabled)
-                Paragraph(s, LocalizationService.Get("rules.coop.trade_enabled"));
-            Paragraph(s, LocalizationService.Get("rules.coop.shared_network"));
+                s.Add(Tile(LocalizationService.Get("rules.team.before"), LocalizationService.Get("rules.coop.trade_enabled"),
+                    Theme.Gold, new MenuIcon(MenuIcon.Glyph.Swap, 26, Theme.Gold)));
+            s.Add(Tile(LocalizationService.Get("rules.team.action"), LocalizationService.Get("rules.coop.turn"),
+                Theme.Gold, new MenuIcon(MenuIcon.Glyph.Road, 26, Theme.Gold)));
+            s.Add(Tile(LocalizationService.Get("rules.team.network"), LocalizationService.Get("rules.coop.shared_network"),
+                GameColors.Success, new MenuIcon(MenuIcon.Glyph.Globe, 26, GameColors.Success)));
+            var example = new RuleDiagram(640, 136)
+                .Place("start", .1f, .52f, MapView.FromColor, LocalizationService.Get("menu.rules.detail.019"))
+                .Place("hub", .5f, .52f, Spot, null)
+                .Place("end", .9f, .52f, MapView.ToColor, LocalizationService.Get("menu.rules.detail.020"))
+                .Road("start", "hub", Own, LocalizationService.Get("menu.rules.detail.021"))
+                .Road("hub", "end", Rival, LocalizationService.Get("rules.team.ally"));
+            Picture(s, example, LocalizationService.Get("rules.team.example"));
             return s;
         }
 
@@ -1487,60 +1606,76 @@ namespace CityHighways.Presentation
             return s;
         }
 
+        // Asphalt is dark enough to disappear against the navy panel.
+        static Color TermInk(RulesGlossary.Term term) => term.Card == Resource.Asphalt ? Theme.Text : term.Color;
+
         VisualElement Glossary()
         {
             var s = Section(LocalizationService.Get("menu.rules.013"));
             var intro = Caption(LocalizationService.Get("menu.rules.detail.046"), 14f, MenuSkin.Muted, 8f);
             s.Add(intro);
-            var grid = Ui.Row();
-            grid.style.flexWrap = Wrap.Wrap;
-            grid.style.justifyContent = Justify.SpaceBetween;
-            grid.style.marginTop = 10f;
+            var grid = Grid(s);
+            grid.style.marginTop = 8;
             foreach (var term in RulesGlossary.All(_config).OrderBy(t => t.Title))
             {
-                var card = Ui.Row();
-                card.style.width = 380f;
-                card.style.maxWidth = Length.Percent(100);
-                card.style.marginBottom = 10f;
+                var card = Ui.Column();
+                card.name = "rules-term-" + term.Id;
+                card.style.marginBottom = 6;
                 card.style.backgroundColor = MenuSkin.Inset;
                 Ui.Radius(card, 3f);
-                Ui.Padding(card, 10f, 12f);
-                card.style.borderLeftWidth = 4f;
+                Ui.Padding(card, 5, 9);
+                card.style.borderLeftWidth = 3;
                 card.style.borderLeftColor = term.Color;
+                var heading = Ui.Row();
+                heading.style.alignItems = Align.Center;
+                heading.style.marginBottom = 2;
                 if (term.Card.HasValue)
                 {
-                    var view = new CardView(30f, 42f, false);
+                    var view = new CardView(15f, 21f, false);
                     view.Set(term.Card.Value);
-                    view.style.marginRight = 10f;
-                    card.Add(view);
+                    view.pickingMode = PickingMode.Ignore;
+                    heading.Add(view);
                 }
-                else
-                {
-                    var icon = new MenuIcon(term.Glyph, 28f, term.Color);
-                    icon.style.marginRight = 10f;
-                    card.Add(icon);
-                }
-                var texts = Ui.Column();
-                texts.style.flexShrink = 1f;
-                texts.Add(Ui.Text(term.Title, 15f, term.Color, true));
+                else heading.Add(new MenuIcon(term.Glyph, 18f, term.Color));
+                var title = Ui.Text(term.Title, 14f, TermInk(term), true);
+                title.style.marginLeft = 7;
+                title.style.whiteSpace = WhiteSpace.Normal;
+                title.style.flexGrow = title.style.flexShrink = 1;
+                heading.Add(title);
+                card.Add(heading);
                 var definition = Ui.Text(term.Definition, 12f, Theme.Text);
                 definition.style.whiteSpace = WhiteSpace.Normal;
-                texts.Add(definition);
+                card.Add(definition);
+                bool teamTopic = !_lockedMode.HasValue && term.SectionKey == "menu.rules.005";
                 int section = _sections.FindIndex(x => x.Title == term.Section);
-                if (section >= 0)
+                if (teamTopic || section >= 0)
                 {
-                    var link = MenuSkin.Button((En ? $"Section '{term.Section}'" : $"Раздел «{term.Section}»"), () => Select(section), ButtonKind.Ghost, 12f);
-                    link.style.minHeight = 26f;
-                    link.style.marginTop = 4f;
-                    link.style.alignSelf = Align.FlexStart;
-                    Ui.Padding(link, 2f, 8f);
-                    texts.Add(link);
+                    card.name = "gamepad-rules-term-" + term.Id;
+                    card.tooltip = (En ? "Open " : "Открыть раздел «") + term.Section + (En ? "" : "»");
+                    heading.Add(new MenuIcon(MenuIcon.Glyph.Chevron, 13f, Theme.Gold));
+                    void Follow()
+                    {
+                        if (!_content.Contains(card)) return;
+                        Ui.ButtonClicked?.Invoke();
+                        if (teamTopic)
+                        {
+                            SetMode(GameMode.Coop);
+                            int overview = _sections.FindIndex(x => x.Title == term.Section);
+                            if (overview >= 0 && overview != _current) Select(overview);
+                        }
+                        else Select(section);
+                        if (_compactReader) _contentsButton.Focus();
+                        else FocusSection();
+                    }
+                    card.pickingMode = PickingMode.Position;
+                    card.RegisterCallback<ClickEvent>(_ => Follow());
+                    card.RegisterCallback<PointerEnterEvent>(_ => card.style.backgroundColor = MenuSkin.Hover);
+                    card.RegisterCallback<PointerLeaveEvent>(_ => card.style.backgroundColor = MenuSkin.Inset);
+                    GamepadSelectable.Attach(card, Follow, () => _content.ScrollTo(card));
                 }
-                card.Add(texts);
                 _termCards[term.Id] = card;
-                grid.Add(card);
+                Cell(grid, card, 240);
             }
-            s.Add(grid);
             return s;
         }
     }

@@ -7449,6 +7449,42 @@
       "value": "Crisis increases by 1 every {0} rounds. Repairs, snowstorms and parades add another {1}."
     },
     {
+      "key": "rules.team.players",
+      "value": "Team size · {0}"
+    },
+    {
+      "key": "rules.team.target",
+      "value": "Orders to win · {0}"
+    },
+    {
+      "key": "rules.team.crisis",
+      "value": "Crisis starts at {0} out of {1}. Each expired order adds {2}."
+    },
+    {
+      "key": "rules.team.current",
+      "value": "Current match rules"
+    },
+    {
+      "key": "rules.team.before",
+      "value": "Before your main action"
+    },
+    {
+      "key": "rules.team.action",
+      "value": "Main action"
+    },
+    {
+      "key": "rules.team.network",
+      "value": "Shared network"
+    },
+    {
+      "key": "rules.team.ally",
+      "value": "ally’s road"
+    },
+    {
+      "key": "rules.team.example",
+      "value": "You and your ally connected districts A and B. The contract is complete and the toll is zero."
+    },
+    {
       "key": "rules.coop.win",
       "value": "Complete city orders: {0} with two players, {1} with three, {2} with four and {3} with five."
     },

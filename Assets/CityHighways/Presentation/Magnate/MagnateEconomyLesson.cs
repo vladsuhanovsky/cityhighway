@@ -212,8 +212,19 @@ namespace CityHighways.Presentation
             var root = Ui.Column();
             root.Add(Text(T("Interactive examples · simplified situations, no effect on your match or profile.",
                 "Интерактивные примеры · упрощённые ситуации, без влияния на партию и профиль.")));
+            var examples = Ui.Row();
+            examples.style.flexWrap = Wrap.Wrap;
+            root.Add(examples);
             foreach (Topic topic in Enum.GetValues(typeof(Topic)))
-                if (Enabled(topic, config)) root.Add(Build(topic, config));
+            {
+                if (!Enabled(topic, config)) continue;
+                var example = Build(topic, config);
+                example.style.flexBasis = 440;
+                example.style.flexGrow = example.style.flexShrink = 1;
+                example.style.minWidth = 0;
+                example.style.marginRight = example.style.marginBottom = 8;
+                examples.Add(example);
+            }
             return root;
         }
     }

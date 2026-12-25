@@ -730,6 +730,95 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RulesLinksPreserveModeAndLeaveMatchSettingsUntouched()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Rules links");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var config = new GameConfig().MakeCooperative();
+                int original = config.CoopCrisisMax;
+                var root = MenuRulesPage.Build(config, () => { });
+                root.style.flexShrink = 0;
+                root.style.width = 1380;
+                root.style.height = 980;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+                SubmitRuleControl(root, "gamepad-mode-tab-classic");
+                SubmitRuleControl(root, "gamepad-rules-section-3");
+                yield return null;
+                foreach (var term in RulesGlossary.All(config))
+                    Assert.IsNotNull(root.Q("gamepad-rules-term-" + term.Id), term.Id);
+                SubmitRuleControl(root, "gamepad-rules-term-crisis");
+                Assert.AreEqual("rules-page-coop", root.name);
+                SubmitRuleControl(root, "gamepad-mode-tab-classic");
+                yield return null;
+                SubmitRuleControl(root, "gamepad-rules-term-contract");
+                yield return null;
+                var article = root.Q<ScrollView>("rules-article-scroll");
+                var links = root.Q("rules-section-links");
+                Assert.IsFalse(article.Contains(links));
+                Assert.AreEqual("5 / 11", links.Q<Label>("rules-position").text);
+                Assert.GreaterOrEqual(links.worldBound.yMin + 1, article.worldBound.yMax);
+                SubmitRuleControl(root, "gamepad-rules-next");
+                Assert.AreEqual("6 / 11", links.Q<Label>("rules-position").text);
+                SubmitRuleControl(root, "gamepad-rules-previous");
+                SubmitRuleControl(root, "gamepad-mode-tab-coop");
+                SubmitRuleControl(root, "gamepad-rules-section-1");
+                yield return null;
+                SubmitRuleControl(root, "gamepad-rules-team-2");
+                var hard = CooperativeDifficulty.Apply(new GameConfig(), CoopDifficultyKind.Hard);
+                for (int n = 2; n <= 5; n++)
+                    Assert.AreEqual(string.Format(LocalizationService.Get("rules.team.target"), hard.CoopOrdersToWin(n)),
+                        article.Q<Label>("rules-target-" + n).text);
+                Assert.AreEqual(original, config.CoopCrisisMax);
+                Assert.AreEqual(0, config.CoopDifficulty);
+                SubmitRuleControl(root, "gamepad-mode-tab-classic");
+                Assert.AreEqual("5 / 11", links.Q<Label>("rules-position").text);
+                var search = root.Q<TextField>();
+                string query = LocalizationService.Get("menu.rules.010");
+                search.value = query;
+                yield return null;
+                Assert.AreEqual(DisplayStyle.None, links.resolvedStyle.display);
+                SubmitRuleControl(root, "gamepad-rules-hit-0");
+                yield return null;
+                SubmitRuleControl(root, "gamepad-rules-results");
+                Assert.AreEqual(query, search.value);
+                search.value = "";
+                root.style.width = 620;
+                root.style.height = 520;
+                yield return null;
+                yield return null;
+                Assert.AreEqual(DisplayStyle.Flex, links.resolvedStyle.display);
+                Assert.Greater(article.verticalScroller.highValue, 0);
+                Assert.LessOrEqual(links.worldBound.yMax, root.worldBound.yMax + 1);
+                Assert.GreaterOrEqual(links.worldBound.yMin + 1, article.worldBound.yMax);
+
+                root.RemoveFromHierarchy();
+                config.CoopCrisisMax = 19;
+                var live = MenuRulesPage.BuildForGame(config, () => { }, GameMode.Coop);
+                document.rootVisualElement.Add(live);
+                yield return null;
+                SubmitRuleControl(live, "gamepad-rules-section-1");
+                Assert.IsNull(live.Q("gamepad-rules-team-2"));
+                StringAssert.Contains("19", live.Q<Label>("rules-crisis-threshold").text);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RulesReaderKeepsItsArticleAndSearchAcrossResize()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
