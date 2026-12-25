@@ -10485,6 +10485,110 @@
       "value": "Измените запрос или сбросьте фильтры режимов и побед."
     },
     {
+      "key": "menu.settings_review.title",
+      "value": "Изменения"
+    },
+    {
+      "key": "menu.settings_review.intro",
+      "value": "Настройки уже сохранены. Сравнение ведётся с момента входа в настройки. Возврат тоже можно отменить."
+    },
+    {
+      "key": "menu.settings_review.empty",
+      "value": "С момента входа в настройки ничего не изменилось. Здесь появятся отличия от исходных значений."
+    },
+    {
+      "key": "menu.settings_review.count",
+      "value": "Изменено параметров · {0}"
+    },
+    {
+      "key": "menu.settings_review.return",
+      "value": "Вернуться · {0}"
+    },
+    {
+      "key": "menu.settings_review.one",
+      "value": "Вернуть"
+    },
+    {
+      "key": "menu.settings_review.all",
+      "value": "Вернуть всё"
+    },
+    {
+      "key": "menu.settings_review.group",
+      "value": "Вернуть раздел"
+    },
+    {
+      "key": "menu.settings_review.confirm",
+      "value": "Подтвердить возврат · {0}"
+    },
+    {
+      "key": "menu.settings_review.revert_hint",
+      "value": "Вернуть исходное значение «{0}»"
+    },
+    {
+      "key": "menu.settings_review.restored",
+      "value": "Возвращено параметров · {0}"
+    },
+    {
+      "key": "menu.settings_review.before",
+      "value": "Было · {0}"
+    },
+    {
+      "key": "menu.settings_review.after",
+      "value": "Сейчас · {0}"
+    },
+    {
+      "key": "menu.settings_review.colors",
+      "value": "Альтернативные цвета игроков"
+    },
+    {
+      "key": "menu.settings_review.colors_hint",
+      "value": "Более различимые оттенки в следующей партии или повторе."
+    },
+    {
+      "key": "menu.settings_review.markers",
+      "value": "Метки владельцев дорог"
+    },
+    {
+      "key": "menu.settings_review.markers_hint",
+      "value": "Номер игрока соответствует числу точек на его дорогах. У городских дорог нет меток."
+    },
+    {
+      "key": "menu.settings_review.weather",
+      "value": "Погода в меню"
+    },
+    {
+      "key": "menu.settings_review.pace",
+      "value": "Темп прогулки"
+    },
+    {
+      "key": "menu.settings_review.sidewalk",
+      "value": "Оформление тротуара"
+    },
+    {
+      "key": "menu.settings_review.guests",
+      "value": "Исключены из прогулки"
+    },
+    {
+      "key": "menu.settings_review.none",
+      "value": "Никто"
+    },
+    {
+      "key": "menu.settings_review.bindings",
+      "value": "Клавиши камеры"
+    },
+    {
+      "key": "menu.settings_review.swap",
+      "value": "Обменять клавиши"
+    },
+    {
+      "key": "menu.settings_review.cancel",
+      "value": "Оставить как есть"
+    },
+    {
+      "key": "menu.settings_review.swap_hint",
+      "value": "Клавиша занята. Обменять назначения?\n{0} · {1}\n{2} · {3}"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

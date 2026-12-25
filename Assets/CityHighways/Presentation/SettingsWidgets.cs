@@ -85,7 +85,8 @@ namespace CityHighways.Presentation
             focusable = true;
             style.width = width;
             style.height = 28f;
-            style.flexShrink = 0f;
+            style.minWidth = 68;
+            style.flexShrink = 1f;
             style.justifyContent = Justify.Center;
             var track = Ui.Box();
             track.pickingMode = PickingMode.Ignore;
@@ -136,6 +137,14 @@ namespace CityHighways.Presentation
             RegisterCallback<PointerCancelEvent>(e => Finish(e.pointerId));
             RegisterCallback<PointerCaptureOutEvent>(e => Finish(e.pointerId));
             RegisterCallback<GeometryChangedEvent>(_ => Place());
+            RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (_pointer >= 0 || evt.altKey || evt.ctrlKey || evt.commandKey) return;
+                if (evt.keyCode == KeyCode.Home) CommitStep(0f);
+                else if (evt.keyCode == KeyCode.End) CommitStep(1f);
+                else return;
+                evt.StopPropagation();
+            });
             RegisterCallback<FocusInEvent>(_ => Ui.Border(this, 2f, Theme.Accent));
             RegisterCallback<FocusOutEvent>(_ => Ui.Border(this, 0f, Color.clear));
             // D-pad/stick horizontal steps edit the focused slider.
@@ -149,12 +158,16 @@ namespace CityHighways.Presentation
                     delta = _step > 0f ? _step : 0.05f;
                 else return;
 
-                float before = _value;
-                SetValue(_value + delta, true);
-                if (!Mathf.Approximately(before, _value))
-                    _released?.Invoke(_value);
+                if (_pointer < 0) CommitStep(_value + delta);
                 evt.StopPropagation();
             });
+        }
+
+        void CommitStep(float target)
+        {
+            float before = _value;
+            SetValue(target, true);
+            if (!Mathf.Approximately(before, _value)) _released?.Invoke(_value);
         }
 
         public float Value => _value;
@@ -186,7 +199,7 @@ namespace CityHighways.Presentation
             _fill.style.width = Length.Percent(_value * 100f);
             float width = resolvedStyle.width;
             if (float.IsNaN(width)) width = style.width.value.value;
-            _knob.style.left = (width - 22f) * _value;
+            _knob.style.left = Mathf.Max(0, width - 22f) * _value;
         }
     }
 
