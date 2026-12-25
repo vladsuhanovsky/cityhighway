@@ -28,17 +28,34 @@ namespace CityHighways.Presentation
         readonly Label _pendingReports;
         Tab _tab = Tab.Club;
         bool _searching, _withSpace;
+        SocialDirectory.Order _directoryOrder;
+        int _needed = 1;
         string _searchProblem, _foundQuery;
         Action _renderDirectory;
         const int Capacity = 30;
 
         internal static bool HasVacancy(int members) => members >= 0 && members < Capacity;
 
+        internal static int ClubFree(SocialCloud.ClubBrief club) =>
+            club != null && !string.IsNullOrWhiteSpace(club.id) && HasVacancy(club.members)
+                ? Capacity - club.members : 0;
+
+        internal static SocialCloud.ClubBrief[] DirectoryEntries(IEnumerable<SocialCloud.ClubBrief> clubs,
+            SocialDirectory.Order order, bool freeOnly, int needed)
+        {
+            needed = Math.Max(1, Math.Min(Capacity, needed));
+            return SocialDirectory.Sort(clubs.Where(c => c != null && (!freeOnly || ClubFree(c) >= needed)),
+                order, ClubFree, c => c.members >= 0 && c.members <= Capacity ? c.members : -1,
+                c => c.name ?? "").ToArray();
+        }
+
         bool Current(VisualElement origin) => _body.Contains(origin) &&
             SocialCloud.BelongsToCurrentSession(_viewSteamAccount, _viewSteamGeneration);
         int _searchRevision;
         string _query = "";
         string _recordMode = "";
+        bool _winningRecords;
+        int _recordRequest;
         string _friendQuery = "";
         string _localQuery = "";
         SocialCloud.ClubBrief[] _found;
@@ -127,6 +144,7 @@ namespace CityHighways.Presentation
             {
                 if (_tab == tab) return;
                 _offsets[(int)_tab] = _scroll.scrollOffset.y;
+                CancelPendingRecord();
                 _tab = tab;
                 Rebuild();
                 _scroll.schedule.Execute(() =>
@@ -172,8 +190,12 @@ namespace CityHighways.Presentation
                 _found = null;
                 _searchProblem = _foundQuery = null;
                 _withSpace = false;
+                _directoryOrder = SocialDirectory.Order.Name;
+                _needed = 1;
                 _friendQuery = _localQuery = "";
                 _recordMode = "";
+                _winningRecords = false;
+                _recordRequest++;
                 _searching = false;
                 _query = "";
                 _code = "";
@@ -292,22 +314,21 @@ namespace CityHighways.Presentation
                                (club.open ? LocalizationService.Get("menu.clubs.012") : LocalizationService.Get("menu.clubs.013")), 13f, MenuSkin.Muted);
             summary.style.whiteSpace = WhiteSpace.Normal;
             titles.Add(summary);
-            var code = Ui.Text((En ? $"Invite code: {club.code}" : $"Код приглашения: {club.code}"), 15f, Theme.Text, true);
-            code.enableRichText = false;
-            code.style.marginTop = 6f;
-            titles.Add(code);
+            string inviteCode = club.code;
+            if (!string.IsNullOrWhiteSpace(inviteCode))
+            {
+                titles.Add(MenuInvitation.Display("club-invite", inviteCode, "gamepad-club-copy",
+                    LocalizationService.Get("menu.clubs.014"), () =>
+                    {
+                        if (!Current(head) || SocialCloud.Club?.club?.id != club.id ||
+                            SocialCloud.Club?.club?.code != inviteCode) return false;
+                        GUIUtility.systemCopyBuffer = inviteCode;
+                        SetStatus(LocalizationService.Get("menu.clubs.015"), Theme.Success);
+                        return true;
+                    }));
+            }
             row.Add(titles);
             var buttons = Ui.Column();
-            var copy = MenuSkin.Button(LocalizationService.Get("menu.clubs.014"), () =>
-            {
-                if (!Current(head) || SocialCloud.Club?.club?.id != club.id) return;
-                GUIUtility.systemCopyBuffer = club.code;
-                SetStatus(LocalizationService.Get("menu.clubs.015"), Theme.Success);
-            }, ButtonKind.Secondary, 13f);
-            copy.name = "gamepad-club-copy";
-            Ui.SetEnabled(copy, !string.IsNullOrWhiteSpace(club.code));
-            copy.style.marginBottom = 6f;
-            buttons.Add(copy);
             if (club.owner)
             {
                 var open = MenuSkin.Button(club.open ? LocalizationService.Get("menu.clubs.016") : LocalizationService.Get("menu.clubs.017"), () => { if (Current(head) && SocialCloud.Club?.club?.id == club.id) SocialCloud.SetClubOpen(!club.open, Fail); }, ButtonKind.Ghost, 13f);
@@ -486,17 +507,17 @@ namespace CityHighways.Presentation
             var joinRow = Ui.Row();
             joinRow.style.flexWrap = Wrap.Wrap;
             joinRow.style.alignItems = Align.Center;
-            var codeField = Field(_code, 8, LocalizationService.Get("menu.clubs.034"));
+            var codeField = Field(_code, MenuInvitation.DraftLimit, LocalizationService.Get("menu.clubs.034"));
             codeField.style.width = 220f;
             codeField.name = "clubs-join-code";
             codeField.style.maxWidth = Length.Percent(100);
             joinRow.Add(codeField);
-            joinRow.Add(MenuInvitation.Paste(codeField, false, Fail));
+            joinRow.Add(MenuInvitation.Paste(codeField, false, Fail, MenuInvitation.ClubLimit));
             void JoinByCode()
             {
                 if (!Current(join) || _tab != Tab.Club) return;
                 if (string.IsNullOrWhiteSpace(_code)) { Fail(LocalizationService.Get("menu.clubs.036")); return; }
-                if (!MenuInvitation.TryValue(_code, codeField.maxLength, false, out var invite))
+                if (!MenuInvitation.TryValue(_code, MenuInvitation.ClubLimit, false, out var invite))
                 {
                     Fail(LocalizationService.Get("menu.invite.invalid_code"));
                     codeField.Focus();
@@ -507,22 +528,15 @@ namespace CityHighways.Presentation
             }
             var joinButton = MenuSkin.Button(LocalizationService.Get("menu.clubs.035"), JoinByCode, ButtonKind.Primary, 14f);
             joinButton.name = "clubs-join";
-            Ui.SetEnabled(joinButton, !string.IsNullOrWhiteSpace(_code));
+            var validation = MenuInvitation.Bind(codeField, joinButton, MenuInvitation.ClubLimit, false, JoinByCode);
             codeField.RegisterValueChangedCallback(e =>
             {
-                if (!Current(join)) return;
-                _code = e.newValue;
-                Ui.SetEnabled(joinButton, !string.IsNullOrWhiteSpace(_code));
+                if (Current(join)) _code = e.newValue;
             });
-            codeField.RegisterCallback<KeyDownEvent>(e =>
-            {
-                if (e.keyCode != KeyCode.Return && e.keyCode != KeyCode.KeypadEnter) return;
-                e.StopPropagation();
-                if (joinButton.enabledInHierarchy) JoinByCode();
-            }, TrickleDown.TrickleDown);
             joinButton.style.marginLeft = 10f;
             joinRow.Add(joinButton);
             join.Add(joinRow);
+            join.Add(validation);
             _body.Add(join);
 
             // Открытые клубы.
@@ -559,13 +573,60 @@ namespace CityHighways.Presentation
             var results = Ui.Column();
             var vacancies = MenuSkin.Button("", null, ButtonKind.Secondary, 14);
             vacancies.name = "gamepad-clubs-available";
+            searchRow.Add(vacancies);
+            var order = MenuSkin.Button(SocialDirectory.SortTitle(_directoryOrder), null, ButtonKind.Secondary, 14);
+            order.name = "gamepad-clubs-order";
+            order.style.whiteSpace = WhiteSpace.Normal;
+            searchRow.Add(order);
+            var space = Ui.Row();
+            space.style.marginBottom = 6;
+            space.style.flexWrap = Wrap.Wrap;
+            var less = MenuSkin.Button("−", null, ButtonKind.Secondary, 16);
+            var more = MenuSkin.Button("+", null, ButtonKind.Secondary, 16);
+            less.name = "gamepad-clubs-less";
+            more.name = "gamepad-clubs-more";
+            var required = Ui.Text("", 14, Theme.Text, true);
+            required.name = "clubs-minimum";
+            required.style.flexGrow = 1;
+            required.style.unityTextAlign = TextAnchor.MiddleCenter;
+            space.Add(less);
+            space.Add(required);
+            space.Add(more);
+            find.Add(space);
             vacancies.clicked += () =>
             {
                 if (!Current(find)) return;
                 _withSpace = !_withSpace;
                 RenderDirectory();
             };
-            searchRow.Add(vacancies);
+            order.clicked += () =>
+            {
+                if (!Current(find)) return;
+                _directoryOrder = SocialDirectory.Next(_directoryOrder);
+                RenderDirectory();
+            };
+            void Adjust(int delta)
+            {
+                if (!Current(find)) return;
+                _needed = Math.Max(1, Math.Min(Capacity, _needed + delta));
+                RenderDirectory();
+                if (!less.enabledSelf) more.Focus();
+                else if (!more.enabledSelf) less.Focus();
+            }
+            less.clicked += () => Adjust(-1);
+            more.clicked += () => Adjust(1);
+            void ResetDirectory()
+            {
+                if (!Current(find)) return;
+                _withSpace = false;
+                _needed = 1;
+                _query = "";
+                search.SetValueWithoutNotify("");
+                _directoryOrder = SocialDirectory.Order.Name;
+                search.Focus();
+                if (!string.IsNullOrEmpty(_foundQuery) || _searchProblem != null) Search();
+                else RenderDirectory();
+            }
             find.Add(results);
             _body.Add(find);
             _renderDirectory = RenderDirectory;
@@ -576,6 +637,11 @@ namespace CityHighways.Presentation
             {
                 if (!_body.Contains(find)) return;
                 results.Clear();
+                order.text = SocialDirectory.SortTitle(_directoryOrder);
+                Ui.Show(space, _withSpace);
+                Ui.SetEnabled(less, _needed > 1);
+                Ui.SetEnabled(more, _needed < Capacity);
+                required.text = string.Format(LocalizationService.Get("menu.online.seats"), _needed);
                 vacancies.text = (_withSpace ? "✓ " : "") + LocalizationService.Get("menu.clubs.vacancies");
                 void Message(string value, Color color)
                 {
@@ -600,22 +666,26 @@ namespace CityHighways.Presentation
                     if (_found != null) Message(LocalizationService.Get("menu.clubs.previous"), Theme.Gold);
                 }
                 if (_found == null) return;
-                var clubs = _found.Where(c => !_withSpace || HasVacancy(c.members))
-                    .OrderByDescending(c => HasVacancy(c.members)).ToArray();
+                bool stale = !string.IsNullOrEmpty(_searchProblem);
+                var clubs = DirectoryEntries(_found, _directoryOrder, _withSpace, _needed);
                 if (clubs.Length == 0)
                 {
-                    Message(LocalizationService.Get(_withSpace && _found.Length != 0
-                        ? "menu.clubs.no_vacancies" : "menu.clubs.042"), MenuSkin.Muted);
+                    bool filtered = _withSpace || !string.IsNullOrEmpty(_foundQuery);
+                    results.Add(SocialDirectory.Notice("clubs-empty", SocialDirectory.Text("no_clubs"),
+                        LocalizationService.Get(_withSpace && _found.Length != 0 ? "menu.clubs.no_vacancies" : "menu.clubs.042"),
+                        filtered ? SocialDirectory.Text("clear") : LocalizationService.Get("menu.online.009"),
+                        filtered ? (Action)ResetDirectory : Search));
                     return;
                 }
                 string title = string.IsNullOrEmpty(_foundQuery) ? LocalizationService.Get("menu.clubs.038") : _foundQuery;
                 Message($"{title}   ·   {clubs.Length}/{_found.Length}", MenuSkin.Muted);
+                if (stale) Message(SocialDirectory.Text("stale_clubs"), Theme.Gold);
                 var rows = Ui.Column();
                 results.Add(rows);
                 var pager = new MenuPager("gamepad-clubs-page", 6, (start, end) =>
                 {
                     rows.Clear();
-                    for (int i = start; i < end; i++) rows.Add(DirectoryRow(clubs[i]));
+                    for (int i = start; i < end; i++) rows.Add(DirectoryRow(clubs[i], stale, i));
                 });
                 results.Add(pager);
                 pager.Show(clubs.Length);
@@ -684,7 +754,7 @@ namespace CityHighways.Presentation
             _body.Add(create);
         }
 
-        VisualElement DirectoryRow(SocialCloud.ClubBrief club)
+        VisualElement DirectoryRow(SocialCloud.ClubBrief club, bool stale, int index)
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
@@ -698,20 +768,27 @@ namespace CityHighways.Presentation
             row.Add(logo);
             var name = Ui.Text($"{club.name}  [{club.tag}]", 15, Theme.Text, true);
             name.enableRichText = false;
-            name.style.flexBasis = 180;
             name.style.flexGrow = 1;
             name.style.flexShrink = 1;
             name.style.whiteSpace = WhiteSpace.Normal;
-            row.Add(name);
-            bool available = HasVacancy(club.members);
-            string count = club.members >= 0 ? $"{club.members}/{Capacity}" : "—";
+            var details = Ui.Column();
+            details.style.flexBasis = 188;
+            details.style.flexGrow = 1;
+            details.style.flexShrink = 1;
+            details.Add(name);
+            SocialDirectory.Occupancy(details, club.members, Capacity);
+            row.Add(details);
+            bool available = !stale && ClubFree(club) > 0;
+            string count = club.members >= 0 && club.members <= Capacity ? $"{club.members}/{Capacity}" : "—";
             row.Add(Ui.Text(count, 14, MenuSkin.Muted));
-            var enter = MenuSkin.Button(LocalizationService.Get(available ? "menu.clubs.035" : "menu.online.full"), () =>
+            var enter = MenuSkin.Button(LocalizationService.Get(available ? "menu.clubs.035" :
+                stale || club.members != Capacity ? "menu.online.unavailable" : "menu.online.full"), () =>
             {
                 if (!available || !Current(row) || _tab != Tab.Club || SocialCloud.Club?.HasClub != false) return;
                 SetStatus(LocalizationService.Get("menu.clubs.037"), MenuSkin.Muted);
                 SocialCloud.JoinClub(null, club.id, Fail);
             }, ButtonKind.Secondary, 14);
+            enter.name = "gamepad-clubs-enter-" + index;
             Ui.SetEnabled(enter, available);
             enter.style.marginLeft = 10;
             row.Add(enter);
@@ -736,7 +813,7 @@ namespace CityHighways.Presentation
                 if (requestId != _searchRevision ||
                     !SocialCloud.BelongsToCurrentSession(owner, generation)) return;
                 _searching = false;
-                _found = clubs;
+                _found = clubs ?? Array.Empty<SocialCloud.ClubBrief>();
                 _foundQuery = query;
                 _renderDirectory?.Invoke();
             }, error =>
@@ -754,6 +831,14 @@ namespace CityHighways.Presentation
 
         internal static bool MatchesRecordMode(string selected, string mode) =>
             string.IsNullOrEmpty(selected) || selected == mode;
+
+        internal void CancelPendingRecord()
+        {
+            _recordRequest++;
+            if (_statusTransient) SetStatus("", MenuSkin.Muted);
+        }
+
+        internal static bool LocalRecord(string source) => source == "local" || source == "self";
 
         void RecordModes()
         {
@@ -778,7 +863,28 @@ namespace CityHighways.Presentation
             Mode("", "menu.clubs.all_modes");
             Mode("classic", "menu.clubs.055");
             Mode("coop", "menu.clubs.054");
+            var wins = MenuSkin.Button((_winningRecords ? "✓ " : "") + SocialDirectory.Text("wins"), () =>
+            {
+                if (!_body.Contains(row)) return;
+                _winningRecords = !_winningRecords;
+                Rebuild();
+                _body.Q<Button>("gamepad-record-wins")?.Focus();
+            }, ButtonKind.Secondary, 14);
+            wins.name = "gamepad-record-wins";
+            wins.style.marginRight = 5;
+            row.Add(wins);
+            var clear = MenuSkin.Button(SocialDirectory.Text("clear"), ResetRecords, ButtonKind.Ghost, 14);
+            clear.name = "gamepad-record-reset";
+            row.Add(clear);
             _body.Add(row);
+        }
+
+        void ResetRecords()
+        {
+            _friendQuery = _localQuery = _recordMode = "";
+            _winningRecords = false;
+            Rebuild();
+            _body.Q<Button>("gamepad-record-mode-all")?.Focus();
         }
 
         void BuildFriends()
@@ -791,10 +897,12 @@ namespace CityHighways.Presentation
             _body.Add(card);
             if (records.Count == 0)
             {
-                var empty = Ui.Text(LocalizationService.Get("menu.clubs.052") +
-                                    LocalizationService.Get("menu.clubs.053"), 13f, MenuSkin.Muted);
-                empty.style.whiteSpace = WhiteSpace.Normal;
-                card.Add(empty);
+                card.Add(SocialDirectory.Notice("friends-empty", SocialDirectory.Text("no_friends"),
+                    LocalizationService.Get("menu.clubs.052") + LocalizationService.Get("menu.clubs.053"),
+                    LocalizationService.Get("menu.clubs.003"), () =>
+                    {
+                        if (Current(card)) SocialCloud.RefreshFriends();
+                    }));
             }
             if (records.Count > 0)
             {
@@ -809,11 +917,14 @@ namespace CityHighways.Presentation
                     if (!_body.Contains(card)) return;
                     _friendQuery = query;
                     var terms = MenuSearchBar.Terms(query);
-                    var filtered = records.Where(r => MatchesRecordMode(_recordMode, r.mode) &&
+                    var filtered = records.Where(r => r != null && MatchesRecordMode(_recordMode, r.mode) &&
+                        (!_winningRecords || r.won) &&
                         MenuSearchBar.Matches($"{r.name} {RecordTitle(r)} {r.date} {r.score}", terms)).ToList();
                     search.Count(filtered.Count, records.Count);
                     results.Clear();
-                    if (filtered.Count == 0) results.Add(Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, MenuSkin.Muted));
+                    if (filtered.Count == 0)
+                        results.Add(SocialDirectory.Notice("friends-filtered", SocialDirectory.Text("no_records"),
+                            SocialDirectory.Text("adjust"), SocialDirectory.Text("clear"), ResetRecords));
                     foreach (var group in filtered.GroupBy(r => (r.mode, r.mapPath, r.ruleCode)).OrderBy(g => g.First().mapName))
                     {
                         var ordered = group.OrderByDescending(r => r.score).ToList();
@@ -860,8 +971,16 @@ namespace CityHighways.Presentation
             }
             var card = Card();
             card.Add(Ui.SectionTitle(LocalizationService.Get("menu.clubs.056")));
-            var localRows = new List<(VisualElement row, string text, string mode)>();
-            var empty = Ui.Text(LocalizationService.Get("menu.stats.no_results"), 14, MenuSkin.Muted);
+            var localRows = new List<(VisualElement row, string text, string mode, bool won)>();
+            var empty = SocialDirectory.Notice("local-filtered", SocialDirectory.Text("no_records"),
+                SocialDirectory.Text("adjust"), SocialDirectory.Text("clear"), ResetRecords);
+            var matches = new List<VisualElement>();
+            var page = Ui.Column();
+            var pager = new MenuPager("gamepad-local-page", 6, (start, end) =>
+            {
+                page.Clear();
+                for (int i = start; i < end; i++) page.Add(matches[i]);
+            });
             MenuSearchBar search = null;
             search = new MenuSearchBar("local-record-search", LocalizationService.Get("menu.clubs.find_record"), _localQuery, Filter);
             card.Add(search);
@@ -875,9 +994,10 @@ namespace CityHighways.Presentation
                 string scenario = ScenarioMenuLocalization.Title((ScenarioKind)entry.ScenarioId);
                 string title = $"{entry.map} · {mode} · {scenario}";
                 var row = GhostRow(ghost, title);
-                localRows.Add((row, $"{ghost.Name} {title} {ghost.Score} {ghost.Date}", entry.mode));
-                card.Add(row);
+                localRows.Add((row, $"{ghost.Name} {title} {ghost.Score} {ghost.Date}", entry.mode, ghost.Won));
             }
+            card.Add(page);
+            card.Add(pager);
             card.Add(empty);
             _body.Add(card);
             Filter(_localQuery);
@@ -886,15 +1006,13 @@ namespace CityHighways.Presentation
                 if (!_body.Contains(card)) return;
                 _localQuery = query;
                 var terms = MenuSearchBar.Terms(query);
-                int hits = 0;
+                matches.Clear();
                 foreach (var item in localRows)
-                {
-                    bool show = MatchesRecordMode(_recordMode, item.mode) && MenuSearchBar.Matches(item.text, terms);
-                    Ui.Show(item.row, show);
-                    if (show) hits++;
-                }
-                search.Count(hits, localRows.Count);
-                Ui.Show(empty, hits == 0);
+                    if (MatchesRecordMode(_recordMode, item.mode) && (!_winningRecords || item.won) &&
+                        MenuSearchBar.Matches(item.text, terms)) matches.Add(item.row);
+                search.Count(matches.Count, localRows.Count);
+                pager.Show(matches.Count);
+                Ui.Show(empty, matches.Count == 0);
             }
         }
 
@@ -938,18 +1056,50 @@ namespace CityHighways.Presentation
             texts.Add(result);
             texts.Add(details);
             row.Add(texts);
-            var watch = MenuSkin.Button(LocalizationService.Get("menu.clubs.059"), () =>
-            {
-                SetStatus(LocalizationService.Get("menu.clubs.060"), MenuSkin.Muted);
-                ghost.LoadReplay(replay => Replays.Play?.Invoke(replay), Fail);
-            }, ButtonKind.Secondary, 13f);
+            row.style.flexWrap = Wrap.Wrap;
+            texts.style.flexBasis = 230;
+            var watch = MenuSkin.Button(LocalizationService.Get("menu.clubs.059"), null, ButtonKind.Secondary, 14);
             watch.style.marginLeft = 8f;
             row.Add(watch);
-            var raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") : LocalizationService.Get("menu.clubs.062"), () =>
+            var raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") :
+                LocalizationService.Get("menu.clubs.062"), null, ButtonKind.Primary, 14);
+            bool loading = false;
+            void Load(bool challenge)
             {
-                SetStatus(LocalizationService.Get("menu.clubs.063"), MenuSkin.Muted);
-                ghost.LoadReplay(_ => _app.StartRaid(ghost), Fail);
-            }, ButtonKind.Primary, 13f);
+                bool local = LocalRecord(ghost.Source);
+                if (loading || !_body.Contains(row) || (!local && !Current(row))) return;
+                int ticket = ++_recordRequest;
+                int generation = _viewSteamGeneration;
+                string account = _viewSteamAccount;
+                var tab = _tab;
+                loading = true;
+                Ui.SetEnabled(watch, false);
+                Ui.SetEnabled(raid, false);
+                SetStatus(LocalizationService.Get(challenge ? "menu.clubs.063" : "menu.clubs.060"), MenuSkin.Muted);
+                bool Complete()
+                {
+                    loading = false;
+                    Ui.SetEnabled(watch, true);
+                    Ui.SetEnabled(raid, true);
+                    return ticket == _recordRequest && _tab == tab && Root.panel != null &&
+                        Root.resolvedStyle.display != DisplayStyle.None &&
+                        (local || SocialCloud.BelongsToCurrentSession(account, generation));
+                }
+                ghost.LoadReplay(replay =>
+                {
+                    if (!Complete()) return;
+                    SetStatus("", MenuSkin.Muted);
+                    if (challenge) _app.StartRaid(ghost);
+                    else Replays.Play?.Invoke(replay);
+                }, error =>
+                {
+                    if (!Complete()) return;
+                    Fail(error);
+                    if (_body.Contains(row)) (challenge ? raid : watch).Focus();
+                });
+            }
+            watch.clicked += () => Load(false);
+            raid.clicked += () => Load(true);
             raid.style.marginLeft = 8f;
             raid.tooltip = En ? "Raid: play the same map, deck and opponents as the record holder, taking their seat." : "Рейд: та же карта, та же колода и те же соперники, что в партии рекордсмена. Вы садитесь на его место.";
             row.Add(raid);

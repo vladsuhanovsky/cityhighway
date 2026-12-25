@@ -138,6 +138,205 @@ namespace CityHighways.PlayModeTests
             }
         }
 
+        sealed class RoomService : CityHighways.Net.IUgsPlatform
+        {
+            public readonly System.Collections.Generic.List<System.Action<
+                System.Collections.Generic.List<CityHighways.Net.OpenLobby>, string>> Requests = new();
+            public int Connections;
+            public CityHighways.Net.INetTransport CreateHost(string name, int capacity) { Connections++; return null; }
+            public CityHighways.Net.INetTransport JoinByCode(string code) { Connections++; return null; }
+            public CityHighways.Net.INetTransport JoinById(string id) { Connections++; return null; }
+            public void QueryLobbies(System.Action<System.Collections.Generic.List<CityHighways.Net.OpenLobby>,
+                string> done, bool background = false) => Requests.Add(done);
+
+            public void Respond(int request, string error, params CityHighways.Net.OpenLobby[] rooms) =>
+                Requests[request](new System.Collections.Generic.List<CityHighways.Net.OpenLobby>(rooms), error);
+        }
+
+        [UnityTest]
+        public IEnumerator OnlineRoomsIgnoreLateRepliesAndKeepAnInactiveSnapshotAfterFailure()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Room browser");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var service = new RoomService();
+                var provider = service;
+                var screen = new MenuOnlinePage(null, new GameSetup(), () => { }, () => provider);
+                var root = screen.Root;
+                root.style.width = 920;
+                root.style.height = 650;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+                void Submit(string name) => SubmitRuleControl(root, name);
+                CityHighways.Net.OpenLobby Room(string id, int players) => new CityHighways.Net.OpenLobby
+                {
+                    Id = id, Name = id, Players = players, MaxPlayers = 5
+                };
+                Submit("gamepad-lobby-intro-action");
+                Submit("gamepad-lobby-refresh");
+                Assert.AreEqual(2, service.Requests.Count);
+                service.Respond(1, null, Room("Alpha", 4), Room("Beta", 1), Room("Full", 5));
+                service.Respond(0, "Late error");
+                yield return null;
+                Assert.IsNull(root.Q("lobby-failed"));
+                Assert.IsTrue(root.Q<Button>("gamepad-room-enter-0").enabledSelf);
+                Assert.IsFalse(root.Q<Button>("gamepad-room-enter-2").enabledSelf);
+                Submit("gamepad-lobby-order");
+                Assert.AreEqual("Beta", root.Q("lobby-room-0").Q<Label>().text);
+                Submit("gamepad-lobby-free");
+                Submit("gamepad-lobby-more");
+                Assert.IsNull(root.Q("lobby-room-1"));
+                var search = root.Q<TextField>("lobby-search-input");
+                search.value = "missing";
+                Assert.IsNull(root.Q("lobby-room-0"));
+                Submit("gamepad-lobby-reset");
+                Assert.AreEqual("", search.value);
+                Assert.IsNotNull(root.Q("lobby-room-2"));
+                search.value = "Beta";
+                Submit("gamepad-lobby-refresh");
+                service.Respond(2, "<b>Offline</b>");
+                yield return null;
+                var error = root.Q<Label>("lobby-failed-details");
+                Assert.IsFalse(error.enableRichText);
+                StringAssert.Contains("<b>Offline</b>", error.text);
+                Assert.AreEqual("Beta", search.value);
+                Assert.IsFalse(root.Q<Button>("gamepad-room-enter-0").enabledSelf);
+                Assert.IsNull(root.Q("lobby-room-1"));
+                Submit("gamepad-lobby-failed-action");
+                service.Respond(3, null, Room("Beta", 2));
+                Assert.IsNull(root.Q("lobby-failed"));
+                Assert.IsTrue(root.Q<Button>("gamepad-room-enter-0").enabledSelf);
+                Submit("gamepad-lobby-refresh");
+                provider = new RoomService();
+                service.Respond(4, null, Room("Beta", 2));
+                Assert.IsNotNull(root.Q("lobby-changed"));
+                Assert.IsNull(root.Q("gamepad-room-enter-0"));
+                Submit("gamepad-lobby-changed-action");
+                provider.Respond(0, null);
+                Assert.IsNotNull(root.Q("lobby-empty"));
+                Assert.AreEqual(0, service.Connections);
+                Assert.AreEqual(0, provider.Connections);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator InvitationInputsRejectTruncationAndKeepDraftsAcrossMethods()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Invitation inputs");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var service = new RoomService();
+                var root = new MenuOnlinePage(null, new GameSetup(), () => { }, () => service).Root;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                var code = root.Q<TextField>("online-code");
+                var join = root.Q<Button>("gamepad-online-code-join");
+                code.value = "1234567890123";
+                yield return null;
+                Assert.AreEqual(13, code.value.Length);
+                Assert.IsFalse(join.enabledSelf);
+                Assert.AreEqual(DisplayStyle.Flex, root.Q("online-code-validation").resolvedStyle.display);
+                code.value = "new room";
+                Assert.IsFalse(join.enabledSelf);
+                code.value = "ABCDE";
+                Assert.IsTrue(join.enabledSelf);
+                SubmitRuleControl(root, "gamepad-connect-method-2");
+                var address = root.Q<TextField>("online-address");
+                var lan = root.Q<Button>("gamepad-online-address-join");
+                address.value = "host.local:0";
+                Assert.IsFalse(lan.enabledSelf);
+                address.value = "host.local:27777";
+                Assert.IsTrue(lan.enabledSelf);
+                SubmitRuleControl(root, "gamepad-connect-method-0");
+                yield return null;
+                Assert.AreEqual("ABCDE", code.value);
+                Assert.AreEqual("host.local:27777", address.value);
+                Assert.AreEqual(DisplayStyle.None, root.Q("online-code-validation").resolvedStyle.display);
+                Assert.IsEmpty(service.Requests);
+                Assert.AreEqual(0, service.Connections);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator MaskedInvitesAllowCopyWithoutRevealingAndForgetVisibilityOnDetach()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Invitation visibility");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                bool allowed = false;
+                int copies = 0;
+                var row = MenuInvitation.Display("test-invite", "ABCD123", "test-copy", "Copy", () =>
+                {
+                    if (!allowed) return false;
+                    copies++;
+                    return true;
+                });
+                root.Add(row);
+                yield return null;
+                var preview = row.Q<Label>("test-invite-value");
+                var copy = row.Q<Button>("test-copy");
+                string mask = preview.text;
+                Assert.AreNotEqual("ABCD123", mask);
+                Assert.IsFalse(preview.enableRichText);
+                SubmitRuleControl(row, "test-copy");
+                Assert.AreEqual("Copy", copy.text);
+                Assert.AreEqual(0, copies);
+                allowed = true;
+                SubmitRuleControl(row, "test-copy");
+                Assert.AreEqual(1, copies);
+                Assert.AreEqual(mask, preview.text);
+                SubmitRuleControl(row, "gamepad-test-invite-show");
+                Assert.AreEqual("ABCD123", preview.text);
+                row.RemoveFromHierarchy();
+                root.Add(row);
+                yield return null;
+                Assert.AreEqual(mask, preview.text);
+                Assert.AreEqual("Copy", copy.text);
+                Assert.AreEqual(1, copies);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
         [UnityTest]
         public IEnumerator ProfileExperienceAndPersonalLogStayUsableAtNarrowWidths()
         {

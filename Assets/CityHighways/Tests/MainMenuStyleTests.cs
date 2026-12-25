@@ -1454,6 +1454,133 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void SocialDirectorySortCycleKeepsEveryChoiceReachable()
+        {
+            var order = SocialDirectory.Order.Name;
+            order = SocialDirectory.Next(order);
+            Assert.AreEqual(SocialDirectory.Order.Space, order);
+            order = SocialDirectory.Next(order);
+            Assert.AreEqual(SocialDirectory.Order.Active, order);
+            Assert.AreEqual(SocialDirectory.Order.Name, SocialDirectory.Next(order));
+        }
+
+        [Test]
+        public void RoomOrderingKeepsFullAndBrokenRoomsBelowJoinableOnes()
+        {
+            var rooms = new[]
+            {
+                new CityHighways.Net.OpenLobby { Id = "full", Name = "A", Players = 5, MaxPlayers = 5 },
+                new CityHighways.Net.OpenLobby { Id = "busy", Name = "C", Players = 3, MaxPlayers = 4 },
+                new CityHighways.Net.OpenLobby { Id = " ", Name = "B", Players = 0, MaxPlayers = 5 },
+                new CityHighways.Net.OpenLobby { Id = "large", Name = "Z", Players = 1, MaxPlayers = 5 },
+                new CityHighways.Net.OpenLobby { Id = "small", Name = "b", Players = 1, MaxPlayers = 3 }
+            };
+            var names = MenuOnlinePage.Rooms(rooms, SocialDirectory.Order.Name);
+            Assert.AreEqual("small", names[0].Id);
+            Assert.AreEqual("busy", names[1].Id);
+            Assert.AreEqual("large", names[2].Id);
+            var active = MenuOnlinePage.Rooms(rooms, SocialDirectory.Order.Active);
+            Assert.AreEqual("busy", active[0].Id);
+            Assert.AreEqual("small", active[1].Id);
+            Assert.AreEqual("full", active[3].Id);
+            var space = MenuOnlinePage.Rooms(rooms, SocialDirectory.Order.Space);
+            Assert.AreEqual("large", space[0].Id);
+            Assert.AreEqual("small", space[1].Id);
+            Assert.AreEqual("busy", space[2].Id);
+            Assert.AreEqual("full", rooms[0].Id);
+        }
+
+        [Test]
+        public void RoomValidationSeparatesFullGamesFromInvalidEntries()
+        {
+            var room = new CityHighways.Net.OpenLobby { Id = "r", Players = 4, MaxPlayers = 4 };
+            Assert.IsTrue(MenuOnlinePage.ValidRoom(room));
+            Assert.AreEqual(0, MenuOnlinePage.FreeSeats(room.Id, room.Players, room.MaxPlayers));
+            room.Players++;
+            Assert.IsFalse(MenuOnlinePage.ValidRoom(room));
+            room.Players = -1;
+            Assert.IsFalse(MenuOnlinePage.ValidRoom(room));
+            room.Players = 0;
+            room.MaxPlayers = 0;
+            Assert.IsFalse(MenuOnlinePage.ValidRoom(room));
+            room.MaxPlayers = 4;
+            room.Id = " ";
+            Assert.IsFalse(MenuOnlinePage.ValidRoom(room));
+            room.Id = "ok";
+            Assert.IsTrue(MenuOnlinePage.ValidRoom(room));
+            Assert.AreEqual(4, MenuOnlinePage.FreeSeats(room.Id, room.Players, room.MaxPlayers));
+        }
+
+        [Test]
+        public void ClubDirectoryRespectsGroupSizeAndRejectsBrokenMembershipCounts()
+        {
+            var empty = new SocialCloud.ClubBrief { id = "1", name = "Z", members = 0 };
+            var active = new SocialCloud.ClubBrief { id = "2", name = "A", members = 27 };
+            var nearlyFull = new SocialCloud.ClubBrief { id = "3", name = "B", members = 29 };
+            var clubs = new[]
+            {
+                null, new SocialCloud.ClubBrief { members = 0 },
+                new SocialCloud.ClubBrief { id = "4", members = -1 },
+                new SocialCloud.ClubBrief { id = "5", members = 31 },
+                new SocialCloud.ClubBrief { id = "6", members = 30 }, empty, active, nearlyFull
+            };
+            var all = MenuClubPage.DirectoryEntries(clubs, SocialDirectory.Order.Name, false, 3);
+            Assert.AreEqual(7, all.Length);
+            Assert.AreSame(active, all[0]);
+            var group = MenuClubPage.DirectoryEntries(clubs, SocialDirectory.Order.Space, true, 3);
+            CollectionAssert.AreEqual(new[] { empty, active }, group);
+            var one = MenuClubPage.DirectoryEntries(clubs, SocialDirectory.Order.Active, true, 0);
+            CollectionAssert.AreEqual(new[] { nearlyFull, active, empty }, one);
+            var entire = MenuClubPage.DirectoryEntries(clubs, SocialDirectory.Order.Space, true, 30);
+            CollectionAssert.AreEqual(new[] { empty }, entire);
+            Assert.AreEqual(0, MenuClubPage.ClubFree(null));
+            Assert.AreEqual(3, MenuClubPage.ClubFree(active));
+        }
+
+        [Test]
+        public void DirectoryTiesRetainIncomingOrderAndDoNotRemoveDuplicateTitles()
+        {
+            var rooms = new[]
+            {
+                new CityHighways.Net.OpenLobby { Id = "two", Name = "Home", Players = 2, MaxPlayers = 5 },
+                new CityHighways.Net.OpenLobby { Id = "one", Name = "HOME", Players = 2, MaxPlayers = 5 }
+            };
+            foreach (SocialDirectory.Order order in System.Enum.GetValues(typeof(SocialDirectory.Order)))
+            {
+                var sorted = MenuOnlinePage.Rooms(rooms, order);
+                Assert.AreEqual(2, sorted.Length);
+                Assert.AreEqual("two", sorted[0].Id);
+                Assert.AreEqual("one", sorted[1].Id);
+            }
+        }
+
+        [Test]
+        public void InviteLimitsRejectOversizedValuesBeforeAnyJoinAttempt()
+        {
+            foreach (int limit in new[] { MenuInvitation.RoomLimit, MenuInvitation.ClubLimit })
+            {
+                var exact = new string('A', limit);
+                Assert.IsTrue(MenuInvitation.TryValue(" " + exact + "\r\n", limit, false, out var code));
+                Assert.AreEqual(exact, code);
+                Assert.IsFalse(MenuInvitation.TryValue(exact + "B", limit, false, out _));
+                Assert.IsFalse(MenuInvitation.TryValue("bad code", limit, false, out _));
+            }
+            Assert.IsTrue(MenuInvitation.TryValue(" host.local:27777 ", MenuInvitation.LanLimit, true, out var host));
+            Assert.AreEqual("host.local:27777", host);
+            Assert.IsFalse(MenuInvitation.TryValue("host.local:80000", MenuInvitation.LanLimit, true, out _));
+        }
+
+        [Test]
+        public void OnlyDeviceReplaysCanBeUsedWithoutAnOnlineAccount()
+        {
+            Assert.IsTrue(MenuClubPage.LocalRecord("local"));
+            Assert.IsTrue(MenuClubPage.LocalRecord("self"));
+            Assert.IsFalse(MenuClubPage.LocalRecord("friend"));
+            Assert.IsFalse(MenuClubPage.LocalRecord("club"));
+            Assert.IsFalse(MenuClubPage.LocalRecord(null));
+        }
+
+        [Test]
         public void ProfileJournalUsesOwnerIdAndNeverCreditsNamesGuestsOrBots()
         {
             var owner = new PlayerStat { kind = "human", playerId = "ABC", name = "Old name", total = 31, winner = true };

@@ -708,7 +708,7 @@ test("host invitations copy public codes and bound addresses instead of parsing 
     assert.ok(tcp.includes("transport._listener.LocalEndpoint"));
     assert.ok(invitation.includes("Add(lobby.LobbyCode,"));
     assert.ok(invitation.includes("foreach (string address in tcp.HostAddresses)"));
-    assert.ok(invitation.includes("if (!session.IsHost) return"));
+    assert.match(invitation, /if \(!session\.IsHost\)\s*\{[^}]*return;\s*\}/);
     assert.match(invitation, /_session != session[\s\S]*?GUIUtility.systemCopyBuffer = value/);
     assert.doesNotMatch(invitation, /RelayKey|JoinCode|ConnectHint\.Split/);
 });
@@ -728,8 +728,9 @@ test("pasting an invitation is separate from making a connection", () => {
 
 test("club actions check the account and display available clubs before pagination", () => {
     const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
-    assert.ok(clubs.includes("MenuInvitation.Paste(codeField, false, Fail)"));
-    assert.match(clubs, /_found\.Where[\s\S]*?HasVacancy\(c\.members\)[\s\S]*?pager\.Show\(clubs\.Length\)/);
+    assert.ok(clubs.includes("MenuInvitation.Paste(codeField, false, Fail, MenuInvitation.ClubLimit)"));
+    assert.match(clubs, /clubs\.Where[\s\S]*?ClubFree\(c\) >= needed/);
+    assert.match(clubs, /DirectoryEntries\(_found, _directoryOrder, _withSpace, _needed\)[\s\S]*?pager\.Show\(clubs\.Length\)/);
     assert.match(clubs, /!available \|\| !Current\(row\)[\s\S]*?SocialCloud\.JoinClub\(null, club\.id/);
     assert.match(clubs, /confirm = MenuSkin.Button[\s\S]*?Current\(head\)[\s\S]*?SocialCloud\.LeaveClub/);
     assert.ok(clubs.includes("gamepad-clubs-retry-search"));
@@ -1487,6 +1488,48 @@ test("settings uses a bounded vertical viewport and Screen owns camera behavior"
     const controls = source.slice(source.indexOf("void ControlsSection("), source.indexOf("void AddCameraBindings("));
     assert.doesNotMatch(controls, /detail\.06[2-9]|detail\.07[0-9]|detail\.08[0-2]/);
     assert.match(controls, /AddCameraBindings\(s\)/);
+});
+
+test("room and club invitations use the same service limits for paste, typing and submission", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+    for (const [source, field, limit] of [
+        [online, "_codeField", "RoomLimit"], [online, "_addressField", "LanLimit"], [clubs, "codeField", "ClubLimit"]
+    ]) {
+        for (const method of ["Paste", "Bind"]) {
+            const line = source.split("\n").find(s => s.includes("MenuInvitation." + method + "(" + field + ","));
+            assert.ok(line?.includes("MenuInvitation." + limit), field + " " + method);
+        }
+        assert.ok(source.split("\n").some(s => s.includes("MenuInvitation.TryValue(") &&
+            s.includes("MenuInvitation." + limit)), limit);
+    }
+});
+
+test("stale directories never act on the old room or club listing", () => {
+    const online = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
+    const clubs = get("Assets/CityHighways/Presentation/MenuClubPage.cs");
+    assert.match(online, /if \(stale \|\| _session != null[\s\S]*?ReferenceEquals\(_ugs\(\), provider\)[\s\S]*?JoinUgs\(id, false\)/);
+    assert.match(online, /Ui\.SetEnabled\(enter, available && !invalid && !stale\)/);
+    assert.match(clubs, /bool available = !stale && ClubFree\(club\) > 0/);
+    assert.match(clubs, /DirectoryRow\(clubs\[i\], stale, i\)/);
+    assert.ok(view.includes("_club.CancelPendingRecord()"));
+    assert.match(clubs, /ticket == _recordRequest[\s\S]*?SocialCloud\.BelongsToCurrentSession\(account, generation\)/);
+});
+
+test("social menu prompts have complete Russian and English placeholders", () => {
+    const files = ["MenuWidgets", "MenuOnlinePage", "MenuClubPage"];
+    const keys = new Set(["space", "active", "name", "hide", "show"]);
+    for (const file of files) {
+        const source = get("Assets/CityHighways/Presentation/" + file + ".cs");
+        for (const [, suffix] of source.matchAll(/SocialDirectory\.(?:Text|Format)\("([a-z_]+)"/g)) keys.add(suffix);
+    }
+    const argumentsOf = text => (text.match(/\{\d+\}/g) || []).sort();
+    for (const suffix of keys) {
+        const key = "menu.social." + suffix;
+        const a = translated(ru, key), b = translated(en, key);
+        assert.ok(a?.trim() && b?.trim(), key);
+        assert.deepEqual(argumentsOf(a), argumentsOf(b), key);
+    }
 });
 
 test("profile progress and journal use matching Russian and English values", () => {

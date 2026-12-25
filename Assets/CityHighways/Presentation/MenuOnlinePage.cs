@@ -14,6 +14,13 @@ namespace CityHighways.Presentation
     public sealed class MenuOnlinePage
     {
         readonly CityHighwaysApp _app;
+        readonly Func<IUgsPlatform> _ugs;
+        readonly Label _waiting;
+        string[] _invitationValues = Array.Empty<string>();
+        IVisualElementScheduledItem _slowConnection;
+        SocialDirectory.Order _roomOrder;
+        OpenLobby[] _lastRooms;
+        IUgsPlatform _lastProvider;
         readonly GameSetup _setup;
         readonly Action _back;
 
@@ -59,7 +66,11 @@ namespace CityHighways.Presentation
         public VisualElement Root { get; }
 
         public MenuOnlinePage(CityHighwaysApp app, GameSetup setup, Action back)
+            : this(app, setup, back, () => NetPlatforms.Ugs) { }
+
+        internal MenuOnlinePage(CityHighwaysApp app, GameSetup setup, Action back, Func<IUgsPlatform> ugs)
         {
+            _ugs = ugs;
             _app = app;
             _setup = setup;
             _back = back;
@@ -98,6 +109,10 @@ namespace CityHighways.Presentation
             _notice.Add(_retry);
             _notice.Add(_cancel);
             _connectView.Add(_notice);
+            _waiting = Note(SocialDirectory.Text("slow"));
+            _waiting.name = "online-slow-connection";
+            _waiting.style.marginBottom = 8;
+            _connectView.Add(_waiting);
             var connect = MainMenuView.AddMenuViewport(_connectView, "online-connect-scroll");
             _connectScroll = connect;
             var nameRow = Ui.Row();
@@ -131,7 +146,7 @@ namespace CityHighways.Presentation
             ugsCard.style.marginBottom = 12f;
             ugsCard.style.marginRight = 14f;
             ugsCard.Add(Ui.Text(LocalizationService.Get("menu.online.003"), 22f, Theme.Gold, true));
-            if (NetPlatforms.Ugs == null)
+            if (_ugs() == null)
             {
                 ugsCard.Add(Note(LocalizationService.Get("menu.online.004")));
             }
@@ -145,24 +160,30 @@ namespace CityHighways.Presentation
                 codeRow.style.flexWrap = Wrap.Wrap;
                 codeRow.style.alignItems = Align.Center;
                 codeRow.style.marginTop = 14f;
-                _codeField = Field("", 12);
+                _codeField = Field("", MenuInvitation.DraftLimit);
                 _codeField.style.flexGrow = 1f;
                 _codeField.name = "online-code";
                 _codeField.textEdition.placeholder = LocalizationService.Get("menu.online.code_hint");
                 codeRow.Add(_codeField);
-                codeRow.Add(MenuInvitation.Paste(_codeField, false, ShowConnect));
+                codeRow.Add(MenuInvitation.Paste(_codeField, false, ShowConnect, MenuInvitation.RoomLimit));
                 var byCode = MenuSkin.Button(LocalizationService.Get("menu.online.007"), () => JoinUgs(_codeField.value, true), ButtonKind.Secondary, 15f);
                 byCode.style.marginLeft = 10f;
-                BindJoin(_codeField, byCode, () => JoinUgs(_codeField.value, true));
+                byCode.name = "gamepad-online-code-join";
+                var codeWarning = MenuInvitation.Bind(_codeField, byCode, MenuInvitation.RoomLimit, false,
+                    () => JoinUgs(_codeField.value, true));
+                _codeField.RegisterValueChangedCallback(_ => ClearFailure());
                 codeRow.Add(byCode);
                 ugsCard.Add(codeRow);
+                ugsCard.Add(codeWarning);
                 var listHeader = Ui.Row();
                 listHeader.style.alignItems = Align.Center;
                 listHeader.style.marginTop = 16f;
                 var listTitle = Ui.Text(LocalizationService.Get("menu.online.008"), 15f, Theme.Text, true);
                 listTitle.style.flexGrow = 1f;
                 listHeader.Add(listTitle);
-                listHeader.Add(MenuSkin.Button(LocalizationService.Get("menu.online.009"), RefreshOpenLobbies, ButtonKind.Ghost, 13f));
+                var browse = MenuSkin.Button(LocalizationService.Get("menu.online.009"), RefreshOpenLobbies, ButtonKind.Ghost, 14f);
+                browse.name = "gamepad-lobby-refresh";
+                listHeader.Add(browse);
                 ugsCard.Add(listHeader);
                 _seatFilter = MenuSkin.Button("", () =>
                 {
@@ -184,7 +205,9 @@ namespace CityHighways.Presentation
                 Ui.Show(_seatFilter, false);
                 _openLobbies = Ui.Column();
                 _openLobbies.style.marginTop = 6f;
-                _openLobbies.Add(Note(LocalizationService.Get("menu.online.010")));
+                _openLobbies.name = "online-rooms";
+                _openLobbies.Add(SocialDirectory.Notice("lobby-intro", SocialDirectory.Text("browse"),
+                    LocalizationService.Get("menu.online.010"), SocialDirectory.Text("find"), RefreshOpenLobbies));
                 ugsCard.Add(_openLobbies);
             }
             columns.Add(ugsCard);
@@ -204,7 +227,8 @@ namespace CityHighways.Presentation
             }
             else if (!steam.Available)
             {
-                steamCard.Add(Note(steam.Problem));
+                steamCard.Add(SocialDirectory.Notice("steam-offline", LocalizationService.Get("menu.online.036"),
+                    steam.Problem, error: true));
             }
             else
             {
@@ -241,17 +265,20 @@ namespace CityHighways.Presentation
             joinRow.style.flexWrap = Wrap.Wrap;
             joinRow.style.alignItems = Align.Center;
             joinRow.style.marginTop = 16f;
-            _addressField = Field(PlayerPrefs.GetString(AddressKey, "127.0.0.1"), 64);
+            _addressField = Field(PlayerPrefs.GetString(AddressKey, "127.0.0.1"), MenuInvitation.DraftLimit);
             _addressField.style.flexGrow = 1f;
             _addressField.name = "online-address";
             _addressField.textEdition.placeholder = LocalizationService.Get("menu.online.address_hint");
             joinRow.Add(_addressField);
-            joinRow.Add(MenuInvitation.Paste(_addressField, true, ShowConnect));
+            joinRow.Add(MenuInvitation.Paste(_addressField, true, ShowConnect, MenuInvitation.LanLimit));
             var join = MenuSkin.Button(LocalizationService.Get("menu.online.017"), JoinLan, ButtonKind.Secondary, 15f);
             join.style.marginLeft = 10f;
-            BindJoin(_addressField, join, JoinLan);
+            join.name = "gamepad-online-address-join";
+            var addressWarning = MenuInvitation.Bind(_addressField, join, MenuInvitation.LanLimit, true, JoinLan);
+            _addressField.RegisterValueChangedCallback(_ => ClearFailure());
             joinRow.Add(join);
             lanCard.Add(joinRow);
+            lanCard.Add(addressWarning);
             lanCard.Add(Note(LocalizationService.Get("menu.online.018")));
             columns.Add(lanCard);
 
@@ -284,7 +311,7 @@ namespace CityHighways.Presentation
                 tabs[i] = tab;
                 forms[i].style.marginRight = 0;
             }
-            SelectMethod(NetPlatforms.Ugs != null ? 0 : steam != null && steam.Available ? 1 : 2);
+            SelectMethod(_ugs() != null ? 0 : steam != null && steam.Available ? 1 : 2);
 
             // ------------------------------------------------------------ Лобби
             _lobbyView = Ui.Column();
@@ -407,18 +434,9 @@ namespace CityHighways.Presentation
             return client;
         }
 
-        static void BindJoin(TextField field, Button button, Action submit)
+        void ClearFailure()
         {
-            field.style.minWidth = 0;
-            void Update(string value) => Ui.SetEnabled(button, !string.IsNullOrWhiteSpace(value));
-            field.RegisterValueChangedCallback(evt => Update(evt.newValue));
-            Update(field.value);
-            field.RegisterCallback<KeyDownEvent>(evt =>
-            {
-                if (evt.keyCode != KeyCode.Return && evt.keyCode != KeyCode.KeypadEnter) return;
-                evt.StopPropagation();
-                if (button.enabledInHierarchy) submit();
-            }, TrickleDown.TrickleDown);
+            if (_session == null && _lobbyView != null && !string.IsNullOrEmpty(_status.text)) ShowConnect("");
         }
 
         internal static bool HasFreeSeat(int players, int capacity) =>
@@ -433,7 +451,7 @@ namespace CityHighways.Presentation
                 _addressField.Focus();
                 return;
             }
-            if (!MenuInvitation.TryValue(address, _addressField.maxLength, true, out _))
+            if (!MenuInvitation.TryValue(address, MenuInvitation.LanLimit, true, out _))
             {
                 ShowConnect(LocalizationService.Get("menu.invite.invalid_address"));
                 _addressField.Focus();
@@ -445,7 +463,7 @@ namespace CityHighways.Presentation
 
         void HostUgs()
         {
-            var transport = NetPlatforms.Ugs?.CreateHost($"{PlayerName} · City Highways", NetSession.MaxSeats);
+            var transport = _ugs()?.CreateHost($"{PlayerName} · City Highways", NetSession.MaxSeats);
             if (transport == null)
             {
                 ShowConnect(LocalizationService.Get("menu.online.028"));
@@ -462,13 +480,13 @@ namespace CityHighways.Presentation
                 ShowConnect(LocalizationService.Get("menu.online.030"));
                 return;
             }
-            if (byCode && !MenuInvitation.TryValue(codeOrId, 12, false, out _))
+            if (byCode && !MenuInvitation.TryValue(codeOrId, MenuInvitation.RoomLimit, false, out _))
             {
                 ShowConnect(LocalizationService.Get("menu.invite.invalid_code"));
                 _codeField?.Focus();
                 return;
             }
-            var transport = byCode ? NetPlatforms.Ugs?.JoinByCode(codeOrId) : NetPlatforms.Ugs?.JoinById(codeOrId);
+            var transport = byCode ? _ugs()?.JoinByCode(codeOrId) : _ugs()?.JoinById(codeOrId);
             if (transport == null)
             {
                 ShowConnect(LocalizationService.Get("menu.online.028"));
@@ -502,113 +520,195 @@ namespace CityHighways.Presentation
             return list;
         }
 
+        internal static bool ValidRoom(OpenLobby room) => !string.IsNullOrWhiteSpace(room.Id)
+            && room.MaxPlayers > 0 && room.Players >= 0 && room.Players <= room.MaxPlayers;
+
+        internal static OpenLobby[] Rooms(System.Collections.Generic.IEnumerable<OpenLobby> rooms, SocialDirectory.Order order)
+        {
+            return SocialDirectory.Sort(rooms, order, r => FreeSeats(r.Id, r.Players, r.MaxPlayers),
+                r => ValidRoom(r) ? r.Players : -1, r => r.Name ?? "").ToArray();
+        }
+
         void RefreshOpenLobbies()
         {
-            if (_openLobbies == null || NetPlatforms.Ugs == null) return;
+            if (_session != null || _openLobbies == null) return;
+            var provider = _ugs();
+            // The refresh action stays attached even when a retry or the empty list is replaced.
+            var focus = Root.panel?.focusController?.focusedElement as VisualElement;
+            if (focus != null && _openLobbies.Contains(focus)) Root.Q<Button>("gamepad-lobby-refresh")?.Focus();
             int request = ++_lobbyRequest;
             _applyLobbyFilters = null;
+            if (!ReferenceEquals(provider, _lastProvider)) _lastRooms = null;
+            _lastProvider = provider;
             Ui.Show(_lobbySearch, false);
             Ui.Show(_seatFilter, false);
             _openLobbies.Clear();
+            if (provider == null)
+            {
+                _openLobbies.Add(SocialDirectory.Notice("lobby-offline", SocialDirectory.Text("offline"),
+                    LocalizationService.Get("menu.online.004"), LocalizationService.Get("menu.online.retry"),
+                    RefreshOpenLobbies, true));
+                return;
+            }
             _openLobbies.Add(Note(LocalizationService.Get("menu.online.032")));
-            NetPlatforms.Ugs.QueryLobbies((lobbies, error) =>
+            provider.QueryLobbies((lobbies, error) =>
             {
                 if (request != _lobbyRequest) return;
                 _openLobbies.Clear();
-                if (error != null)
+                if (!ReferenceEquals(provider, _ugs()))
                 {
-                    var problem = Note(LocalizationService.Get("menu.online.033") + error);
-                    problem.enableRichText = false;
-                    _openLobbies.Add(problem);
-                    _openLobbies.Add(MenuSkin.Button(LocalizationService.Get("menu.online.retry"), RefreshOpenLobbies, ButtonKind.Secondary, 14f));
+                    _lastRooms = null;
+                    _openLobbies.Add(SocialDirectory.Notice("lobby-changed", SocialDirectory.Text("changed"),
+                        "", LocalizationService.Get("menu.online.retry"), RefreshOpenLobbies));
                     return;
                 }
-                if (lobbies == null || lobbies.Count == 0)
+                bool stale = error != null;
+                if (stale)
                 {
-                    _openLobbies.Add(Note(LocalizationService.Get("menu.online.034")));
+                    var details = string.IsNullOrWhiteSpace(error) ? SocialDirectory.Text("network") : error;
+                    if (_lastRooms?.Length > 0) details += "\n" + SocialDirectory.Text("stale");
+                    _openLobbies.Add(SocialDirectory.Notice("lobby-failed", SocialDirectory.Text("failed"),
+                        details, LocalizationService.Get("menu.online.retry"), RefreshOpenLobbies, true));
+                }
+                else _lastRooms = lobbies?.ToArray() ?? Array.Empty<OpenLobby>();
+                if (_lastRooms == null || _lastRooms.Length == 0)
+                {
+                    if (!stale) _openLobbies.Add(SocialDirectory.Notice("lobby-empty", SocialDirectory.Text("empty"),
+                        LocalizationService.Get("menu.online.034"), LocalizationService.Get("menu.online.009"), RefreshOpenLobbies));
                     return;
                 }
-                var entries = new System.Collections.Generic.List<(VisualElement row, string name, bool joinable, int seats)>();
-                var controls = Ui.Row();
-                controls.style.alignItems = Align.Center;
-                var less = MenuSkin.Button("−", null, ButtonKind.Secondary, 16);
-                var more = MenuSkin.Button("+", null, ButtonKind.Secondary, 16);
-                less.name = "gamepad-lobby-less";
-                more.name = "gamepad-lobby-more";
-                var needed = Ui.Text("", 14, Theme.Text, true);
-                needed.style.unityTextAlign = TextAnchor.MiddleCenter;
-                needed.style.flexGrow = 1;
-                controls.Add(less);
-                controls.Add(needed);
-                controls.Add(more);
-                _openLobbies.Add(controls);
-                void Adjust(int direction)
-                {
-                    if (request != _lobbyRequest) return;
-                    _minimumSeats = Math.Max(1, Math.Min(NetSession.MaxSeats, _minimumSeats + direction));
-                    _applyLobbyFilters?.Invoke();
-                    if (!less.enabledSelf) more.Focus();
-                    else if (!more.enabledSelf) less.Focus();
-                }
-                less.clicked += () => Adjust(-1);
-                more.clicked += () => Adjust(1);
-                var summary = Note("");
-                _openLobbies.Add(summary);
-                var matches = new System.Collections.Generic.List<VisualElement>();
-                var page = PagedRooms(_openLobbies, "gamepad-lobby-page", matches, out var pager);
-                foreach (var lobby in lobbies.OrderByDescending(l => HasFreeSeat(l.Players, l.MaxPlayers) && !string.IsNullOrWhiteSpace(l.Id))
-                    .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase))
-                {
-                    var row = Ui.Row();
-                    row.style.alignItems = Align.Center;
-                    row.style.marginBottom = 6f;
-                    var name = Ui.Text($"{lobby.Name}  ({lobby.Players}/{lobby.MaxPlayers})", 14f, Theme.Text);
-                    name.enableRichText = false;
-                    name.style.minWidth = 0;
-                    name.style.flexShrink = 1;
-                    name.style.flexGrow = 1f;
-                    name.style.whiteSpace = WhiteSpace.Normal;
-                    row.style.flexWrap = Wrap.Wrap;
-                    row.Add(name);
-                    string id = lobby.Id;
-                    int seats = FreeSeats(id, lobby.Players, lobby.MaxPlayers);
-                    bool available = HasFreeSeat(lobby.Players, lobby.MaxPlayers);
-                    bool invalid = string.IsNullOrWhiteSpace(id) || lobby.Players < 0 || lobby.MaxPlayers <= 0;
-                    var enter = MenuSkin.Button(LocalizationService.Get(invalid ? "menu.online.unavailable" :
-                        seats > 0 ? "menu.online.035" : "menu.online.full"), () =>
-                    {
-                        if (request == _lobbyRequest && seats > 0 && page.Contains(row)) JoinUgs(id, false);
-                    }, ButtonKind.Secondary, 14f);
-                    enter.style.flexShrink = 0;
-                    Ui.SetEnabled(enter, available && !invalid);
-                    row.Add(enter);
-                    entries.Add((row, lobby.Name, seats > 0, seats));
-                }
-                Ui.Show(_lobbySearch, true);
-                Ui.Show(_seatFilter, true);
-                _applyLobbyFilters = () =>
-                {
-                    var terms = MenuSearchBar.Terms(_lobbyQuery);
-                    Ui.Show(controls, _freeOnly);
-                    needed.text = string.Format(LocalizationService.Get("menu.online.seats"), _minimumSeats);
-                    Ui.SetEnabled(less, _minimumSeats > 1);
-                    Ui.SetEnabled(more, _minimumSeats < NetSession.MaxSeats);
-                    matches.Clear();
-                    long free = 0;
-                    foreach (var item in entries)
-                    {
-                        if (!MatchesLobby(item.name, item.joinable, _freeOnly, terms) ||
-                            (_freeOnly && item.seats < _minimumSeats)) continue;
-                        free += item.seats;
-                        matches.Add(item.row);
-                    }
-                    summary.text = string.Format(LocalizationService.Get("menu.online.available"), free);
-                    Ui.Show(summary, matches.Count > 0);
-                    _lobbySearch.Count(matches.Count, entries.Count);
-                    pager.Show(matches.Count);
-                };
-                _applyLobbyFilters();
+                RenderRooms(request, provider, stale);
             });
+        }
+
+        void RenderRooms(int request, IUgsPlatform provider, bool stale)
+        {
+            var list = Ui.Column();
+            list.name = "online-room-directory";
+            _openLobbies.Add(list);
+            var order = MenuSkin.Button(SocialDirectory.SortTitle(_roomOrder), null, ButtonKind.Secondary, 14);
+            order.name = "gamepad-lobby-order";
+            order.style.whiteSpace = WhiteSpace.Normal;
+            list.Add(order);
+            order.clicked += () =>
+            {
+                if (request != _lobbyRequest || !_openLobbies.Contains(list)) return;
+                _roomOrder = SocialDirectory.Next(_roomOrder);
+                list.RemoveFromHierarchy();
+                RenderRooms(request, provider, stale);
+                _openLobbies.Q<Button>("gamepad-lobby-order")?.Focus();
+            };
+            var entries = new System.Collections.Generic.List<(VisualElement row, string name, bool joinable, int seats)>();
+            var controls = Ui.Row();
+            controls.style.alignItems = Align.Center;
+            var less = MenuSkin.Button("−", null, ButtonKind.Secondary, 16);
+            var more = MenuSkin.Button("+", null, ButtonKind.Secondary, 16);
+            less.name = "gamepad-lobby-less";
+            more.name = "gamepad-lobby-more";
+            var needed = Ui.Text("", 14, Theme.Text, true);
+            needed.style.unityTextAlign = TextAnchor.MiddleCenter;
+            needed.style.flexGrow = 1;
+            controls.Add(less);
+            controls.Add(needed);
+            controls.Add(more);
+            list.Add(controls);
+            void Adjust(int direction)
+            {
+                if (request != _lobbyRequest || !_openLobbies.Contains(list)) return;
+                _minimumSeats = Math.Max(1, Math.Min(NetSession.MaxSeats, _minimumSeats + direction));
+                _applyLobbyFilters?.Invoke();
+                if (!less.enabledSelf) more.Focus();
+                else if (!more.enabledSelf) less.Focus();
+            }
+            less.clicked += () => Adjust(-1);
+            more.clicked += () => Adjust(1);
+            var summary = Note("");
+            summary.name = "lobby-directory-summary";
+            list.Add(summary);
+            var reset = MenuSkin.Button(SocialDirectory.Text("clear"), () =>
+            {
+                if (request != _lobbyRequest || !_openLobbies.Contains(list)) return;
+                _minimumSeats = 1;
+                _freeOnly = false;
+                UpdateSeatFilter();
+                _lobbySearch.ResetQuery();
+            }, ButtonKind.Ghost, 14);
+            reset.name = "gamepad-lobby-reset";
+            list.Add(reset);
+            var matches = new System.Collections.Generic.List<VisualElement>();
+            var page = PagedRooms(list, "gamepad-lobby-page", matches, out var pager);
+            int index = 0;
+            foreach (var lobby in Rooms(_lastRooms, _roomOrder))
+            {
+                var row = Ui.Row();
+                row.name = "lobby-room-" + index;
+                row.style.alignItems = Align.Center;
+                row.style.marginBottom = 6f;
+                row.style.backgroundColor = MenuSkin.Inset;
+                Ui.Padding(row, 8, 10);
+                Ui.Radius(row, 3f);
+                var info = Ui.Column();
+                info.style.flexGrow = 1;
+                info.style.flexShrink = 1;
+                info.style.flexBasis = 188;
+                info.style.marginRight = 5;
+                string title = string.IsNullOrWhiteSpace(lobby.Name) ? SocialDirectory.Text("unnamed") : lobby.Name;
+                var name = Ui.Text(title, 15, Theme.Text, true);
+                name.enableRichText = false;
+                name.style.minWidth = 0;
+                name.style.flexShrink = 1;
+                name.style.flexGrow = 1f;
+                name.style.whiteSpace = WhiteSpace.Normal;
+                row.style.flexWrap = Wrap.Wrap;
+                info.Add(name);
+                row.Add(info);
+                string id = lobby.Id;
+                int seats = FreeSeats(id, lobby.Players, lobby.MaxPlayers);
+                bool available = HasFreeSeat(lobby.Players, lobby.MaxPlayers);
+                bool invalid = !ValidRoom(lobby);
+                if (!invalid)
+                {
+                    info.Add(Note(SocialDirectory.Format("occupancy", lobby.Players, lobby.MaxPlayers, seats)));
+                    SocialDirectory.Occupancy(info, lobby.Players, lobby.MaxPlayers);
+                }
+                var enter = MenuSkin.Button(LocalizationService.Get(stale || invalid ? "menu.online.unavailable" :
+                    seats > 0 ? "menu.online.035" : "menu.online.full"), () =>
+                {
+                    if (stale || _session != null || !ReferenceEquals(_ugs(), provider) || !_openLobbies.Contains(list)) return;
+                    if (request == _lobbyRequest && seats > 0 && page.Contains(row)) JoinUgs(id, false);
+                }, ButtonKind.Secondary, 14f);
+                enter.style.flexShrink = 0;
+                enter.name = "gamepad-room-enter-" + index++;
+                Ui.SetEnabled(enter, available && !invalid && !stale);
+                row.Add(enter);
+                entries.Add((row, title, seats > 0, seats));
+            }
+            Ui.Show(_lobbySearch, true);
+            Ui.Show(_seatFilter, true);
+            _applyLobbyFilters = () =>
+            {
+                var terms = MenuSearchBar.Terms(_lobbyQuery);
+                Ui.Show(controls, _freeOnly);
+                needed.text = string.Format(LocalizationService.Get("menu.online.seats"), _minimumSeats);
+                Ui.SetEnabled(less, _minimumSeats > 1);
+                Ui.SetEnabled(more, _minimumSeats < NetSession.MaxSeats);
+                matches.Clear();
+                long free = 0;
+                foreach (var item in entries)
+                {
+                    if (!MatchesLobby(item.name, item.joinable, _freeOnly, terms) ||
+                        (_freeOnly && item.seats < _minimumSeats)) continue;
+                    free += item.seats;
+                    matches.Add(item.row);
+                }
+                Ui.Show(reset, _freeOnly || _lobbyQuery.Length > 0);
+                summary.text = stale ? SocialDirectory.Text("snapshot") :
+                    string.Format(LocalizationService.Get("menu.online.available"), free);
+                Ui.Show(summary, matches.Count > 0);
+                _lobbySearch.Count(matches.Count, entries.Count);
+                pager.Show(matches.Count);
+            };
+            _applyLobbyFilters();
         }
 
         void HostSteam()
@@ -689,6 +789,10 @@ namespace CityHighways.Presentation
             Ui.Show(_notice, true);
             Ui.Show(_cancel, true);
             _cancel.Focus();
+            _slowConnection = _notice.schedule.Execute(() =>
+            {
+                if (_session == session && !_connectScroll.enabledSelf) Ui.Show(_waiting, true);
+            }).StartingIn(10000);
             if (session.IsHost && session.Transport.IsReady) RefreshLobby();
         }
 
@@ -708,10 +812,13 @@ namespace CityHighways.Presentation
 
         void ShowConnect(string error)
         {
+            _slowConnection?.Pause();
+            Ui.Show(_waiting, false);
             Ui.Show(_connectView, true);
             Ui.Show(_lobbyView, false);
             _retryConnection = null;
             _inviteDetails.Clear();
+            _invitationValues = Array.Empty<string>();
             _connectScroll.SetEnabled(true);
             Ui.Show(_notice, !string.IsNullOrEmpty(error));
             Ui.Show(_cancel, false);
@@ -728,7 +835,8 @@ namespace CityHighways.Presentation
             var lobbies = steam != null && steam.Available ? steam.FriendsInLobbies() : new System.Collections.Generic.List<JoinableLobby>();
             if (lobbies.Count == 0)
             {
-                _friends.Add(Note(LocalizationService.Get("menu.online.039")));
+                _friends.Add(SocialDirectory.Notice("steam-empty", SocialDirectory.Text("steam_empty"),
+                    LocalizationService.Get("menu.online.039"), LocalizationService.Get("menu.online.009"), RefreshFriends));
                 return;
             }
             var matches = new System.Collections.Generic.List<VisualElement>();
@@ -743,6 +851,9 @@ namespace CityHighways.Presentation
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
                 row.style.marginBottom = 6f;
+                row.style.backgroundColor = MenuSkin.Inset;
+                Ui.Padding(row, 8, 10);
+                Ui.Radius(row, 3);
                 var name = Ui.Text(lobby.Name, 15f, Theme.Text);
                 name.tooltip = lobby.Name;
                 name.enableRichText = false;
@@ -849,37 +960,20 @@ namespace CityHighways.Presentation
 
         void ShowInvitation(NetSession session)
         {
-            // Seat and map changes do not invalidate a host invitation or its focused button.
-            if (session.IsHost && _inviteDetails.childCount != 0) return;
-            _lobbyHint.text = session.IsHost ? session.Transport.ConnectHint :
-                string.Format(LocalizationService.Get("menu.online.dynamic.host"), session.Seats[0].name);
-            if (!session.IsHost) return;
+            if (!session.IsHost)
+            {
+                _lobbyHint.text = string.Format(LocalizationService.Get("menu.online.dynamic.host"), session.Seats[0].name);
+                return;
+            }
+            var values = new System.Collections.Generic.List<string>();
+            string copyLabel = "";
             void Add(string value, string label)
             {
-                if (string.IsNullOrWhiteSpace(value)) return;
-                var row = Ui.Row();
-                row.style.alignItems = Align.Center;
-                row.style.flexWrap = Wrap.Wrap;
-                row.style.marginBottom = 6;
-                var address = Ui.Text(value, 18, Theme.Gold, true);
-                address.enableRichText = false;
-                address.style.flexGrow = 1;
-                address.style.whiteSpace = WhiteSpace.Normal;
-                row.Add(address);
-                var copy = MenuSkin.Button(LocalizationService.Get(label), null, ButtonKind.Secondary, 14);
-                copy.name = "gamepad-invite-copy-" + _inviteDetails.childCount;
-                IVisualElementScheduledItem restore = null;
-                copy.clicked += () =>
-                {
-                    if (_session != session || !_inviteDetails.Contains(row) || !session.Transport.IsReady) return;
-                    GUIUtility.systemCopyBuffer = value;
-                    copy.text = LocalizationService.Get("menu.invite.copied");
-                    restore?.Pause();
-                    restore = copy.schedule.Execute(() => copy.text = LocalizationService.Get(label)).StartingIn(2000);
-                };
-                row.Add(copy);
-                _inviteDetails.Add(row);
+                if (string.IsNullOrWhiteSpace(value) || values.Contains(value)) return;
+                values.Add(value);
+                copyLabel = label;
             }
+            _lobbyHint.text = session.Transport.ConnectHint;
             if (session.Transport is ILobbyCodeSource lobby && !string.IsNullOrWhiteSpace(lobby.LobbyCode))
             {
                 _lobbyHint.text = LocalizationService.Get("menu.invite.relay_hint");
@@ -891,6 +985,26 @@ namespace CityHighways.Presentation
                 foreach (string address in tcp.HostAddresses) Add(address, "menu.invite.copy_address");
             }
             else if (session.Transport.CanInvite) _lobbyHint.text = LocalizationService.Get("menu.invite.steam_hint");
+
+            // Keep focus on roster changes, replace stale invitation buttons on transport changes.
+            if (_invitationValues.SequenceEqual(values)) return;
+            _inviteDetails.Clear();
+            _invitationValues = values.ToArray();
+            foreach (string value in values)
+            {
+                int index = _inviteDetails.childCount;
+                var snapshot = _invitationValues;
+                var row = MenuInvitation.Display("online-invite-" + index, value, "gamepad-invite-copy-" + index,
+                    LocalizationService.Get(copyLabel), () =>
+                    {
+                        if (_session != session || snapshot != _invitationValues || !session.Transport.IsReady) return false;
+                        if (session.Transport is ILobbyCodeSource current && current.LobbyCode != value) return false;
+                        if (session.Transport is TcpTransport lan && !lan.HostAddresses.Contains(value)) return false;
+                        GUIUtility.systemCopyBuffer = value;
+                        return true;
+                    });
+                _inviteDetails.Add(row);
+            }
         }
 
         void RefreshLobby()
@@ -900,6 +1014,8 @@ namespace CityHighways.Presentation
             bool host = session.IsHost;
             if (!host && session.Seats.Count == 0) return; // ещё ждём ответа хоста
             bool entered = _connectView.style.display.value != DisplayStyle.None;
+            _slowConnection?.Pause();
+            Ui.Show(_waiting, false);
             Ui.Show(_connectView, false);
             Ui.Show(_lobbyView, true);
             if (entered) _lobbyView.schedule.Execute(() =>
