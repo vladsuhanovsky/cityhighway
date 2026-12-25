@@ -24,10 +24,110 @@ namespace CityHighways.Presentation
         public int SelectedRoute { get; private set; }
         public bool Driving { get; private set; }
         public bool Delivered { get; private set; }
+        internal bool Paused { get; set; }
+        internal bool ShowHint { get; set; }
         public float Travel { get; private set; }
         public int Road(int index) => _roads[index];
         public int RoadLength(int index) => index < 3 ? 1 : 5;
         public int Edits { get; private set; }
+        // Keep only user decisions. Animation frames never consume an undo slot.
+        const int HistoryLimit = 32;
+        readonly System.Collections.Generic.List<Decision> _history = new System.Collections.Generic.List<Decision>();
+        readonly struct Decision
+        {
+            readonly int[] roads;
+            readonly int crisis, remaining, edits, route;
+            readonly bool done, failed;
+
+            internal Decision(BookLesson lesson)
+            {
+                roads = (int[])lesson._roads.Clone();
+                crisis = lesson.Crisis;
+                remaining = lesson.Remaining;
+                edits = lesson.Edits;
+                route = lesson.SelectedRoute;
+                done = lesson.OrderDone;
+                failed = lesson.Failed;
+            }
+
+            internal void Restore(BookLesson lesson)
+            {
+                Array.Copy(roads, lesson._roads, RoadCount);
+                lesson.Crisis = crisis;
+                lesson.Remaining = remaining;
+                lesson.Edits = edits;
+                lesson.SelectedRoute = route;
+                lesson.OrderDone = done;
+                lesson.Failed = failed;
+                // The only decision after dispatch is undoing the dispatch itself.
+                lesson.Delivered = lesson.Driving = false;
+                lesson.Travel = 0;
+            }
+        }
+
+        void Remember()
+        {
+            if (_history.Count >= HistoryLimit) _history.RemoveAt(0);
+            _history.Add(new Decision(this));
+        }
+
+        internal bool CanUndo => _history.Count != 0;
+        internal bool Undo()
+        {
+            if (!CanUndo) return false;
+            int last = _history.Count - 1;
+            Paused = false;
+            _history[last].Restore(this);
+            _history.RemoveAt(last);
+            return true;
+        }
+
+        internal int TravelRound
+        {
+            get
+            {
+                if (Mode != GameMode.Magnate || (!Driving && !Delivered)) return 0;
+                int rounds = RouteRounds(SelectedRoute);
+                return Math.Min(rounds, (int)(Travel * rounds) + 1);
+            }
+        }
+
+        internal int OpenRoads(int route)
+        {
+            int missing = 0;
+            for (int i = FirstRoad(route); i < RoadEnd(route); i++)
+                if (Road(i) == 0) missing++;
+            return missing;
+        }
+
+        internal enum Advice
+        {
+            Connect, TakeOwnership, ReduceForeign, AvoidToll, BuildTogether, AskAlly,
+            Recover, BuildFreight, Compare, Send, EnRoute, Finished
+        }
+
+        internal Advice Suggestion
+        {
+            get
+            {
+                if (Complete) return Advice.Finished;
+                if (Mode == GameMode.Coop)
+                    return Failed ? Advice.Recover : CanAlly ? Advice.AskAlly : Advice.BuildTogether;
+                if (Mode == GameMode.Magnate)
+                    return Driving ? Advice.EnRoute : !ReadyToDispatch ? Advice.BuildFreight :
+                        Scenario == 1 ? Advice.Compare : Advice.Send;
+                if (BestRoute >= 0) return Advice.AvoidToll;
+                for (int route = Upper; route <= Lower; route++)
+                {
+                    if (!RouteConnected(route)) continue;
+                    for (int i = FirstRoad(route); i < RoadEnd(route); i++)
+                        if (Road(i) == 1) return Advice.ReduceForeign;
+                    return Advice.TakeOwnership;
+                }
+                return Advice.Connect;
+            }
+        }
+
         public int Step => Mode == GameMode.Classic
             ? Complete ? 3 : Edits > 0 || BestRoute >= 0 ? 2 : 1
             : Mode == GameMode.Coop ? OrderDone || Failed ? 3 : Road(3) == 0 ? 1 : 2
@@ -47,6 +147,8 @@ namespace CityHighways.Presentation
         public void Reset(int scenario)
         {
             Scenario = scenario == 1 ? 1 : 0;
+            Paused = ShowHint = false;
+            _history.Clear();
             Array.Clear(_roads, 0, _roads.Length);
             Crisis = Scenario == 1 ? Math.Max(0, CrisisMax - _coop.CoopCrisisPerFailedOrder) :
                 Math.Min(CrisisMax - 1, Math.Max(_coop.CoopCrisisStart, _coop.CoopCrisisReliefPerOrder + 1));
@@ -83,6 +185,7 @@ namespace CityHighways.Presentation
         public bool EditRoad(int index)
         {
             if (!CanEdit(index)) return false;
+            Remember();
             if (Mode == GameMode.Classic) _roads[index] = (_roads[index] + 1) % 4;
             else _roads[index] = 1;
             Edits++;
@@ -93,6 +196,7 @@ namespace CityHighways.Presentation
         public bool AllyTurn()
         {
             if (!CanAlly) return false;
+            Remember();
             _roads[4] = 2;
             OrderDone = true;
             Crisis = Math.Max(0, Crisis - _coop.CoopCrisisReliefPerOrder);
@@ -103,6 +207,7 @@ namespace CityHighways.Presentation
         public bool WaitRound()
         {
             if (!CanWait) return false;
+            Remember();
             Remaining = Math.Max(0, Remaining - 1);
             if (Remaining == 0)
             {
@@ -163,6 +268,8 @@ namespace CityHighways.Presentation
         public bool SelectRoute(int route)
         {
             if (!CanSelectRoute(route)) return false;
+            if (route == SelectedRoute) return true;
+            Remember();
             SelectedRoute = route;
             return true;
         }
@@ -170,6 +277,7 @@ namespace CityHighways.Presentation
         public bool Dispatch()
         {
             if (!ReadyToDispatch) return false;
+            Remember();
             Driving = true;
             Travel = 0f;
             return true;
@@ -180,9 +288,62 @@ namespace CityHighways.Presentation
             Travel = Math.Min(1f, Travel + fraction);
             if (Travel >= 1f)
             {
-                Driving = false;
+                Paused = Driving = false;
                 Delivered = true;
             }
+        }
+    }
+
+    /// <summary>One open book. No state is written to the profile or shared with a match.</summary>
+    internal sealed class BookPractice
+    {
+        internal const int Exercises = 2;
+        internal const int Count = 3 * Exercises;
+        readonly BookLesson[] _lessons = new BookLesson[Count];
+        readonly bool[] _solved = new bool[Count];
+        readonly int[] _current = new int[Count / Exercises];
+
+        static int Slot(GameMode mode) => PlayerBookView.LessonPage(mode) - 1;
+
+        internal BookLesson Current(GameMode mode) => Select(mode, _current[Slot(mode)]);
+
+        internal BookLesson Select(GameMode mode, int scenario)
+        {
+            scenario = scenario == 1 ? 1 : 0;
+            int slot = Slot(mode);
+            _current[slot] = scenario;
+            int key = slot * Exercises + scenario;
+            if (_lessons[key] == null)
+            {
+                var lesson = new BookLesson(mode);
+                if (scenario != 0) lesson.Reset(scenario);
+                _lessons[key] = lesson;
+            }
+            return _lessons[key];
+        }
+
+        internal bool Record(BookLesson lesson)
+        {
+            int key = Slot(lesson.Mode) * Exercises + lesson.Scenario;
+            if (_lessons[key] != lesson || _solved[key] || !lesson.Complete) return false;
+            _solved[key] = true;
+            Total++;
+            return true;
+        }
+
+        internal bool Solved(GameMode mode, int scenario) => _solved[Slot(mode) * Exercises + scenario];
+        internal int Score(GameMode mode) => (Solved(mode, 0) ? 1 : 0) + (Solved(mode, 1) ? 1 : 0);
+        internal int Total { get; private set; }
+        internal int NextPage()
+        {
+            for (int i = 0; i < _solved.Length; i++)
+            {
+                if (_solved[i]) continue;
+                int slot = i / Exercises;
+                _current[slot] = i % Exercises;
+                return slot + 1;
+            }
+            return PlayerBookView.PageCount - 1;
         }
     }
 }
