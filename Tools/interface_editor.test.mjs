@@ -119,7 +119,9 @@ test("Online screen responds to input width and input height", () => {
 test("Rules screen responds to sidebar, search and reader viewport sizes", () => {
   assert.match(s.rules, /_nav\.style\.width = InterfaceLayout\.RulesNavigationWidth/);
   assert.match(s.rules, /searchBox\.style\.width = InterfaceLayout\.RulesSearchWidth/);
-  assert.match(s.rules, /_content\.style\.height = InterfaceLayout\.RulesContentHeight/);
+  assert.match(s.rules, /_reader\.style\.height = InterfaceLayout\.RulesContentHeight/);
+  assert.match(s.rules, /_navScroll\.style\.height = InterfaceLayout\.RulesContentHeight/);
+  assert.match(s.rules, /_reader\.Add\(_content\)[\s\S]*?_reader\.Add\(_navigation\)/);
 });
 
 test("Settings screen responds to sidebar and preview width", () => {

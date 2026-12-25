@@ -52,7 +52,7 @@ namespace CityHighways.Presentation
         [Header("Tutorial and rules")]
         [Range(160f, 390f)] public float rulesNavigationWidth = 250f;
         [Range(330f, 820f)] public float rulesSearchWidth = 560f;
-        [Range(350f, 850f)] public float rulesContentHeight = 570f;
+        [Range(350f, 850f)] public float rulesContentHeight = 660f;
 
         [Header("Settings")]
         [Range(150f, 340f)] public float settingsNavigationWidth = 210f;

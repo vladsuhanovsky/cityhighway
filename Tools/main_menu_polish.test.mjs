@@ -92,6 +92,21 @@ test("setup and history translations keep matching parameters", () => {
     }
 });
 
+test("cooperative rules use localized labels with the same team and crisis parameters", () => {
+    const rules = get("Assets/CityHighways/Presentation/MenuRulesPage.cs");
+    const keys = new Set(Array.from(rules.matchAll(/LocalizationService\.Get\("(rules\.team\.[\w.]+)"\)/g), match => match[1]));
+    for (const key of ["players", "target", "crisis"]) assert.ok(keys.has("rules.team." + key));
+    for (const key of keys) {
+        const expected = key === "rules.team.crisis" ? ["{0}", "{1}", "{2}"]
+            : ["rules.team.players", "rules.team.target"].includes(key) ? ["{0}"] : [];
+        for (const lang of [ru, en]) {
+            const label = translated(lang, key);
+            assert.ok(label, key);
+            assert.deepEqual((label.match(/\{\d+\}/g) || []).sort(), expected, key);
+        }
+    }
+});
+
 test("rules search returns to the selected page without truncating matches", () => {
     const rules = get("Assets/CityHighways/Presentation/MenuRulesPage.cs");
     assert.ok(rules.includes("OnSearch(query, _returnIndex)"));

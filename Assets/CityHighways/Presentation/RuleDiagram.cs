@@ -33,9 +33,10 @@ namespace CityHighways.Presentation
         {
             style.width = width;
             style.height = height;
+            style.maxWidth = Length.Percent(100);
             style.flexShrink = 0f;
-            style.backgroundColor = new Color(0.11f, 0.12f, 0.15f);
-            Ui.Radius(this, 10f);
+            style.backgroundColor = MenuSkin.Inset;
+            Ui.Radius(this, 3f);
             pickingMode = PickingMode.Ignore;
             generateVisualContent += Draw;
             RegisterCallback<GeometryChangedEvent>(_ => PlaceLabels());
@@ -102,8 +103,9 @@ namespace CityHighways.Presentation
                 var c = P(spot.At);
                 var label = Ui.Text(spot.Label, 12f, Theme.Text, true);
                 label.style.position = Position.Absolute;
-                label.style.left = c.x - 60f;
-                label.style.width = 120f;
+                float width = Mathf.Min(94f, contentRect.width);
+                label.style.left = Mathf.Clamp(c.x - width * .5f, 0, contentRect.width - width);
+                label.style.width = width;
                 label.style.top = c.y + 12f;
                 label.style.unityTextAlign = TextAnchor.UpperCenter;
                 Add(label);
@@ -112,11 +114,14 @@ namespace CityHighways.Presentation
             {
                 if (string.IsNullOrEmpty(link.Label)) continue;
                 var c = (P(_spots[link.From].At) + P(_spots[link.To].At)) / 2f;
-                var label = Ui.Text(link.Label, 11f, Theme.Text, true);
+                var label = Ui.Text(link.Label, 12f, Theme.Text, true);
                 label.style.position = Position.Absolute;
-                label.style.left = c.x - 50f;
-                label.style.width = 100f;
-                label.style.top = c.y - 24f;
+                float width = Mathf.Min(130f, contentRect.width);
+                label.style.left = Mathf.Clamp(c.x - width * .5f, 0, contentRect.width - width);
+                label.style.width = width;
+                label.style.top = Mathf.Max(0, c.y - 44f);
+                label.style.height = 30f;
+                label.style.whiteSpace = WhiteSpace.Normal;
                 label.style.unityTextAlign = TextAnchor.LowerCenter;
                 Add(label);
             }
