@@ -7,10 +7,19 @@ const mapPath = "CityHighways/Maps/moscow";
 const replay = (Scenario, CoopDifficulty, mode = "coop", path = mapPath) =>
   ({ mode, mapPath: path, start: { config: { Scenario, CoopDifficulty } } });
 
-test("each official map has 18 coop and 6 classic record groups", () => {
+test("each selectable map has 18 coop and 6 classic record groups", () => {
   const setup = readFileSync(new URL("../../../../Assets/CityHighways/Presentation/GameSetup.cs", import.meta.url), "utf8");
   const cities = Array.from(setup.matchAll(/new MapChoice \{ Path = "([^"]+)"/g), m => m[1]);
-  assert.equal(cities.length, 5);
+  const expected = ["amsterdam", "chongqing", "moscow", "paris"].map(city => "CityHighways/Maps/" + city);
+  assert.deepEqual(cities.sort(), expected);
+  assertRecordGroups(cities);
+});
+
+test("legacy Berlin replays retain separate record groups after removal from new games", () => {
+  assertRecordGroups(["CityHighways/Maps/berlin"]);
+});
+
+function assertRecordGroups(cities) {
   const keys = new Set();
   for (const city of cities) for (const mode of ["classic", "coop"]) {
     const paths = recordPaths(city, mode);
@@ -25,8 +34,8 @@ test("each official map has 18 coop and 6 classic record groups", () => {
       keys.add(mode + ":" + row.path);
     }
   }
-  assert.equal(keys.size, 120);
-});
+  assert.equal(keys.size, cities.length * (18 + 6));
+}
 
 test("unknown maps, training games and malformed rules cannot claim a scoped best", () => {
   for (const path of ["CityHighways/Maps/tutorial", "CityHighways/Maps/coop_training", "rules1:1:" + mapPath, "Maps/custom"])
