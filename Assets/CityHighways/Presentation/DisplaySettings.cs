@@ -192,6 +192,32 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        internal DisplaySettings Snapshot()
+        {
+            var copy = (DisplaySettings)MemberwiseClone();
+            copy.CopyCameraKeys(this);
+            return copy;
+        }
+
+        internal void CopyCameraKeys(DisplaySettings source) =>
+            cameraKeys = (Key[])(source.cameraKeys ?? DefaultCameraKeys).Clone();
+
+        internal bool SameCameraKeys(DisplaySettings other) =>
+            (cameraKeys ?? DefaultCameraKeys).SequenceEqual(other.cameraKeys ?? DefaultCameraKeys);
+
+        internal int CameraKeyOwner(Key key) => Array.IndexOf(cameraKeys, key);
+
+        // Only accept the exact conflict that was presented to the player.
+        internal bool TrySwapCameraKeys(CameraAction action, Key expected, CameraAction other, Key requested)
+        {
+            int a = (int)action, b = (int)other;
+            if (a == b || a < 0 || b < 0 || a >= cameraKeys.Length || b >= cameraKeys.Length ||
+                cameraKeys[a] != expected || cameraKeys[b] != requested) return false;
+            cameraKeys[a] = requested;
+            cameraKeys[b] = expected;
+            return true;
+        }
+
         internal void ResetCameraKeys() => cameraKeys = (Key[])DefaultCameraKeys.Clone();
 
         void NormalizeCameraKeys()

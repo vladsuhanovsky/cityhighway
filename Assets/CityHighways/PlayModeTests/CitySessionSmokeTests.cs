@@ -1440,6 +1440,137 @@ namespace CityHighways.PlayModeTests
             }
         }
 
+        [Test]
+        public void CameraSwapRejectsStaleKeysAndRestoresAnIndependentSnapshot()
+        {
+            var display = new DisplaySettings();
+            var review = new SettingsReview(display, true, 1);
+            Assert.IsFalse(display.TrySwapCameraKeys(CameraAction.RotateLeft, Key.Q, CameraAction.RotateLeft, Key.Q));
+            Assert.IsFalse(display.TrySwapCameraKeys(CameraAction.RotateLeft, Key.Q, CameraAction.RotateRight, Key.R));
+            Assert.IsTrue(display.TrySwapCameraKeys(CameraAction.RotateLeft, Key.Q, CameraAction.RotateRight, Key.E));
+            Assert.IsFalse(display.TrySwapCameraKeys(CameraAction.RotateLeft, Key.Q, CameraAction.RotateRight, Key.E));
+            Assert.AreEqual(Key.E, DisplaySettings.CameraKey(display, CameraAction.RotateLeft));
+            Assert.AreEqual(Key.Q, DisplaySettings.CameraKey(display, CameraAction.RotateRight));
+            var changes = review.Compare(display, true, 1);
+            Assert.AreEqual(1, changes.Count);
+            Assert.AreEqual("keys", changes[0].Id);
+            review.Revert(changes, display, true, 1);
+            Assert.AreEqual(Key.Q, DisplaySettings.CameraKey(display, CameraAction.RotateLeft));
+            Assert.AreEqual(Key.E, DisplaySettings.CameraKey(display, CameraAction.RotateRight));
+            Assert.IsTrue(display.TryAssignCameraKey(CameraAction.RotateLeft, Key.A));
+            Assert.AreEqual(1, review.Compare(display, true, 1).Count);
+        }
+
+        [UnityTest]
+        public IEnumerator SettingsReviewKeepsChangesAcrossTabsAndRevertsABatchInOneStep()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Settings comparison smoke");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            const string key = "CityHighways.Display.v1";
+            bool hadSettings = PlayerPrefs.HasKey(key);
+            string saved = PlayerPrefs.GetString(key, "");
+            float volume = AudioListener.volume;
+            bool reduced = Ui.ReducedMotion;
+            var originalPanel = DisplaySettings.Panel;
+            try
+            {
+                DisplaySettings.Panel = null;
+                owner.SetActive(true);
+                var host = new VisualElement();
+                host.style.width = 800;
+                host.style.height = 520;
+                document.rootVisualElement.Add(host);
+                var display = new DisplaySettings();
+                var menu = new MenuSettingsPage(null, new GameSetup(), display, () => { }, null);
+                var root = menu.Root;
+                host.Add(root);
+                void Submit(string id) => SubmitRuleControl(root, "gamepad-settings-" + id);
+                yield return null;
+                yield return null;
+                yield return null;
+                Assert.AreEqual(DisplayStyle.Flex, root.Q("settings-compact-feedback").resolvedStyle.display);
+                Submit("category-review");
+                Assert.IsNotNull(root.Q("settings-review-empty"));
+                Submit("review-return");
+                var smooth = root.Q("settings-camera-smooth").Q<SwitchToggle>();
+                smooth.Set(false, true);
+                root.Q("settings-camera-invert-tilt").Q<SwitchToggle>().Set(true, true);
+                Assert.IsTrue(display.invertTilt);
+                Assert.IsFalse(display.smoothCamera);
+                Assert.AreEqual(DisplayStyle.Flex, root.Q<Button>("gamepad-settings-review-shortcut").style.display.value);
+                Submit("category-controls");
+                yield return null;
+                var left = root.Q<DropdownField>("camera-key-rotate_left");
+                var right = root.Q<DropdownField>("camera-key-rotate_right");
+                left.value = "E";
+                Assert.AreEqual("Q", left.value);
+                Assert.AreEqual("E", right.value);
+                Submit("key-cancel");
+                Assert.IsNull(root.Q("settings-key-conflict"));
+                left.value = "E";
+                Submit("key-swap");
+                Assert.AreEqual("E", left.value);
+                Assert.AreEqual("Q", right.value);
+                Submit("review-shortcut");
+                yield return null;
+                Assert.IsNotNull(root.Q("settings-change-smooth"));
+                Assert.IsNotNull(root.Q("settings-change-invert-tilt"));
+                StringAssert.Contains("Q", root.Q<Label>("settings-change-keys-before").text);
+                StringAssert.Contains("E", root.Q<Label>("settings-change-keys-after").text);
+                Submit("revert-Screen");
+                Assert.IsFalse(display.smoothCamera);
+                Submit("revert-Screen");
+                yield return null;
+                Assert.IsTrue(display.smoothCamera);
+                Assert.IsFalse(display.invertTilt);
+                Assert.AreEqual(Key.E, DisplaySettings.CameraKey(display, CameraAction.RotateLeft));
+                Assert.IsNull(root.Q("settings-change-smooth"));
+                Submit("undo");
+                Assert.IsFalse(display.smoothCamera);
+                Assert.IsTrue(display.invertTilt);
+                Assert.IsNotNull(root.Q("settings-change-smooth"));
+                Submit("redo");
+                Assert.IsTrue(display.smoothCamera);
+                Submit("revert-keys");
+                yield return null;
+                Assert.IsNotNull(root.Q("settings-review-empty"));
+                Assert.AreEqual(Key.Q, DisplaySettings.CameraKey(display, CameraAction.RotateLeft));
+                Submit("review-return");
+                Assert.AreEqual("Q", root.Q<DropdownField>("camera-key-rotate_left").value);
+                Submit("category-screen");
+                root.Q("settings-camera-smooth").Q<SwitchToggle>().Set(false, true);
+                Submit("category-review");
+                Assert.IsNotNull(root.Q("settings-change-smooth"));
+                menu.Open();
+                Assert.IsFalse(display.smoothCamera);
+                Submit("category-review");
+                Assert.IsNotNull(root.Q("settings-review-empty"));
+                host.style.width = 1440;
+                host.style.height = 900;
+                yield return null;
+                yield return null;
+                yield return null;
+                Assert.AreEqual(DisplayStyle.None, root.Q("settings-compact-feedback").resolvedStyle.display);
+            }
+            finally
+            {
+                DisplaySettings.Panel = originalPanel;
+                Ui.ReducedMotion = reduced;
+                AudioListener.volume = volume;
+                if (hadSettings) PlayerPrefs.SetString(key, saved);
+                else PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
         [UnityTest]
         public IEnumerator SettingsScrollAndCameraControlsAreInCorrectCategories()
         {

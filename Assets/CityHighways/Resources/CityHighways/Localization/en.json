@@ -10485,6 +10485,110 @@
       "value": "Change your search or clear the mode and win filters."
     },
     {
+      "key": "menu.settings_review.title",
+      "value": "Changes"
+    },
+    {
+      "key": "menu.settings_review.intro",
+      "value": "Changes are already saved. Compare with the values you had when you opened settings. You can undo a restore."
+    },
+    {
+      "key": "menu.settings_review.empty",
+      "value": "No changes since you opened settings. Differences from your original values will appear here."
+    },
+    {
+      "key": "menu.settings_review.count",
+      "value": "Changed settings · {0}"
+    },
+    {
+      "key": "menu.settings_review.return",
+      "value": "Return to {0}"
+    },
+    {
+      "key": "menu.settings_review.one",
+      "value": "Restore"
+    },
+    {
+      "key": "menu.settings_review.all",
+      "value": "Restore all"
+    },
+    {
+      "key": "menu.settings_review.group",
+      "value": "Restore section"
+    },
+    {
+      "key": "menu.settings_review.confirm",
+      "value": "Confirm restore · {0}"
+    },
+    {
+      "key": "menu.settings_review.revert_hint",
+      "value": "Restore the original value of {0}"
+    },
+    {
+      "key": "menu.settings_review.restored",
+      "value": "Settings restored · {0}"
+    },
+    {
+      "key": "menu.settings_review.before",
+      "value": "Before · {0}"
+    },
+    {
+      "key": "menu.settings_review.after",
+      "value": "Now · {0}"
+    },
+    {
+      "key": "menu.settings_review.colors",
+      "value": "Alternative player colors"
+    },
+    {
+      "key": "menu.settings_review.colors_hint",
+      "value": "Use a palette with more distinct hues in the next match or replay."
+    },
+    {
+      "key": "menu.settings_review.markers",
+      "value": "Road owner markers"
+    },
+    {
+      "key": "menu.settings_review.markers_hint",
+      "value": "Player seat numbers match the dots on owned roads. Public roads have no marker."
+    },
+    {
+      "key": "menu.settings_review.weather",
+      "value": "Menu weather"
+    },
+    {
+      "key": "menu.settings_review.pace",
+      "value": "Walking pace"
+    },
+    {
+      "key": "menu.settings_review.sidewalk",
+      "value": "Sidewalk decor"
+    },
+    {
+      "key": "menu.settings_review.guests",
+      "value": "Excluded from walks"
+    },
+    {
+      "key": "menu.settings_review.none",
+      "value": "Nobody"
+    },
+    {
+      "key": "menu.settings_review.bindings",
+      "value": "Camera bindings"
+    },
+    {
+      "key": "menu.settings_review.swap",
+      "value": "Swap keys"
+    },
+    {
+      "key": "menu.settings_review.cancel",
+      "value": "Keep current keys"
+    },
+    {
+      "key": "menu.settings_review.swap_hint",
+      "value": "Key in use. Swap the bindings?\n{0} · {1}\n{2} · {3}"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

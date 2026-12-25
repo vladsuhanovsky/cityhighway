@@ -1454,6 +1454,170 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void SettingsReviewIgnoresRoundTripsAndKeepsTheOriginalBaseline()
+        {
+            var display = new DisplaySettings { volume = .4f };
+            var review = new SettingsReview(display, true, 2);
+            var history = new MenuSettingsPage.ChangeHistory();
+            for (int i = 0; i < 32; i++)
+            {
+                display.volume = i / 100f;
+                history.Record((i.ToString(), true, 2));
+            }
+            var changes = review.Compare(display, true, 2);
+            Assert.AreEqual(1, changes.Count);
+            Assert.AreEqual("volume", changes[0].Id);
+            Assert.AreEqual("40%", changes[0].Before);
+            Assert.AreEqual("31%", changes[0].After);
+            display.volume = .4f;
+            Assert.IsEmpty(review.Compare(display, true, 2));
+            Assert.AreEqual("31%", changes[0].After);
+        }
+
+        [Test]
+        public void SettingsReviewRestoresResolutionAsOnePairWithoutTouchingFullscreen()
+        {
+            var display = new DisplaySettings { width = 1280, height = 800, fullscreen = false };
+            var review = new SettingsReview(display, false, 1);
+            display.width = 2560;
+            display.height = 1080;
+            display.fullscreen = true;
+            var changes = review.Compare(display, false, 1);
+            Assert.AreEqual(2, changes.Count);
+            var size = changes.Find(c => c.Id == "resolution");
+            Assert.AreEqual("1280 × 800", size.Before);
+            Assert.AreEqual("2560 × 1080", size.After);
+            review.Revert(new[] { size }, display, false, 1);
+            Assert.AreEqual(1280, display.width);
+            Assert.AreEqual(800, display.height);
+            Assert.IsTrue(display.fullscreen);
+            Assert.AreEqual("fullscreen", review.Compare(display, false, 1)[0].Id);
+        }
+
+        [Test]
+        public void SettingsReviewRestoresOnlySelectedAudioFieldsAndTheSetupSwitch()
+        {
+            var display = new DisplaySettings { volume = 0, musicVolume = .7f };
+            var review = new SettingsReview(display, false, 1);
+            display.volume = 1;
+            display.musicEnabled = true;
+            display.musicVolume = 0;
+            display.uiSounds = false;
+            display.reducedMotion = true;
+            var audio = review.Compare(display, true, 1).FindAll(c => c.Group == SettingsGroup.Sound);
+            Assert.AreEqual(5, audio.Count);
+            var restored = review.Revert(audio, display, true, 1);
+            Assert.IsFalse(restored.sound);
+            Assert.IsFalse(display.musicEnabled);
+            Assert.AreEqual(0f, display.volume);
+            Assert.AreEqual(.7f, display.musicVolume);
+            Assert.IsTrue(display.uiSounds);
+            Assert.IsTrue(display.reducedMotion);
+            Assert.AreEqual(1, review.Compare(display, restored.sound, restored.quality).Count);
+        }
+
+        [Test]
+        public void SettingsReviewPreservesAutomaticQualityAndItsActualLevelSeparately()
+        {
+            var display = new DisplaySettings { quality = -1 };
+            var review = new SettingsReview(display, true, 2);
+            Assert.AreEqual("quality", review.Compare(display, true, 0)[0].Id);
+            display.quality = 2;
+            var explicitLevel = review.Compare(display, true, 2);
+            Assert.AreEqual(1, explicitLevel.Count);
+            display.quality = 0;
+            var changed = review.Compare(display, false, 0);
+            var result = review.Revert(changed.FindAll(c => c.Group == SettingsGroup.Screen), display, false, 0);
+            Assert.IsFalse(result.sound);
+            Assert.AreEqual(-1, display.quality);
+            Assert.AreEqual(2, result.quality);
+            Assert.AreEqual("sound", review.Compare(display, result.sound, result.quality)[0].Id);
+        }
+
+        [Test]
+        public void SettingsReviewSeparatesWeatherTrafficAndMovementOverrides()
+        {
+            var display = new DisplaySettings { menuWeather = "outfit", menuTrafficMode = 1, menuWeatherMotion = 2 };
+            var review = new SettingsReview(display, true, 0);
+            display.menuWeather = "snow";
+            display.menuTrafficMode = 2;
+            display.menuWeatherMotion = 1;
+            display.reducedMotion = true;
+            var changes = review.Compare(display, true, 0);
+            var access = changes.FindAll(c => c.Group == SettingsGroup.Access);
+            Assert.AreEqual(3, access.Count);
+            review.Revert(access, display, true, 0);
+            Assert.AreEqual("snow", display.menuWeather);
+            Assert.AreEqual(1, display.menuTrafficMode);
+            Assert.AreEqual(2, display.menuWeatherMotion);
+            Assert.IsFalse(display.reducedMotion);
+            review.Revert(review.Compare(display, true, 0), display, true, 0);
+            Assert.AreEqual("outfit", display.menuWeather);
+        }
+
+        [Test]
+        public void SettingsReviewKeepsWalkGuestsIndependentOfPaceDecorAndSolo()
+        {
+            var display = new DisplaySettings();
+            new WalkOptions(2, 1, true, 9).CopyTo(display);
+            var review = new SettingsReview(display, true, 1);
+            new WalkOptions(0, 0, false).CopyTo(display);
+            var changes = review.Compare(display, true, 1);
+            Assert.AreEqual(4, changes.Count);
+            review.Revert(changes.FindAll(c => c.Id == "guests"), display, true, 1);
+            Assert.AreEqual(new WalkOptions(0, 0, false, 9), display.Walk);
+            review.Revert(review.Compare(display, true, 1), display, true, 1);
+            Assert.AreEqual(new WalkOptions(2, 1, true, 9), display.Walk);
+        }
+
+        [Test]
+        public void SettingsReviewGroupsGameOptionsAndScalesWithoutCrossingSections()
+        {
+            var display = new DisplaySettings();
+            var review = new SettingsReview(display, true, 1);
+            display.tiltedBoard = display.showMinimap = display.city3D = false;
+            display.city3DQuality = 0;
+            display.tiltDegrees = 45;
+            display.uiScale = 1.2f;
+            display.minimapScale = 1.3f;
+            display.mapTooltipScale = .9f;
+            display.accessiblePlayerColors = display.showOwnerMarkers = true;
+            var changes = review.Compare(display, true, 1);
+            Assert.AreEqual(10, changes.Count);
+            review.Revert(changes.FindAll(c => c.Group == SettingsGroup.Gameplay), display, true, 1);
+            Assert.IsTrue(display.tiltedBoard && display.showMinimap && display.city3D);
+            Assert.AreEqual(38f, display.tiltDegrees);
+            Assert.AreEqual(2, display.city3DQuality);
+            Assert.AreEqual(1.3f, display.minimapScale);
+            Assert.AreEqual(5, review.Compare(display, true, 1).Count);
+        }
+
+        [Test]
+        public void SettingsReviewKeepsUniqueIdsAndReturnsAllScreenPreferences()
+        {
+            var display = new DisplaySettings();
+            var review = new SettingsReview(display, true, 1);
+            display.menuLight = 2;
+            display.menuPalette = 2;
+            display.menuKeyArt = display.menuFestive = true;
+            display.cameraSpeed = 2;
+            display.zoomSpeed = 0;
+            display.invertTilt = true;
+            display.leftDragRotates = display.smoothCamera = false;
+            var changes = review.Compare(display, true, 1);
+            var ids = new System.Collections.Generic.HashSet<string>();
+            Assert.AreEqual(9, changes.Count);
+            foreach (var change in changes)
+            {
+                Assert.AreEqual(SettingsGroup.Screen, change.Group);
+                Assert.IsTrue(ids.Add(change.Id));
+                Assert.IsNotEmpty(change.Caption);
+            }
+            review.Revert(changes, display, true, 1);
+            Assert.IsEmpty(review.Compare(display, true, 1));
+        }
+
+        [Test]
         public void SocialDirectorySortCycleKeepsEveryChoiceReachable()
         {
             var order = SocialDirectory.Order.Name;

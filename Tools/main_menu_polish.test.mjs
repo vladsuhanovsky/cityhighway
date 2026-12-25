@@ -737,6 +737,64 @@ test("club actions check the account and display available clubs before paginati
     assert.ok(clubs.includes("menu.clubs.previous"));
 });
 
+test("settings comparison covers the saved display fields and keeps stable, distinct row ids", () => {
+    const model = get("Assets/CityHighways/Presentation/SettingsReview.cs");
+    const display = get("Assets/CityHighways/Presentation/DisplaySettings.cs").split("public class DisplaySettings")[1];
+    const fields = [...display.matchAll(/public (?:bool|int|float|string) (\w+)\s*(?:=|;)/g)]
+        .filter(m => !m[0].endsWith("=") || display[m.index + m[0].length] !== ">")
+        .map(m => m[1]);
+    assert.ok(fields.length > 30);
+    for (const field of fields) {
+        assert.ok(model.includes("d." + field + " = old." + field), "Review restore missing " + field);
+    }
+    const ids = [...model.matchAll(/(?:Add\(|new Change\(group, )"([^"]+)"/g)].map(m => m[1]);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.ok(ids.includes("keys") && ids.includes("sound"));
+    assert.ok(model.includes("d.CopyCameraKeys(old)"));
+    assert.ok(model.includes("sound = _sound") && model.includes("quality = _quality"));
+    assert.doesNotMatch(model, /PlayerPrefs\.|JsonUtility\.|\.Save\(/);
+});
+
+test("settings review has both translations, including matching placeholder numbers", () => {
+    const prefix = "menu.settings_review.";
+    const keys = entries => entries.filter(e => e.key.startsWith(prefix)).map(e => e.key).sort();
+    assert.deepEqual(keys(ru), keys(en));
+    const slots = text => (text.match(/\{\d+\}/g) || []).sort();
+    const page = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    const model = get("Assets/CityHighways/Presentation/SettingsReview.cs");
+    const used = [...(page + model).matchAll(/(?:ReviewText\(|ValueLine\(|Review \+ )"(\w+)"/g)]
+        .map(m => prefix + m[1]);
+    for (const key of new Set([...used, ...keys(ru)])) {
+        const a = translated(ru, key), b = translated(en, key);
+        assert.ok(a && b, key);
+        assert.deepEqual(slots(a), slots(b), key);
+    }
+    assert.equal(slots(translated(en, prefix + "swap_hint")).length, 4);
+});
+
+test("changing settings tabs preserves the comparison and reverts a batch in one history step", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    assert.ok(view.includes("_settings.RememberPosition()") && view.includes("_settings.Open()"));
+    const switchTab = page.slice(page.indexOf("void SwitchCategory("), page.indexOf("void MoveIndicator("));
+    assert.ok(switchTab.includes("RememberPosition()") && switchTab.includes("RestoreOffset("));
+    assert.doesNotMatch(switchTab, /new SettingsReview|\.Open\(/);
+    const revert = page.slice(page.indexOf("void RevertChanges("), page.indexOf("void FocusReview("));
+    assert.equal((revert.match(/RecordSettings\(\)/g) || []).length, 1);
+    assert.match(revert, /_review\.Revert[\s\S]*ApplyRestored\(step\)[\s\S]*Rebuild\(\)[\s\S]*FocusReview/);
+    assert.ok(page.includes("if (_pendingBatch == button)") && page.includes("CancelBatch()"));
+});
+
+test("compact settings keep feedback visible and camera swaps require a fresh explicit choice", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    const widgets = get("Assets/CityHighways/Presentation/SettingsWidgets.cs");
+    assert.ok(page.includes("middleColumn.Add(feedback)") && page.includes("Ui.Show(feedback, inline)"));
+    assert.ok(page.includes("_compactNote.text = _previewNote.text"));
+    assert.ok(page.includes("_dismissKeyConflict?.Invoke()"));
+    assert.match(page, /pending = \(\) =>[\s\S]*?_content\.Contains\(conflict\)[\s\S]*?TrySwapCameraKeys/);
+    assert.ok(page.includes('ReviewAction("key-cancel"') && page.includes('ReviewAction("key-swap"'));
+    assert.match(widgets, /KeyCode.Home\) CommitStep\(0f\)[\s\S]*KeyCode.End\) CommitStep\(1f\)/);
+});
+
 test("settings restore display and sound, retain drafts and protect scroll position", () => {
     const page = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
     const widgets = get("Assets/CityHighways/Presentation/SettingsWidgets.cs");

@@ -257,6 +257,7 @@ namespace CityHighways.Presentation
             if (page != Page.NewGame) CancelGhostRequest();
             if (_homeDialogOpen) CloseHomeDialog(false);
             var previous = _page;
+            if (previous == Page.Settings && page != previous) _settings.RememberPosition();
             if (previous == Page.Club && page != previous) _club.CancelPendingRecord();
             _page = page;
             if (_gamepadGuide != null)
@@ -270,7 +271,7 @@ namespace CityHighways.Presentation
             foreach (var pair in _pages) Ui.Show(pair.Value, pair.Key == page);
             // Единый переход: страница проявляется и чуть поднимается.
             if (page != Page.Home && _pages.TryGetValue(page, out var shown)) Ui.Appear(shown);
-            if (page == Page.Settings) _settings.Rebuild();
+            if (page == Page.Settings && previous != page) _settings.Open();
             if (page == Page.Club) _club.Rebuild();
             if (page == Page.NewGame) { RefreshGhostBanner(); RefreshMagnatePreviewButton(); }
             if (page == Page.Tutorial) RefreshTutorial();
