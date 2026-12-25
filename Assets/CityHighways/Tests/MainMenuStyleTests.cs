@@ -1454,6 +1454,206 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void BookPracticeKeepsAllSixExercisesIndependent()
+        {
+            var book = new BookPractice();
+            Assert.AreEqual(1, book.NextPage());
+            var first = book.Current(GameMode.Classic);
+            Assert.IsFalse(book.Record(first));
+            Assert.IsTrue(first.EditRoad(1));
+            Assert.IsTrue(book.Record(first));
+            Assert.IsFalse(book.Record(first));
+            Assert.AreEqual(1, book.Total);
+            Assert.AreEqual(1, book.NextPage());
+            var other = book.Current(GameMode.Classic);
+            Assert.AreEqual(1, other.Scenario);
+            Assert.AreNotSame(first, other);
+            Assert.IsFalse(other.CanUndo);
+            other.EditRoad(3);
+            var team = book.Select(GameMode.Coop, 1);
+            team.WaitRound();
+            Assert.AreEqual(1, team.Remaining);
+            Assert.AreSame(other, book.Current(GameMode.Classic));
+            Assert.AreEqual(1, other.Road(3));
+            Assert.AreEqual(0, first.Road(3));
+            Assert.AreSame(first, book.Select(GameMode.Classic, 0));
+            Assert.IsTrue(first.Undo());
+            Assert.IsFalse(first.Complete);
+            Assert.AreEqual(1, book.Score(GameMode.Classic));
+            Assert.AreEqual(0, book.Score(GameMode.Coop));
+            Assert.AreEqual(0, book.Score(GameMode.Magnate));
+            Assert.AreEqual(1, book.Current(GameMode.Coop).Remaining);
+        }
+
+        [Test]
+        public void BookPracticeAdvancesInReadingOrderAndDoesNotCreditAnotherBook()
+        {
+            var book = new BookPractice();
+            var another = new BookPractice();
+            int count = 0;
+            foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+            {
+                for (int scenario = 0; scenario < BookPractice.Exercises; scenario++)
+                {
+                    Assert.AreEqual(PlayerBookView.LessonPage(mode), book.NextPage());
+                    var exercise = book.Current(mode);
+                    Assert.AreEqual(scenario, exercise.Scenario);
+                    if (mode == GameMode.Classic && scenario == 0) exercise.EditRoad(1);
+                    else
+                    {
+                        if (exercise.CanEdit(3)) exercise.EditRoad(3);
+                        if (exercise.CanEdit(4)) exercise.EditRoad(4);
+                        if (mode == GameMode.Coop) exercise.AllyTurn();
+                        if (mode == GameMode.Magnate)
+                        {
+                            exercise.Dispatch();
+                            Assert.IsFalse(book.Record(exercise));
+                            exercise.AdvanceTravel(1);
+                        }
+                    }
+                    Assert.IsTrue(exercise.Complete);
+                    Assert.IsFalse(another.Record(exercise));
+                    Assert.IsTrue(book.Record(exercise));
+                    Assert.AreEqual(++count, book.Total);
+                    exercise.Reset(scenario);
+                    Assert.IsTrue(book.Solved(mode, scenario));
+                }
+                Assert.AreEqual(BookPractice.Exercises, book.Score(mode));
+            }
+            Assert.AreEqual(BookPractice.Count, book.Total);
+            Assert.AreEqual(PlayerBookView.PageCount - 1, book.NextPage());
+            Assert.AreEqual(0, another.Total);
+        }
+
+        [Test]
+        public void BookPracticeUndoRestoresDeadlineCrisisAndAlly()
+        {
+            var lesson = new BookLesson(GameMode.Coop);
+            lesson.Reset(1);
+            int start = lesson.Crisis;
+            Assert.IsFalse(lesson.AllyTurn());
+            Assert.IsFalse(lesson.EditRoad(4));
+            Assert.IsFalse(lesson.CanUndo);
+            lesson.WaitRound();
+            lesson.WaitRound();
+            Assert.AreEqual(BookLesson.Advice.Recover, lesson.Suggestion);
+            Assert.IsFalse(lesson.WaitRound());
+            Assert.IsTrue(lesson.Undo());
+            Assert.IsFalse(lesson.Failed);
+            Assert.AreEqual(1, lesson.Remaining);
+            Assert.AreEqual(start, lesson.Crisis);
+            lesson.EditRoad(3);
+            Assert.AreEqual(BookLesson.Advice.AskAlly, lesson.Suggestion);
+            lesson.AllyTurn();
+            Assert.Less(lesson.Crisis, start);
+            lesson.Undo();
+            Assert.IsTrue(lesson.CanAlly);
+            Assert.AreEqual(start, lesson.Crisis);
+            Assert.AreEqual(0, lesson.Road(4));
+            lesson.Undo();
+            Assert.AreEqual(0, lesson.Edits);
+            Assert.AreEqual(BookLesson.Advice.BuildTogether, lesson.Suggestion);
+            lesson.Undo();
+            Assert.AreEqual(2, lesson.Remaining);
+            Assert.IsFalse(lesson.Undo());
+        }
+
+        [Test]
+        public void BookPracticeCanRetryDeliveryWithoutLosingTheRoute()
+        {
+            var lesson = new BookLesson(GameMode.Magnate);
+            lesson.Reset(1);
+            Assert.AreEqual(BookLesson.Advice.Compare, lesson.Suggestion);
+            Assert.IsTrue(lesson.SelectRoute(BookLesson.Upper));
+            Assert.IsFalse(lesson.CanUndo);
+            Assert.IsTrue(lesson.SelectRoute(BookLesson.Lower));
+            Assert.IsTrue(lesson.Dispatch());
+            Assert.IsFalse(lesson.SelectRoute(BookLesson.Upper));
+            Assert.IsFalse(lesson.Dispatch());
+            Assert.AreEqual(1, lesson.TravelRound);
+            lesson.AdvanceTravel(.5f);
+            lesson.Paused = true;
+            Assert.AreEqual(BookLesson.Advice.EnRoute, lesson.Suggestion);
+            Assert.IsTrue(lesson.Undo());
+            Assert.IsFalse(lesson.Paused);
+            Assert.AreEqual(0, lesson.TravelRound);
+            Assert.AreEqual(0f, lesson.Travel);
+            Assert.AreEqual(BookLesson.Lower, lesson.SelectedRoute);
+            Assert.IsTrue(lesson.ReadyToDispatch);
+            lesson.Dispatch();
+            lesson.AdvanceTravel(1);
+            Assert.AreEqual(lesson.RouteRounds(BookLesson.Lower), lesson.TravelRound);
+            Assert.AreEqual(BookLesson.Advice.Finished, lesson.Suggestion);
+            lesson.Undo();
+            Assert.IsFalse(lesson.Delivered);
+            Assert.IsTrue(lesson.ReadyToDispatch);
+            lesson.Undo();
+            Assert.AreEqual(BookLesson.Upper, lesson.SelectedRoute);
+            Assert.IsFalse(lesson.CanUndo);
+        }
+
+        [Test]
+        public void BookPracticeHintsExplainMissingRoadsAndOwnership()
+        {
+            var lesson = new BookLesson(GameMode.Classic);
+            Assert.AreEqual(BookLesson.Advice.Connect, lesson.Suggestion);
+            Assert.AreEqual(1, lesson.OpenRoads(BookLesson.Upper));
+            Assert.AreEqual(2, lesson.OpenRoads(BookLesson.Lower));
+            lesson.EditRoad(0);
+            lesson.EditRoad(1);
+            lesson.EditRoad(1);
+            Assert.AreEqual(BookLesson.Advice.TakeOwnership, lesson.Suggestion);
+            lesson.Reset(1);
+            Assert.AreEqual(BookLesson.Advice.AvoidToll, lesson.Suggestion);
+            var strict = new BookLesson(GameMode.Classic,
+                new CityHighways.Core.GameConfig { MaxForeignRoadsPerContract = 1 });
+            strict.Reset(1);
+            Assert.AreEqual(BookLesson.Advice.ReduceForeign, strict.Suggestion);
+            strict.ShowHint = true;
+            strict.Reset(1);
+            Assert.IsFalse(strict.ShowHint);
+        }
+
+        [Test]
+        public void BookPracticeHistoryIsBoundedAndResetIsLocal()
+        {
+            var lesson = new BookLesson(GameMode.Classic);
+            for (int i = 0; i < 80; i++) lesson.EditRoad(2);
+            int steps = 0;
+            while (lesson.Undo()) steps++;
+            Assert.AreEqual(32, steps);
+            Assert.AreEqual(48, lesson.Edits);
+            lesson.EditRoad(1);
+            lesson.Reset(0);
+            Assert.AreEqual(0, lesson.Edits);
+            Assert.IsFalse(lesson.CanUndo);
+            Assert.IsFalse(lesson.Undo());
+        }
+
+        [Test]
+        public void BookPracticeMapHitTestingScalesAndRejectsHiddenRoads()
+        {
+            var classic = new BookLesson(GameMode.Classic);
+            var team = new BookLesson(GameMode.Coop);
+            foreach (float width in new[] { 260, 440, 720, 1050 })
+            {
+                var size = new Vector2(width, 206);
+                int Hit(float x, float y, BookLesson lesson) =>
+                    BookLessonView.HitRoad(Vector2.Scale(new Vector2(x, y), size), size, lesson);
+                Assert.AreEqual(0, Hit(.22f, .34f, classic));
+                Assert.AreEqual(1, Hit(.5f, .20f, classic));
+                Assert.AreEqual(2, Hit(.78f, .34f, classic));
+                Assert.AreEqual(3, Hit(.295f, .63f, team));
+                Assert.AreEqual(4, Hit(.705f, .63f, team));
+                Assert.AreEqual(-1, Hit(.5f, .20f, team));
+                Assert.AreEqual(-1, Hit(.5f, .78f, classic));
+                Assert.AreEqual(-1, Hit(.09f, .48f, classic));
+                Assert.AreEqual(-1, Hit(.5f, .48f, classic));
+                Assert.AreEqual(-1, Hit(-.01f, .5f, team));
+            }
+        }
+
+        [Test]
         public void RoadDemoBuildsEachPieceBeforeShowingTheHighway()
         {
             const int pieces = 4;

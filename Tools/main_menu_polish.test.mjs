@@ -1487,6 +1487,42 @@ test("settings uses a bounded vertical viewport and Screen owns camera behavior"
     assert.match(controls, /AddCameraBindings\(s\)/);
 });
 
+test("practice covers every exercise and hint in both languages", () => {
+    const model = get("Assets/CityHighways/Presentation/BookLesson.cs");
+    const page = get("Assets/CityHighways/Presentation/PlayerBookView.cs");
+    const view = get("Assets/CityHighways/Presentation/BookLessonView.cs");
+    const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    const advice = model.match(/enum Advice\s*\{([^}]+)\}/)[1].split(",").map(key => key.trim());
+    const keys = new Set(advice.map(member => "hint_" + member));
+    for (const mode of ["classic", "coop", "magnate"])
+        for (const index of [0, 1]) keys.add(mode + "_" + index);
+    for (const source of [page, view, tutorial]) {
+        for (const [, suffix] of source.matchAll(/(?:PracticeText|(?<!\.)Text|(?<!\.)Format)\("([a-z_]+)"/g))
+            if (suffix !== "hint_") keys.add(suffix);
+        for (const [, suffix] of source.matchAll(/"game\.practice\.([a-z_]+)"/g)) keys.add(suffix);
+    }
+    for (const key of ["round", "stopped", "pause", "resume", "hide", "hint", "begin", "continue"])
+        keys.add(key);
+    const placeholders = value => (value.match(/\{\d+\}/g) || []).sort();
+    for (const suffix of keys) {
+        const key = "game.practice." + suffix;
+        const a = translated(ru, key), b = translated(en, key);
+        assert.ok(a?.trim() && b?.trim(), key);
+        assert.deepEqual(placeholders(a), placeholders(b), key);
+    }
+});
+
+test("book drawing is read only and practice stays separate from saved game state", () => {
+    const model = get("Assets/CityHighways/Presentation/BookLesson.cs");
+    const lesson = get("Assets/CityHighways/Presentation/BookLessonView.cs");
+    const draw = lesson.slice(lesson.indexOf("void Draw("));
+    assert.match(draw, /context\.painter2D/);
+    assert.doesNotMatch(draw, /\.text\s*=|\.style\.|MarkDirtyRepaint|\.AdvanceTravel\(|Ui\.Show\(/);
+    assert.doesNotMatch(model + lesson, /Profiles\.|PlayerPrefs\.|SaveSystem\.|ProfileEconomy\./);
+    assert.match(lesson, /_board\.RegisterCallback<ClickEvent>/);
+    assert.match(lesson, /_root\.enabledInHierarchy/);
+});
+
 test("player book uses isolated interactive lessons, not the reference sandboxes", () => {
     const book = get("Assets/CityHighways/Presentation/PlayerBookView.cs");
     const lesson = get("Assets/CityHighways/Presentation/BookLessonView.cs");

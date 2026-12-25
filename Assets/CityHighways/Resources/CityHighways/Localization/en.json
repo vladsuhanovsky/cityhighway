@@ -10105,6 +10105,158 @@
       "value": "Select a road on the map or use its button to cycle through unclaimed, yours and rival."
     },
     {
+      "key": "game.practice.overview",
+      "value": "Practice · {0} of {1} completed"
+    },
+    {
+      "key": "game.practice.temporary",
+      "value": "Switch chapters or open the rules at any time. Exercise progress lasts until you close the book."
+    },
+    {
+      "key": "game.practice.classic_0",
+      "value": "Connect districts"
+    },
+    {
+      "key": "game.practice.classic_1",
+      "value": "Avoid tolls"
+    },
+    {
+      "key": "game.practice.coop_0",
+      "value": "Build together"
+    },
+    {
+      "key": "game.practice.coop_1",
+      "value": "Beat the deadline"
+    },
+    {
+      "key": "game.practice.magnate_0",
+      "value": "Dispatch a truck"
+    },
+    {
+      "key": "game.practice.magnate_1",
+      "value": "Compare routes"
+    },
+    {
+      "key": "game.practice.begin",
+      "value": "Start the first exercise"
+    },
+    {
+      "key": "game.practice.continue",
+      "value": "Next unsolved exercise"
+    },
+    {
+      "key": "game.practice.complete",
+      "value": "All six exercises solved. You can replay any of them."
+    },
+    {
+      "key": "game.practice.score",
+      "value": "Solved in this mode · {0} of {1}"
+    },
+    {
+      "key": "game.practice.solved",
+      "value": "Solved"
+    },
+    {
+      "key": "game.practice.undo",
+      "value": "Undo action"
+    },
+    {
+      "key": "game.practice.hint",
+      "value": "Hint"
+    },
+    {
+      "key": "game.practice.hide",
+      "value": "Hide hint"
+    },
+    {
+      "key": "game.practice.finish",
+      "value": "Finish trip"
+    },
+    {
+      "key": "game.practice.pause",
+      "value": "Pause"
+    },
+    {
+      "key": "game.practice.resume",
+      "value": "Resume trip"
+    },
+    {
+      "key": "game.practice.stopped",
+      "value": "Paused · round {0} of {1}"
+    },
+    {
+      "key": "game.practice.round",
+      "value": "In transit · round {0} of {1}"
+    },
+    {
+      "key": "game.practice.gaps",
+      "value": "missing roads · {0}"
+    },
+    {
+      "key": "game.practice.ownership",
+      "value": "check ownership"
+    },
+    {
+      "key": "game.practice.price",
+      "value": "toll · {0} pts"
+    },
+    {
+      "key": "game.practice.hint_Connect",
+      "value": "Fill the gap on the upper route or claim both lower roads. Map numbers match the buttons below."
+    },
+    {
+      "key": "game.practice.hint_TakeOwnership",
+      "value": "The connected route has only rival roads. Select one repeatedly until it belongs to you."
+    },
+    {
+      "key": "game.practice.hint_ReduceForeign",
+      "value": "The route uses too many rival roads. Claim another road and check the toll."
+    },
+    {
+      "key": "game.practice.hint_AvoidToll",
+      "value": "Try claiming roads 4 and 5. This keeps the entire contract reward."
+    },
+    {
+      "key": "game.practice.hint_BuildTogether",
+      "value": "Claim road 4 first. Your ally can complete road 5 when you pass the turn."
+    },
+    {
+      "key": "game.practice.hint_AskAlly",
+      "value": "Choose the ally action. Roads owned by either player count toward the shared network."
+    },
+    {
+      "key": "game.practice.hint_Recover",
+      "value": "Undo the last skipped round. Complete road 4 and pass the turn to your ally before the deadline."
+    },
+    {
+      "key": "game.practice.hint_BuildFreight",
+      "value": "Claim roads 4 and 5 in either order to enable dispatch."
+    },
+    {
+      "key": "game.practice.hint_Compare",
+      "value": "The upper route is faster. The lower route costs less. Undo dispatch after delivery to try the other option."
+    },
+    {
+      "key": "game.practice.hint_Send",
+      "value": "Dispatch the truck. During the trip you can pause the animation or jump to the result."
+    },
+    {
+      "key": "game.practice.hint_EnRoute",
+      "value": "Travel time depends on route length and truck speed. Pausing or finishing early keeps the same result."
+    },
+    {
+      "key": "game.practice.hint_Finished",
+      "value": "Solved. Undo an action to try another solution or move to the next exercise."
+    },
+    {
+      "key": "game.practice.tutorial",
+      "value": "Open exercises"
+    },
+    {
+      "key": "game.practice.tutorial_tip",
+      "value": "Two exercises on a city map. Try different solutions without affecting your profile."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

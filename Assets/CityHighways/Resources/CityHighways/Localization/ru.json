@@ -10105,6 +10105,158 @@
       "value": "Нажимайте на участки схемы или кнопки под ней. Дорога меняется по кругу — свободная, своя, чужая."
     },
     {
+      "key": "game.practice.overview",
+      "value": "Практика · выполнено {0} из {1}"
+    },
+    {
+      "key": "game.practice.temporary",
+      "value": "Можно менять главы и открывать правила. Прогресс упражнений хранится до закрытия книги."
+    },
+    {
+      "key": "game.practice.classic_0",
+      "value": "Соединить районы"
+    },
+    {
+      "key": "game.practice.classic_1",
+      "value": "Проехать бесплатно"
+    },
+    {
+      "key": "game.practice.coop_0",
+      "value": "Построить вместе"
+    },
+    {
+      "key": "game.practice.coop_1",
+      "value": "Успеть до кризиса"
+    },
+    {
+      "key": "game.practice.magnate_0",
+      "value": "Отправить фуру"
+    },
+    {
+      "key": "game.practice.magnate_1",
+      "value": "Сравнить маршруты"
+    },
+    {
+      "key": "game.practice.begin",
+      "value": "Начать с первой задачи"
+    },
+    {
+      "key": "game.practice.continue",
+      "value": "К нерешённой задаче"
+    },
+    {
+      "key": "game.practice.complete",
+      "value": "Все шесть задач решены. Можно повторить любую из них."
+    },
+    {
+      "key": "game.practice.score",
+      "value": "В этом режиме решено {0} из {1}"
+    },
+    {
+      "key": "game.practice.solved",
+      "value": "Задача решена"
+    },
+    {
+      "key": "game.practice.undo",
+      "value": "Отменить действие"
+    },
+    {
+      "key": "game.practice.hint",
+      "value": "Подсказка"
+    },
+    {
+      "key": "game.practice.hide",
+      "value": "Скрыть подсказку"
+    },
+    {
+      "key": "game.practice.finish",
+      "value": "Завершить рейс"
+    },
+    {
+      "key": "game.practice.pause",
+      "value": "Пауза"
+    },
+    {
+      "key": "game.practice.resume",
+      "value": "Продолжить рейс"
+    },
+    {
+      "key": "game.practice.stopped",
+      "value": "На паузе · раунд {0} из {1}"
+    },
+    {
+      "key": "game.practice.round",
+      "value": "В пути · раунд {0} из {1}"
+    },
+    {
+      "key": "game.practice.gaps",
+      "value": "не хватает дорог · {0}"
+    },
+    {
+      "key": "game.practice.ownership",
+      "value": "проверьте владельцев"
+    },
+    {
+      "key": "game.practice.price",
+      "value": "проезд · {0} очк."
+    },
+    {
+      "key": "game.practice.hint_Connect",
+      "value": "Заполните разрыв на верхнем пути или займите оба нижних участка. Номер на схеме соответствует кнопке под ней."
+    },
+    {
+      "key": "game.practice.hint_TakeOwnership",
+      "value": "Все дороги на этом пути чужие. Нажимайте на одну из них, пока она не станет вашей."
+    },
+    {
+      "key": "game.practice.hint_ReduceForeign",
+      "value": "На пути слишком много чужих дорог. Сделайте ещё один участок своим и проверьте стоимость."
+    },
+    {
+      "key": "game.practice.hint_AvoidToll",
+      "value": "Попробуйте сделать участки 4 и 5 своими. Тогда вы сохраните всю награду за контракт."
+    },
+    {
+      "key": "game.practice.hint_BuildTogether",
+      "value": "Сначала займите участок 4. Участок 5 достроит союзник, когда вы передадите ему ход."
+    },
+    {
+      "key": "game.practice.hint_AskAlly",
+      "value": "Выберите «Ход союзника». Дороги обоих игроков образуют общую сеть."
+    },
+    {
+      "key": "game.practice.hint_Recover",
+      "value": "Отмените последний пропуск раунда. Пока срок не истёк, достройте участок 4 и передайте ход союзнику."
+    },
+    {
+      "key": "game.practice.hint_BuildFreight",
+      "value": "Займите участки 4 и 5 в любом порядке. После этого станет доступна отправка фуры."
+    },
+    {
+      "key": "game.practice.hint_Compare",
+      "value": "Верхний путь быстрее, нижний обходится дешевле. После доставки можно отменить отправку и проверить второй вариант."
+    },
+    {
+      "key": "game.practice.hint_Send",
+      "value": "Нажмите «Отправить фуру». Во время поездки можно остановить анимацию или сразу перейти к результату."
+    },
+    {
+      "key": "game.practice.hint_EnRoute",
+      "value": "Срок рейса зависит от длины пути и скорости фуры. Пауза и ускоренное завершение не меняют расчёт."
+    },
+    {
+      "key": "game.practice.hint_Finished",
+      "value": "Решение найдено. Отмените действие, чтобы испытать другой вариант, или переходите к следующей задаче."
+    },
+    {
+      "key": "game.practice.tutorial",
+      "value": "К упражнениям"
+    },
+    {
+      "key": "game.practice.tutorial_tip",
+      "value": "Две задачи на схеме города. Можно пробовать разные решения без влияния на профиль."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

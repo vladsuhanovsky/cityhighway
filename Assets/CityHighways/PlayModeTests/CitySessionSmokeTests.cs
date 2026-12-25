@@ -423,6 +423,196 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator BookExercisesKeepDecisionsUntilClosedAndStartCleanForNextReader()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Exercise navigation");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var first = new PlayerProfile { name = "First" };
+                var second = new PlayerProfile { name = "Second" };
+                var book = new PlayerBookPage(root, () => Assert.Fail("Unexpected close"),
+                    _ => Assert.Fail("Unexpected training"));
+                void Submit(string name) => SubmitRuleControl(root, name);
+                string Value(string name) => root.Q<Label>(name).text;
+                book.Open(first);
+                yield return null;
+                yield return null;
+                string empty = Value("practice-total");
+                Submit("gamepad-practice-continue");
+                yield return null;
+                yield return null;
+                Assert.AreEqual(1, book.CurrentPage);
+                string original = Value("book-lesson-goal");
+                Submit("gamepad-book-lesson-road-1");
+                string solved = Value("book-lesson-status");
+                Submit("gamepad-book-lesson-next");
+                Assert.AreNotEqual(original, Value("book-lesson-goal"));
+                Submit("gamepad-book-lesson-road-3");
+                Submit("gamepad-book-lesson-hint");
+                string advice = Value("book-lesson-advice");
+                Assert.IsNotEmpty(advice);
+                Submit("player-book-chapter-2");
+                yield return null;
+                Submit("gamepad-book-lesson-road-3");
+                Assert.IsTrue(root.Q<Button>("gamepad-book-lesson-ally").enabledSelf);
+                Submit("player-book-chapter-1");
+                yield return null;
+                yield return null;
+                Assert.AreEqual(advice, Value("book-lesson-advice"));
+                Assert.AreEqual(DisplayStyle.Flex, root.Q("book-lesson-advice").resolvedStyle.display);
+                Assert.IsTrue(root.Q<Button>("gamepad-book-lesson-undo").enabledSelf);
+                Submit("gamepad-book-lesson-road-4");
+                StringAssert.StartsWith("✓", root.Q<Button>("player-book-chapter-1").text);
+                Submit("gamepad-book-lesson-next");
+                Assert.AreEqual(original, Value("book-lesson-goal"));
+                Assert.AreEqual(solved, Value("book-lesson-status"));
+                Submit("player-book-chapter-0");
+                yield return null;
+                Assert.AreNotEqual(empty, Value("practice-total"));
+                Submit("gamepad-practice-continue");
+                yield return null;
+                yield return null;
+                Assert.AreEqual(2, book.CurrentPage);
+                Assert.IsTrue(root.Q<Button>("gamepad-book-lesson-ally").enabledSelf);
+                book.Close();
+                book.Open(second);
+                yield return null;
+                yield return null;
+                Assert.AreEqual(empty, Value("practice-total"));
+                Submit("gamepad-practice-coop_0");
+                yield return null;
+                Assert.IsFalse(root.Q<Button>("gamepad-book-lesson-ally").enabledSelf);
+                Assert.IsFalse(root.Q<Button>("gamepad-book-lesson-undo").enabledSelf);
+                Assert.IsTrue(PlayerBookView.NeedsIntroduction(first));
+                Assert.IsTrue(PlayerBookView.NeedsIntroduction(second));
+                book.Close();
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator BookTruckPauseAndRouteSurviveChapterAndReferenceNavigation()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Exercise trip");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            bool reduced = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = false;
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var book = new PlayerBookPage(root, () => { }, _ => Assert.Fail("Unexpected training"));
+                book.Open(new PlayerProfile { name = "Dispatcher" });
+                yield return null;
+                void Submit(string name) => SubmitRuleControl(root, "gamepad-book-lesson-" + name);
+                SubmitRuleControl(root, "gamepad-practice-magnate_1");
+                yield return null;
+                yield return null;
+                Submit("lower");
+                Submit("dispatch");
+                Submit("pause");
+                string paused = root.Q<Label>("book-lesson-round").text;
+                Assert.IsNotEmpty(paused);
+                SubmitRuleControl(root, "player-book-chapter-2");
+                yield return null;
+                SubmitRuleControl(root, "player-book-chapter-3");
+                yield return null;
+                yield return null;
+                Assert.AreEqual(paused, root.Q<Label>("book-lesson-round").text);
+                SubmitRuleControl(root, "gamepad-player-book-rules");
+                yield return null;
+                Assert.IsTrue(book.BackFromReference());
+                yield return null;
+                yield return null;
+                Assert.AreEqual(paused, root.Q<Label>("book-lesson-round").text);
+                Submit("finish");
+                Assert.AreEqual(GameColors.Success, root.Q<Label>("book-lesson-status").style.color.value);
+                string lower = root.Q<Label>("book-lesson-metrics").text;
+                Submit("undo");
+                StringAssert.StartsWith("✓", root.Q<Button>("gamepad-book-lesson-lower").text);
+                Submit("upper");
+                Ui.ReducedMotion = true;
+                Submit("dispatch");
+                Assert.AreNotEqual(lower, root.Q<Label>("book-lesson-metrics").text);
+                Assert.AreEqual(GameColors.Success, root.Q<Label>("book-lesson-status").style.color.value);
+                yield return null;
+                Assert.AreEqual(DisplayStyle.None, root.Q("book-lesson-round").resolvedStyle.display);
+                book.Close();
+            }
+            finally
+            {
+                Ui.ReducedMotion = reduced;
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator BookRoadControlsWrapWithoutOverlappingTheMap()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Exercise widths");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var lesson = BookLessonView.Build(GameMode.Classic);
+                root.Add(lesson);
+                foreach (float width in new[] { 1050, 620, 340, 820 })
+                {
+                    lesson.style.width = width;
+                    yield return null;
+                    yield return null;
+                    var board = lesson.Q("book-lesson-board").worldBound;
+                    Assert.Greater(board.width, 200);
+                    for (int i = 0; i < BookLesson.RoadCount; i++)
+                    {
+                        var button = lesson.Q<Button>("gamepad-book-lesson-road-" + i);
+                        var marker = lesson.Q("book-lesson-marker-" + i);
+                        Assert.IsTrue(board.Contains(marker.worldBound.center));
+                        Assert.GreaterOrEqual(button.worldBound.yMin, board.yMax - 1);
+                        Assert.LessOrEqual(button.worldBound.xMax, lesson.worldBound.xMax + 1);
+                        for (int j = 0; j < i; j++)
+                        {
+                            var other = lesson.Q<Button>("gamepad-book-lesson-road-" + j);
+                            Assert.IsFalse(other.worldBound.Overlaps(button.worldBound));
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ModeReferenceReturnsToLiveLessonWithoutFinishingTheBook()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

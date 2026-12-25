@@ -284,9 +284,11 @@ namespace CityHighways.Presentation
                 more.style.marginTop = 6f;
                 card.Add(more);
             }
-            var lesson = MenuSkin.Button(LocalizationService.Get("menu.player_book.example"),
+            var lesson = MenuSkin.Button(LocalizationService.Get("game.practice.tutorial"),
                 () => ShowPlayerBook(PlayerBookView.LessonPage(mode)), ButtonKind.Secondary, 14f);
             lesson.name = "tutorial-book-" + mode;
+            lesson.tooltip = LocalizationService.Get("game.practice.tutorial_tip");
+            lesson.style.minHeight = 38;
             lesson.style.marginTop = 6f;
             lesson.style.whiteSpace = WhiteSpace.Normal;
             card.Add(lesson);

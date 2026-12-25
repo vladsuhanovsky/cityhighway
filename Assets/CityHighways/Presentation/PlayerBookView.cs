@@ -76,11 +76,79 @@ namespace CityHighways.Presentation
             }
         }
 
+        static string PracticeText(string key) => LocalizationService.Get("game.practice." + key);
+
+        static VisualElement Overview(BookPractice practice, Action<int> startExercise)
+        {
+            var panel = MenuSkin.Card(12);
+            panel.name = "player-book-practice";
+            panel.style.marginBottom = 12;
+            panel.style.backgroundColor = MenuSkin.Inset;
+            var summary = Ui.Text(string.Format(PracticeText("overview"), practice.Total, BookPractice.Count),
+                17, Theme.Gold, true);
+            summary.name = "practice-total";
+            summary.style.whiteSpace = WhiteSpace.Normal;
+            panel.Add(summary);
+            var note = Ui.Text(PracticeText("temporary"), 14, MenuSkin.Muted);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            note.style.marginTop = 4;
+            panel.Add(note);
+            var modes = Ui.Row();
+            modes.style.flexWrap = Wrap.Wrap;
+            modes.style.marginTop = 8;
+            foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+            {
+                var column = Ui.Column();
+                column.style.flexGrow = 1;
+                column.style.flexBasis = 224;
+                column.style.marginRight = 5;
+                column.style.marginBottom = 6;
+                var heading = Ui.Text(ModeTabs.Title(mode), 15, Theme.Text, true);
+                heading.style.whiteSpace = WhiteSpace.Normal;
+                heading.style.marginBottom = 5;
+                column.Add(heading);
+                for (int i = 0; i < BookPractice.Exercises; i++)
+                {
+                    int scenario = i;
+                    bool done = practice.Solved(mode, scenario);
+                    string key = ModeTabs.Key(mode) + "_" + scenario;
+                    string caption = (done ? "✓ " : (scenario + 1) + "  ") + PracticeText(key);
+                    var button = MenuSkin.Button(caption, () =>
+                    {
+                        practice.Select(mode, scenario);
+                        startExercise(LessonPage(mode));
+                    }, ButtonKind.Secondary, 14);
+                    button.name = "gamepad-practice-" + key;
+                    button.style.whiteSpace = WhiteSpace.Normal;
+                    button.style.minHeight = 38;
+                    button.style.marginBottom = 4;
+                    column.Add(button);
+                }
+                modes.Add(column);
+            }
+            panel.Add(modes);
+            if (practice.Total < BookPractice.Count)
+            {
+                var next = MenuSkin.Button(PracticeText(practice.Total == 0 ? "begin" : "continue"),
+                    () => startExercise(practice.NextPage()), ButtonKind.Primary, 15);
+                next.name = "gamepad-practice-continue";
+                next.style.whiteSpace = WhiteSpace.Normal;
+                panel.Add(next);
+            }
+            else
+            {
+                var done = Ui.Text(PracticeText("complete"), 15, GameColors.Success, true);
+                done.style.whiteSpace = WhiteSpace.Normal;
+                panel.Add(done);
+            }
+            return panel;
+        }
+
         public static VisualElement Build(int index, Action<int> navigate, Action dismiss, Action<GameMode> start)
             => Build(index, navigate, dismiss, start, null);
 
         internal static VisualElement Build(int index, Action<int> navigate, Action dismiss, Action<GameMode> start,
-            Action<GameMode> openRules)
+            Action<GameMode> openRules, BookPractice practice = null, Action<int> startExercise = null)
         {
             index = ClampPage(index);
             var pageText = PageText(index);
@@ -97,6 +165,7 @@ namespace CityHighways.Presentation
 
             var header = Ui.Row();
             header.style.flexShrink = 0f;
+            header.style.flexWrap = Wrap.Wrap;
             header.style.justifyContent = Justify.SpaceBetween;
             header.style.alignItems = Align.Center;
             header.Add(Ui.Text(LocalizationService.Get("menu.player_book.heading"), 15f, Theme.Gold, true));
@@ -116,11 +185,18 @@ namespace CityHighways.Presentation
             chapters.style.flexShrink = 0;
             chapters.style.marginTop = 10;
             chapters.style.flexWrap = Wrap.Wrap;
+            string ChapterCaption(int chapter)
+            {
+                var kind = ChapterMode(chapter);
+                string mark = practice != null && kind.HasValue && practice.Score(kind.Value) == BookPractice.Exercises
+                    ? "✓" : (chapter + 1).ToString();
+                return mark + "  " + ChapterLabel(chapter);
+            }
             for (int i = 0; i < PageCount; i++)
             {
                 int chapter = i;
                 bool active = chapter == index;
-                string caption = $"{chapter + 1}  {ChapterLabel(chapter)}";
+                string caption = ChapterCaption(chapter);
                 var tab = MenuSkin.Button(caption, () => { if (chapter != index) navigate(chapter); },
                     active ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
                 tab.name = "player-book-chapter-" + chapter;
@@ -171,14 +247,21 @@ namespace CityHighways.Presentation
             text.style.marginTop = 10f;
             text.style.marginBottom = 14f;
             body.Add(text);
+            if (!mode.HasValue && practice != null)
+                body.Add(Overview(practice, startExercise ?? navigate));
             if (mode.HasValue)
             {
-                var lesson = BookLessonView.Build(mode.Value);
+                void RefreshProgress()
+                {
+                    var tab = chapters.Q<Button>("player-book-chapter-" + index);
+                    if (tab != null) tab.text = ChapterCaption(index);
+                }
+                var lesson = BookLessonView.Build(mode.Value, practice, RefreshProgress);
                 var jump = MenuSkin.Button(LocalizationService.Get("menu.player_book.example"), () =>
                 {
                     if (!scroll.Contains(lesson) || scroll.panel == null) return;
-                    scroll.ScrollTo(lesson);
                     UiGamepadFocus.FocusFirst(lesson);
+                    scroll.ScrollTo(lesson.Q("book-lesson-goal") ?? lesson);
                 }, ButtonKind.Secondary, 14);
                 jump.name = "gamepad-book-jump-example";
                 jump.style.marginRight = 5;
@@ -256,6 +339,7 @@ namespace CityHighways.Presentation
         RulesView _reference;
         VisualElement _chapter;
         Vector2 _beforeRules;
+        BookPractice _practice;
 
         public PlayerBookPage(VisualElement root, Action dismiss, Action<GameMode> start)
         {
@@ -271,10 +355,11 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        public void Open(PlayerProfile profile, int page = 0)
+        public void Open(PlayerProfile profile, int page = 0, bool jumpToExercise = false)
         {
             if (IsOpen || profile == null) return;
             Profile = profile;
+            _practice = new BookPractice();
             Screen = new VisualElement { name = "player-book-page", pickingMode = PickingMode.Position };
             Ui.Fill(Screen);
             Screen.style.backgroundColor = Theme.Background;
@@ -299,10 +384,10 @@ namespace CityHighways.Presentation
                 if (next != CurrentPage) ShowPage(next);
             }, TrickleDown.TrickleDown);
             CurrentPage = 0;
-            ShowPage(page);
+            ShowPage(page, jumpToExercise);
         }
 
-        void ShowPage(int page)
+        void ShowPage(int page, bool jumpToExercise = false)
         {
             if (!IsOpen || _reference != null) return;
             if (_chapter != null) _positions[CurrentPage] = _chapter.Q<ScrollView>("player-book-scroll").scrollOffset;
@@ -316,13 +401,25 @@ namespace CityHighways.Presentation
                 target => { if (Current()) ShowPage(target); },
                 () => { if (Current()) _dismiss(); },
                 mode => { if (Current()) _start(mode); },
-                mode => { if (Current()) OpenReference(mode); });
+                mode => { if (Current()) OpenReference(mode); }, _practice,
+                target => { if (Current()) ShowPage(target, true); });
             _chapter = card;
             overlay.Add(card);
             overlay.schedule.Execute(() =>
             {
                 if (!Current() || card.parent != overlay) return;
                 var reader = card.Q<ScrollView>("player-book-scroll");
+                var mode = PlayerBookView.ChapterMode(CurrentPage);
+                if (jumpToExercise && mode.HasValue)
+                {
+                    var lesson = card.Q("book-lesson-" + ModeTabs.Key(mode.Value));
+                    if (lesson != null)
+                    {
+                        UiGamepadFocus.FocusFirst(lesson);
+                        reader.ScrollTo(lesson.Q("book-lesson-goal") ?? lesson);
+                        return;
+                    }
+                }
                 reader.scrollOffset = _positions[CurrentPage];
                 // Prefer progressing through the book, then selecting a lesson, instead of focusing Skip.
                 string target = backwards && CurrentPage > 0 ? "gamepad-player-book-back"
@@ -382,6 +479,7 @@ namespace CityHighways.Presentation
             if (!IsOpen) return;
             _reference = null;
             _chapter = null;
+            _practice = null;
             Screen.RemoveFromHierarchy();
             Screen = null;
             Profile = null;
@@ -423,7 +521,7 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) return;
             _bookReturn = _page;
             _bookOrigin = Root.panel?.focusController?.focusedElement as VisualElement;
-            BookPage.Open(Profiles.Active, page);
+            BookPage.Open(Profiles.Active, page, _page == Page.Tutorial && PlayerBookView.ChapterMode(page).HasValue);
             if (BookPage.IsOpen) _page = Page.Book;
         }
 
