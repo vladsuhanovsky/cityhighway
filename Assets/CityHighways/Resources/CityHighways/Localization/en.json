@@ -10625,6 +10625,114 @@
       "value": "Key in use. Swap the bindings?\n{0} · {1}\n{2} · {3}"
     },
     {
+      "key": "menu.learning.goal_magnate",
+      "value": "Finish all rounds of the training match. You do not need to win to unlock this mode."
+    },
+    {
+      "key": "menu.learning.goal_classic",
+      "value": "Play through to the final score. Any result unlocks this mode."
+    },
+    {
+      "key": "menu.learning.goal_coop",
+      "value": "Win with your teammates. Complete {0} city orders before crisis reaches {1}."
+    },
+    {
+      "key": "menu.learning.load_magnate",
+      "value": "Rounds · {0}       Trucks per player · {1}"
+    },
+    {
+      "key": "menu.learning.load_classic",
+      "value": "Road pieces per player · {0}"
+    },
+    {
+      "key": "menu.learning.load_coop",
+      "value": "Team size · {0}       Starting hand · {1}"
+    },
+    {
+      "key": "menu.learning.task1",
+      "value": "Task 1"
+    },
+    {
+      "key": "menu.learning.task2",
+      "value": "Task 2"
+    },
+    {
+      "key": "menu.learning.match",
+      "value": "Match"
+    },
+    {
+      "key": "menu.learning.victory",
+      "value": "Win"
+    },
+    {
+      "key": "menu.learning.ready",
+      "value": "Ready to train"
+    },
+    {
+      "key": "menu.learning.replay",
+      "value": "Replay training"
+    },
+    {
+      "key": "menu.learning.status",
+      "value": "Modes unlocked · {0} of 3"
+    },
+    {
+      "key": "menu.learning.continue",
+      "value": "{0}  ·  Task {1}"
+    },
+    {
+      "key": "menu.learning.play",
+      "value": "{0}  ·  Training match"
+    },
+    {
+      "key": "menu.learning.step",
+      "value": "Step {0} of 3"
+    },
+    {
+      "key": "menu.learning.help",
+      "value": "Solve two tasks and finish a training match in each mode. In co-op your team must win."
+    },
+    {
+      "key": "menu.learning.complete",
+      "value": "All modes unlocked. Replay any task or training match."
+    },
+    {
+      "key": "menu.learning.alltasks",
+      "value": "All tasks complete. Finish the remaining training matches to unlock the modes."
+    },
+    {
+      "key": "menu.learning.win",
+      "value": "Win a co-op match"
+    },
+    {
+      "key": "menu.learning.trainer",
+      "value": "Training match"
+    },
+    {
+      "key": "menu.learning.rules",
+      "value": "Rules"
+    },
+    {
+      "key": "menu.learning.tasks",
+      "value": "Tasks"
+    },
+    {
+      "key": "menu.learning.next",
+      "value": "Go to task {0}"
+    },
+    {
+      "key": "menu.learning.bonus",
+      "value": "Economy 2.0"
+    },
+    {
+      "key": "menu.learning.brief",
+      "value": "Briefing"
+    },
+    {
+      "key": "menu.learning.trainhint",
+      "value": "Training uses a preset. Your regular match settings stay on this screen."
+    },
+    {
       "key": "menu.access.solve",
       "value": "Open book  ·  Exercises {0}/2"
     },

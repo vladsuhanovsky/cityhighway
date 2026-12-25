@@ -6,6 +6,43 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
+    /// <summary>Two independent exercise flags and the training result belong to the same mode.</summary>
+    internal static class LearningSteps
+    {
+        internal static string Text(string key) => LocalizationService.Get("menu.learning." + key);
+        internal static int TaskNumber(PlayerProfile profile, GameMode mode) =>
+            ModeAccess.Solved(profile, mode, 0) ? 2 : 1;
+
+        internal static VisualElement Build(PlayerProfile profile, GameMode mode)
+        {
+            var row = Ui.Row();
+            row.name = "learning-steps-" + ModeTabs.Key(mode);
+            row.style.alignItems = Align.Stretch;
+            row.style.flexShrink = 0;
+            int current = ModeAccess.Ready(profile, mode) ? 2 : TaskNumber(profile, mode) - 1;
+            for (int i = 0; i < 3; i++)
+            {
+                bool complete = i == 2 ? ModeAccess.Open(profile, mode) : ModeAccess.Solved(profile, mode, i);
+                var color = complete ? GameColors.Success : i == current ? Theme.Gold : MenuSkin.Muted;
+                string step = Text(i == 0 ? "task1" : i == 1 ? "task2" : mode == GameMode.Coop ? "victory" : "match");
+                var label = Ui.Text((complete ? "✓ " : "") + step, 14, color, true);
+                label.name = "learning-step-" + i;
+                label.style.flexBasis = 0;
+                label.style.flexGrow = 1;
+                label.style.minWidth = 0;
+                label.style.marginRight = i < 2 ? 5 : 0;
+                label.style.unityTextAlign = TextAnchor.MiddleCenter;
+                label.style.whiteSpace = WhiteSpace.Normal;
+                label.style.backgroundColor = MenuSkin.Inset;
+                label.style.borderBottomWidth = 3;
+                label.style.borderBottomColor = complete || i == current ? color : MenuSkin.Edge;
+                Ui.Padding(label, 8, 2);
+                row.Add(label);
+            }
+            return row;
+        }
+    }
+
     /// <summary>
     /// Страница «Обучение»: три режима — три карточки.
     /// - Логистический магнат: учебная карта (маленький город), вы и бот на лёгкой сложности, наставник ведёт по первому раунду.
@@ -18,7 +55,7 @@ namespace CityHighways.Presentation
         const string CoopBriefingKey = "CityHighways.CoopBriefing.v1";
 
         VisualElement _tutorialCards;
-        Label _tutorialProgress;
+        Label _tutorialProgress, _tutorialGuide;
         Button _nextLesson;
         int _coopStep;
         PlayerProfile _briefingProfile;
@@ -124,7 +161,7 @@ namespace CityHighways.Presentation
             var guide = MenuSkin.Card(12);
             guide.style.marginBottom = 12;
             content.Add(guide);
-            var intro = Ui.Text(LocalizationService.Get("menu.tutorial.002"), 15f, MenuSkin.Muted);
+            var intro = _tutorialGuide = Ui.Text("", 16f, MenuSkin.Muted);
             intro.style.whiteSpace = WhiteSpace.Normal;
             intro.style.marginBottom = 16f;
             guide.Add(intro);
@@ -144,16 +181,23 @@ namespace CityHighways.Presentation
             _nextLesson.style.whiteSpace = WhiteSpace.Normal;
             _nextLesson.clicked += () =>
             {
-                var mode = NextLesson(MagnateTutorialDone, ClassicTrainingDone, CoopTrainingDone);
+                if (_page != Page.Tutorial || _homeDialogOpen) return;
+                var mode = ModeAccess.Recommended(Profiles.Active);
                 if (!mode.HasValue) return;
                 _lessons.Select(mode.Value);
+                if (!ModeAccess.Ready(Profiles.Active, mode.Value))
+                {
+                    ShowPlayerBook(PlayerBookView.LessonPage(mode.Value));
+                    return;
+                }
+                // The shortcut must never launch a match without a separate press.
                 var target = _tutorialCards.Q<Button>("tutorial-start-" + mode.Value);
-                if (target == null) return;
-                target.schedule.Execute(() =>
+                target?.schedule.Execute(() =>
                 {
                     if (_page != Page.Tutorial || _lessons.Selected != mode.Value || _homeDialogOpen || !content.Contains(target)) return;
                     target.Focus();
                     content.ScrollTo(target);
+                    ShowTrainingGoal(mode.Value, target);
                 });
             };
             shortcuts.Add(_nextLesson);
@@ -179,9 +223,16 @@ namespace CityHighways.Presentation
             int done = (magnate ? 1 : 0) + (classic ? 1 : 0) + (coop ? 1 : 0);
             _tutorialProgress.text = string.Format(LocalizationService.Get("menu.tutorial.progress"), done);
             _tutorialProgress.style.color = done == 3 ? GameColors.Success : Theme.Text;
-            var next = NextLesson(magnate, classic, coop);
+            _tutorialGuide.text = LearningSteps.Text(done == 3 ? "complete" : "help");
+            var next = ModeAccess.Recommended(Profiles.Active);
             Ui.Show(_nextLesson, next.HasValue);
-            if (next.HasValue) _nextLesson.text = string.Format(LocalizationService.Get("menu.tutorial.next_lesson"), ModeTabs.Title(next.Value));
+            if (next.HasValue)
+            {
+                string title = ModeTabs.Title(next.Value);
+                _nextLesson.text = ModeAccess.Ready(Profiles.Active, next.Value)
+                    ? string.Format(LearningSteps.Text("play"), title)
+                    : string.Format(LearningSteps.Text("continue"), title, LearningSteps.TaskNumber(Profiles.Active, next.Value));
+            }
             bool reset = _briefingProfile != Profiles.Active;
             if (reset)
             {
@@ -192,24 +243,95 @@ namespace CityHighways.Presentation
             _tutorialCards.Add(TutorialCard(GameMode.Magnate, magnate,
                 string.Format(LocalizationService.Get("menu.tutorial.dynamic.magnate"), GameSetup.TutorialMagnateRounds),
                 new[] { LocalizationService.Get("menu.tutorial.003"), LocalizationService.Get("menu.tutorial.004"), LocalizationService.Get("menu.tutorial.005"), LocalizationService.Get("menu.tutorial.006") },
-                LocalizationService.Get("menu.tutorial.007"), () => _app.StartTraining(GameMode.Magnate),
-                LocalizationService.Language == "en" ? "Magnate 2.0 · interactive lesson" : "Магнат 2.0 · интерактивный урок", ShowMagnateEconomyLesson));
+                LearningSteps.Text("bonus"), ShowMagnateEconomyLesson));
 
             _tutorialCards.Add(TutorialCard(GameMode.Classic, classic,
                 LocalizationService.Get("menu.tutorial.008"),
                 new[] { LocalizationService.Get("menu.tutorial.009"), LocalizationService.Get("menu.tutorial.010"), LocalizationService.Get("menu.tutorial.011"), LocalizationService.Get("menu.tutorial.012") },
-                LocalizationService.Get("menu.tutorial.007"), _app.StartTutorial, null, null));
+                null, null));
 
             _tutorialCards.Add(TutorialCard(GameMode.Coop, coop,
                 LocalizationService.Get("menu.tutorial.013"),
                 new[] { LocalizationService.Get("menu.tutorial.014"), LocalizationService.Get("menu.tutorial.015"), LocalizationService.Get("menu.tutorial.016"), LocalizationService.Get("menu.tutorial.017") },
-                _coopStep == 0 ? LocalizationService.Get("menu.tutorial.018") :
-                    string.Format(LocalizationService.Get("menu.tutorial.resume_step"), _coopStep + 1), OpenCoopBriefing,
-                LocalizationService.Get("menu.tutorial.019"), StartCoopPractice));
+                _coopStep == 0 ? LearningSteps.Text("brief") :
+                    string.Format(LocalizationService.Get("menu.tutorial.resume_step"), _coopStep + 1), OpenCoopBriefing));
             _lessons.Update(magnate, classic, coop, reset);
+            if (reset && next.HasValue) _lessons.Select(next.Value);
         }
 
-        VisualElement TutorialCard(GameMode mode, bool done, string text, string[] learn, string primary, Action onPrimary, string secondary, Action onSecondary)
+        void ShowTrainingGoal(GameMode mode, Button origin)
+        {
+            var owner = Profiles.Active;
+            if (!ModeAccess.Ready(owner, mode) || !BeginMenuDialog(origin, Page.Tutorial)) return;
+            var panel = MenuSkin.Card(20);
+            panel.name = "training-goal";
+            panel.pickingMode = PickingMode.Position;
+            panel.style.width = 600;
+            panel.style.maxWidth = Length.Percent(94);
+            panel.style.maxHeight = Length.Percent(92);
+            panel.style.borderTopWidth = 4;
+            panel.style.borderTopColor = Theme.Gold;
+            var body = new ScrollView(ScrollViewMode.Vertical);
+            body.style.flexShrink = 1;
+            body.style.minHeight = 0;
+            Ui.StyleScroller(body);
+            panel.Add(body);
+            void Line(string message, int size, Color ink)
+            {
+                var label = Ui.Text(message, size, ink, size > 16);
+                label.style.whiteSpace = WhiteSpace.Normal;
+                label.style.marginBottom = 12;
+                body.Add(label);
+            }
+            Line(string.Format(LearningSteps.Text("play"), ModeTabs.Title(mode)), 21, Theme.Gold);
+            var progress = LearningSteps.Build(owner, mode);
+            progress.style.marginBottom = 14;
+            body.Add(progress);
+            string goal = LearningSteps.Text("goal_" + ModeTabs.Key(mode));
+            string load = LearningSteps.Text("load_" + ModeTabs.Key(mode));
+            if (mode == GameMode.Coop)
+            {
+                var config = GameSetup.CoopTrainingConfig();
+                int team = GameSetup.CreateTraining(mode, _setup, owner.name).players.Count;
+                goal = string.Format(goal, config.CoopOrdersToWin(team), config.CoopCrisisMax);
+                load = string.Format(load, team, config.StartingHandSize);
+            }
+            else if (mode == GameMode.Magnate)
+                load = string.Format(load, GameSetup.TutorialMagnateRounds, GameSetup.TutorialMagnateTrucks);
+            else load = string.Format(load, GameSetup.TutorialPieces);
+            Line(load, 15, MenuSkin.Muted);
+            Line(goal, 17, Theme.Text);
+            var actions = Ui.Row();
+            actions.style.flexWrap = Wrap.Wrap;
+            actions.style.flexShrink = 0;
+            var back = MenuSkin.Button(LocalizationService.Get("menu.rules.001"), () => CloseHomeDialog(true), ButtonKind.Ghost, 15);
+            back.name = "gamepad-training-goal-back";
+            back.style.marginRight = 8;
+            actions.Add(back);
+            var launch = MenuSkin.Button(LocalizationService.Get("menu.access.train"), () =>
+            {
+                if (!_overlay.Contains(panel) || _page != Page.Tutorial) return;
+                CloseHomeDialog(false);
+                if (ReferenceEquals(owner, Profiles.Active)) TrainOrStudy(mode);
+                else RefreshTutorial();
+            }, ButtonKind.Primary, 16);
+            launch.name = "gamepad-training-goal-start";
+            launch.style.flexGrow = 1;
+            launch.style.whiteSpace = WhiteSpace.Normal;
+            actions.Add(launch);
+            panel.Add(actions);
+            _overlay.Add(panel);
+            Ui.Show(_overlay, true);
+            launch.schedule.Execute(() => { if (_overlay.Contains(panel)) launch.Focus(); });
+        }
+
+        void TrainOrStudy(GameMode mode)
+        {
+            if (!ModeAccess.Ready(Profiles.Active, mode)) ShowPlayerBook(PlayerBookView.LessonPage(mode));
+            else _app.StartTraining(mode);
+        }
+
+        VisualElement TutorialCard(GameMode mode, bool done, string text, string[] learn, string secondary, Action onSecondary)
         {
             var card = MenuSkin.Card(18f);
             card.name = "tutorial-card-" + ModeTabs.Key(mode);
@@ -236,14 +358,16 @@ namespace CityHighways.Presentation
             var title = Ui.Text(ModeTabs.Title(mode), 20f, Theme.Gold, true);
             title.style.whiteSpace = WhiteSpace.Normal;
             titles.Add(title);
-            titles.Add(Ui.Text(done ? LocalizationService.Get("menu.access.open") : LocalizationService.Get("menu.access.closed"), 12f, done ? GameColors.Success : MenuSkin.Muted, true));
+            bool needsBook = !ModeAccess.Ready(Profiles.Active, mode);
+            string status = done ? LocalizationService.Get("menu.access.open")
+                : needsBook ? string.Format(LearningSteps.Text("step"), ModeAccess.Progress(Profiles.Active, mode) + 1)
+                : LearningSteps.Text("ready");
+            titles.Add(Ui.Text(status, 14f, done ? GameColors.Success : MenuSkin.Muted, true));
             head.Add(titles);
             card.Add(head);
-
-            var tagline = Ui.Text(ModeTabs.Tagline(mode), 13f, MenuSkin.Muted);
-            tagline.style.whiteSpace = WhiteSpace.Normal;
-            tagline.style.marginTop = 10f;
-            card.Add(tagline);
+            var steps = LearningSteps.Build(Profiles.Active, mode);
+            steps.style.marginTop = 14;
+            card.Add(steps);
             var about = Ui.Text(text, 14f, Theme.Text);
             about.style.whiteSpace = WhiteSpace.Normal;
             about.style.marginTop = 8f;
@@ -271,40 +395,33 @@ namespace CityHighways.Presentation
             spacer.style.flexGrow = 1f;
             spacer.style.minHeight = 14f;
             card.Add(spacer);
-            bool needsBook = !ModeAccess.Ready(Profiles.Active, mode);
-            if (needsBook)
-            {
-                primary = ModeAccess.Step(Profiles.Active, mode);
-                onPrimary = () => ShowPlayerBook(PlayerBookView.LessonPage(mode));
-            }
-            var start = MenuSkin.Button(done ? primary.Replace(LocalizationService.Get("menu.tutorial.023"), LocalizationService.Get("menu.tutorial.024")) : primary, onPrimary, ButtonKind.Primary, 15f);
+            string primary = needsBook ? string.Format(LearningSteps.Text("next"), LearningSteps.TaskNumber(Profiles.Active, mode))
+                : done ? LearningSteps.Text("replay") : LocalizationService.Get(mode == GameMode.Coop ? "menu.access.win" : "menu.access.train");
+            var start = MenuSkin.Button(primary, () => TrainOrStudy(mode), ButtonKind.Primary, 16f);
             start.name = "tutorial-start-" + mode;
             start.style.whiteSpace = WhiteSpace.Normal;
-            start.style.minHeight = 42;
-            start.style.marginTop = 6f;
+            start.style.minHeight = 46;
             card.Add(start);
-            if (secondary != null && (!needsBook || mode != GameMode.Coop))
+
+            var links = Ui.Row();
+            links.style.marginTop = 8;
+            void Link(string name, string label, Action open)
             {
-                var more = MenuSkin.Button(secondary, onSecondary, ButtonKind.Secondary, 14f);
-                more.name = "tutorial-extra-" + mode;
-                more.style.whiteSpace = WhiteSpace.Normal;
-                more.style.marginTop = 6f;
-                card.Add(more);
+                var button = MenuSkin.Button(label, open, ButtonKind.Secondary, 14);
+                button.name = name;
+                button.style.flexBasis = 0;
+                button.style.flexGrow = 1;
+                button.style.minWidth = 0;
+                button.style.minHeight = 48;
+                button.style.paddingLeft = button.style.paddingRight = 5;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                if (links.childCount > 0) button.style.marginLeft = 5;
+                links.Add(button);
             }
-            var lesson = MenuSkin.Button(LocalizationService.Get("game.practice.tutorial"),
-                () => ShowPlayerBook(PlayerBookView.LessonPage(mode)), ButtonKind.Secondary, 14f);
-            lesson.name = "tutorial-book-" + mode;
-            lesson.tooltip = LocalizationService.Get("game.practice.tutorial_tip");
-            lesson.style.minHeight = 38;
-            lesson.style.marginTop = 6f;
-            lesson.style.whiteSpace = WhiteSpace.Normal;
-            Ui.Show(lesson, !needsBook);
-            card.Add(lesson);
-            var rules = MenuSkin.Button(LocalizationService.Get("menu.tutorial.025"), () => OpenRules(mode, Page.Tutorial), ButtonKind.Ghost, 13f);
-            rules.name = "tutorial-rules-" + mode;
-            rules.style.whiteSpace = WhiteSpace.Normal;
-            rules.style.marginTop = 6f;
-            card.Add(rules);
+            if (secondary != null) Link("tutorial-extra-" + mode, secondary, onSecondary);
+            if (!needsBook) Link("tutorial-book-" + mode, LearningSteps.Text("tasks"), () => ShowPlayerBook(PlayerBookView.LessonPage(mode)));
+            Link("tutorial-rules-" + mode, LearningSteps.Text("rules"), () => OpenRules(mode, Page.Tutorial));
+            card.Add(links);
             return card;
         }
 
@@ -351,7 +468,7 @@ namespace CityHighways.Presentation
         void StartCoopPractice()
         {
             if (_homeDialogOpen) CloseHomeDialog(false);
-            _app.StartTraining(GameMode.Coop);
+            TrainOrStudy(GameMode.Coop);
         }
 
         // ================================================================== Знакомство с кооперативом
@@ -381,7 +498,7 @@ namespace CityHighways.Presentation
 
         void OpenCoopBriefing()
         {
-            if (!BeginMenuDialog(_tutorialCards.Q<Button>("tutorial-start-" + GameMode.Coop), Page.Tutorial)) return;
+            if (!BeginMenuDialog(_tutorialCards.Q<Button>("tutorial-extra-" + GameMode.Coop), Page.Tutorial)) return;
             ShowCoopBriefing(_coopStep);
         }
 
@@ -392,7 +509,7 @@ namespace CityHighways.Presentation
             _coopStep = index == steps.Count - 1 ? 0 : index;
             if (_dialogOrigin is Button opener)
                 opener.text = _coopStep > 0 ? string.Format(LocalizationService.Get("menu.tutorial.resume_step"), _coopStep + 1)
-                    : LocalizationService.Get("menu.tutorial.018");
+                    : LearningSteps.Text("brief");
             var (glyph, title, text) = steps[index];
             _overlay.Clear();
             var box = MenuSkin.Card(24f);
@@ -472,7 +589,9 @@ namespace CityHighways.Presentation
                 var rules = MenuSkin.Button(LocalizationService.Get("menu.tutorial.038"), () => { CloseHomeDialog(false); OpenRules(GameMode.Coop, Page.Tutorial); }, ButtonKind.Secondary, 14f);
                 rules.style.marginRight = 8f;
                 right.Add(rules);
-                right.Add(MenuSkin.Button(LocalizationService.Get("menu.tutorial.019"), StartCoopPractice, ButtonKind.Primary, 15f));
+                right.Add(MenuSkin.Button(ModeAccess.Ready(Profiles.Active, GameMode.Coop)
+                    ? LocalizationService.Get("menu.tutorial.019") : ModeAccess.Step(Profiles.Active, GameMode.Coop),
+                    StartCoopPractice, ButtonKind.Primary, 15f));
             }
             buttons.Add(right);
             box.Add(buttons);
