@@ -10381,6 +10381,110 @@
       "value": "Открыть лучший результат выборки · {0} очк. · {1}"
     },
     {
+      "key": "menu.social.space",
+      "value": "Больше свободных мест"
+    },
+    {
+      "key": "menu.social.active",
+      "value": "Больше участников"
+    },
+    {
+      "key": "menu.social.name",
+      "value": "По названию"
+    },
+    {
+      "key": "menu.social.clear",
+      "value": "Сбросить фильтры"
+    },
+    {
+      "key": "menu.social.too_long",
+      "value": "Слишком много символов · {0} из {1}. Проверьте вставленный текст."
+    },
+    {
+      "key": "menu.social.slow",
+      "value": "Подключение занимает больше времени, чем обычно. Можно продолжить ожидание или отменить подключение и проверить приглашение."
+    },
+    {
+      "key": "menu.social.browse",
+      "value": "К кому присоединиться?"
+    },
+    {
+      "key": "menu.social.find",
+      "value": "Найти комнаты"
+    },
+    {
+      "key": "menu.social.offline",
+      "value": "Сервис недоступен"
+    },
+    {
+      "key": "menu.social.changed",
+      "value": "Подключение к сервису изменилось. Обновите список."
+    },
+    {
+      "key": "menu.social.network",
+      "value": "Проверьте подключение к интернету и повторите попытку."
+    },
+    {
+      "key": "menu.social.stale",
+      "value": "Ниже показаны прошлые результаты. Обновите список перед входом."
+    },
+    {
+      "key": "menu.social.failed",
+      "value": "Не удалось обновить комнаты"
+    },
+    {
+      "key": "menu.social.empty",
+      "value": "Открытых комнат пока нет"
+    },
+    {
+      "key": "menu.social.unnamed",
+      "value": "Комната без названия"
+    },
+    {
+      "key": "menu.social.occupancy",
+      "value": "Игроков {0}/{1} · свободно {2}"
+    },
+    {
+      "key": "menu.social.snapshot",
+      "value": "Предыдущий список · вход недоступен"
+    },
+    {
+      "key": "menu.social.steam_empty",
+      "value": "Друзья пока не в лобби"
+    },
+    {
+      "key": "menu.social.hide",
+      "value": "Скрыть"
+    },
+    {
+      "key": "menu.social.show",
+      "value": "Показать"
+    },
+    {
+      "key": "menu.social.no_clubs",
+      "value": "Клубы не найдены"
+    },
+    {
+      "key": "menu.social.stale_clubs",
+      "value": "Вступление доступно после обновления списка."
+    },
+    {
+      "key": "menu.social.wins",
+      "value": "Только победы"
+    },
+    {
+      "key": "menu.social.no_friends",
+      "value": "У друзей пока нет рекордов"
+    },
+    {
+      "key": "menu.social.no_records",
+      "value": "Нет подходящих рекордов"
+    },
+    {
+      "key": "menu.social.adjust",
+      "value": "Измените запрос или сбросьте фильтры режимов и побед."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Стили ботов меняют стратегию, а не уровень сложности."
     }

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -127,6 +129,85 @@ namespace CityHighways.Presentation
         }
     }
 
+    internal static class SocialDirectory
+    {
+        internal enum Order { Name, Space, Active }
+
+        internal static string Text(string key) => LocalizationService.Get("menu.social." + key);
+        internal static string Format(string key, params object[] values) => string.Format(Text(key), values);
+
+        internal static Order Next(Order value) => value == Order.Name ? Order.Space :
+            value == Order.Space ? Order.Active : Order.Name;
+
+        internal static string SortTitle(Order order) =>
+            Text(order == Order.Space ? "space" : order == Order.Active ? "active" : "name");
+
+        // Joinable entries stay above full and malformed ones. Equal values keep a stable order.
+        internal static IOrderedEnumerable<T> Sort<T>(IEnumerable<T> source,
+            Order order, Func<T, int> free, Func<T, int> players, Func<T, string> title)
+        {
+            var sorted = source.OrderByDescending(row => free(row) > 0);
+            if (order != Order.Name)
+                sorted = sorted.ThenByDescending(order == Order.Space ? free : players);
+            return sorted.ThenBy(title, StringComparer.OrdinalIgnoreCase);
+        }
+
+        internal static VisualElement Notice(string id, string title, string details, string caption = null,
+            Action action = null, bool error = false)
+        {
+            var card = MenuSkin.Card(12);
+            card.name = id;
+            card.style.backgroundColor = MenuSkin.Inset;
+            card.style.marginTop = 6;
+            card.style.marginBottom = 6;
+            card.style.maxWidth = Length.Percent(100);
+            card.style.borderLeftWidth = 4;
+            card.style.borderLeftColor = error ? Theme.Danger : Theme.Gold;
+            var heading = Ui.Text(title, 16, Theme.Text, true);
+            heading.name = id + "-title";
+            heading.enableRichText = false;
+            heading.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(heading);
+            if (!string.IsNullOrWhiteSpace(details))
+            {
+                var message = Ui.Text(details, 14, MenuSkin.Muted);
+                message.name = id + "-details";
+                message.enableRichText = false;
+                message.style.whiteSpace = WhiteSpace.Normal;
+                message.style.marginTop = 5;
+                card.Add(message);
+            }
+            if (action != null)
+            {
+                var retry = MenuSkin.Button(caption, action, ButtonKind.Secondary, 14);
+                retry.name = "gamepad-" + id + "-action";
+                retry.style.alignSelf = Align.FlexStart;
+                retry.style.maxWidth = Length.Percent(100);
+                retry.style.marginTop = 8;
+                retry.style.whiteSpace = WhiteSpace.Normal;
+                card.Add(retry);
+            }
+            return card;
+        }
+
+        internal static void Occupancy(VisualElement parent, int count, int capacity)
+        {
+            if (count < 0 || capacity <= 0 || count > capacity) return;
+            var track = Ui.Box();
+            track.style.height = 5;
+            track.style.maxWidth = 190;
+            track.style.marginTop = 5;
+            track.style.marginBottom = 4;
+            track.style.backgroundColor = MenuSkin.Edge;
+            var fill = Ui.Box();
+            fill.style.height = 5;
+            fill.style.width = Length.Percent(count * 100f / capacity);
+            fill.style.backgroundColor = count < capacity ? GameColors.Success : Theme.Gold;
+            track.Add(fill);
+            parent.Add(track);
+        }
+    }
+
     internal static class MenuInvitation
     {
         // Never silently truncate a pasted code or interpret a chat message as an address.
@@ -155,12 +236,102 @@ namespace CityHighways.Presentation
             return type == UriHostNameType.Dns || type == UriHostNameType.IPv4;
         }
 
-        internal static Button Paste(TextField field, bool address, Action<string> fail)
+        internal static VisualElement Display(string id, string value, string copyId, string caption, Func<bool> copyValue)
+        {
+            var row = Ui.Row();
+            row.name = id;
+            row.style.alignItems = Align.Center;
+            row.style.flexWrap = Wrap.Wrap;
+            row.style.marginBottom = 6;
+            row.style.marginTop = 6;
+            row.style.backgroundColor = MenuSkin.Inset;
+            Ui.Padding(row, 6, 8);
+            Ui.Radius(row, 3);
+            var preview = Ui.Text("", 16, Theme.Gold, true);
+            preview.name = id + "-value";
+            preview.enableRichText = false;
+            preview.style.flexGrow = 1;
+            preview.style.flexShrink = 1;
+            preview.style.flexBasis = 140;
+            preview.style.whiteSpace = WhiteSpace.Normal;
+            row.Add(preview);
+            bool shown = false;
+            var toggle = MenuSkin.Button("", null, ButtonKind.Ghost, 14);
+            toggle.name = "gamepad-" + id + "-show";
+            toggle.style.marginRight = 5;
+            row.Add(toggle);
+            var copy = MenuSkin.Button(caption, null, ButtonKind.Secondary, 14);
+            copy.name = copyId;
+            copy.style.maxWidth = Length.Percent(100);
+            copy.style.whiteSpace = WhiteSpace.Normal;
+            row.Add(copy);
+            IVisualElementScheduledItem hide = null, restore = null;
+            void Reveal(bool visible)
+            {
+                hide?.Pause();
+                shown = visible;
+                preview.text = visible ? value : "••••••";
+                toggle.text = SocialDirectory.Text(visible ? "hide" : "show");
+                if (visible) hide = row.schedule.Execute(() => Reveal(false)).StartingIn(15000);
+            }
+            toggle.clicked += () => Reveal(!shown);
+            copy.clicked += () =>
+            {
+                if (row.panel == null || !row.enabledInHierarchy || !copyValue()) return;
+                copy.text = LocalizationService.Get("menu.invite.copied");
+                restore?.Pause();
+                restore = copy.schedule.Execute(() => copy.text = caption).StartingIn(2000);
+            };
+            row.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                restore?.Pause();
+                copy.text = caption;
+                Reveal(false);
+            });
+            Reveal(false);
+            return row;
+        }
+
+        internal const int LanLimit = 64, RoomLimit = 12, ClubLimit = 8, DraftLimit = 256;
+
+        // Native paste and keyboard input must not turn a long invitation into a different, valid code.
+        // Leave space for the raw value, then validate the trimmed value against the service limit.
+        internal static Label Bind(TextField field, Button submit, int limit, bool address, Action action)
+        {
+            field.maxLength = DraftLimit;
+            field.style.minWidth = 0;
+            var feedback = Ui.Text("", 14, Theme.Danger);
+            feedback.name = field.name + "-validation";
+            feedback.style.whiteSpace = WhiteSpace.Normal;
+            feedback.style.marginTop = 4;
+            feedback.enableRichText = false;
+            void Update(string raw)
+            {
+                bool valid = TryValue(raw, limit, address, out var value);
+                Ui.SetEnabled(submit, valid);
+                bool warn = !valid && !string.IsNullOrWhiteSpace(raw);
+                feedback.text = !warn ? "" : value.Length > limit
+                    ? SocialDirectory.Format("too_long", value.Length, limit)
+                    : LocalizationService.Get(address ? "menu.invite.invalid_address" : "menu.invite.invalid_code");
+                Ui.Show(feedback, warn);
+            }
+            field.RegisterValueChangedCallback(evt => Update(evt.newValue));
+            Update(field.value);
+            field.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Return && evt.keyCode != KeyCode.KeypadEnter) return;
+                evt.StopPropagation();
+                if (submit.enabledInHierarchy && TryValue(field.value, limit, address, out _)) action();
+            }, TrickleDown.TrickleDown);
+            return feedback;
+        }
+
+        internal static Button Paste(TextField field, bool address, Action<string> fail, int limit)
         {
             var button = MenuSkin.Button(LocalizationService.Get("menu.invite.paste"), () =>
             {
                 if (field.panel == null || !field.enabledInHierarchy) return;
-                if (!TryValue(GUIUtility.systemCopyBuffer, field.maxLength, address, out var value))
+                if (!TryValue(GUIUtility.systemCopyBuffer, limit, address, out var value))
                 {
                     fail(LocalizationService.Get(address ? "menu.invite.invalid_address" : "menu.invite.invalid_code"));
                     field.Focus();
@@ -221,6 +392,14 @@ namespace CityHighways.Presentation
                 _changed(e.newValue ?? "");
             });
             Ui.SetEnabled(_clear, !string.IsNullOrEmpty(initial));
+        }
+
+        internal void ResetQuery()
+        {
+            _input.SetValueWithoutNotify("");
+            Ui.SetEnabled(_clear, false);
+            _changed("");
+            _input.Focus();
         }
 
         internal void Count(int visible, int total) => _count.text = $"{visible}/{total}";

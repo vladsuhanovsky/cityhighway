@@ -10381,6 +10381,110 @@
       "value": "View best result in selection · {0} pts · {1}"
     },
     {
+      "key": "menu.social.space",
+      "value": "Most free seats"
+    },
+    {
+      "key": "menu.social.active",
+      "value": "Most players"
+    },
+    {
+      "key": "menu.social.name",
+      "value": "By name"
+    },
+    {
+      "key": "menu.social.clear",
+      "value": "Clear filters"
+    },
+    {
+      "key": "menu.social.too_long",
+      "value": "Too many characters · {0} of {1}. Check the pasted text."
+    },
+    {
+      "key": "menu.social.slow",
+      "value": "Connecting is taking longer than usual. Keep waiting or cancel and check your invitation."
+    },
+    {
+      "key": "menu.social.browse",
+      "value": "Find a game"
+    },
+    {
+      "key": "menu.social.find",
+      "value": "Find rooms"
+    },
+    {
+      "key": "menu.social.offline",
+      "value": "Service unavailable"
+    },
+    {
+      "key": "menu.social.changed",
+      "value": "The service connection changed. Refresh the list."
+    },
+    {
+      "key": "menu.social.network",
+      "value": "Check your internet connection and try again."
+    },
+    {
+      "key": "menu.social.stale",
+      "value": "Previous results are shown below. Refresh before joining."
+    },
+    {
+      "key": "menu.social.failed",
+      "value": "Could not refresh rooms"
+    },
+    {
+      "key": "menu.social.empty",
+      "value": "No open rooms yet"
+    },
+    {
+      "key": "menu.social.unnamed",
+      "value": "Unnamed room"
+    },
+    {
+      "key": "menu.social.occupancy",
+      "value": "Players {0}/{1} · free seats {2}"
+    },
+    {
+      "key": "menu.social.snapshot",
+      "value": "Previous results · joining unavailable"
+    },
+    {
+      "key": "menu.social.steam_empty",
+      "value": "No friends in a lobby yet"
+    },
+    {
+      "key": "menu.social.hide",
+      "value": "Hide"
+    },
+    {
+      "key": "menu.social.show",
+      "value": "Show"
+    },
+    {
+      "key": "menu.social.no_clubs",
+      "value": "No clubs found"
+    },
+    {
+      "key": "menu.social.stale_clubs",
+      "value": "Refresh the list before joining a club."
+    },
+    {
+      "key": "menu.social.wins",
+      "value": "Wins only"
+    },
+    {
+      "key": "menu.social.no_friends",
+      "value": "No friend records yet"
+    },
+    {
+      "key": "menu.social.no_records",
+      "value": "No matching records"
+    },
+    {
+      "key": "menu.social.adjust",
+      "value": "Change your search or clear the mode and win filters."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

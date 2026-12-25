@@ -257,6 +257,7 @@ namespace CityHighways.Presentation
             if (page != Page.NewGame) CancelGhostRequest();
             if (_homeDialogOpen) CloseHomeDialog(false);
             var previous = _page;
+            if (previous == Page.Club && page != previous) _club.CancelPendingRecord();
             _page = page;
             if (_gamepadGuide != null)
                 _gamepadGuide.style.bottom = page == Page.Home ? Length.Percent(14f) : new Length(8f);
