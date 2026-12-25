@@ -10625,6 +10625,126 @@
       "value": "Locked · Training"
     },
     {
+      "key": "menu.reward.5",
+      "value": "Helicopter"
+    },
+    {
+      "key": "menu.reward.5.short",
+      "value": "Level 5 · Helicopter"
+    },
+    {
+      "key": "menu.reward.5.body",
+      "value": "Level 5 · New main menu scene\n\nA helicopter crosses the skyline and sweeps the rooftops with a searchlight at night."
+    },
+    {
+      "key": "menu.reward.10",
+      "value": "City heart"
+    },
+    {
+      "key": "menu.reward.10.short",
+      "value": "Level 10 · City heart"
+    },
+    {
+      "key": "menu.reward.10.body",
+      "value": "Level 10 · New main menu scene\n\nAfter sunset, the windows of one building light up in the shape of a heart."
+    },
+    {
+      "key": "menu.reward.15",
+      "value": "Hot air balloon"
+    },
+    {
+      "key": "menu.reward.15.short",
+      "value": "Level 15 · Hot air balloon"
+    },
+    {
+      "key": "menu.reward.15.body",
+      "value": "Level 15 · New main menu scene\n\nA striped hot air balloon occasionally rises over the rooftops on the right."
+    },
+    {
+      "key": "menu.reward.20",
+      "value": "Constellation"
+    },
+    {
+      "key": "menu.reward.20.short",
+      "value": "Level 20 · Constellation"
+    },
+    {
+      "key": "menu.reward.20.body",
+      "value": "Level 20 · New main menu scene\n\nSeven stars of the Big Dipper shimmer on the left at night."
+    },
+    {
+      "key": "menu.reward.25",
+      "value": "Airship"
+    },
+    {
+      "key": "menu.reward.25.short",
+      "value": "Level 25 · Airship"
+    },
+    {
+      "key": "menu.reward.25.body",
+      "value": "Level 25 · New main menu scene\n\nA silver airship with a red stripe drifts across the city."
+    },
+    {
+      "key": "menu.reward.30",
+      "value": "Northern lights"
+    },
+    {
+      "key": "menu.reward.30.short",
+      "value": "Level 30 · Northern lights"
+    },
+    {
+      "key": "menu.reward.30.body",
+      "value": "Level 30 · New main menu scene\n\nGreen and blue waves of light drift across the night sky."
+    },
+    {
+      "key": "menu.reward.35",
+      "value": "Air show"
+    },
+    {
+      "key": "menu.reward.35.short",
+      "value": "Level 35 · Air show"
+    },
+    {
+      "key": "menu.reward.35.body",
+      "value": "Level 35 · New main menu scene\n\nThree planes fly in formation, trailing colourful ribbons across the sky."
+    },
+    {
+      "key": "menu.reward.40",
+      "value": "Fireworks"
+    },
+    {
+      "key": "menu.reward.40.short",
+      "value": "Level 40 · Fireworks"
+    },
+    {
+      "key": "menu.reward.40.body",
+      "value": "Level 40 · New main menu scene\n\nThree colourful fireworks bloom in sequence over the city at night."
+    },
+    {
+      "key": "menu.reward.45",
+      "value": "Sky lanterns"
+    },
+    {
+      "key": "menu.reward.45.short",
+      "value": "Level 45 · Sky lanterns"
+    },
+    {
+      "key": "menu.reward.45.body",
+      "value": "Level 45 · New main menu scene\n\nAfter sunset, small paper lanterns rise from behind the buildings."
+    },
+    {
+      "key": "menu.reward.50",
+      "value": "Supercar sprint"
+    },
+    {
+      "key": "menu.reward.50.short",
+      "value": "Level 50 · Supercar sprint"
+    },
+    {
+      "key": "menu.reward.50.body",
+      "value": "Level 50 · New main menu scene\n\nTraffic fades out as four sports cars accelerate across the highway. Regular traffic returns after the sprint."
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

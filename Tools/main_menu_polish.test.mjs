@@ -597,7 +597,10 @@ test("comparing fleet priorities never issues a dispatch command", () => {
 test("profile separates account, company, rewards, exhibit and garage", () => {
     const profile = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
     const cases = get("Assets/CityHighways/Presentation/MenuProfilePage.Containers.cs");
-    assert.ok(profile.includes('ProfileSections(profile, false, "summary", "company", "account")'));
+    assert.ok(profile.includes('ProfileSections(profile, false, "account", "company")'));
+    assert.doesNotMatch(profile, /new DropdownField|Profiles\.ImportAvatar|new AvatarView/);
+    assert.ok(profile.includes('gamepad-save-nickname'));
+    assert.ok(profile.includes('gamepad-company-'));
     assert.ok(cases.includes('ProfileSections(profile, true, "cases", "inventory", "exhibition", "garage")'));
     assert.ok(profile.includes("ProfileRed") && profile.includes("ProfileBlue"));
     for (const key of ["summary", "company", "account", "cases", "inventory", "exhibition", "garage", "stages", "available", "requires", "mastered"])
@@ -862,7 +865,7 @@ test("old city team unlocks are migrated on local load and cloud restore only", 
     const profiles = get("Assets/CityHighways/Presentation/Profiles.cs");
     const cloud = get("Assets/CityHighways/Presentation/CloudProfiles.cs");
     assert.ok(profiles.includes("MigrateCityTeam(primary)"));
-    assert.ok(profiles.includes("new PlayerProfile { name = name, cityTeamMigrated = true }"));
+    assert.ok(profiles.includes("new PlayerProfile { name = name, cityTeamMigrated = true, needsNickname = true }"));
     assert.match(cloud, /MigrateCityTeam\(chosen\)[\s\S]*?CommitChoice\(Profiles.Book/);
     assert.ok(profiles.includes("choice.CaseOnly || choice.Price <= 0"));
 });
@@ -885,7 +888,9 @@ test("district guests respect reduced motion and lobby portraits use local ident
     const lobby = get("Assets/CityHighways/Presentation/MenuOnlinePage.cs");
     assert.ok(map.includes("walkers, Ui.ReducedMotion ? -1f : t"));
     assert.ok(map.includes("if (plot == selected) continue"));
-    assert.ok(lobby.includes("local && _localCitizen != null"));
+    assert.ok(lobby.includes("local ? _localCitizen : PixelCitizen.FromNetwork(seat.outfit)"));
+    assert.ok(lobby.includes("client.Outfit = _localCitizen.NetworkLook"));
+    assert.ok(lobby.includes("session.Seats[0].outfit = _localCitizen.NetworkLook"));
     assert.ok(lobby.includes("SeatStyle(seat.emblem, ShopKind.Emblem)"));
     assert.ok(lobby.includes("SeatStyle(seat.title, ShopKind.Title)"));
 });
@@ -1787,9 +1792,19 @@ test("home discard is explicitly confirmed and cancel receives focus first", () 
   assert.match(view, /bool back = keyboard != null && keyboard\.escapeKey\.wasPressedThisFrame/);
   assert.match(view, /if \(pad\.buttonEast\.wasPressedThisFrame\)\s*\{\s*_gamepadActive = true;\s*back = true;/);
   assert.match(view, /if \(back && !GamepadTextEntry\.TryExit\(Root\)\)/);
-  assert.equal((view.match(/else if \(_homeDialogOpen\) CloseHomeDialog\(true\);/g) || []).length, 1);
+  assert.match(view, /else if \(_homeDialogOpen\)\s*\{\s*if \(_overlay.Q\("nickname-dialog"\) == null\) CloseHomeDialog\(true\);/);
   for (const key of ["discard_title", "discard_note", "discard_failed", "cancel"])
     for (const lang of [ru, en]) assert.ok(translated(lang, "menu.home." + key));
+});
+
+test("personal menu stories cover each five-level milestone in both languages", () => {
+    for (const lang of [ru, en]) {
+        for (let level = 5; level <= 50; level += 5)
+            for (const suffix of ["", ".short", ".body"])
+                assert.ok(translated(lang, "menu.reward." + level + suffix));
+    }
+    assert.ok(view.includes("_newsOwner.menuNewsSeen |= mask"));
+    assert.ok(view.includes("if (Profiles.Active.needsNickname && !Profiles.ReadFailed) ChooseNickname()"));
 });
 
 test("living sky is driven by menu time and respects reduced motion", () => {

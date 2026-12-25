@@ -1623,7 +1623,7 @@ namespace CityHighways.Presentation
         VisualElement MatchPortrait(int index, float width, bool head)
         {
             var citizen = IsRealBot(index) ? PixelCitizen.BotPortrait(index)
-                : Online ? null : ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
+                : Online ? PixelCitizen.FromNetwork(LookOf(index).Outfit) : ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
                     _game.Players[index].Name, false, false)?.Citizen;
             if (citizen != null)
             {
@@ -1639,12 +1639,14 @@ namespace CityHighways.Presentation
         // Keep the seat control (and its focus/tooltip) when a bot takes over or the player returns.
         VisualElement RefreshPortrait(VisualElement old, int index, float size)
         {
-            if (old is CitizenPortrait pixel && IsRealBot(index))
+            var citizen = IsRealBot(index) ? PixelCitizen.BotPortrait(index) :
+                Online ? PixelCitizen.FromNetwork(LookOf(index).Outfit) : null;
+            if (old is CitizenPortrait pixel && citizen != null)
             {
-                pixel.Set(PixelCitizen.BotPortrait(index));
+                pixel.Set(citizen);
                 return old;
             }
-            if (old is CharacterView human && !IsRealBot(index))
+            if (old is CharacterView human && citizen == null)
             {
                 human.Set(Outfit.Parse(LookOf(index).Outfit));
                 return old;

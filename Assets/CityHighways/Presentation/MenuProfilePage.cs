@@ -1571,9 +1571,8 @@ namespace CityHighways.Presentation
         {
             _visibleConflict = CloudProfiles.ConflictFor(profile);
             if (_visibleConflict != null) ConflictCard(profile, _visibleConflict);
-            ProfileSections(profile, false, "summary", "company", "account");
+            ProfileSections(profile, false, "account", "company");
             if (_overviewPane == 1) { CompanyCard(profile); return; }
-            if (_overviewPane == 2) { ProfilesCard(profile); return; }
             var row = Ui.Row();
             row.style.alignItems = Align.Stretch;
             row.style.marginBottom = 12f;
@@ -1658,13 +1657,7 @@ namespace CityHighways.Presentation
             var identity = Card(16f);
             int level = ProfileLevel.Of(ProfileLevel.Xp(profile), out int into, out int need);
             identity.Add(Ui.Text(string.Format(LocalizationService.Get("profile.v2.level"), level), 16f, ProfileLevel.TierColor(level), true));
-            var nameLabel = Ui.Text(profile.name, 28f, Theme.Text, true);
-            nameLabel.enableRichText = false;
-            nameLabel.tooltip = profile.name;
-            nameLabel.style.maxWidth = Length.Percent(100f);
-            nameLabel.style.overflow = Overflow.Hidden;
-            nameLabel.style.whiteSpace = WhiteSpace.Normal;
-            identity.Add(nameLabel);
+            NicknameEditor(identity, profile);
             string rank = ProfileLevel.Rank(level);
             identity.Add(Ui.Text(IsEnglish && rank == "Инженер" ? "Engineer" : LocalizationService.TranslateLegacy(rank), 16f, GameColors.Accent, true));
             var progress = new ProgressBar(260f, 8f, GameColors.Accent);
@@ -1789,30 +1782,74 @@ namespace CityHighways.Presentation
             card.Add(name);
             var colors = CompanyIdentity.ColorIds.ToList();
             var labels = colors.Select(c => LocalizationService.Get("profile.company.color." + c)).ToList();
-            var primary = new DropdownField(LocalizationService.Get("profile.company.primary"), labels, colors.IndexOf(current.Primary));
-            var secondary = new DropdownField(LocalizationService.Get("profile.company.secondary"), new List<string>(labels), colors.IndexOf(current.Secondary));
-            card.Add(primary);
-            card.Add(secondary);
+            int primary = Mathf.Max(0, colors.IndexOf(current.Primary));
+            int secondary = Mathf.Max(0, colors.IndexOf(current.Secondary));
             var emblems = new List<string> { "" };
             emblems.AddRange(Profiles.Catalog.Where(i => i.Kind == ShopKind.Emblem &&
                 (i.Price <= 0 || (profile.owned != null && profile.owned.Contains(i.Id)))).Select(i => i.Id));
-            var emblem = new DropdownField(LocalizationService.Get("profile.company.emblem"),
-                emblems.Select(id => string.IsNullOrEmpty(id) ? LocalizationService.Get("profile.company.none") : Profiles.Item(id).DisplayName).ToList(),
-                Mathf.Max(0, emblems.IndexOf(current.Emblem)));
-            card.Add(emblem);
-            foreach (var field in new[] { primary, secondary, emblem })
+            int emblem = Mathf.Max(0, emblems.IndexOf(current.Emblem));
+            void Choices(string key, List<string> ids, List<string> captions, int selected, Action<int> change)
             {
-                field.style.marginTop = 10;
-                field.style.fontSize = 15;
-                field.style.color = ProfileMuted;
-                field.labelElement.style.color = ProfileMuted;
-                var input = field.Q(className: DropdownField.inputUssClassName);
-                if (input == null) continue;
-                input.style.backgroundColor = ProfileBlue;
-                input.style.color = Theme.Text;
-                input.style.minHeight = 38;
-                Ui.Padding(input, 6, 10);
-                Ui.Radius(input, 3);
+                card.Add(Caption(LocalizationService.Get("profile.company." + key), 15f, ProfileMuted, 0, 10));
+                var row = Ui.Row();
+                row.style.flexWrap = Wrap.Wrap;
+                row.style.marginTop = 5;
+                card.Add(row);
+                var buttons = new List<UnityEngine.UIElements.Button>();
+                void Mark()
+                {
+                    for (int j = 0; j < buttons.Count; j++)
+                    {
+                        bool active = j == selected;
+                        Ui.Border(buttons[j], 2, active ? Theme.Gold : ProfileBlue);
+                        buttons[j].text = (active ? "✓ " : "") + captions[j];
+                        buttons[j].style.color = active ? Theme.Gold : Theme.Text;
+                    }
+                }
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    int choice = i;
+                    var button = Chip(captions[i], false, () =>
+                    {
+                        if (!_content.Contains(card) || Profiles.Active != profile) return;
+                        selected = choice;
+                        change(choice);
+                        Mark();
+                    });
+                    button.name = "gamepad-company-" + key + "-" + ids[i];
+                    button.style.flexBasis = key == "emblem" ? 178 : 135;
+                    button.style.flexGrow = 1;
+                    button.style.minHeight = 42;
+                    button.style.whiteSpace = WhiteSpace.Normal;
+                    if (ids[i].Length > 0)
+                    {
+                        VisualElement sample;
+                        if (key == "emblem")
+                        {
+                            var icon = new ProfileBadge(22);
+                            icon.Set(ids[i], Theme.Gold);
+                            sample = icon;
+                        }
+                        else
+                        {
+                            sample = Ui.Box();
+                            sample.style.width = 18;
+                            sample.style.height = 18;
+                            sample.style.backgroundColor = CompanyIdentity.Paint(ids[i]);
+                            Ui.Border(sample, 1, ProfileMuted);
+                        }
+                        sample.pickingMode = PickingMode.Ignore;
+                        sample.style.position = Position.Absolute;
+                        sample.style.left = 8;
+                        sample.style.top = key == "emblem" ? 8 : 10;
+                        button.style.paddingRight = 5;
+                        button.style.paddingLeft = 34;
+                        button.Add(sample);
+                    }
+                    buttons.Add(button);
+                    row.Add(button);
+                }
+                Mark();
             }
             var swatches = Ui.Row();
             swatches.style.alignItems = Align.Center;
@@ -1833,10 +1870,15 @@ namespace CityHighways.Presentation
             stripe.style.right = 0f;
             paint.Add(stripe);
             swatches.Add(paint);
+            Choices("primary", colors, labels, primary, i => { primary = i; Preview(); });
+            Choices("secondary", colors, labels, secondary, i => { secondary = i; Preview(); });
+            Choices("emblem", emblems, emblems.Select(id => string.IsNullOrEmpty(id)
+                ? LocalizationService.Get("profile.company.none") : Profiles.Item(id).DisplayName).ToList(),
+                emblem, i => { emblem = i; Preview(); });
             card.Add(swatches);
             string At(List<string> values, int index, string fallback) => index >= 0 && index < values.Count ? values[index] : fallback;
             CompanyIdentity Draft() => CompanyIdentity.Create(profile, name.value,
-                At(emblems, emblem.index, ""), At(colors, primary.index, "navy"), At(colors, secondary.index, "orange"));
+                At(emblems, emblem, ""), At(colors, primary, "navy"), At(colors, secondary, "orange"));
             void Preview()
             {
                 var value = Draft();
@@ -1844,9 +1886,6 @@ namespace CityHighways.Presentation
                 stripe.style.backgroundColor = CompanyIdentity.Paint(value.Secondary);
                 badge.Set(value.Emblem, CompanyIdentity.Paint(value.Secondary));
             }
-            primary.RegisterValueChangedCallback(_ => Preview());
-            secondary.RegisterValueChangedCallback(_ => Preview());
-            emblem.RegisterValueChangedCallback(_ => Preview());
             Preview();
             card.Add(Btn(LocalizationService.Get("profile.company.save"), () =>
             {
@@ -1863,12 +1902,8 @@ namespace CityHighways.Presentation
             _content.Add(card);
         }
 
-        /// <summary>Аватар, имя, список профилей этого компьютера, создание, удаление, «играть под этим именем».</summary>
-        void ProfilesCard(PlayerProfile profile)
+        void NicknameEditor(VisualElement card, PlayerProfile profile)
         {
-            var card = Card(14f);
-            card.style.marginBottom = 12f;
-            card.Add(Ui.Text(LocalizationService.Get("menu.profile.087"), 16f, Theme.Text, true));
             if (Profiles.RestoredFromBackup)
                 card.Add(Ui.Text(IsEnglish ? "Profile restored from backup. Check your recent progress."
                     : "Профиль восстановлен из резервной копии. Проверьте последние изменения.", 14f, Theme.Gold, true));
@@ -1881,107 +1916,34 @@ namespace CityHighways.Presentation
             card.Add(Ui.Text(IsEnglish ? "Only the first human player earns progress in local games. Other players are guests."
                 : "В локальной партии прогресс получает первый игрок-человек. Остальные играют как гости.", 14f, Theme.TextDim));
 
-            var avatarRow = Ui.Row();
-            avatarRow.style.alignItems = Align.Center;
-            avatarRow.style.marginTop = 8f;
-            var avatar = new AvatarView(84f);
-            avatar.Set(profile);
-            avatar.style.marginRight = 16f;
-            avatarRow.Add(avatar);
-            var avatarSide = Ui.Column();
-            avatarSide.style.flexGrow = 1f;
-            if (!profile.IsSteam)
+            var row = Ui.Row();
+            row.style.marginTop = 8;
+            row.style.marginBottom = 8;
+            row.style.flexWrap = Wrap.Wrap;
+            var field = Field(profile.name, 16);
+            field.name = "account-nickname";
+            field.style.width = 260;
+            field.style.maxWidth = Length.Percent(100);
+            row.Add(field);
+            var rename = Btn(LocalizationService.Get("menu.profile.088"), () =>
             {
-                var renameRow = Ui.Row();
-                var renameField = Field(profile.name, 16);
-                renameField.style.width = 280f;
-                renameRow.Add(renameField);
-                var rename = Btn(LocalizationService.Get("menu.profile.088"), () =>
+                if (!_content.Contains(card) || Profiles.Active != profile) return;
+                _status = Profiles.SetNickname(profile, field.value, _setup);
+                if (_status != null)
                 {
-                    string oldName = profile.name;
-                    var error = Profiles.Rename(profile, renameField.value);
-                    if (error == null)
-                    {
-                        // Если этим именем звали игрока в «Новой игре», переименуем и его.
-                        foreach (var slot in _setup.players)
-                            if (!slot.isBot && string.Equals(slot.name, oldName, StringComparison.OrdinalIgnoreCase)) slot.name = profile.name;
-                        _setup.Save();
-                        _setupChanged?.Invoke();
-                    }
-                    _status = error ?? $"Имя изменено: «{profile.name}».";
-                    Rebuild();
-                }, ButtonKind.Secondary, 14f);
-                rename.style.marginLeft = 10f;
-                renameRow.Add(rename);
-                avatarSide.Add(renameRow);
-            }
-            else avatarSide.Add(Ui.Text(profile.name, 20f, Theme.Text, true));
-            avatarSide.Add(Caption(profile.IsSteam
-                ? LocalizationService.Get("menu.profile.089")
-                : LocalizationService.Get("menu.profile.090"), 12f, Theme.TextDim, 0f, 4f));
-            var avatarButtons = Ui.Row();
-            avatarButtons.style.marginTop = 8f;
-            if (FilePicker.Supported)
-            {
-                avatarButtons.Add(Btn(LocalizationService.Get("menu.profile.091"), () =>
-                {
-                    string path = FilePicker.PickImage();
-                    if (path == null) return;
-                    _status = Profiles.ImportAvatar(profile, path) ?? LocalizationService.Get("menu.profile.092");
-                    Rebuild();
-                }, ButtonKind.Primary, 14f));
-            }
-            else
-            {
-                var pathField = Field("", 260);
-                pathField.style.width = 340f;
-                avatarButtons.Add(pathField);
-                var load = Btn(LocalizationService.Get("menu.profile.093"), () =>
-                {
-                    _status = Profiles.ImportAvatar(profile, pathField.value) ?? LocalizationService.Get("menu.profile.092");
-                    Rebuild();
-                }, ButtonKind.Primary, 14f);
-                load.style.marginLeft = 8f;
-                avatarButtons.Add(load);
-            }
-            if (!string.IsNullOrEmpty(profile.avatar))
-            {
-                var removeAvatar = Btn(profile.IsSteam ? LocalizationService.Get("menu.profile.094") : LocalizationService.Get("menu.profile.095"), () =>
-                {
-                    Profiles.RemoveAvatar(profile);
-                    _status = LocalizationService.Get("menu.profile.096");
-                    Rebuild();
-                }, ButtonKind.Ghost, 14f);
-                removeAvatar.style.marginLeft = 10f;
-                avatarButtons.Add(removeAvatar);
-            }
-            avatarSide.Add(avatarButtons);
-            avatarRow.Add(avatarSide);
-            card.Add(avatarRow);
-            // Аватар Steam мог ещё не догрузиться — заглянем ещё раз.
-            if (profile.IsSteam && Profiles.AvatarOf(profile) == null)
-                avatar.schedule.Execute(() => avatar.Set(profile)).Every(500).Until(() => Profiles.AvatarOf(profile) != null);
-
-            var createRow = Ui.Row();
-            createRow.style.marginTop = 6f;
-            var play = Btn(LocalizationService.Get("menu.profile.102"), () =>
-            {
-                var first = _setup.players.FirstOrDefault(p => !p.isBot);
-                if (first != null) first.name = profile.name;
-                _setup.Save();
+                    _statusLabel.text = _status;
+                    Ui.Show(_statusLabel, true);
+                    field.Focus();
+                    return;
+                }
                 _setupChanged?.Invoke();
-                _status = $"В «Новой игре» первый игрок теперь «{profile.name}».";
+                _status = IsEnglish ? "Nickname saved" : "Никнейм сохранён";
                 Rebuild();
-            }, ButtonKind.Secondary, 14f);
-            play.style.marginLeft = 10f;
-            createRow.Add(play);
-            card.Add(createRow);
-            card.Add(Caption(LocalizationService.Get("menu.profile.104"),
-                12f, Theme.TextDim, 0f, 8f));
-            _content.Add(card);
+            }, ButtonKind.Secondary, 15);
+            rename.name = "gamepad-save-nickname";
+            row.Add(rename);
+            card.Add(row);
         }
-
-        // ================================================================== Мелочи
 
         /// <summary>Кнопка в палитре профиля: главная — оранжевая с тёмным текстом, обычная — сине-серая, «призрак» — прозрачная.</summary>
         static UnityEngine.UIElements.Button Btn(string text, Action onClick, ButtonKind kind = ButtonKind.Primary, float fontSize = 16f)
@@ -2034,7 +1996,7 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Поле ввода в стиле меню: заметный фон, рамка и светлый текст.</summary>
-        static TextField Field(string value, int maxLength)
+        internal static TextField Field(string value, int maxLength)
         {
             var field = new TextField { value = value, maxLength = maxLength };
             field.style.fontSize = 16f;

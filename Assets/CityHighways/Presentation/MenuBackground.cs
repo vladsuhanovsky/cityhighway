@@ -40,10 +40,11 @@ namespace CityHighways.Presentation
             _lean = lean;
         }
 
+        internal float Opacity = 1f;
         Vertex V(Vector2 p, Color c) => new Vertex
         {
             position = new Vector3(p.x + (_baseY - p.y) * _lean, p.y, Vertex.nearZ),
-            tint = c
+            tint = new Color(c.r, c.g, c.b, c.a * Opacity)
         };
 
         /// <summary>Четырёхугольник a-b-c-d (по часовой) со своими цветами вершин.</summary>
@@ -432,6 +433,128 @@ namespace CityHighways.Presentation
             return elapsed < duration ? elapsed / duration : -1f;
         }
 
+        // Short, staggered flights leave the centre clear between events.
+        void DrawRewards(float width, float horizon, float night)
+        {
+            if (SkylineLevel < 5 || Ui.ReducedMotion) return;
+            Color ink = new Color32(23, 36, 61, 255), ice = new Color32(156, 232, 249, 255);
+            Color gold = new Color32(255, 190, 53, 255), red = new Color32(247, 66, 83, 255);
+            float x = 0, y = 0;
+            void Pixel(float dx, float dy, float w, float h, Color paint) =>
+                _mesh.Rect(new Rect(Mathf.Round(x + dx * 3), Mathf.Round(y + dy * 3), w * 3, h * 3), paint);
+            float t = SkyEvent(_time, 41, 15, false);
+            if (t >= 0)
+            {
+                x = Mathf.Lerp(-85, width + 85, t);
+                y = horizon * .19f + 14 * Mathf.Sin(t * 11);
+                int rotor = 5 + Mathf.RoundToInt(10 * Mathf.Abs(Mathf.Cos(_time * 16)));
+                Pixel(-rotor,-10,rotor*2,1,ink);
+                Pixel(-1,-9,2,4,ink);
+                Pixel(-16,-4,12,2,gold);
+                Pixel(-17,-6,3,4,red);
+                Pixel(-16,-5,1,6,ink);
+                Pixel(-18,-3,5,1,ice);
+                Pixel(-7,-6,12,9,ink);
+                Pixel(-6,-5,12,7,gold);
+                Pixel(4,-4,4,5,ink);
+                Pixel(8,-2,2,3,ink);
+                Pixel(1,-5,4,4,ice);
+                Pixel(5,-3,2,2,ice);
+                Pixel(-4,-4,3,3,ink);
+                Pixel(-3,3,1,2,ink);
+                Pixel(4,3,1,2,ink);
+                Pixel(-6,5,14,1,ink);
+                Pixel(7,4,2,1,ink);
+                if (night > .55f)
+                {
+                    var top = new Vector2(x+20,y+4);
+                    var beam = new Color(1,.92f,.65f,.2f*night);
+                    _mesh.Quad(top,top+Vector2.right*6,top+new Vector2(115,170),top+new Vector2(25,170),
+                        beam,beam,Color.clear,Color.clear);
+                }
+            }
+            if (SkylineLevel >= 15 && (t = SkyEvent(_time + 54, 62, 32, false)) >= 0)
+            {
+                x = width * (.89f - t * .19f);
+                y = Mathf.Lerp(horizon*.8f, -70, t) + 10*Mathf.Sin(12*t);
+                Pixel(-4,-9,8,15,red); Pixel(-7,-6,14,10,red);
+                Pixel(-2,-9,4,15,gold); Pixel(-2,6,4,2,ink);
+                Pixel(-2,10,4,3,gold); Pixel(-3,7,1,4,ink); Pixel(2,7,1,4,ink);
+            }
+            if (SkylineLevel >= 20 && night > .45f)
+            {
+                x = width*.19f; y = horizon*.28f;
+                float glow = (night-.45f)*(.75f+.23f*Mathf.Sin(_time));
+                for (int i=0;i<7;i++)
+                {
+                    int dx=i*7, dy=i<3 ? i*2 : i==6 ? 4 : i==5 ? 13 : i==4 ? 14 : 6;
+                    Pixel(dx-1,dy,3,1,new Color(.8f,.94f,1,glow));
+                    Pixel(dx,dy-1,1,3,new Color(.8f,.94f,1,glow));
+                }
+            }
+            if (SkylineLevel >= 25 && (t = SkyEvent(_time+53,73,28,false)) >= 0)
+            {
+                x = Mathf.Lerp(width+100,-100,t); y = horizon*.34f + 8*Mathf.Cos(9*t);
+                Pixel(11,-7,4,14,red); Pixel(-15,-3,28,6,ice);
+                Pixel(-11,-5,20,10,ice); Pixel(-13,1,25,2,red);
+                Pixel(-5,5,8,3,ink); Pixel(-4,5,6,1,gold);
+                for(int i=-2;i<=2;i++) Pixel(i*3,-2,2,2,ink);
+            }
+            if (SkylineLevel >= 30 && night > .55f)
+            {
+                for (int i=0;i<96;i++)
+                {
+                    float f=i/96f;
+                    float a=(night-.55f)*Mathf.Sin(f*Mathf.PI)*(.27f+.11f*Mathf.Sin(_time*.3f));
+                    float h= horizon*(.16f+.065f*Mathf.Sin(f*15+_time*.4f));
+                    float left = i * width / 96f, right = (i+1) * width / 96f;
+                    var green = new Color(.14f,.95f,.8f,a);
+                    var blue = new Color(.4f,.77f,1,a*.22f);
+                    _mesh.Quad(new Vector2(left,0), new Vector2(right,0), new Vector2(right,h), new Vector2(left,h),
+                        Color.clear, Color.clear, green, green);
+                    _mesh.Quad(new Vector2(left,h), new Vector2(right,h), new Vector2(right,h+20), new Vector2(left,h+20),
+                        green, green, blue, blue);
+                }
+            }
+            if (SkylineLevel >= 35 && (t = SkyEvent(_time+33,51,6,false)) >= 0)
+            {
+                for(int i=-1;i<=1;i++)
+                {
+                    x = Mathf.Lerp(-130,width+220,t) - Mathf.Abs(i)*50;
+                    y = horizon*(.4f-.26f*t)+i*27;
+                    Pixel(-39,0,38,1,i==0?gold:i==1?red:ice);
+                    Pixel(-4,-1,9,2,ink); Pixel(-2,-3,2,6,ink); Pixel(5,0,2,1,ice);
+                }
+            }
+            if (SkylineLevel >= 40 && night > .5f)
+            {
+                for (int i=0;i<3;i++)
+                {
+                    t = SkyEvent(_time+31-i*.75f,35,2.4f,false);
+                    if (t<0) continue;
+                    x=width*(i==0?.17f:i==1?.86f:.76f);
+                    y=horizon*(i==1?.26f:.35f)+50*t*t;
+                    Color c=i==0?gold:i==1?red:ice;
+                    c.a=(1-t)*night;
+                    for(int j=0;j<20;j++)
+                    {
+                        float radius=(1-(1-t)*(1-t))*(j%2==0?27:16);
+                        Pixel(radius*Mathf.Cos(j*Mathf.PI*.1f),radius*Mathf.Sin(j*Mathf.PI*.1f),2,2,c);
+                    }
+                }
+            }
+            if (SkylineLevel >= 45 && night > .5f)
+                for(int i=0;i<8;i++)
+                {
+                    t = SkyEvent(_time+40-i*1.6f,55,18,false);
+                    if (t<0) continue;
+                    x=width*(i%2==0?.12f:.77f)+i*19+34*Mathf.Sin(t*5+i);
+                    y=horizon*(1-t)-25;
+                    Pixel(-3,-4,6,8,new Color(1,.52f,.18f,.18f));
+                    Pixel(-2,-3,4,5,red); Pixel(-1,-2,2,5,gold); Pixel(-1,3,2,1,ink);
+                }
+        }
+
         void DrawSkyEvents(float width, float horizon, float night, Vector2 parallax)
         {
             float flock = SkyEvent(_time + 3f, 43f, 24f, Ui.ReducedMotion);
@@ -554,7 +677,9 @@ namespace CityHighways.Presentation
                 _mesh.Rect(new Rect(x + 24, y - 9, 104, 9), mist);
                 _mesh.Rect(new Rect(x + 47, y - 18, 40 + i * 4, 9), mist);
             }
+            DrawRewards(r.width, horizon, night);
             DrawSkyEvents(r.width, horizon, night, parallax);
+            _heartDrawn = false;
             for (int layer = 0; layer < 3; layer++)
             {
                 float k = layer / 2f;
@@ -639,6 +764,9 @@ namespace CityHighways.Presentation
             return dusk * (.35f + .65f * wave * wave);
         }
 
+        bool _heartDrawn;
+        static readonly string[] Heart = { "0110110", "1111111", "1111111", "0111110", "0011100", "0001000" };
+
         void AddBuilding(Building b, Rect r, float horizon, Vector2 offset, Color color, int layer, Palette3 pal, float night)
         {
             float x = b.X * r.width + offset.x;
@@ -707,6 +835,10 @@ namespace CityHighways.Presentation
             int cols = Mathf.Max(1, Mathf.FloorToInt((w - 6f) / cell));
             int rows = Mathf.Max(1, Mathf.FloorToInt((horizon - y - 12f) / (cell * 1.3f)));
             float startY = y + (b.Kind == 1 ? h * 0.4f : 8f);
+            bool heart = !_heartDrawn && SkylineLevel >= 10 && night > .55f && layer == 2 &&
+                cols >= 7 && x > 0 && x + w < r.width && (x + w < r.width*.37f || x > r.width*.63f) &&
+                horizon - startY >= 9 * cell * 1.3f;
+            if (heart) _heartDrawn = true;
             for (int row = 0; row < rows; row++)
             {
                 float wy = startY + row * cell * 1.3f;
@@ -716,6 +848,13 @@ namespace CityHighways.Presentation
                     float hash = Hash(b.Seed + col * 31, row);
                     float wx = x + 4f + col * cell;
                     if (b.Kind == 2 && wy < y + RoofDrop(w, wx - x) + 2f) continue;
+                    int heartCol = col - (cols - 7) / 2;
+                    if (heart && row >= 2 && row < 8 && heartCol >= 0 && heartCol < 7)
+                    {
+                        if (Heart[row-2][heartCol] == '1')
+                            _mesh.Rect(new Rect(wx, wy, cell*.65f, cell*.83f), new Color(1,.19f,.35f, Smooth(.55f, .85f, night)));
+                        continue;
+                    }
                     float power = WindowPower(hash, night);
                     float glint = hash < .35f ? reflection : 0f;
                     if (power <= 0f && glint <= 0f) continue;

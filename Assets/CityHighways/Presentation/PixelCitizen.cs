@@ -120,6 +120,15 @@ namespace CityHighways.Presentation
                 new PixelCitizen(Id, _skin, _hair, _coat, _trim, Level, Price, ColorKey, key, _caseValue));
         }
 
+        internal string NetworkLook => "pixel:" + Id + ":" + StyleKey;
+
+        internal static PixelCitizen FromNetwork(string token)
+        {
+            if (string.IsNullOrEmpty(token) || token.Length > 96 || !token.StartsWith("pixel:", StringComparison.Ordinal)) return null;
+            int separator = token.IndexOf(':', 6);
+            return separator < 7 ? null : Find(token.Substring(6, separator - 6))?.FromStyle(token.Substring(separator + 1));
+        }
+
         PixelCitizen FromStyle(string token)
         {
             if (string.IsNullOrEmpty(token)) return null;

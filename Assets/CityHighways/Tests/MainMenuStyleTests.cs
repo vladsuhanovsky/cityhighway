@@ -2018,6 +2018,45 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void MenuUnlocksStopAtFiftyAndUnreadStoriesRemainIndependent()
+        {
+            for (int level = 1; level < 70; level++)
+                Assert.AreEqual(System.Math.Min(10, level / 5), MainMenuView.Milestones(level));
+            Assert.AreEqual(0, MainMenuView.NextUnread(3, 0));
+            Assert.AreEqual(1, MainMenuView.NextUnread(3, 4));
+            Assert.AreEqual(2, MainMenuView.NextUnread(3, 6));
+            Assert.AreEqual(3, MainMenuView.NextUnread(3, 7));
+            Assert.AreEqual(0, MainMenuView.NextUnread(4, 7));
+            Assert.AreEqual(-1f, MenuHighwayOverlay.RaceTime(49, 21, false));
+            Assert.AreEqual(-1f, MenuHighwayOverlay.RaceTime(50, 21, true));
+            Assert.AreEqual(3f, MenuHighwayOverlay.RaceTime(50, 21, false));
+            Assert.AreEqual(-1f, MenuHighwayOverlay.RaceTime(50, 28, false));
+            Assert.AreEqual(3f, MenuHighwayOverlay.RaceTime(55, 86, false));
+        }
+
+        [Test]
+        public void NetworkLooksRoundTripOnlyKnownCitizensAndStyles()
+        {
+            foreach (var citizen in PixelCitizen.All)
+            {
+                var painted = citizen.TryLook(1);
+                Assert.AreSame(painted, PixelCitizen.FromNetwork(painted.NetworkLook));
+            }
+            foreach (var invalid in new[] { null, "", "hat=old", "pixel:builder", "pixel:builder:unknown",
+                "pixel:unknown:original", "pixel:builder:original+fake", "pixel:builder:" + new string('x', 100) })
+                Assert.IsNull(PixelCitizen.FromNetwork(invalid));
+        }
+
+        [Test]
+        public void NicknamesRejectMarkupAndBrokenText()
+        {
+            Assert.IsNull(Profiles.ValidateNickname("  Город 42 "));
+            Assert.IsNull(Profiles.ValidateNickname("Driver🚚"));
+            foreach (var invalid in new[] { "", "  ", "<b>John</b>", "12345678901234567", "one\ntwo", "bad\ud800" })
+                Assert.IsNotNull(Profiles.ValidateNickname(invalid));
+        }
+
+        [Test]
         public void EachModeNeedsBothExercisesThenItsOwnTrainingResult()
         {
             foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })

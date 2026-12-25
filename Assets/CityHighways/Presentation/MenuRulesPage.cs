@@ -512,6 +512,10 @@ namespace CityHighways.Presentation
             Ui.Show(_returnResults, false);
             _returnQuery = null;
             if (_showingContents) ShowContents(false, true);
+            // The first three Magnate articles include a navigation row below the example.
+            // Keep normal overflow for small panels, larger text and translated paragraphs.
+            bool expanded = _mode == GameMode.Magnate && index >= 0 && index < 3;
+            _content.style.height = expanded ? Mathf.Max(660f, InterfaceLayout.RulesContentHeight) : InterfaceLayout.RulesContentHeight;
             _current = index;
             var targetItem = _sections[index].NavItem;
             _navScroll.schedule.Execute(() =>
@@ -646,6 +650,7 @@ namespace CityHighways.Presentation
             _returnQuery = null;
             if (_showingContents) ShowContents(false, false);
             query = (query ?? "").Trim();
+            if (query.Length >= 2) _content.style.height = InterfaceLayout.RulesContentHeight;
             if (query.Length < 2)
             {
                 if (_current >= 0) Select(_current);
