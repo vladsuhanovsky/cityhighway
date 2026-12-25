@@ -10257,6 +10257,130 @@
       "value": "Two exercises on a city map. Try different solutions without affecting your profile."
     },
     {
+      "key": "profile.progress.remaining",
+      "value": "{1} XP to level {0}"
+    },
+    {
+      "key": "profile.progress.games",
+      "value": "Games · {0} XP each"
+    },
+    {
+      "key": "profile.progress.wins",
+      "value": "Win bonus · {0} XP each"
+    },
+    {
+      "key": "profile.progress.goals",
+      "value": "Achievements · {0} XP each"
+    },
+    {
+      "key": "profile.progress.days",
+      "value": "Daily tasks · {0} XP each"
+    },
+    {
+      "key": "profile.progress.total",
+      "value": "Total earned · {0} XP"
+    },
+    {
+      "key": "profile.progress.collapse",
+      "value": "Hide breakdown"
+    },
+    {
+      "key": "profile.progress.expand",
+      "value": "How did I earn XP?"
+    },
+    {
+      "key": "profile.progress.journal",
+      "value": "My games by mode"
+    },
+    {
+      "key": "profile.progress.empty",
+      "value": "No local games match your profile ID yet. Guest results and older entries without an ID are available in statistics."
+    },
+    {
+      "key": "profile.progress.scope",
+      "value": "These results cover games linked to your profile on this device. Your profile totals may differ."
+    },
+    {
+      "key": "profile.progress.no_mode",
+      "value": "No personal games in this mode yet."
+    },
+    {
+      "key": "profile.progress.played",
+      "value": "Games {0} · wins {1}"
+    },
+    {
+      "key": "profile.progress.cargo",
+      "value": "Deliveries · {0}"
+    },
+    {
+      "key": "profile.progress.contracts",
+      "value": "Contracts completed · {0}"
+    },
+    {
+      "key": "profile.progress.best",
+      "value": "Best {0} · average {1:0.#}"
+    },
+    {
+      "key": "profile.progress.last",
+      "value": "Last game · {0}"
+    },
+    {
+      "key": "profile.progress.open",
+      "value": "My games  ›"
+    },
+    {
+      "key": "profile.progress.unlock",
+      "value": "{0} · level {1} · {2} XP to go"
+    },
+    {
+      "key": "profile.progress.missing",
+      "value": "Missing only"
+    },
+    {
+      "key": "profile.progress.case_help",
+      "value": "Each locked character shows the case with the highest chance. Select the character and view sources to compare cases."
+    },
+    {
+      "key": "profile.progress.collected",
+      "value": "You have every character in this group."
+    },
+    {
+      "key": "profile.progress.chance",
+      "value": "{0} · {1:0.##}%"
+    },
+    {
+      "key": "profile.progress.losses",
+      "value": "Losses"
+    },
+    {
+      "key": "profile.progress.records",
+      "value": "Personal bests"
+    },
+    {
+      "key": "profile.progress.month",
+      "value": "Last 30 days"
+    },
+    {
+      "key": "profile.progress.reset",
+      "value": "Clear search and filters"
+    },
+    {
+      "key": "profile.progress.selection",
+      "value": "Average {0:0.#} pts · personal bests {1}"
+    },
+    {
+      "key": "profile.progress.archive",
+      "value": "{0} · these results do not affect the main profile."
+    },
+    {
+      "key": "profile.progress.record_note",
+      "value": "The first game sets a baseline. Each higher score in that mode sets a new record. Dates and search filters do not change which games set records."
+    },
+    {
+      "key": "profile.progress.inspect",
+      "value": "View best result in selection · {0} pts · {1}"
+    },
+    {
       "key": "menu.new_game.bot_style.help",
       "value": "Bot styles change strategic preferences, not rated difficulty."
     }

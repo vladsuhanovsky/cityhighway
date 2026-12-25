@@ -248,7 +248,7 @@ test("the profile replaces wardrobe navigation with a searchable citizen gallery
     const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
     assert.ok(profile.includes("case Tab.Wardrobe: CitizenGallery(profile)"));
     assert.doesNotMatch(profile, /new ProfileAvatarPreviewStage|new TurntableCharacter|CharacterTab\(/);
-    assert.ok(profile.includes("CitizenStage(selected, 114)"));
+    assert.match(profile, /var stage = CitizenStage\(selected, 126\);[\s\S]*?stage\.name = "profile-active-hero";[\s\S]*?left\.Add\(stage\)/);
     assert.ok(gallery.includes("CitizenSearch(Filter)") && gallery.includes("MenuSearchBar.Matches"));
     assert.ok(gallery.includes("Profiles.ChooseCitizen(profile, look.Id, confirming, paint: look.ColorKey, accessory: look.AccessoryKey)"));
     assert.ok(gallery.includes("if (buying && !confirming)") && gallery.includes("Profiles.Active == profile"));
@@ -1141,7 +1141,9 @@ test("profile statistics stays next to the current avatar", () => {
   assert.match(corner, /corner\.Add\(stats\)/);
   assert.match(corner, /OpenStats\(Page\.Home\)/);
   assert.match(view, /new MenuProfilePage\(setup, \(\) => ShowPage\(Page\.Home\), Refresh, \(\) => OpenStats\(Page\.Profile\)\)/);
-  assert.match(view, /MenuStatsPage\.Build\(CloseStats,/);
+  assert.match(view, /new StatsView\(CloseStats, RebuildStats, personalMode\)/);
+  assert.match(view, /_profile\.ReadJournal = \(\) => view\.Journal/);
+  assert.match(view, /_statsOrigin = MenuProfilePage\.JournalButtonName\(mode\)/);
   assert.match(view, /ShowPage\(_statsReturn\)/);
   assert.doesNotMatch(corner, /"Влад"|"Vlad"/);
   assert.equal(translated(ru, "menu.home.stats"), "Статистика");
@@ -1485,6 +1487,41 @@ test("settings uses a bounded vertical viewport and Screen owns camera behavior"
     const controls = source.slice(source.indexOf("void ControlsSection("), source.indexOf("void AddCameraBindings("));
     assert.doesNotMatch(controls, /detail\.06[2-9]|detail\.07[0-9]|detail\.08[0-2]/);
     assert.match(controls, /AddCameraBindings\(s\)/);
+});
+
+test("profile progress and journal use matching Russian and English values", () => {
+    const keys = entries => entries.map(row => row.key).filter(key => key.startsWith("profile.progress.")).sort();
+    assert.deepEqual(keys(ru), keys(en));
+    const args = value => (value.match(/\{\d+(?::[^}]+)?\}/g) || []).sort();
+    for (const key of keys(ru)) {
+        const a = translated(ru, key), b = translated(en, key);
+        assert.ok(a?.trim() && b?.trim(), key);
+        assert.deepEqual(args(a), args(b), key);
+    }
+    const files = ["MenuStatsPage", "MenuProfilePage", "MenuProfilePage.Citizens"];
+    const required = new Set(["empty", "scope", "expand", "collapse", "contracts", "cargo"]);
+    for (const name of files) {
+        const source = get("Assets/CityHighways/Presentation/" + name + ".cs");
+        for (const [, suffix] of source.matchAll(/(?:\bProgress\("|\bSource\("|"profile\.progress\.)([a-z_]+)"/g))
+            required.add(suffix);
+    }
+    for (const suffix of required)
+        assert.ok(translated(ru, "profile.progress." + suffix), suffix);
+});
+
+test("profile shortcuts reuse the journal and case previews only inspect odds", () => {
+    const stats = get("Assets/CityHighways/Presentation/MenuStatsPage.cs");
+    const gallery = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
+    const page = get("Assets/CityHighways/Presentation/MenuProfilePage.cs");
+    assert.doesNotMatch(page + gallery, /StatsLog\.LoadAll\(/);
+    assert.match(stats, /_pane = Pane\.History;\s*_filter = HistoryFilter\.Personal/);
+    assert.match(stats, /ProfileJournal\.Records\(_games, _player\)/);
+    assert.match(stats, /OpenSummary\(top, inspect\)/);
+    assert.match(page, /JournalPanel\(journal, mode =>/);
+    const cases = gallery.slice(gallery.indexOf("CitizenSource(PlayerProfile"), gallery.indexOf("void OpenProgress("));
+    assert.match(cases, /Containers\.Candidates/);
+    assert.match(cases, /Containers\.DropPercent\(Containers\.EffectiveOdds/);
+    assert.doesNotMatch(cases, /Containers\.(?:Roll|Open)|Profiles\.ChooseCitizen|\.wallet\s*[-+]?=/);
 });
 
 test("practice covers every exercise and hint in both languages", () => {

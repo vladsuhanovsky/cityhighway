@@ -60,6 +60,7 @@ namespace CityHighways.Presentation
         /// <summary>Куда ведёт «Назад» со страницы правил: на главную или в «Обучение» (если открыли оттуда).</summary>
         Page _rulesReturn = Page.Home;
         Page _statsReturn = Page.Home;
+        string _statsOrigin;
 
         public VisualElement Root { get; }
 
@@ -127,6 +128,12 @@ namespace CityHighways.Presentation
             _online = new MenuOnlinePage(app, setup, () => ShowPage(Page.Home));
             _pages[Page.Online] = _online.Root;
             _profile = new MenuProfilePage(setup, () => ShowPage(Page.Home), Refresh, () => OpenStats(Page.Profile));
+            _profile.OpenPersonalHistory = mode =>
+            {
+                _statsOrigin = MenuProfilePage.JournalButtonName(mode);
+                _statsReturn = Page.Profile;
+                ReplaceStats(mode);
+            };
             _profile.CitizenChanged = citizen => _highway.Citizen = citizen;
             _profile.GreetingChanged = greeting => _highway.Greeting = greeting;
             _highway.Walk = _display.Walk;
@@ -158,7 +165,7 @@ namespace CityHighways.Presentation
             _pages[Page.Rules] = _rules.Root;
             _pages[Page.Tutorial] = BuildTutorial();
             _pages[Page.Campaign] = BuildCampaign();
-            _pages[Page.Stats] = MenuStatsPage.Build(CloseStats, () => ShowPage(Page.Stats), RebuildStats);
+            _pages[Page.Stats] = BuildStatsPage(null);
             _settings = new MenuSettingsPage(app, _setup, _display, () => ShowPage(Page.Home), ApplyBackgroundSettings, () => ShowPlayerBook(0), ShowSceneryPreview);
             _pages[Page.Settings] = _settings.Root;
             _club = new MenuClubPage(app, () => ShowPage(Page.Home));
@@ -313,6 +320,10 @@ namespace CityHighways.Presentation
                     case Page.Stats: target = _statsButton; break;
                 }
             }
+            else if (page == Page.Profile && previous == Page.Stats && _statsOrigin != null)
+                target = _profile.Root.Q<Button>(_statsOrigin);
+            else if (page == Page.Stats && previous == Page.Profile && _statsOrigin != "gamepad-profile-full-stats")
+                target = Root.Q<Button>("gamepad-stats-history");
             else if (page == Page.Profile && _streetFromHome && previous == Page.Home)
                 target = _profile.Root.Q<Button>("gamepad-street-pace");
             else if (page == Page.NewGame && previous == Page.Campaign)
@@ -481,6 +492,7 @@ namespace CityHighways.Presentation
         /// <summary>Счётчик партий пересобирается после сброса статистики.</summary>
         void OpenStats(Page returnTo)
         {
+            _statsOrigin = returnTo == Page.Profile ? "gamepad-profile-full-stats" : null;
             _statsReturn = returnTo;
             RebuildStats();
         }
@@ -491,12 +503,22 @@ namespace CityHighways.Presentation
             ShowPage(_statsReturn);
         }
 
-        void RebuildStats()
+        VisualElement BuildStatsPage(GameMode? personalMode)
+        {
+            var view = new StatsView(CloseStats, RebuildStats, personalMode);
+            // Reuse the in-memory journal. Repainting or editing a profile never reads the log again.
+            _profile.ReadJournal = () => view.Journal;
+            return view.Root;
+        }
+
+        void RebuildStats() => ReplaceStats(null);
+
+        void ReplaceStats(GameMode? personalMode)
         {
             var old = _pages[Page.Stats];
             int index = _pageHost.IndexOf(old);
             old.RemoveFromHierarchy();
-            var fresh = MenuStatsPage.Build(CloseStats, () => ShowPage(Page.Stats), RebuildStats);
+            var fresh = BuildStatsPage(personalMode);
             _pages[Page.Stats] = fresh;
             _pageHost.Insert(index, fresh);
             ShowPage(Page.Stats);

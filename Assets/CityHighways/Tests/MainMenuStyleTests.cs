@@ -1454,6 +1454,207 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ProfileJournalUsesOwnerIdAndNeverCreditsNamesGuestsOrBots()
+        {
+            var owner = new PlayerStat { kind = "human", playerId = "ABC", name = "Old name", total = 31, winner = true };
+            var guest = new PlayerStat { kind = "human", playerId = "abc", name = "Updated", guest = true, total = 999 };
+            var archived = new PlayerStat { kind = "human", name = "Updated", total = 400 };
+            var robot = new PlayerStat { kind = "smart", playerId = "abc", total = 880 };
+            var other = new PlayerStat { kind = "human", playerId = "different", name = "Updated", total = 92 };
+            var games = new[]
+            {
+                null, new GameStat(), new GameStat { results = new[] { guest, robot, archived, other } },
+                new GameStat { results = new[] { guest, archived, null, owner, owner } },
+                new GameStat { results = new[] { other, new PlayerStat
+                    { kind = "human", playerId = "abc", name = "Updated", total = 11 } } }
+            };
+            var journal = new ProfileJournal(games, "abc");
+            var classic = journal.For(GameMode.Classic);
+            Assert.AreEqual(2, journal.Count);
+            Assert.AreEqual(2, classic.Played);
+            Assert.AreEqual(1, classic.Wins);
+            Assert.AreEqual(31, classic.High);
+            Assert.AreEqual(21d, classic.Average);
+            Assert.AreEqual(0, new ProfileJournal(games, null).Count);
+            Assert.AreEqual(0, new ProfileJournal(games, " ").Count);
+            Assert.AreEqual(0, new ProfileJournal(null, "abc").Count);
+            Assert.AreEqual(999, guest.total);
+            Assert.AreEqual("abc", guest.playerId);
+        }
+
+        [Test]
+        public void ProfileJournalSeparatesModesAndKeepsNegativeHighScores()
+        {
+            GameStat Match(string mode, bool coop, int score) => new GameStat
+            {
+                mode = mode, coop = coop, date = "2026-12-24 12:00",
+                results = new[] { new PlayerStat
+                {
+                    playerId = "p", kind = "human", total = score, completedContracts = 3, delivered = 8
+                } }
+            };
+            var journal = new ProfileJournal(new[]
+            {
+                Match(null, true, -37), Match("coop", true, -20),
+                Match("magnate", false, 47), Match("classic", false, 50)
+            }, "p");
+            Assert.AreEqual(4, journal.Count);
+            var team = journal.For(GameMode.Coop);
+            Assert.AreEqual(-20, team.High);
+            Assert.AreEqual(-28.5, team.Average);
+            Assert.AreEqual(6, team.Completed);
+            Assert.AreEqual(3, journal.For(GameMode.Classic).Completed);
+            Assert.AreEqual(8, journal.For(GameMode.Magnate).Completed);
+            Assert.AreEqual("2026-12-24 12:00", team.LastDate);
+        }
+
+        [Test]
+        public void ProfileRecordsUseTheFullLogAndSkipTies()
+        {
+            GameStat Score(int value, string mode = "classic", string id = "me") => new GameStat
+            {
+                mode = mode, results = new[] { new PlayerStat { kind = "human", playerId = id, total = value } }
+            };
+            var games = new[]
+            {
+                Score(-21), Score(-21), Score(-30), Score(-9), Score(99, "classic", "other"),
+                Score(0), Score(-30, "magnate"), Score(0), Score(1)
+            };
+            var records = ProfileJournal.Records(games, "id:me");
+            CollectionAssert.AreEquivalent(new[] { games[0], games[3], games[5], games[6], games[8] }, records);
+            var filtered = StatsView.HistoryMatches(new System.Collections.Generic.List<GameStat>(games),
+                g => g != games[0] && records.Contains(g));
+            CollectionAssert.AreEqual(new[] { games[8], games[6], games[5], games[3] }, filtered);
+            Assert.IsEmpty(ProfileJournal.Records(games, "id:missing"));
+        }
+
+        [Test]
+        public void ProfileJournalUsesWideRunningTotals()
+        {
+            var game = new GameStat { results = new[] { new PlayerStat
+                { playerId = "me", kind = "human", total = int.MaxValue, completedContracts = int.MaxValue } } };
+            var journal = new ProfileJournal(new[] { game, game }, "me");
+            var results = journal.For(GameMode.Classic);
+            Assert.AreEqual(int.MaxValue * 2L, results.Score);
+            Assert.AreEqual((double)int.MaxValue, results.Average);
+            Assert.AreEqual(int.MaxValue * 2L, results.Completed);
+            Assert.AreEqual(0, journal.For(GameMode.Magnate).Average);
+        }
+
+        [Test]
+        public void PersonalHistoryFiltersKeepOtherCriteriaAndExcludeNonparticipants()
+        {
+            var scope = StatsView.HistoryFilter.Personal | StatsView.HistoryFilter.Online;
+            var filter = StatsView.ToggleHistory(scope, StatsView.HistoryFilter.Wins);
+            filter = StatsView.ToggleHistory(filter, StatsView.HistoryFilter.Losses);
+            Assert.AreEqual(scope | StatsView.HistoryFilter.Losses, filter);
+            var loss = new PlayerStat();
+            var win = new PlayerStat { winner = true };
+            Assert.IsFalse(StatsView.MatchesResult(filter, null, false));
+            Assert.IsFalse(StatsView.MatchesResult(filter, win, false));
+            Assert.IsTrue(StatsView.MatchesResult(filter, loss, false));
+            filter = StatsView.ToggleHistory(filter, StatsView.HistoryFilter.Records);
+            Assert.IsFalse(StatsView.MatchesResult(filter, loss, false));
+            Assert.IsTrue(StatsView.MatchesResult(filter, loss, true));
+            filter = StatsView.ToggleHistory(filter, StatsView.HistoryFilter.Wins);
+            Assert.AreEqual(scope | StatsView.HistoryFilter.Wins | StatsView.HistoryFilter.Records, filter);
+            filter = StatsView.ToggleHistory(filter, StatsView.HistoryFilter.Wins);
+            Assert.AreEqual(scope | StatsView.HistoryFilter.Records, filter);
+            Assert.AreEqual(StatsView.HistoryFilter.All, StatsView.ToggleHistory(filter, StatsView.HistoryFilter.All));
+        }
+
+        [Test]
+        public void HistoryPeriodsAreExclusiveAndUseInclusiveCutoffs()
+        {
+            var now = new System.DateTime(2026, 12, 24, 10, 0, 0);
+            var month = StatsView.ToggleHistory(StatsView.HistoryFilter.Week, StatsView.HistoryFilter.Month);
+            var week = StatsView.ToggleHistory(month, StatsView.HistoryFilter.Week);
+            Assert.AreEqual(StatsView.HistoryFilter.Month, month);
+            Assert.AreEqual(StatsView.HistoryFilter.Week, week);
+            bool Includes(StatsView.HistoryFilter filter, string date) =>
+                StatsView.IncludesGame(filter, new GameStat { date = date }, false, false, now);
+            Assert.IsTrue(Includes(month, "2026-11-24 10:00"));
+            Assert.IsFalse(Includes(month, "2026-11-24 09:59"));
+            Assert.IsFalse(Includes(week, "2026-11-24 10:00"));
+            Assert.IsTrue(Includes(week, "2026-12-17 10:00"));
+            Assert.IsFalse(Includes(month, "2026-12-24 10:01"));
+            Assert.IsFalse(Includes(month, "unknown"));
+            Assert.IsTrue(Includes(StatsView.HistoryFilter.All, "unknown"));
+        }
+
+        [Test]
+        public void ExperienceBreakdownMatchesLevelAndRewardRules()
+        {
+            var profile = new PlayerProfile { games = 5, wins = 2, dailyTotal = 1 };
+            profile.achievements.Add("first");
+            var xp = new MenuProfilePage.Experience(profile);
+            Assert.AreEqual(xp.Total, xp.Games + xp.Wins + xp.Achievements + xp.Dailies);
+            Assert.AreEqual(ProfileLevel.Xp(profile), xp.Total);
+            Assert.AreEqual(ProfileLevel.StartXp(xp.Level + 1), xp.Total + xp.Remaining);
+            profile.wins = profile.dailyTotal = 0;
+            profile.achievements = null;
+            var boundary = new MenuProfilePage.Experience(profile);
+            Assert.AreEqual(2, boundary.Level);
+            Assert.AreEqual(0, boundary.Into);
+            Assert.AreEqual(150, boundary.Remaining);
+            Assert.AreEqual(100, new MenuProfilePage.Experience(null).Remaining);
+        }
+
+        [Test]
+        public void CitizenProgressFiltersIncludeCasesWithoutBuyingOrChangingTheOutfit()
+        {
+            var profile = new PlayerProfile { wallet = 99, games = 5, pixelCitizen = "builder" };
+            profile.owned.Add("citizen/skater");
+            profile.owned.Add("citizen/mechanic");
+            var ids = new System.Collections.Generic.HashSet<string>();
+            foreach (MenuProfilePage.CitizenTrack track in System.Enum.GetValues(typeof(MenuProfilePage.CitizenTrack)))
+            {
+                var entries = MenuProfilePage.ProgressTrack(profile, track, true);
+                foreach (var item in entries)
+                {
+                    Assert.IsFalse(item.Available(profile));
+                    Assert.IsTrue(ids.Add(item.Id));
+                    Assert.AreEqual(track == MenuProfilePage.CitizenTrack.Cases, item.CaseOnly);
+                }
+            }
+            foreach (var item in PixelCitizen.All)
+                Assert.AreEqual(!item.Available(profile), ids.Contains(item.Id), item.Id);
+            Assert.IsFalse(ids.Contains("driver"));
+            Assert.IsTrue(ids.Contains("surveyor"));
+            Assert.AreEqual(99, profile.wallet);
+            Assert.AreEqual("builder", profile.pixelCitizen);
+            Assert.AreEqual(2, profile.owned.Count);
+        }
+
+        [Test]
+        public void CaseTrackChoosesTheHighestActualChanceAndSkipsOwnedItems()
+        {
+            var p = new PlayerProfile { wallet = 100 };
+            var pool = Containers.Pool(p);
+            var cases = MenuProfilePage.ProgressTrack(p, MenuProfilePage.CitizenTrack.Cases, true);
+            Assert.AreEqual(5, cases.Length);
+            foreach (var item in cases)
+            {
+                var target = pool.Find(x => x.Id == item.Ownership);
+                var (source, chance) = MenuProfilePage.CitizenSource(p, pool, item);
+                Assert.IsNotNull(source);
+                Assert.Greater(chance, 0);
+                var eligible = Containers.Candidates(p, pool, (int)target.Level);
+                foreach (var kind in Containers.Kinds)
+                {
+                    double actual = Containers.DropPercent(Containers.EffectiveOdds(pool, kind), target, eligible);
+                    Assert.LessOrEqual(actual, chance);
+                    if (actual == chance) Assert.GreaterOrEqual(kind.Price, source.Price);
+                }
+                Assert.AreEqual(0, p.owned.Count);
+            }
+            foreach (var item in cases) p.owned.Add(item.Ownership);
+            Assert.IsEmpty(MenuProfilePage.ProgressTrack(p, MenuProfilePage.CitizenTrack.Cases, true));
+            Assert.IsNull(MenuProfilePage.CitizenSource(p, pool, cases[0]).source);
+            Assert.AreEqual(100, p.wallet);
+        }
+
+        [Test]
         public void BookPracticeKeepsAllSixExercisesIndependent()
         {
             var book = new BookPractice();

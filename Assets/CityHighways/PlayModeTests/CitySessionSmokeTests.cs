@@ -138,6 +138,152 @@ namespace CityHighways.PlayModeTests
             }
         }
 
+        [UnityTest]
+        public IEnumerator ProfileExperienceAndPersonalLogStayUsableAtNarrowWidths()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Profile details");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var host = new VisualElement();
+                host.style.width = 920;
+                host.style.flexShrink = 0;
+                root.Add(host);
+                var profile = new PlayerProfile { games = 5, wins = 3, dailyTotal = 1 };
+                bool expanded = false;
+                var xp = MenuProfilePage.ExperiencePanel(profile, false, value => expanded = value);
+                host.Add(xp);
+                GameMode? opened = null;
+                var journal = new ProfileJournal(new[]
+                {
+                    new GameStat { mode = "classic", results = new[]
+                        { new PlayerStat { kind = "human", guest = true, name = "Player" } } },
+                    new GameStat { mode = "coop", results = new[]
+                        { new PlayerStat { kind = "human", playerId = "p", name = "Player", total = 16 } } },
+                    new GameStat { mode = "magnate", results = new[]
+                        { new PlayerStat { kind = "human", playerId = "p", name = "Player", total = 21 } } }
+                }, "p");
+                var panel = MenuProfilePage.JournalPanel(journal, mode => opened = mode);
+                host.Add(panel);
+                yield return null;
+                yield return null;
+                var details = xp.Q("profile-xp-sources");
+                Assert.AreEqual(DisplayStyle.None, details.resolvedStyle.display);
+                SubmitRuleControl(xp, "gamepad-profile-xp");
+                yield return null;
+                Assert.IsTrue(expanded);
+                Assert.AreEqual(DisplayStyle.Flex, details.resolvedStyle.display);
+                Assert.AreEqual("+100", details.Q<Label>("profile-xp-games").text);
+                Assert.AreEqual("+90", details.Q<Label>("profile-xp-wins").text);
+                Assert.IsNull(panel.Q<Button>("gamepad-profile-log-classic"));
+                SubmitRuleControl(panel, "gamepad-profile-log-coop");
+                Assert.AreEqual(GameMode.Coop, opened);
+                host.style.width = 330;
+                yield return null;
+                yield return null;
+                var first = panel.Q("profile-log-magnate");
+                var second = panel.Q("profile-log-classic");
+                Assert.GreaterOrEqual(second.worldBound.yMin, first.worldBound.yMax - 1);
+                Assert.LessOrEqual(first.worldBound.xMax, panel.worldBound.xMax + 1);
+                SubmitRuleControl(panel, "gamepad-profile-log-magnate");
+                Assert.AreEqual(GameMode.Magnate, opened);
+                SubmitRuleControl(xp, "gamepad-profile-xp");
+                Assert.IsFalse(expanded);
+                Assert.AreEqual(5, profile.games);
+                Assert.AreEqual(3, profile.wins);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PersonalHistoryCombinesResultsRecordsAndSearchWithoutChangingProfile()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Personal history");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                string id = Profiles.EnsurePlayerId(Profiles.Book);
+                var profile = Profiles.Active;
+                int gamesBefore = profile.games;
+                GameStat Game(string place, int points, bool won, bool guest = false) => new GameStat
+                {
+                    mode = "classic", map = place, date = "2026-12-24 10:00", replay = "",
+                    results = new[] { new PlayerStat
+                    {
+                        guest = guest, name = "Test", kind = "human", playerId = guest ? "" : id,
+                        total = points, winner = won, roadPoints = points
+                    } }
+                };
+                var games = new System.Collections.Generic.List<GameStat>
+                {
+                    Game("East", 12, true), Game("West", 7, false),
+                    Game("North", 25, false), Game("Guest", 90, true, true)
+                };
+                var view = new StatsView(() => { }, () => Assert.Fail("Unexpected reset"), GameMode.Classic, games);
+                var root = view.Root;
+                root.style.width = 1080;
+                root.style.height = 700;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+                int Rows() => root.Q("stats-history-results").childCount;
+                void Submit(string name) => SubmitRuleControl(root, name);
+                Assert.AreEqual(3, Rows());
+                Assert.AreEqual(3, view.Journal.Count);
+                Assert.AreEqual(StatsView.Progress("inspect", 25, "24.12 10:00"), root.Q<Button>("gamepad-history-top").text);
+                Submit("gamepad-history-filter-Records");
+                Assert.AreEqual(2, Rows());
+                Submit("gamepad-history-filter-Losses");
+                Assert.AreEqual(1, Rows());
+                Submit("gamepad-history-filter-Wins");
+                Assert.AreEqual(1, Rows());
+                Assert.AreEqual(StatsView.Progress("inspect", 12, "24.12 10:00"), root.Q<Button>("gamepad-history-top").text);
+                var search = root.Q<TextField>("stats-history-search");
+                search.value = "West";
+                float deadline = Time.realtimeSinceStartup + 3;
+                while (Rows() > 0 && Time.realtimeSinceStartup < deadline) yield return null;
+                Assert.AreEqual(0, Rows());
+                Submit("gamepad-history-reset");
+                Assert.AreEqual(4, Rows());
+                Assert.AreEqual("", search.value);
+                yield return null;
+                Submit("gamepad-history-top");
+                yield return null;
+                Assert.IsNotNull(root.Q("stats-match-summary"));
+                Assert.IsFalse(search.enabledInHierarchy);
+                Submit("gamepad-stats-close-summary");
+                yield return null;
+                Assert.IsNull(root.Q("stats-match-summary"));
+                Assert.IsTrue(search.enabledInHierarchy);
+                Assert.AreEqual(4, Rows());
+                Assert.AreEqual(gamesBefore, profile.games);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
         static void SubmitRuleControl(VisualElement root, string name)
         {
             var control = root.Q<VisualElement>(name);
