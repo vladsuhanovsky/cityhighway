@@ -501,6 +501,125 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CampaignWeekKeepsEveryActionInsideItsDayAfterWrapping()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Weekly archive");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var scroll = new ScrollView(ScrollViewMode.Vertical);
+                scroll.style.height = 600;
+                var days = MainMenuView.WeekRow();
+                scroll.Add(days);
+                document.rootVisualElement.Add(scroll);
+                for (int i = 0; i < 7; i++)
+                    days.Add(MainMenuView.WeekTile(i, $"2026-12-{26 - i}", "Амстердам",
+                        i == 1 ? "120" : "Нет результата", i == 1, i == 0 ? null : new Button { text = "Тренировка" }));
+
+                foreach (int width in new[] { 1350, 620, 1350 })
+                {
+                    days.style.width = width;
+                    yield return null;
+                    yield return null;
+                    Assert.AreEqual(width == 620, days[6].worldBound.yMin > days[0].worldBound.yMin + 1);
+                    foreach (var tile in days.Children())
+                    {
+                        float bottom = tile.worldBound.yMin;
+                        foreach (var child in tile.Children())
+                        {
+                            Assert.Greater(child.worldBound.height, 0, tile.name);
+                            Assert.GreaterOrEqual(child.worldBound.yMin, bottom - 1, tile.name);
+                            bottom = child.worldBound.yMax;
+                        }
+                        Assert.LessOrEqual(bottom, tile.worldBound.yMax + 1, tile.name);
+                    }
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator HistoryRestoresModePageAndNavigatesOnlyFilteredMatches()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("History navigation");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var id = Profiles.EnsurePlayerId(Profiles.Book);
+                var games = new System.Collections.Generic.List<GameStat>();
+                for (int i = 1; i <= 19; i++)
+                    games.Add(new GameStat
+                    {
+                        mode = i == 19 ? "coop" : "classic", coop = i == 19,
+                        map = "East", date = $"2026-12-{i:00} 10:00",
+                        results = new[] { new PlayerStat { kind = "human", name = "Test",
+                            playerId = id, winner = i % 2 == 0, total = i } }
+                    });
+                var root = new StatsView(() => { }, () => Assert.Fail("Unexpected reset"), GameMode.Classic, games).Root;
+                root.style.width = 1380;
+                root.style.height = 980;
+                root.style.flexShrink = 0;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+
+                void Submit(string name) => SubmitRuleControl(root, name);
+                string Range() => root.Q<Label>("stats-history-range").text;
+                string Position() => root.Q<Label>("stats-match-position").text;
+                var rows = root.Q("stats-history-results");
+                Assert.AreEqual(15, rows.childCount);
+                Assert.AreEqual(rows[0].worldBound.yMin, rows[2].worldBound.yMin, 1f);
+                Assert.Greater(rows[3].worldBound.yMin, rows[0].worldBound.yMin);
+                Submit("gamepad-history-older");
+                Assert.AreEqual("16–18 / 18", Range());
+                Submit("gamepad-stats-compare");
+                Submit("gamepad-stats-history");
+                Assert.AreEqual("16–18 / 18", Range());
+                Submit("gamepad-mode-tab-coop");
+                Assert.AreEqual("1–1 / 1", Range());
+                Submit("gamepad-mode-tab-classic");
+                Assert.AreEqual("16–18 / 18", Range());
+                Submit("gamepad-history-filter-Wins");
+                Assert.AreEqual("1–9 / 9", Range());
+                Submit("gamepad-history-top");
+                Assert.AreEqual("1 / 9", Position());
+                Assert.IsFalse(root.Q("gamepad-stats-match-newer").enabledSelf);
+                Submit("gamepad-stats-match-older");
+                Assert.AreEqual("2 / 9", Position());
+                Assert.IsTrue(root.Q("stats-match-summary").Query<Label>().ToList()
+                    .Exists(label => label.text.Contains("16.12 10:00")));
+                Submit("gamepad-stats-match-newer");
+                Assert.AreEqual("1 / 9", Position());
+                Submit("gamepad-stats-close-summary");
+                Assert.AreEqual("1–9 / 9", Range());
+                Assert.IsTrue(root.Q("gamepad-history-top").enabledInHierarchy);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PersonalHistoryCombinesResultsRecordsAndSearchWithoutChangingProfile()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

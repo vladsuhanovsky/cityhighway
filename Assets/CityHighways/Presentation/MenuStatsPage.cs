@@ -189,6 +189,10 @@ namespace CityHighways.Presentation
         enum Pane { Overview, History, Compare }
         Pane _pane;
         int _window = 5;
+        int _historyPage;
+        readonly Dictionary<GameMode, (string player, HistoryFilter filter, string query, int page)> _historyByMode =
+            new Dictionary<GameMode, (string, HistoryFilter, string, int)>();
+        List<GameStat> _selection;
         VisualElement _overlay, _historyFocus;
         readonly ScrollView _history;
         readonly VisualElement _header;
@@ -237,6 +241,7 @@ namespace CityHighways.Presentation
 
             var scroll = new ScrollView(ScrollViewMode.Vertical);
             _history = scroll;
+            scroll.name = "stats-main-scroll";
             scroll.style.height = InterfaceLayout.StatsHistoryHeight;
             scroll.style.minHeight = 0f;
             scroll.style.flexShrink = 1f;
@@ -341,6 +346,7 @@ namespace CityHighways.Presentation
                     {
                         if (chosen == _player) return;
                         _player = chosen;
+                        _historyPage = 0;
                         Rebuild();
                         _body.Q("stats-selected-player")?.Focus();
                     }, active ? ButtonKind.Primary : ButtonKind.Secondary, 13f);
@@ -367,15 +373,21 @@ namespace CityHighways.Presentation
             _tabs.Clear();
             _tabs.Add(ModeTabs.Build(_mode, mode =>
             {
+                if (_mode == mode) return;
+                _historyByMode[_mode] = (_player, _filter, _historyQuery, _historyPage);
                 _history.scrollOffset = Vector2.zero;
                 _mode = s_lastMode = mode;
-                _filter = HistoryFilter.All;
-                _historyQuery = "";
+                _historyByMode.TryGetValue(mode, out var saved);
+                _player = saved.player;
+                _filter = saved.filter;
+                _historyQuery = saved.query ?? "";
+                _historyPage = saved.page;
                 _pieByCharacter = false;
                 ApplyMode();
                 Rebuild();
             }, ModeNote));
             _body.Clear();
+            _selection = null;
             if (_games.Count == 0)
             {
                 _body.Add(EmptyCard());
@@ -398,7 +410,9 @@ namespace CityHighways.Presentation
                     _tabs.Q(id)?.Focus();
                 });
                 tab.name = id;
-                tab.style.minHeight = 34;
+                tab.style.minHeight = 40;
+                tab.style.fontSize = 15;
+                tab.style.flexBasis = 154;
                 tab.style.flexGrow = 1;
                 navigation.Add(tab);
             }
@@ -507,8 +521,11 @@ namespace CityHighways.Presentation
             }
             var latest = Recent(mine, _window, 0);
             var prior = Recent(mine, _window, _window);
-            controls.Add(Ui.Text(string.Format(LocalizationService.Get("menu.stats.recent_values"),
-                latest.wins, latest.count, latest.average), 15, Theme.Gold, true));
+            var totals = Ui.Text(string.Format(LocalizationService.Get("menu.stats.recent_values"),
+                latest.wins, latest.count, latest.average), 16, Theme.Gold, true);
+            totals.style.marginLeft = 12;
+            totals.style.whiteSpace = WhiteSpace.Normal;
+            controls.Add(totals);
             card.Add(controls);
             string delta = prior.count == _window
                 ? string.Format(LocalizationService.Get("menu.stats.changes"), _window,
@@ -517,6 +534,7 @@ namespace CityHighways.Presentation
             card.Add(Caption(delta, 13, MenuSkin.Muted, 5));
             var strip = Ui.Row();
             strip.style.flexWrap = Wrap.Wrap;
+            _selection = mine.Skip(mine.Count - latest.count).Reverse().Select(entry => entry.game).ToList();
             for (int i = mine.Count - 1; i >= mine.Count - latest.count; i--)
             {
                 var (game, me) = mine[i];
@@ -527,7 +545,8 @@ namespace CityHighways.Presentation
                 button.style.borderBottomWidth = 3;
                 button.style.borderBottomColor = me.winner ? GameColors.Success : GameColors.Danger;
                 button.style.flexGrow = 1;
-                button.style.minWidth = 80;
+                button.style.minWidth = 90;
+                button.style.minHeight = 42;
                 button.style.marginTop = button.style.marginRight = 5;
                 strip.Add(button);
             }
@@ -914,15 +933,15 @@ namespace CityHighways.Presentation
                 var name = Ui.Text(other.name, 14f, Theme.Text, true);
                 name.enableRichText = false;
                 name.style.width = 150f;
-                name.style.maxWidth = Length.Percent(32);
-                name.style.minWidth = 0f;
+                name.style.flexShrink = 1;
+                name.style.minWidth = 84f;
                 name.tooltip = other.name;
                 name.style.overflow = Overflow.Hidden;
                 name.style.textOverflow = TextOverflow.Ellipsis;
                 row.Add(name);
                 // Полоска: середина — равенство, вправо — вы сильнее, влево — слабее.
                 var track = Ui.Box();
-                track.style.flexBasis = 180f;
+                track.style.flexBasis = 0;
                 track.style.flexGrow = 1;
                 track.style.flexShrink = 1;
                 track.style.minWidth = 42f;
@@ -955,8 +974,9 @@ namespace CityHighways.Presentation
                     : (En ? $"you trail by {-delta:0}%" : $"вы ниже на {-delta:0}%");
                 var text = Ui.Text(difference, 13f, delta >= 0 ? GameColors.Success : GameColors.Danger, true);
                 text.style.marginLeft = 10f;
-                text.style.width = 132f;
-                text.style.maxWidth = Length.Percent(38);
+                text.style.width = 150;
+                text.style.flexShrink = 1;
+                text.style.minWidth = 80f;
                 text.style.whiteSpace = WhiteSpace.Normal;
                 row.Add(text);
                 card.Add(row);
@@ -1109,8 +1129,12 @@ namespace CityHighways.Presentation
             var empty = Caption("", 14f, MenuSkin.Muted, 4f);
             card.Add(empty);
             var list = new List<GameStat>();
-            var rows = Ui.Column();
+            _selection = list;
+            var rows = Ui.Row();
             rows.name = "stats-history-results";
+            rows.style.flexWrap = Wrap.Wrap;
+            rows.style.alignItems = Align.Stretch;
+            rows.style.flexShrink = 0;
             int page = 0;
             var range = Ui.Text("", 14f, Theme.Text, true);
             range.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -1121,7 +1145,7 @@ namespace CityHighways.Presentation
             {
                 int start = HistoryStart(requested, list.Count);
                 int end = Math.Min(start + HistoryPageSize, list.Count);
-                page = start / HistoryPageSize;
+                page = _historyPage = start / HistoryPageSize;
                 rows.Clear();
                 for (int i = start; i < end; i++) rows.Add(HistoryRow(list[i]));
                 range.text = list.Count == 0 ? "" : $"{start + 1}–{end} / {list.Count}";
@@ -1129,6 +1153,10 @@ namespace CityHighways.Presentation
                 older.SetEnabled(end < list.Count);
             }
             var pager = Ui.Row();
+            pager.name = "stats-history-pager";
+            newer.name = "gamepad-history-newer";
+            older.name = "gamepad-history-older";
+            range.name = "stats-history-range";
             pager.style.alignItems = Align.Center;
             pager.Add(newer);
             pager.Add(range);
@@ -1145,7 +1173,7 @@ namespace CityHighways.Presentation
                 if ((page + 1) * HistoryPageSize >= list.Count) newer.Focus();
             };
             card.Add(rows);
-            void ApplyQuery()
+            void ApplyQuery(bool restorePage = false)
             {
                 list.Clear();
                 var now = DateTime.Now;
@@ -1203,7 +1231,8 @@ namespace CityHighways.Presentation
                 Ui.Show(pager, list.Count > 0);
                 Ui.Show(newer, list.Count > HistoryPageSize);
                 Ui.Show(older, list.Count > HistoryPageSize);
-                ShowPage(0);
+                if (restorePage) ShowPage(_historyPage);
+                else ShowPage(0);
             }
             IVisualElementScheduledItem pending = null;
             void AddFilter(HistoryFilter flag, string key)
@@ -1243,17 +1272,18 @@ namespace CityHighways.Presentation
             search.RegisterValueChangedCallback(evt =>
             {
                 _historyQuery = evt.newValue ?? "";
+                _historyPage = 0;
                 pending?.Pause();
                 Ui.SetEnabled(clear, _historyQuery.Length > 0);
                 if (_historyQuery.Length == 0) ApplyQuery();
                 else
                 {
-                    pending = search.schedule.Execute(ApplyQuery);
+                    pending = search.schedule.Execute(() => { if (_body.Contains(card)) ApplyQuery(); });
                     pending.ExecuteLater(140);
                 }
             });
             Ui.SetEnabled(clear, _historyQuery.Length > 0);
-            ApplyQuery();
+            ApplyQuery(true);
             card.Add(Caption(LocalizationService.Get("menu.stats.070") +
                              LocalizationService.Get("menu.stats.071"), 11f, MenuSkin.Muted, 8f));
             return card;
@@ -1264,12 +1294,16 @@ namespace CityHighways.Presentation
         VisualElement HistoryRow(GameStat game)
         {
             var me = Mine(game);
-            var ordered = game.results.OrderByDescending(r => r.total).ToList();
-            var winner = ordered.First();
+            var ordered = game.results.OrderByDescending(r => r.total).ThenByDescending(r => r.winner).ToList();
+            var winner = ordered.FirstOrDefault(r => r.winner) ?? ordered[0];
             var stripe = me == null ? MenuSkin.Muted : me.winner ? GameColors.Success : GameColors.Danger;
 
             var row = Ui.Row();
             row.name = "stats-history-match";
+            row.style.flexBasis = 392;
+            row.style.minWidth = 0;
+            row.style.flexGrow = row.style.flexShrink = 1;
+            row.style.marginRight = 6;
             row.pickingMode = PickingMode.Position;
             row.style.alignItems = Align.Center;
             row.style.marginTop = 6f;
@@ -1280,65 +1314,64 @@ namespace CityHighways.Presentation
             row.style.borderLeftColor = stripe;
             Ui.Transitions(row, "background-color", "translate");
 
-            var when = Ui.Column();
-            when.style.width = 130f;
-            when.Add(Ui.Number(ShortDate(game.date), 13f, Theme.Text, true));
-            if (!string.IsNullOrWhiteSpace(game.map))
+            var result = Ui.Column();
+            result.style.flexBasis = 0;
+            result.style.flexGrow = result.style.flexShrink = 1;
+            result.style.minWidth = 0;
+            var summary = Ui.Row();
+            summary.style.alignItems = Align.Center;
+            summary.style.justifyContent = Justify.SpaceBetween;
+            result.Add(summary);
+            void Truncate(Label label)
             {
-                var place = Ui.Text(PlaceLabel(game.map), 12f, Theme.Gold, true);
-                place.style.whiteSpace = WhiteSpace.NoWrap;
-                place.style.overflow = Overflow.Hidden;
-                place.style.textOverflow = TextOverflow.Ellipsis;
-                place.tooltip = place.text;
-                when.Add(place);
+                label.enableRichText = false;
+                label.style.whiteSpace = WhiteSpace.NoWrap;
+                label.style.minWidth = 0;
+                label.style.flexShrink = 1;
+                label.style.overflow = Overflow.Hidden;
+                label.style.textOverflow = TextOverflow.Ellipsis;
+                label.tooltip = label.text;
             }
             var tags = new List<string>();
+            if (!string.IsNullOrWhiteSpace(game.map)) tags.Add(PlaceLabel(game.map));
+            if (game.seconds > 0) tags.Add(Duration(game.seconds));
             if (game.online) tags.Add(LocalizationService.Get("menu.stats.072"));
             if (!string.IsNullOrEmpty(game.difficulty)) tags.Add(DisplayDifficulty(game.difficulty));
             if (!string.IsNullOrEmpty(game.scenario) && game.scenario != Scenarios.Title(ScenarioKind.Standard)) tags.Add(DisplayScenario(game.scenario));
-            when.Add(Ui.Text(tags.Count > 0 ? string.Join(" · ", tags) : Duration(game.seconds), 11f, MenuSkin.Muted));
-            row.Add(when);
-
-            // Трофей — если партия открыла достижение.
-            var trophySlot = Ui.Box();
-            trophySlot.style.width = 26f;
-            if (me?.achievements != null && me.achievements.Length > 0)
-            {
-                var trophy = new MenuIcon(MenuIcon.Glyph.Trophy, 20f, Theme.Gold);
-                trophySlot.Add(trophy);
-            }
-            row.Add(trophySlot);
-
-            var result = Ui.Column();
-            result.style.flexGrow = 1f;
-            result.style.flexShrink = 1f;
+            Label outcomeLabel;
             if (game.coop)
             {
                 bool won = game.results.Any(r => r.winner);
                 string outcome = LocalizationService.Get(won ? "menu.stats.team_win" : "menu.stats.team_loss");
-                result.Add(Ui.Text(outcome + " · " + game.results.Sum(r => (long)r.total), 14,
-                    won ? GameColors.Success : GameColors.Danger, true));
+                outcomeLabel = Ui.Text(outcome + " · " + game.results.Sum(r => (long)r.total), 16,
+                    won ? GameColors.Success : GameColors.Danger, true);
             }
             else if (me != null)
             {
-                int place = game.results.Count(r => r.total > me.total) + 1;
-                result.Add(Ui.Text(En ? (me.winner ? $"Victory · {me.total} pts" : $"Place {place} of {game.results.Length} · {me.total} pts") : (me.winner ? $"Победа · {me.total} очк." : $"{place}-е место из {game.results.Length} · {me.total} очк."), 14f,
-                    me.winner ? GameColors.Success : Theme.Text, true));
+                int place = ordered.IndexOf(me) + 1;
+                outcomeLabel = Ui.Text(En ? (me.winner ? $"Victory · {me.total} pts" : $"Place {place} of {game.results.Length} · {me.total} pts")
+                    : (me.winner ? $"Победа · {me.total} очк." : $"{place}-е место из {game.results.Length} · {me.total} очк."),
+                    16, me.winner ? GameColors.Success : Theme.Text, true);
             }
             else
             {
-                var outcome = Ui.Text(En ? $"{winner.name} won · {winner.total} pts" : $"Победил {winner.name} · {winner.total} очк.", 14f, Theme.Text, true);
-                outcome.enableRichText = false;
-                result.Add(outcome);
+                outcomeLabel = Ui.Text(En ? $"{winner.name} won · {winner.total} pts" : $"Победил {winner.name} · {winner.total} очк.", 16, Theme.Text, true);
             }
-            var others = Ui.Text(string.Join(", ", ordered.Select(r => $"{r.name} {r.total}")), 12f, MenuSkin.Muted);
-            others.style.whiteSpace = WhiteSpace.NoWrap;
-            others.enableRichText = false;
-            others.tooltip = others.text;
-            others.style.overflow = Overflow.Hidden;
-            others.style.textOverflow = TextOverflow.Ellipsis;
+            Truncate(outcomeLabel);
+            summary.Add(outcomeLabel);
+            var date = Ui.Text(ShortDate(game.date), 13, MenuSkin.Muted, true);
+            date.style.marginLeft = 5;
+            date.style.flexShrink = 0;
+            summary.Add(date);
+            var placeAndTime = Ui.Text(string.Join(" · ", tags), 14, Theme.Gold);
+            Truncate(placeAndTime);
+            result.Add(placeAndTime);
+            var others = Ui.Text(string.Join("   ·   ", ordered.Select(r => $"{r.name} {r.total}")), 13, MenuSkin.Muted);
+            Truncate(others);
             result.Add(others);
             row.Add(result);
+            if (me?.achievements != null && me.achievements.Length > 0)
+                row.Add(new MenuIcon(MenuIcon.Glyph.Trophy, 20, Theme.Gold));
 
             if (!string.IsNullOrEmpty(winner.character) && CharacterOf(winner.character) is CharacterKind kind)
             {
@@ -1385,8 +1418,16 @@ namespace CityHighways.Presentation
 
         void OpenSummary(GameStat game, VisualElement origin)
         {
-            CloseSummary();
+            if (_overlay != null || !_body.Contains(origin)) return;
+            // Keep the filtered order even if a pending search runs behind the dialog.
+            var sequence = _selection?.ToArray() ?? new[] { game };
             _historyFocus = origin;
+            ShowSummary(game, sequence, Array.IndexOf(sequence, game));
+        }
+
+        void ShowSummary(GameStat game, GameStat[] sequence, int index, string focus = null)
+        {
+            _overlay?.RemoveFromHierarchy();
             _header.SetEnabled(false);
             _tabs.SetEnabled(false);
             _history.SetEnabled(false);
@@ -1401,7 +1442,8 @@ namespace CityHighways.Presentation
             _overlay.style.backgroundColor = Theme.Shade;
             _overlay.style.alignItems = Align.Center;
             _overlay.style.justifyContent = Justify.Center;
-            _overlay.RegisterCallback<ClickEvent>(e => { if (e.target == _overlay) CloseSummary(); });
+            var overlay = _overlay;
+            overlay.RegisterCallback<ClickEvent>(e => { if (e.target == overlay && overlay == _overlay) CloseSummary(); });
 
             var window = MenuSkin.Card(20f);
             window.pickingMode = PickingMode.Position;
@@ -1436,6 +1478,7 @@ namespace CityHighways.Presentation
             head.style.flexWrap = Wrap.Wrap;
             window.Add(head);
             var details = new ScrollView(ScrollViewMode.Vertical);
+            details.name = "stats-match-details";
             details.style.flexShrink = 1f;
             details.style.minHeight = 0f;
             Ui.StyleScroller(details);
@@ -1451,19 +1494,22 @@ namespace CityHighways.Presentation
             if (game.coop) facts.Add(LocalizationService.Get("menu.stats.076"));
             details.Add(Caption(string.Join(" · ", facts), 13f, MenuSkin.Muted, 2f));
 
-            var ordered = game.results.OrderByDescending(r => r.total).ToList();
-            var winner = ordered.First();
+            var ordered = game.results.OrderByDescending(r => r.total).ThenByDescending(r => r.winner).ToList();
+            var winner = ordered.FirstOrDefault(r => r.winner) ?? ordered[0];
             var hero = Ui.Row();
             hero.style.alignItems = Align.Center;
             hero.style.marginTop = 12f;
-            hero.style.backgroundColor = new Color(GameColors.Success.r, GameColors.Success.g, GameColors.Success.b, 0.14f);
+            bool teamWon = game.results.Any(r => r.winner);
+            var outcomeColor = game.coop && !teamWon ? GameColors.Danger : GameColors.Success;
+            hero.style.backgroundColor = new Color(outcomeColor.r, outcomeColor.g, outcomeColor.b, .15f);
             Ui.Radius(hero, 3f);
             Ui.Padding(hero, 10f, 14f);
-            var trophy = new MenuIcon(MenuIcon.Glyph.Trophy, 34f, Theme.Gold);
+            var trophy = new MenuIcon(game.coop && !teamWon ? MenuIcon.Glyph.Flag : MenuIcon.Glyph.Trophy,
+                34, game.coop && !teamWon ? GameColors.Danger : Theme.Gold);
             trophy.style.marginRight = 12f;
             hero.Add(trophy);
             var heroTexts = Ui.Column();
-            bool teamWon = game.results.Any(r => r.winner);
+            heroTexts.style.minWidth = 0;
             var headline = Ui.Text(game.coop
                 ? (teamWon ? (En ? $"The team saved the city — {game.results.Sum(r => (long)r.total)} total points" : $"Команда спасла город — {game.results.Sum(r => (long)r.total)} очк. на всех") : LocalizationService.Get("menu.stats.077"))
                 : (En ? $"{winner.name} won — {winner.total} pts" : $"Победил {winner.name} — {winner.total} очк."), 18f, Theme.Text, true);
@@ -1471,8 +1517,14 @@ namespace CityHighways.Presentation
             headline.style.whiteSpace = WhiteSpace.Normal;
             heroTexts.style.flexShrink = 1;
             heroTexts.Add(headline);
-            if (ordered.Count > 1 && !game.coop) heroTexts.Add(Ui.Text((En ? $"Lead over second place: {winner.total - ordered[1].total} pts." : $"Отрыв от второго места: {winner.total - ordered[1].total} очк.") +
-                                                        (string.IsNullOrEmpty(winner.character) ? "" : (En ? $" Character: {winner.character}." : $" Персонаж: {winner.character}.")), 13f, MenuSkin.Muted));
+            if (ordered.Count > 1 && !game.coop)
+            {
+                long margin = (long)winner.total - ordered.First(r => r != winner).total;
+                string lead = margin > 0 ? (En ? $"Lead over second place · {margin} pts" : $"Отрыв от второго места · {margin} очк.") : "";
+                var note = Caption(string.Join(" · ", new[] { lead, winner.character }.Where(v => !string.IsNullOrEmpty(v))), 14, MenuSkin.Muted, 2);
+                note.enableRichText = false;
+                if (note.text.Length > 0) heroTexts.Add(note);
+            }
             hero.Add(heroTexts);
             details.Add(hero);
 
@@ -1516,7 +1568,9 @@ namespace CityHighways.Presentation
                 var line = Ui.Row();
                 line.style.alignItems = Align.Center;
                 line.style.marginTop = 6f;
-                var name = Ui.Text((r.winner ? "1. " : "") + r.name, 13f, r.winner ? Theme.Gold : Theme.Text, true);
+                var name = Ui.Text((r.winner && !game.coop ? "1. " : "") + r.name, 14f, r.winner ? Theme.Gold : Theme.Text, true);
+                name.enableRichText = false;
+                name.tooltip = r.name;
                 name.style.width = 170f;
                 name.style.overflow = Overflow.Hidden;
                 name.style.textOverflow = TextOverflow.Ellipsis;
@@ -1586,13 +1640,48 @@ namespace CityHighways.Presentation
                     dot.style.marginRight = 8f;
                     dot.style.marginTop = 2f;
                     line.Add(dot);
-                    line.Add(Caption(moment, 13f, Theme.Text, 0f));
+                    var description = Caption(moment, 13f, Theme.Text, 0f);
+                    description.enableRichText = false;
+                    line.Add(description);
                     details.Add(line);
                 }
             }
-            _overlay.Add(window);
-            Root.Add(_overlay);
-            close.Focus();
+            if (index >= 0 && sequence.Length > 1)
+            {
+                var links = Ui.Row();
+                links.name = "stats-match-navigation";
+                links.style.flexShrink = 0;
+                links.style.marginTop = 12;
+                links.style.alignItems = Align.Center;
+                void Link(int offset, string key)
+                {
+                    int next = index + offset;
+                    string id = "gamepad-stats-match-" + key;
+                    var button = MenuSkin.Button(LocalizationService.Get("menu.stats." + key), () =>
+                    {
+                        if (_overlay != overlay || next < 0 || next >= sequence.Length) return;
+                        ShowSummary(sequence[next], sequence, next, id);
+                    }, ButtonKind.Secondary, 15);
+                    button.name = id;
+                    button.style.flexBasis = 0;
+                    button.style.flexGrow = 1;
+                    button.SetEnabled(next >= 0 && next < sequence.Length);
+                    links.Add(button);
+                }
+                Link(-1, "newer");
+                var position = Ui.Text($"{index + 1} / {sequence.Length}", 16, Theme.Gold, true);
+                position.name = "stats-match-position";
+                Ui.Padding(position, 0, 12);
+                links.Add(position);
+                Link(1, "older");
+                window.Add(links);
+            }
+            overlay.Add(window);
+            Root.Add(overlay);
+            var preferred = focus == null ? close : window.Q<Button>(focus);
+            if (preferred == null || !preferred.enabledSelf)
+                preferred = window.Q<Button>(index == 0 ? "gamepad-stats-match-older" : "gamepad-stats-match-newer");
+            (preferred ?? close).Focus();
             Ui.Appear(window);
         }
 
@@ -1604,6 +1693,8 @@ namespace CityHighways.Presentation
             _header.SetEnabled(true);
             _tabs.SetEnabled(true);
             _history.SetEnabled(true);
+            if (_historyFocus == null || !_body.Contains(_historyFocus))
+                _historyFocus = _body.Q<TextField>("stats-history-search");
             _historyFocus?.Focus();
             _historyFocus = null;
         }
@@ -1632,7 +1723,7 @@ namespace CityHighways.Presentation
                 })
                 .OrderByDescending(x => x.Human).ThenByDescending(x => x.Games).ToList();
             bool magnate = _mode == GameMode.Magnate;
-            float[] widths = { 170f, 60f, 130f, 70f, 70f, 120f };
+            float[] widths = { 320f, 110f, 190f, 145f, 135f, 180f };
             var scroll = new ScrollView(ScrollViewMode.Horizontal);
             scroll.style.minWidth = 0;
             scroll.style.flexShrink = 0;
@@ -1767,6 +1858,7 @@ namespace CityHighways.Presentation
             {
                 var cell = Ui.Row();
                 cell.style.width = widths[i];
+                cell.style.paddingRight = 12f;
                 cell.style.flexShrink = 0;
                 var label = Ui.Text(cells[i], header ? 12f : 14f, color, header);
                 label.enableRichText = false;
@@ -1792,6 +1884,7 @@ namespace CityHighways.Presentation
 
         static string Plural(int n, string one, string few, string many)
         {
+            if (En) return n == 1 ? one : many;
             int last = n % 10, lastTwo = n % 100;
             if (last == 1 && lastTwo != 11) return one;
             if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return few;

@@ -35,7 +35,7 @@ namespace CityHighways.Presentation
         public static float SettingsPreviewWidth => Value(Style != null ? (float?)Style.settingsPreviewWidth : null, 340f, 220f, 480f);
         public static float SettingsNavigationWidth => Value(Style != null ? (float?)Style.settingsNavigationWidth : null, 210f, 150f, 340f);
         public static float StatsCharactersWidth => Value(Style != null ? (float?)Style.statsCharactersWidth : null, 400f, 260f, 560f);
-        public static float StatsHistoryHeight => Value(Style != null ? (float?)Style.statsHistoryHeight : null, 600f, 350f, 850f);
+        public static float StatsHistoryHeight => Value(Style != null ? (float?)Style.statsHistoryHeight : null, 700f, 350f, 850f);
         public static float ProfileSidebarWidth => Value(Style != null ? (float?)Style.profileSidebarWidth : null, 280f, 200f, 380f);
         public static float ProfileContentHeight => Value(Style != null ? (float?)Style.profileContentHeight : null, 664f, 350f, 850f);
 
