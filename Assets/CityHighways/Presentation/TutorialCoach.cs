@@ -58,7 +58,7 @@ namespace CityHighways.Presentation
         }
 
         public readonly VisualElement Panel;
-        readonly Label _counter;
+        readonly TrainingPanel _lesson;
         readonly Label _title;
         readonly Label _text;
         readonly UnityEngine.UIElements.Button _ok;
@@ -68,7 +68,6 @@ namespace CityHighways.Presentation
         /// <summary>Пройденные шаги: задания — когда выполнены, объяснения — по «Понятно».</summary>
         readonly HashSet<int> _finished = new HashSet<int>();
         int _index = -1;
-        bool _hidden;
 
         public static bool IsDone => PlayerPrefs.GetInt(DonePrefsKey, 0) == 1;
 
@@ -84,28 +83,11 @@ namespace CityHighways.Presentation
             _map = map;
             _steps = BuildSteps();
 
-            Panel = Ui.Card(16f);
-            Panel.pickingMode = PickingMode.Position;
-            Panel.style.position = Position.Absolute;
-            Panel.style.width = 380f;
-            Panel.style.backgroundColor = new Color(0.10f, 0.12f, 0.15f, 0.96f);
-            Ui.Border(Panel, 2f, Theme.Gold);
-            _counter = Ui.Text("", 11f, Theme.TextDim, true);
-            Panel.Add(_counter);
-            _title = Ui.Text("", 19f, Theme.Gold, true);
-            _title.style.marginTop = 2f;
-            Panel.Add(_title);
-            _text = Ui.Text("", 14f, Theme.Text);
-            _text.style.whiteSpace = WhiteSpace.Normal;
-            _text.style.marginTop = 6f;
-            _text.style.marginBottom = 10f;
-            Panel.Add(_text);
-            var buttons = Ui.Row();
-            _ok = Ui.Button(En ? "Got it" : "Понятно", Next, ButtonKind.Primary, 14f);
-            _ok.style.marginRight = 8f;
-            buttons.Add(_ok);
-            buttons.Add(Ui.Button(En ? "Hide Tips" : "Скрыть подсказки", Hide, ButtonKind.Ghost, 13f));
-            Panel.Add(buttons);
+            _lesson = new TrainingPanel(GameMode.Classic, "classic-training", Update);
+            Panel = _lesson;
+            _title = _lesson.Title;
+            _text = _lesson.Description;
+            _ok = _lesson.AddAction("classic-training-next", "", Next, ButtonKind.Primary);
         }
 
         PlayerState MePlayer => _game.Players[Me];
@@ -252,12 +234,6 @@ namespace CityHighways.Presentation
             Update();
         }
 
-        void Hide()
-        {
-            _hidden = true;
-            Update();
-        }
-
         /// <summary>Обновить панель и подсветку — вызывается при каждом обновлении экрана партии.</summary>
         public void Update()
         {
@@ -270,27 +246,21 @@ namespace CityHighways.Presentation
                 if (!_finished.Contains(i) && (_steps[i].When == null || _steps[i].When())) _index = i;
             bool over = _game.Phase == GamePhase.GameOver;
             var step = _index >= 0 ? _steps[_index] : null;
-            bool visible = !_hidden && !over && step != null;
+            bool visible = !over && step != null;
             Ui.Show(Panel, visible);
-            var road = visible && step.HintRoad && _game.CurrentPlayerIndex == Me &&
+            var road = visible && !_lesson.Collapsed && step.HintRoad && _game.CurrentPlayerIndex == Me &&
                 _game.Phase == GamePhase.AwaitingAction ? HintedRoad() : null;
             _map.HintRoad = road?.Id;
             if (!visible) return;
 
-            _counter.text = En ? $"Tutorial · step {_finished.Count + 1} of {_steps.Count}" : $"Обучение · шаг {_finished.Count + 1} из {_steps.Count}";
+            bool waiting = _index == 1 && MePlayer.PendingContracts.Count == 0;
+            _lesson.SetStep(_finished.Count + 1, _steps.Count, step.Done != null && !waiting);
+            if (_lesson.Collapsed) return;
             _title.text = En ? EnglishStepTitles[_index] : step.Title;
             _text.text = step.HintRoad ? AdviceFor(road) : En ? EnglishStepText(_index) : step.Text();
+            if (waiting) _lesson.WaitingForContracts(false);
             Ui.Show(_ok, step.Done == null);
             _ok.text = _index == 0 ? (En ? "Let’s Start" : "Начнём") : (En ? "Got it" : "Понятно");
-
-            // В левом верхнем углу карты.
-            var bounds = _map.worldBound;
-            if (Panel.parent != null && !float.IsNaN(bounds.width) && bounds.width > 0f)
-            {
-                var topLeft = Panel.parent.WorldToLocal(bounds.position);
-                Panel.style.left = topLeft.x + 14f;
-                Panel.style.top = topLeft.y + 14f;
-            }
         }
     }
 }

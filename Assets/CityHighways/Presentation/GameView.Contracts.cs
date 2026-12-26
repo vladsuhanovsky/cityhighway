@@ -10,9 +10,22 @@ namespace CityHighways.Presentation
     /// <summary>Карточки контрактов, выбор, закреплённые маршруты и подсветка карты.</summary>
     public sealed partial class GameView
     {
+        float _contractWidth = ContractsSheetWidth;
+
+        void FitContracts(float width)
+        {
+            if (float.IsNaN(width) || width < 100f) return;
+            float w = GameFxTuning.SheetWidth(width, _contractWidth);
+            _contractsSheet.style.width = w;
+            _contractsSheet.style.marginLeft = -w / 2f;
+        }
+
         void RefreshContracts()
         {
+            _contractWidth = ContractsSheetWidth;
             _contractsBox.Clear();
+            _contractDecision.Clear();
+            Ui.Show(_contractDecision, false);
             ClearContractHighlight();
 
             if (TryGetContractChooser(out var chooser)) BuildContractChoice(chooser);
@@ -21,6 +34,7 @@ namespace CityHighways.Presentation
                 BuildContractList();
                 RestorePinnedHighlight();
             }
+            FitContracts(Root.layout.width);
         }
 
         bool TryGetContractChooser(out PlayerState chooser)
@@ -99,33 +113,53 @@ namespace CityHighways.Presentation
             }
 
             var header = Ui.Row();
-            header.style.flexShrink = 1f;
-            header.style.alignItems = Align.FlexStart;
             header.style.flexWrap = Wrap.Wrap;
-            header.style.marginBottom = 6f;
-            var choiceTitle = Ui.Text(setup ? LocalizationService.Get("game.ui.076") : LocalizationService.Get("game.ui.077"),
+            header.style.marginBottom = 8;
+            var title = Ui.Text(LocalizationService.Get(setup ? "game.ui.076" : "game.ui.077"),
                 GameFxTuning.ContractsHeaderFontSize(Root.layout.width), Theme.Gold, true);
-            choiceTitle.style.whiteSpace = WhiteSpace.Normal;
-            choiceTitle.style.flexShrink = 1f;
-            header.Add(choiceTitle);
-            var hint = Ui.Text(EnglishUi ? $"  ·  Keep at least {required}. Click a card to select or remove it. Hover to highlight districts. Unfinished contracts cost points at game end." : $"  ·  оставьте хотя бы {required}. Клик по карточке — взять или отказаться. Наведите — районы подсветятся. Невыполненный контракт в конце отнимает очки.", 13f, Theme.TextDim);
-            hint.style.flexShrink = 1f;
-            hint.style.whiteSpace = WhiteSpace.Normal;
-            hint.style.marginTop = 4f;
+            title.style.marginRight = 14;
+            header.Add(title);
+            var hint = Ui.Text(EnglishUi ? "Select routes to keep. Unfinished routes cost points."
+                : "Отметьте маршруты. За невыполненные контракты вычтут очки.", 15, MenuSkin.Muted);
+            hint.style.flexShrink = 1;
             header.Add(hint);
             _contractsBox.Add(header);
 
-            var cards = player.PendingContracts.Select(contract => ContractCard(player.Index, contract, _choiceCarousel, true,
+            var cards = player.PendingContracts.Select(contract => ContractCard(player.Index, contract, player.PendingContracts.Count > 1 ? _choiceCarousel : null, true,
                 _selectedContracts.Contains(contract.Id), () =>
                 {
                     if (!_selectedContracts.Remove(contract.Id)) _selectedContracts.Add(contract.Id);
                     _app.Sound.Play(Sfx.Click, 0.5f);
                     _dirty = true;
                 })).ToList();
-            _choiceCarousel.SetCards(cards);
-            _contractsBox.Add(_choiceCarousel);
+            if (player.CharacterOffer.Count == 0 && cards.Count < 3)
+                _contractWidth = cards.Count == 1 ? 480 : 540;
+            if (cards.Count == 1)
+            {
+                cards[0].style.width = Length.Percent(100);
+                cards[0].style.minHeight = 138;
+                _contractsBox.Add(cards[0]);
+            }
+            else
+            {
+                _choiceCarousel.SetCards(cards);
+                _contractsBox.Add(_choiceCarousel);
+            }
 
-            var confirm = Ui.Button(EnglishUi ? $"Take Selected ({_selectedContracts.Count})" : $"Взять выбранные ({_selectedContracts.Count})", () =>
+            Ui.Show(_contractDecision, true);
+            int count = _selectedContracts.Count;
+            int missing = Math.Max(0, required - count);
+            string summary = EnglishUi ? $"Selected {count} of {cards.Count}  ·  Minimum {required}"
+                : $"Выбрано {count} из {cards.Count}  ·  Минимум {required}";
+            var selection = Ui.Text(summary, 16, missing > 0 ? Theme.Gold : Theme.Text, true);
+            selection.name = "contract-selection-count";
+            selection.style.flexGrow = 1;
+            selection.style.marginRight = 10;
+            _contractDecision.Add(selection);
+
+            string caption = missing > 0 ? (EnglishUi ? $"Choose {missing} more" : $"Выберите ещё {missing}")
+                : (EnglishUi ? $"Take selected ({count})" : $"Взять выбранные ({count})");
+            var confirm = MenuSkin.Button(caption, () =>
             {
                 var ids = _selectedContracts.ToList();
                 if (ids.Count < required)
@@ -135,10 +169,10 @@ namespace CityHighways.Presentation
                 }
                 Act(() => setup ? _game.KeepInitialContracts(player.Index, ids) : _game.KeepContracts(ids));
             }, ButtonKind.Primary, 15f);
-            confirm.style.marginTop = 6f;
-            confirm.style.alignSelf = Align.FlexStart;
-            Ui.SetEnabled(confirm, _selectedContracts.Count >= required);
-            _contractsBox.Add(confirm);
+            confirm.name = "gamepad-confirm-contracts";
+            confirm.style.minHeight = 42;
+            Ui.SetEnabled(confirm, missing == 0);
+            _contractDecision.Add(confirm);
         }
 
         void BuildContractList()
@@ -188,10 +222,10 @@ namespace CityHighways.Presentation
             // Use minimum height rather than fixed height: English names and
             // long toll descriptions can grow without clipping the footer.
             card.style.minHeight = 172f;
-            card.style.backgroundColor = pinned ? Theme.PanelHover : Theme.PanelLight;
-            Ui.Radius(card, 12f);
+            card.style.backgroundColor = pinned || (selection && marked) ? MenuSkin.Blue : MenuSkin.Inset;
+            Ui.Radius(card, 3f);
             Ui.Padding(card, 12f, 14f);
-            Ui.Border(card, pinned ? 2f : 1f, pinned ? Theme.Accent : Theme.Line);
+            Ui.Border(card, 1f, pinned ? Theme.Accent : MenuSkin.Edge);
             var edge = selection ? (marked ? Theme.Success : Theme.TextDim)
                 : done ? (foreign > 0 ? Theme.Gold : Theme.Success)
                 : Theme.PanelHover;
@@ -245,7 +279,11 @@ namespace CityHighways.Presentation
             bottom.style.marginTop = 8f;
             string status;
             Color statusColor = Theme.TextDim;
-            if (selection) status = marked ? LocalizationService.Get("game.ui.087") : LocalizationService.Get("game.ui.088");
+            if (selection)
+            {
+                status = marked ? (EnglishUi ? "Remove" : "Убрать") : (EnglishUi ? "Select" : "Выбрать");
+                statusColor = Theme.Text;
+            }
             else if (done && foreign > 0)
             {
                 status = EnglishUi ? $"via {foreign} rival roads · toll −{check.Toll}" + (check.JamFee > 0 ? $" · jam −{check.JamFee}" : "") : $"через {foreign} чужих · проезд −{check.Toll}" + (check.JamFee > 0 ? $" · пробка −{check.JamFee}" : "");
@@ -259,7 +297,7 @@ namespace CityHighways.Presentation
             else if (contract.Kind == ContractKind.Hub && check.LegsCompleted > 0)
                 status = EnglishUi ? $"completed {check.LegsCompleted} of {check.LegsTotal}" : $"готово {check.LegsCompleted} из {check.LegsTotal}";
             else status = LocalizationService.Get("game.ui.090");
-            var statusLabel = Ui.Text(pinned ? status + (EnglishUi ? "\nroute pinned" : "\nмаршрут закреплён") : status, 12f, statusColor);
+            var statusLabel = Ui.Text(pinned ? status + (EnglishUi ? "\nroute pinned" : "\nмаршрут закреплён") : status, 14f, statusColor, selection);
             statusLabel.style.flexGrow = 1f;
             statusLabel.style.flexShrink = 1f;
             statusLabel.style.whiteSpace = WhiteSpace.Normal;

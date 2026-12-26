@@ -9,7 +9,7 @@ namespace CityHighways.Presentation
     public sealed class GameFxNotifications
     {
         readonly GameFxLifetime _effects;
-        readonly VisualElement _eventCard, _eventPill, _toastHolder;
+        readonly VisualElement _eventCard, _eventPill, _toastHolder, _status;
         readonly Label _toast;
         readonly Func<float> _screenWidth;
         int _toastVersion, _eventGlowVersion;
@@ -17,9 +17,10 @@ namespace CityHighways.Presentation
         float _flashUntil;
 
         public GameFxNotifications(GameFxLifetime effects, VisualElement layer,
-            VisualElement eventCard, VisualElement eventPill, Func<float> screenWidth, float topBarHeight)
+            VisualElement eventCard, VisualElement eventPill, Func<float> screenWidth, float topBarHeight, VisualElement status = null)
         {
             _effects = effects;
+            _status = status;
             _eventCard = eventCard;
             _eventPill = eventPill;
             _screenWidth = screenWidth;
@@ -64,6 +65,18 @@ namespace CityHighways.Presentation
 
         public void AdaptWidth(float width) => _toast.style.maxWidth = GameFxTuning.ToastMaxWidth(width);
 
+        float ToastPosition(float progress, bool reducedMotion)
+        {
+            float top = GameFxTuning.ToastTopAt(progress, reducedMotion);
+            if (_status?.panel != null && _toastHolder.parent != null && _status.layout.height > 0)
+            {
+                float bottom = _toastHolder.parent.WorldToLocal(_status.worldBound.max).y;
+                if (!float.IsNaN(bottom) && !float.IsInfinity(bottom))
+                    return bottom + 10 + GameFxTuning.ToastTravel + top - GameFxTuning.ToastTop;
+            }
+            return top + GameFxTuning.ToastVerticalOffset(_screenWidth());
+        }
+
         public void Toast(string text, Color color)
         {
             _toast.text = text;
@@ -71,16 +84,14 @@ namespace CityHighways.Presentation
             int version = ++_toastVersion;
             bool reducedMotion = Ui.ReducedMotion;
             _toastHolder.style.opacity = 0f;
-            _toastHolder.style.top = GameFxTuning.ToastTopAt(0f, reducedMotion)
-                + GameFxTuning.ToastVerticalOffset(_screenWidth());
+            _toastHolder.style.top = ToastPosition(0f, reducedMotion);
             Ui.Show(_toastHolder, true);
 
             _effects.Add(2.4f, k =>
             {
                 if (version != _toastVersion) return;
                 _toastHolder.style.opacity = GameFxTuning.ToastOpacity(k);
-                _toastHolder.style.top = GameFxTuning.ToastTopAt(k, reducedMotion)
-                    + GameFxTuning.ToastVerticalOffset(_screenWidth());
+                _toastHolder.style.top = ToastPosition(k, reducedMotion);
             }, () =>
             {
                 if (version == _toastVersion) Ui.Show(_toastHolder, false);

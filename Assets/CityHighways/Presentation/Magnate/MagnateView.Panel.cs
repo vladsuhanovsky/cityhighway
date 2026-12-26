@@ -516,7 +516,14 @@ namespace CityHighways.Presentation
         /// <summary>Подсказка обучения в правом нижнем углу поля; открыта панель грузов справа — подсказка левее неё.</summary>
         void PlaceCoach(bool besideCargo)
         {
-            if (_coach != null) _coach.style.right = besideCargo ? PopupWidth + 28f : 14f;
+            if (_coach == null) return;
+            float offset = besideCargo ? PopupWidth + 28f : 14f;
+            _coach.style.right = offset;
+            if (besideCargo && Root.layout.width > 0)
+                _coach.style.maxWidth = Mathf.Max(0, Root.layout.width - offset - 14);
+            else
+                _coach.style.maxWidth = Length.Percent(85);
+            if (_coachStep >= 0) UpdateCoachVisibility();
         }
 
         void RefreshPopup()

@@ -11,10 +11,10 @@ namespace CityHighways.Presentation
     {
         public readonly VisualElement Panel;
         readonly Game _game;
-        readonly VisualElement _body;
-        readonly Label _counter, _title, _text, _progress;
-        readonly Button _begin, _toggle;
-        bool _introduced, _collapsed;
+        readonly TrainingPanel _lesson;
+        readonly Label _title, _text, _progress;
+        readonly Button _begin;
+        bool _introduced;
 
         // Acknowledging a tip is not equivalent to winning. Do not write statistics or rewards here.
         public static bool RecordCompletion(PlayerProfile profile, bool won)
@@ -36,45 +36,18 @@ namespace CityHighways.Presentation
         public CoopTrainingCoach(Game game)
         {
             _game = game;
-            Panel = Ui.Card(12f);
+            _lesson = new TrainingPanel(GameMode.Coop, "coop-training", Update);
+            Panel = _lesson;
             Panel.name = "coop-training-coach";
-            Panel.pickingMode = PickingMode.Position;
-            Panel.style.position = Position.Absolute;
-            Panel.style.left = 14f;
-            Panel.style.top = 58f;
-            Panel.style.width = 342f;
-            Panel.style.maxWidth = Length.Percent(42f);
-            Panel.style.backgroundColor = Theme.Panel;
-            Ui.Border(Panel, 1f, Theme.Gold);
-            _counter = Ui.Text("", 12f, Theme.Gold, true);
-            Panel.Add(_counter);
-            _body = Ui.Column();
-            _title = Ui.Text("", 18f, Theme.Gold, true);
-            _body.Add(_title);
-            _text = Ui.Text("", 14f, Theme.Text);
-            _text.style.whiteSpace = WhiteSpace.Normal;
-            _text.style.marginTop = 6f;
-            _body.Add(_text);
-            _progress = Ui.Text("", 13f, Theme.TextDim);
-            _progress.style.whiteSpace = WhiteSpace.Normal;
-            _progress.style.marginTop = 8f;
-            _body.Add(_progress);
-            _begin = Ui.Button(LocalizationService.Get("game.coop_training.begin"), () =>
+            _title = _lesson.Title;
+            _text = _lesson.Description;
+            _progress = _lesson.Detail;
+            Ui.Show(_progress, true);
+            _begin = _lesson.AddAction("coop-training-begin", LocalizationService.Get("game.coop_training.begin"), () =>
             {
                 _introduced = true;
                 Update();
-            }, ButtonKind.Primary, 14f);
-            _begin.name = "gamepad-coop-training-begin";
-            _begin.style.marginTop = 6f;
-            _body.Add(_begin);
-            Panel.Add(_body);
-            _toggle = Ui.Button(LocalizationService.Get("game.coop_training.hide"), () =>
-            {
-                _collapsed = !_collapsed;
-                Update();
-            }, ButtonKind.Ghost, 13f);
-            _toggle.name = "gamepad-coop-training-toggle";
-            Panel.Add(_toggle);
+            }, ButtonKind.Primary);
             Update();
         }
 
@@ -150,13 +123,14 @@ namespace CityHighways.Presentation
             int stage = StageFor(_introduced, _game.Phase, _game.Players[0].Roads.Count, _game.OrdersDone);
             Ui.Show(Panel, stage >= 0);
             if (stage < 0) return;
-            Ui.Show(_body, !_collapsed);
+            bool waiting = stage == 1 && _game.Players[0].PendingContracts.Count == 0;
+            _lesson.SetStep(stage + 1, 5, stage > 0 && !waiting);
+            if (_lesson.Collapsed) return;
             Ui.Show(_begin, stage == 0);
-            _counter.text = string.Format(LocalizationService.Get("game.coop_training.step"), stage + 1, 5);
-            _toggle.text = _collapsed ? LocalizationService.Get("game.coop_training.show") : LocalizationService.Get("game.coop_training.hide");
             var text = TextFor(stage);
             _title.text = text.title;
-            _text.text = stage >= 2 && !_collapsed ? (CurrentHint() ?? text.body) : text.body;
+            _text.text = stage >= 2 ? (CurrentHint() ?? text.body) : text.body;
+            if (waiting) _lesson.WaitingForContracts(true);
             _progress.text = string.Format(LocalizationService.Get("game.coop_training.progress"), _game.OrdersDone, _game.OrdersTarget, _game.Crisis, _game.CrisisMax);
             _begin.text = LocalizationService.Get("game.coop_training.begin");
         }
