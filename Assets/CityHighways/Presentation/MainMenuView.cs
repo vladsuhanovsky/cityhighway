@@ -209,6 +209,11 @@ namespace CityHighways.Presentation
             walker.RegisterCallback<PointerDownEvent>(_ => _highway.HoldWalker = true, TrickleDown.TrickleDown);
             walker.RegisterCallback<PointerUpEvent>(_ => _highway.HoldWalker = false, TrickleDown.TrickleDown);
             walker.RegisterCallback<PointerCancelEvent>(_ => _highway.HoldWalker = false);
+            walker.RegisterCallback<DetachFromPanelEvent>(_ => _highway.HoldWalker = false);
+            walker.RegisterCallback<PointerLeaveEvent>(evt =>
+            {
+                if (!walker.HasPointerCapture(evt.pointerId)) _highway.HoldWalker = false;
+            });
             walker.RegisterCallback<PointerCaptureOutEvent>(_ => _highway.HoldWalker = false);
             _walkerTarget.Add(walker);
             _footer.Add(_walkerTarget);
@@ -2369,7 +2374,7 @@ namespace CityHighways.Presentation
                 false, LocalizationService.Language == "en",
                 GamepadControlGuide.TextEntryFocused(Root));
             _highway.BetweenCards = _page == Page.Home;
-            if (_page != Page.Home || _homeDialogOpen) _highway.HoldWalker = false;
+            if (_page != Page.Home || _homeDialogOpen || !Application.isFocused) _highway.HoldWalker = false;
             TickScenery(_background, _highway, dt, _previewTrafficPaused ?? _display.PauseMenuTraffic);
             SyncWalker();
             if (_page == Page.Settings) _settings.PreviewNight(_background.IsNight);
@@ -3372,7 +3377,24 @@ namespace CityHighways.Presentation
             Ui.Radius(chip, 15f);
             Ui.Border(chip, 2f, color);
             row.Add(chip);
-            if (slot.isBot && !setup.magnate)
+            bool owner = !slot.isBot && Profiles.ProgressSeat(setup) == index;
+            if (owner && citizen != null && changeCitizen != null)
+            {
+                Button choose = null;
+                choose = MenuSkin.Button("", () => changeCitizen(choose), ButtonKind.Ghost, 14);
+                choose.name = "seat-citizen-" + index;
+                choose.tooltip = LocalizationService.Get("citizen.quick") + " · " + citizen.Title;
+                choose.style.width = choose.style.height = 36;
+                choose.style.minHeight = 36;
+                choose.style.flexShrink = 0;
+                choose.style.marginRight = 8;
+                Ui.Padding(choose, 0, 0);
+                var portrait = new CitizenPortrait(32, true);
+                portrait.Set(citizen);
+                choose.Add(portrait);
+                row.Add(choose);
+            }
+            else if (slot.isBot && !setup.magnate)
             {
                 var bot = new CitizenPortrait(36, true) { name = "seat-bot-portrait-" + index };
                 bot.Set(PixelCitizen.BotPortrait(index));
@@ -3413,34 +3435,13 @@ namespace CityHighways.Presentation
 
             if (!slot.isBot)
             {
-                bool owner = Profiles.ProgressSeat(setup) == index;
                 bool english = LocalizationService.Language == "en";
                 var role = Ui.Text(owner ? (english ? "Main profile" : "Основной профиль")
                     : (english ? "Guest · no progress saved" : "Гость · прогресс не сохраняется"),
                     13f, owner ? Theme.Gold : Theme.Text, true);
                 role.name = owner ? "seat-owner" : "seat-guest";
                 role.style.marginBottom = 6f;
-                if (owner && citizen != null && changeCitizen != null)
-                {
-                    var identity = Ui.Row();
-                    identity.style.alignItems = Align.Center;
-                    identity.style.flexWrap = Wrap.Wrap;
-                    role.style.marginRight = 10;
-                    identity.Add(role);
-                    Button choose = null;
-                    choose = MenuSkin.Button("", () => changeCitizen(choose), ButtonKind.Ghost, 14);
-                    choose.name = "seat-citizen-" + index;
-                    choose.tooltip = LocalizationService.Get("citizen.quick") + " · " + citizen.Title;
-                    choose.style.height = 42;
-                    choose.style.width = 42;
-                    choose.style.flexShrink = 0;
-                    Ui.Padding(choose, 0, 0);
-                    choose.style.marginBottom = 6;
-                    AddSeatPortrait(choose, citizen, 22);
-                    identity.Add(choose);
-                    card.Add(identity);
-                }
-                else card.Add(role);
+                card.Add(role);
             }
             var controls = Ui.Row();
             controls.style.flexWrap = Wrap.Wrap;

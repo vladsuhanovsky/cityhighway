@@ -532,7 +532,7 @@ test("profile previews gestures separately from purchases and updates the home w
     assert.ok(shelf.includes("_previewGreeting = Ui.ReducedMotion ? null : key"));
     assert.doesNotMatch(shelf, /ChooseCitizen|Purchase\(/);
     assert.ok(view.includes("_highway.Greeting = PixelCitizen.Greeting(player)"));
-    assert.ok(road.includes("GreetingFrame(Greeting, pose.greeting, Ui.ReducedMotion)"));
+    assert.ok(road.includes("GreetingFrame(Greeting, pose.greeting, still)"));
     for (const key of ["greetings", "greeting.wave", "greeting.bow", "greeting.cheer", "greeting.off",
         "greeting_help", "greeting_still", "greeting_save", "greeting_saved"])
         for (const lang of [ru, en]) assert.ok(translated(lang, "citizen." + key), key);
@@ -1095,6 +1095,9 @@ test("footer cards anchor at opposite edges and the focus ring follows the actor
     assert.ok(view.includes("target.style.width = HomePromenade.TargetWidth"));
     assert.ok(!view.includes("walker.style.right = BulletinWidth"));
     assert.ok(road.includes("pose = HeroPosition(path)"));
+    assert.ok(road.includes("pose = StreetPosition(width, unit)"));
+    assert.ok(road.includes("float clock = _heroTime * Walk.Speed"));
+    assert.ok(road.includes("Walk.Frozen(Ui.ReducedMotion)"));
     assert.ok(road.includes("if (!HoldWalker) _heroTime += dt"));
     assert.ok(view.includes("PointerCaptureOutEvent"));
 });
@@ -1215,7 +1218,7 @@ test("mastery cards wrap and show missing prerequisites at full contrast", () =>
 test("street preview uses the same outfit and pauses the entire scene", () => {
     const source = get("Assets/CityHighways/Presentation/MenuProfilePage.Citizens.cs");
     const street = source.slice(source.indexOf("bool _showStreet;"), source.indexOf("internal void OpenProfile("));
-    assert.ok(street.includes("Ui.ReducedMotion || _portraitStill"));
+    assert.ok(street.includes("Frozen(Ui.ReducedMotion) || _portraitStill"));
     assert.ok(street.includes("look.Draw(mesh"));
     assert.ok(street.includes("PixelCitizen.GreetingFrame("));
     assert.doesNotMatch(street, /ChooseCitizen|Purchase\(|SetGreeting\(/);

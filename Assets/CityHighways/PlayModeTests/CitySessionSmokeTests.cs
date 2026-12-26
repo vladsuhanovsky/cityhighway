@@ -329,6 +329,22 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(saves, repaints);
                 Assert.AreEqual(default(WalkOptions), value);
                 Assert.IsFalse(controls.Q<Button>("gamepad-street-reset").enabledSelf);
+                bool reduced = Ui.ReducedMotion;
+                try
+                {
+                    Ui.ReducedMotion = true;
+                    Submit("pace");
+                    yield return null;
+                    Assert.IsTrue(value.Frozen(true));
+                    Assert.AreEqual(DisplayStyle.Flex, controls.Q("gamepad-street-walk-motion").resolvedStyle.display);
+                    Submit("walk-motion");
+                    Submit("pace");
+                    Assert.IsFalse(value.Frozen(true));
+                    Assert.IsTrue(Ui.ReducedMotion);
+                    Submit("reset");
+                    Assert.IsTrue(value.Frozen(true));
+                }
+                finally { Ui.ReducedMotion = reduced; }
             }
             finally
             {

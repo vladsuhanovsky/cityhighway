@@ -130,6 +130,8 @@ namespace CityHighways.Presentation
             Add("art", Detail + "022", old.menuKeyArt, now.menuKeyArt, Toggle, d => d.menuKeyArt = old.menuKeyArt);
             Add("weather", Review + "weather", old.menuWeather, now.menuWeather,
                 v => T("citizen.weather." + MenuHighwayOverlay.NormalizeWeather(v)), d => d.menuWeather = old.menuWeather);
+            Add("walkReduced", "citizen.walk.open", old.menuWalkWhenReduced, now.menuWalkWhenReduced,
+                Toggle, d => d.menuWalkWhenReduced = old.menuWalkWhenReduced);
             Add("pace", Review + "pace", old.Walk.PaceKey, now.Walk.PaceKey,
                 v => T("citizen.walk." + v), d => d.menuWalkPace = old.menuWalkPace);
             Add("sidewalk", Review + "sidewalk", old.Walk.DecorKey, now.Walk.DecorKey,

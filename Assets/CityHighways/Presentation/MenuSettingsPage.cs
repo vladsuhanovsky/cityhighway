@@ -500,7 +500,7 @@ namespace CityHighways.Presentation
         {
             switch (change.Id)
             {
-                case "weather": case "pace": case "sidewalk": case "solo": case "guests":
+                case "weather": case "walkReduced": case "pace": case "sidewalk": case "solo": case "guests":
                     return _showScenery != null;
                 case "art": return GeneratedArt.Load(GeneratedArt.KeyArt) != null;
                 default: return true;
@@ -946,7 +946,7 @@ namespace CityHighways.Presentation
             open.style.whiteSpace = WhiteSpace.Normal;
             open.style.height = StyleKeyword.Auto;
             open.style.minHeight = 38;
-            foreach (var id in new[] { "weather", "pace", "sidewalk", "solo", "guests" })
+            foreach (var id in new[] { "weather", "walkReduced", "pace", "sidewalk", "solo", "guests" })
                 _targets.Add(id, open);
             section.Add(open);
         }

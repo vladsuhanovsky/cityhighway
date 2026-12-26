@@ -57,7 +57,7 @@ namespace CityHighways.Presentation
         void TickStreet(float dt)
         {
             if (_streetPreview == null) return;
-            bool frozen = Ui.ReducedMotion || _portraitStill;
+            bool frozen = (ReadWalk?.Invoke() ?? default).Frozen(Ui.ReducedMotion) || _portraitStill;
             // A standing pose freezes the character, not the season.
             if (!frozen || (WeatherMoving && _weather != "clear")) _streetClock += dt;
             int frame = Mathf.FloorToInt(_streetClock * 25);
@@ -108,12 +108,17 @@ namespace CityHighways.Presentation
             invitations.style.marginTop = 4;
             area.Add(invitations);
             bool expanded = false;
-            Button pace = null, decor = null, company = null, reset = null, edit = null;
+            Button pace = null, motion = null, decor = null, company = null, reset = null, edit = null;
             var guests = new System.Collections.Generic.List<(PixelCitizen actor, Button control, Label caption)>();
             void UpdateLabels()
             {
                 var value = read();
                 pace.text = Text(value.PaceKey);
+                bool english = LocalizationService.Language == "en";
+                Ui.Show(motion, Ui.ReducedMotion || value.AnimateWhenReduced);
+                motion.text = value.AnimateWhenReduced
+                    ? (english ? "Walk · Always" : "Ходьба · Всегда")
+                    : (english ? "Enable walking" : "Включить ходьбу");
                 decor.text = Text(value.DecorKey);
                 int count = 0;
                 foreach (var (actor, control, label) in guests)
@@ -129,7 +134,7 @@ namespace CityHighways.Presentation
                 edit.text = Text(expanded ? "collapse" : "invite_list");
                 Ui.Show(edit, !value.Solo && guests.Count > 0);
                 Ui.Show(invitations, !value.Solo && expanded && guests.Count > 0);
-                hint.text = Ui.ReducedMotion ? Text("reduced") :
+                hint.text = value.Frozen(Ui.ReducedMotion) ? Text("reduced") :
                     !value.Solo && guests.Count == 0 ? Text("unlock") :
                     !value.Solo && count == 0 ? Text("no_invites") : Text("hint");
                 Ui.SetEnabled(reset, !value.Equals(default(WalkOptions)));
@@ -154,9 +159,11 @@ namespace CityHighways.Presentation
                 row.Add(button);
                 return button;
             }
-            pace = Add("pace", value => new WalkOptions((value.Pace + 1) % 3, value.Decor, value.Solo, value.HiddenGuests));
-            decor = Add("decor", value => new WalkOptions(value.Pace, (value.Decor + 1) % 4, value.Solo, value.HiddenGuests));
-            company = Add("company", value => new WalkOptions(value.Pace, value.Decor, !value.Solo, value.HiddenGuests));
+            pace = Add("pace", value => new WalkOptions((value.Pace + 1) % 3, value.Decor, value.Solo, value.HiddenGuests, value.AnimateWhenReduced));
+            motion = Add("walk-motion", value => new WalkOptions(value.Pace, value.Decor, value.Solo, value.HiddenGuests,
+                !value.AnimateWhenReduced));
+            decor = Add("decor", value => new WalkOptions(value.Pace, (value.Decor + 1) % 4, value.Solo, value.HiddenGuests, value.AnimateWhenReduced));
+            company = Add("company", value => new WalkOptions(value.Pace, value.Decor, !value.Solo, value.HiddenGuests, value.AnimateWhenReduced));
             edit = Chip("", false, () =>
             {
                 if (!current()) return;
@@ -234,7 +241,7 @@ namespace CityHighways.Presentation
             }
             var scene = new VisualElement { name = "citizen-street-preview", pickingMode = PickingMode.Ignore };
             _streetPreview = scene;
-            _streetFrozen = Ui.ReducedMotion || _portraitStill;
+            _streetFrozen = (ReadWalk?.Invoke() ?? default).Frozen(Ui.ReducedMotion) || _portraitStill;
             scene.style.height = 156;
             scene.style.flexShrink = 0;
             scene.style.overflow = Overflow.Hidden;
@@ -254,7 +261,20 @@ namespace CityHighways.Presentation
             };
             card.Add(scene);
             if (ReadWalk != null && SetWalk != null)
-                card.Add(WalkControls(roster, ReadWalk, SetWalk, current, () =>
+                card.Add(WalkControls(roster, ReadWalk, options =>
+                {
+                    var previous = ReadWalk();
+                    SetWalk(options);
+                    if (previous.Pace != options.Pace)
+                        _streetClock = MenuHighwayOverlay.ChangePace(_streetClock,
+                            Mathf.Ceil(scene.contentRect.width / 2), 1, previous, options);
+                    if (_portraitStill && (previous.Pace != options.Pace ||
+                        (!previous.AnimateWhenReduced && options.AnimateWhenReduced)))
+                    {
+                        _portraitStill = false;
+                        refresh(previous.Pace != options.Pace ? "gamepad-street-pace" : "gamepad-street-walk-motion");
+                    }
+                }, current, () =>
                 {
                     visitors = ReadWalk().Guests(roster);
                     scene.MarkDirtyRepaint();

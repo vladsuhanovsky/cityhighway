@@ -96,6 +96,13 @@ namespace CityHighways.Presentation
             set
             {
                 if (_walk.Equals(value)) return;
+                if (_walk.Pace != value.Pace && contentRect.width > 0 && contentRect.height > 0)
+                {
+                    var path = new HomePromenade(contentRect.width, contentRect.height, NewsWidth);
+                    float span = BetweenCards ? path.Width : contentRect.width;
+                    float unit = BetweenCards ? path.Unit : StreetUnit(contentRect.height);
+                    _heroTime = ChangePace(_heroTime, span, unit, _walk, value);
+                }
                 _walk = value;
                 _visitors = value.Guests(_roster);
                 MarkDirtyRepaint();
@@ -235,7 +242,7 @@ namespace CityHighways.Presentation
         {
             if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             if (!reducedMotion) _trafficTime += dt * _trafficSpeed;
-            bool still = Ui.ReducedMotion;
+            bool still = Walk.Frozen(Ui.ReducedMotion);
             if (!still)
             {
                 _walkTime += dt;
@@ -383,15 +390,23 @@ namespace CityHighways.Presentation
                         i % 3 == 0 ? Theme.Gold : i % 3 == 1 ? Color.cyan : Color.red);
         }
 
-        internal static float WalkerCenter(float width, float time, bool still, out bool reverse)
+        static float StreetUnit(float height) =>
+            Mathf.Max(1f, Mathf.Floor(MenuRoadDeparture.FooterSpace(height) * .76f / PixelCitizen.Height));
+
+        // Preserve the current stride, direction and greeting phase when changing pace.
+        internal static float ChangePace(float time, float span, float unit, WalkOptions before, WalkOptions after)
         {
-            // The profile card is wider than the news card. Start in the gap between them.
-            float start = width * .5f + Mathf.Min(width * .035f, 50f);
-            float travel = Mathf.Max(0, width - 48);
-            if (still || travel < 1) { reverse = false; return start; }
-            float phase = Mathf.Repeat(start - 24 + time * 54, travel * 2);
-            reverse = phase > travel;
-            return 24 + (reverse ? travel * 2 - phase : phase);
+            float travel = span - PixelCitizen.Width * unit - 16f;
+            if (travel < 6f || time <= 0 || before.Pace == after.Pace) return time;
+            float old = Crossing(travel, before), next = Crossing(travel, after);
+            float greeting = PixelCitizen.GreetingDuration;
+            float phase = Mathf.Repeat(time + old * .5f, old * 2 + greeting + .55f);
+            float mapped;
+            if (phase < old) mapped = phase / old * next;
+            else if (phase < old + greeting) mapped = next + (phase - old);
+            else if (phase < 2 * old + greeting) mapped = next + greeting + (phase - old - greeting) / old * next;
+            else mapped = next * 2 + (phase - 2 * old);
+            return Mathf.Repeat(mapped - next * .5f, next * 2 + greeting + .55f);
         }
 
         internal readonly struct StepPose
@@ -432,7 +447,10 @@ namespace CityHighways.Presentation
         }
 
         internal StepPose HeroPosition(HomePromenade path) =>
-            SampleWalk(path.Center, path.Width, path.Unit, _heroTime, Walk, Ui.ReducedMotion);
+            SampleWalk(path.Center, path.Width, path.Unit, _heroTime, Walk, Walk.Frozen(Ui.ReducedMotion));
+
+        internal StepPose StreetPosition(float width, float unit) =>
+            SampleWalk(width * .5f, width, unit, _heroTime, Walk, Walk.Frozen(Ui.ReducedMotion));
 
         internal static (float x, float y) Particle(int i, float width, float height, float time, string weather)
         {
@@ -780,8 +798,8 @@ namespace CityHighways.Presentation
                 _mesh.Rect(new Rect(x, top + 2*k, 6, 4*k), Theme.Gold);
 
             WeatherOnPavement(_mesh, width, curb, top + height, WeatherFor(Weather, Citizen), _weatherClock, WeatherMoving);
-            bool still = Ui.ReducedMotion;
-            float unit = Mathf.Max(1f, Mathf.Floor(height * .76f / PixelCitizen.Height));
+            bool still = Walk.Frozen(Ui.ReducedMotion);
+            float unit = StreetUnit(contentRect.height);
             float feet = Mathf.Round(top + height * .91f);
             StepPose pose;
             if (BetweenCards)
@@ -794,14 +812,13 @@ namespace CityHighways.Presentation
             }
             else
             {
-                float x = WalkerCenter(width, _walkTime, still, out bool reverse);
-                pose = new StepPose(x, reverse, still);
+                pose = StreetPosition(width, unit);
             }
 
-            float clock = BetweenCards ? _heroTime * Walk.Speed : _walkTime;
+            float clock = _heroTime * Walk.Speed;
             int frame = pose.still ? -1 : PixelCitizen.Step(clock);
             if (pose.greeting >= 0)
-                frame = PixelCitizen.GreetingFrame(Greeting, pose.greeting, Ui.ReducedMotion);
+                frame = PixelCitizen.GreetingFrame(Greeting, pose.greeting, still);
             DrawWalker(_mesh, Citizen, Mathf.Round(pose.center), feet, unit, frame, pose.reverse, Darkness);
         }
 
