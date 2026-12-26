@@ -130,6 +130,10 @@ namespace CityHighways.Presentation
             SteamAchievementSync.Tick();
             Net?.Poll();
             Tweener.Tick(Time.deltaTime);
+            if (_loading != null &&
+                (UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
+                 UnityEngine.InputSystem.Gamepad.current?.buttonEast.wasPressedThisFrame == true) &&
+                _loading.TryBack()) return;
             _game?.Tick(Time.deltaTime);
             _magnate?.Tick(Time.deltaTime);
             // A replay Back action can synchronously construct the menu. Do not
@@ -390,7 +394,6 @@ namespace CityHighways.Presentation
                 }),
                 (LocalizationService.Language == "en" ? "Shuffling decks and dealing contracts…" : "Тасуем колоды, раздаём контракты и ресурсы…", () => start(view)),
                 (LocalizationService.Language == "en" ? "Building houses, roads and traffic…" : "Поднимаем дома, прокладываем улицы, запускаем машины…", () => view.Build3D()),
-                (LocalizationService.Language == "en" ? "Preparing construction machinery…" : "Выдаём технику бригадам…", () => { }),
             };
             loading.Run(this, steps, () =>
             {
@@ -429,7 +432,7 @@ namespace CityHighways.Presentation
 
         public void StartGame(GameSetup setup)
         {
-            if (setup == null) return;
+            if (setup == null || _loading != null) return;
             if (setup.TrainingMode is GameMode lesson)
             {
                 if (!ModeAccess.Ready(Profiles.Active, lesson))
@@ -554,7 +557,6 @@ namespace CityHighways.Presentation
                     view.Begin();
                 }),
                 (LocalizationService.Language == "en" ? "Building houses, planting trees and filling rivers…" : "Поднимаем дома, сажаем деревья, наполняем реки…", () => view.Setup3D()),
-                (LocalizationService.Language == "en" ? "Loading the first trucks…" : "Грузим первые фуры…", () => { }),
             };
             loading.Run(this, steps, () =>
             {

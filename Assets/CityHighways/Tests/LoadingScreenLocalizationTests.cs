@@ -5,6 +5,8 @@ namespace CityHighways.Tests
 {
     public sealed class LoadingScreenLocalizationTests
     {
+        [TestCase("Обучение", true, "Training")]
+        [TestCase("Обучение", false, "Обучение")]
         [TestCase("Соревнование", true, "Competitive")]
         [TestCase("Рейд на рекорд", true, "Record raid")]
         [TestCase("Рейд на рекорд", false, "Рейд на рекорд")]

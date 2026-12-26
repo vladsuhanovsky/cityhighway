@@ -389,6 +389,8 @@ namespace CityHighways.Presentation
                     case Page.Stats: target = _statsButton; break;
                 }
             }
+            else if (page == Page.Settings)
+                target = _settings.ActiveCategory;
             else if (page == Page.Club && previous == Page.Stats)
                 target = _club.Root.Q<Button>("gamepad-local-stats");
             else if (page == Page.Profile && previous == Page.Stats && _statsOrigin != null)
@@ -2300,8 +2302,12 @@ namespace CityHighways.Presentation
         {
             // Esc — в предыдущий раздел (самая вложенная видимая кнопка «← Назад»).
             var keyboard = Keyboard.current;
-            if (keyboard != null && (keyboard.tabKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
-                keyboard.spaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame))
+            bool navigatingWithKeys = keyboard != null && (keyboard.tabKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
+                keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.upArrowKey.wasPressedThisFrame ||
+                keyboard.downArrowKey.wasPressedThisFrame || keyboard.leftArrowKey.wasPressedThisFrame ||
+                keyboard.rightArrowKey.wasPressedThisFrame ||
+                keyboard.spaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame);
+            if (navigatingWithKeys)
                 _keyboardNavigation = true;
             bool back = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
 
@@ -2347,13 +2353,17 @@ namespace CityHighways.Presentation
                 }
                 else if (_bellOpen) ToggleBell();
                 else if (_settingsPopupOpen) ToggleSettingsPopup();
+                else if (_page == Page.Settings)
+                {
+                    if (!_settings.BackWithinSettings()) Ui.GoBack(_settings.Root);
+                }
                 else Ui.GoBack(Root);
             }
             if (_playerBookScreen != null && !ReferenceEquals(_playerBook.Profile, Profiles.Active))
             {
                 ClosePlayerBook(false);
             }
-            if (_gamepadActive) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_homeDialogOpen ? _overlay : _bellOpen ? _bellPanel : _settingsPopupOpen ? _settingsPopup : Root));
+            if (_gamepadActive || (navigatingWithKeys && !back)) UiGamepadFocus.EnsureFocus(_playerBookScreen ?? (_homeDialogOpen ? _overlay : _bellOpen ? _bellPanel : _settingsPopupOpen ? _settingsPopup : Root));
             GamepadControlGuide.Update(_gamepadGuide,
                 GamepadControlGuide.Context.Menu, pad != null, _gamepadActive,
                 false, LocalizationService.Language == "en",

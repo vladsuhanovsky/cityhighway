@@ -1489,7 +1489,8 @@ test("notification bell and settings cannot cover one another", () => {
 test("Escape and Steam Deck back dismiss a visible settings popover first", () => {
   const tick = view.slice(view.indexOf("public void Tick(float dt)"),
     view.indexOf("// ================================================================== Новая игра"));
-  assert.match(tick, /if \(_settingsPopupOpen\) ToggleSettingsPopup\(\);\s*else Ui\.GoBack\(Root\)/);
+  assert.match(tick, /if \(_settingsPopupOpen\) ToggleSettingsPopup\(\);\s*else if \(_page == Page\.Settings\)/);
+  assert.match(tick, /if \(!_settings\.BackWithinSettings\(\)\) Ui\.GoBack\(_settings\.Root\);\s*}\s*else Ui\.GoBack\(Root\)/);
   assert.match(tick, /keyboard\.escapeKey\.wasPressedThisFrame/);
   assert.match(tick, /pad\.buttonEast\.wasPressedThisFrame/);
 });
