@@ -91,6 +91,7 @@ namespace CityHighways.Presentation
             _app = app;
             _setup = setup;
             _game = game;
+            _game.TrackRoundReports();
             _recordResults = recordResults && !setup.IsMagnateEconomyPreview;
             _previewOwner = setup.IsMagnateEconomyPreview ? previewOwner : null;
             _resumedPreview = setup.IsMagnateEconomyPreview && resumed != null;
@@ -266,6 +267,7 @@ namespace CityHighways.Presentation
                 _logSeen = _log.Count;
                 RefreshJournalButton();
             }, ButtonKind.Ghost, 14f);
+            _journalButton.name = "gamepad-magnate-journal";
             _journalButton.style.marginRight = 8f;
             _journalButton.style.minHeight = 40f;
             _topActions.Add(_journalButton);
@@ -1143,7 +1145,7 @@ namespace CityHighways.Presentation
 
         internal void OnRoadHover(Road road, Vector2 position)
         {
-            if (road == null || _modal != null) { ClearMapTooltip(); return; }
+            if (road == null || _modal != null || _popupKind == "report") { ClearMapTooltip(); return; }
             var owner = _game.Board.GetRoadOwner(road.Id);
             string who = !owner.HasValue ? (En ? "unowned" : "свободна") : owner == _game.PublicOwner ? LocalizationService.Get("magnate.ui.030")
                 : (En ? $"company {_game.Players[owner.Value].Name}" : $"компания {_game.Players[owner.Value].Name}") + (owner == _game.CurrentPlayerIndex ? LocalizationService.Get("magnate.ui.031") : En ? $" · toll −{_game.Config.TollPerRoad}" : $" · проезд −{_game.Config.TollPerRoad}");
@@ -1188,6 +1190,7 @@ namespace CityHighways.Presentation
         internal void OnLocationHover(Location location, Vector2 position)
         {
             _preview = null;
+            if (_popupKind == "report") { ClearMapTooltip(); return; }
             if (location == null)
             {
                 if (_map.HoverRoad == null) ClearMapTooltip();
@@ -1281,7 +1284,7 @@ namespace CityHighways.Presentation
 
         void OnRoadClicked(Road road, Vector2 position)
         {
-            if (!HumanTurn || _game.Phase != MagnatePhase.Build) return;
+            if (_popupKind == "report" || !HumanTurn || _game.Phase != MagnatePhase.Build) return;
             var error = _game.BuildOrUpgrade(road.Id);
             if (error != null) { Toast(LocalizationService.TranslateGameError(error)); _app.Sound.Play(Sfx.Error, 0.5f); }
             else _app.Sound.Play(Sfx.Clack, 0.8f);
@@ -1290,7 +1293,7 @@ namespace CityHighways.Presentation
 
         void OnLocationClicked(Location location, Vector2 position)
         {
-            if (!HumanTurn) return;
+            if (_popupKind == "report" || !HumanTurn) return;
             if (_game.Phase == MagnatePhase.Build)
             {
                 if (_game.HubAt(location.Id) == null) return;
@@ -1443,7 +1446,9 @@ namespace CityHighways.Presentation
                 preview.style.whiteSpace = WhiteSpace.Normal;
                 card.Add(preview);
             }
-            card.Add(ResultsBoard(ranking));
+            var board = ResultsBoard(ranking);
+            card.Add(board);
+            AddResultsReports(card, board);
             foreach (var credit in credits)
                 MatchReceipt.AddTo(card, credit, En);
             var buttons = Ui.Row();
