@@ -21,7 +21,7 @@ namespace CityHighways.Presentation
             Resolve(value, fallback, min, max);
 
         public static float CommonButtonHeight => Value(Style != null ? (float?)Style.commonButtonMinHeight : null, 38f, 24f, 64f);
-        public static float CommonButtonRadius => Value(Style != null ? (float?)Style.commonButtonCornerRadius : null, 8f, 0f, 20f);
+        public static float CommonButtonRadius => Value(Style != null ? (float?)Style.commonButtonCornerRadius : null, 3f, 0f, 20f);
         public static float CardRadius => Value(Style != null ? (float?)Style.cardCornerRadius : null, 10f, 0f, 24f);
         public static float SectionGap => Value(Style != null ? (float?)Style.cardSectionSpacing : null, 8f, 0f, 10f);
 

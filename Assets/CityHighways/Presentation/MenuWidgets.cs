@@ -54,23 +54,6 @@ namespace CityHighways.Presentation
                 button.style.borderBottomWidth = 3;
                 button.style.borderBottomColor = focused || button.ClassListContains(ActiveTab) ? Theme.Gold : Inset;
             }
-            if (primary)
-            {
-                // Three-pixel highlights give primary actions the same stepped corners as the highway signs.
-                var mesh = new ColorMesh();
-                button.generateVisualContent += ctx =>
-                {
-                    float right = button.layout.width - 4;
-                    if (right < 18) return;
-                    mesh.Clear();
-                    Color shine = new Color(1f, 1f, 1f, .34f);
-                    mesh.Rect(new Rect(4, 2, 8, 2), shine);
-                    mesh.Rect(new Rect(2, 4, 2, 4), shine);
-                    mesh.Rect(new Rect(right - 8, 2, 8, 2), shine);
-                    mesh.Rect(new Rect(right, 4, 2, 4), shine);
-                    mesh.Flush(ctx);
-                };
-            }
             EdgeStyle(false);
             button.RegisterCallback<FocusInEvent>(_ => EdgeStyle(true));
             button.RegisterCallback<FocusOutEvent>(_ => EdgeStyle(false));

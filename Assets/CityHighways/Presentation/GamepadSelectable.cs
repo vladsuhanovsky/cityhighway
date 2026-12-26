@@ -28,7 +28,7 @@ namespace CityHighways.Presentation
             };
             Ui.Fill(outline);
             Ui.Border(outline, 2f, Theme.Gold);
-            Ui.Radius(outline, 8f);
+            Ui.Radius(outline, 3f);
             Ui.Show(outline, false);
             element.Add(outline);
 

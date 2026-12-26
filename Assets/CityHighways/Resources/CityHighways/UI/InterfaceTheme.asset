@@ -24,7 +24,7 @@ MonoBehaviour:
   success: {r: 0.15294118, g: 0.68235296, b: 0.3764706, a: 1}
   panelGlassOpacity: 0.94
   commonButtonMinHeight: 38
-  commonButtonCornerRadius: 8
+  commonButtonCornerRadius: 3
   cardCornerRadius: 10
   cardSectionSpacing: 8
   newGameHelpMaxWidth: 640

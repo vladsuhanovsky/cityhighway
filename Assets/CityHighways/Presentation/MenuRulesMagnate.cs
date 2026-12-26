@@ -61,10 +61,10 @@ namespace CityHighways.Presentation
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
-            row.style.marginTop = 8f;
+            row.style.marginTop = icon == null ? 8 : 6;
             row.style.backgroundColor = MenuSkin.Inset;
             Ui.Radius(row, 3f);
-            Ui.Padding(row, 10f, 12f);
+            Ui.Padding(row, icon == null ? 10 : 6, 12);
             row.style.borderLeftWidth = 5f;
             row.style.borderLeftColor = color;
             if (icon != null)
@@ -154,10 +154,10 @@ namespace CityHighways.Presentation
         VisualElement MagnateCargo()
         {
             var s = Section(LocalizationService.Get("rules.magnate.label.003"));
-            Para(s, (En ? $"Cargo appears at hubs as coloured squares. Uncollected cargo expires after {Magnate.CargoLifetime} rounds. " : $"Грузы появляются на хабах. Над хабом на карте — квадратики цвета груза. Невывезенный груз исчезает через {Magnate.CargoLifetime} раундов. ") +
+            Para(s, (En ? $"Icons above hubs show the type of cargo. Uncollected cargo expires after {Magnate.CargoLifetime} rounds. " : $"Значки над хабами показывают тип груза. Невывезенный груз исчезает через {Magnate.CargoLifetime} раундов. ") +
                      (En ? "Cargo value depends on distance and type; reputation multiplies delivery points." : "Цена груза зависит от расстояния и вида, а репутация компании умножает очки за доставку."));
             foreach (CargoKind kind in Enum.GetValues(typeof(CargoKind)))
-                s.Add(PlainTile(LocalizationService.Get("rules.magnate.cargo." + kind + ".name"), MagnateCargoRule(kind), MagnateView.KindColor(kind), KindChip(kind, 30f)));
+                s.Add(PlainTile(LocalizationService.Get("rules.magnate.cargo." + kind + ".name"), MagnateCargoRule(kind), MagnateView.KindColor(kind), KindChip(kind, 44f)));
             Para(s, (En ? $"Speed: a standard truck moves {Magnate.TruckSpeed} segments per round; perishables add one, heavy and oversized cargo subtract one." : $"Скорость: обычная фура проезжает {Magnate.TruckSpeed} участков за раунд, со скоропортом — на 1 больше, с тяжеловесом и крупногабаритом — на 1 меньше."));
             return s;
         }

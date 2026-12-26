@@ -417,6 +417,7 @@ namespace CityHighways.Presentation
             button.style.backgroundColor = normal;
             button.style.minHeight = InterfaceLayout.CommonButtonHeight;
             Radius(button, InterfaceLayout.CommonButtonRadius);
+            PixelEdges(button);
             Border(button, outlined ? 1f : 0f, Theme.Line);
             Padding(button, 8f, 16f);
             Margin(button, 0f);
@@ -432,7 +433,8 @@ namespace CityHighways.Presentation
             });
             button.RegisterCallback<PointerLeaveEvent>(_ =>
             {
-                button.style.backgroundColor = normal;
+                if (button.panel?.focusController.focusedElement != button)
+                    button.style.backgroundColor = normal;
                 button.style.translate = new Translate(new Length(0f), new Length(0f));
                 button.style.scale = new Scale(Vector3.one);
             });
@@ -449,16 +451,64 @@ namespace CityHighways.Presentation
             // keyboard/gamepad focus visible, even without hover from a mouse.
             button.RegisterCallback<FocusInEvent>(_ =>
             {
-                Border(button, 2f, Theme.Accent);
                 button.style.backgroundColor = hover;
             });
             button.RegisterCallback<FocusOutEvent>(_ =>
             {
-                Border(button, outlined ? 1f : 0f, Theme.Line);
                 button.style.backgroundColor = normal;
                 button.style.scale = new Scale(Vector3.one);
             });
             return button;
+        }
+
+        // Draw the same stepped bevel on native buttons, toolbar icons and custom actions.
+        // No child elements, hit boxes or layout changes when focus moves between controls.
+        internal static void PixelEdges(VisualElement control)
+        {
+            control.AddToClassList("pixel-button");
+            control.generateVisualContent += PaintButtonEdges;
+            control.RegisterCallback<FocusInEvent>(e => ((VisualElement)e.currentTarget).MarkDirtyRepaint());
+            control.RegisterCallback<FocusOutEvent>(e => ((VisualElement)e.currentTarget).MarkDirtyRepaint());
+        }
+
+        static void PaintButtonEdges(MeshGenerationContext context)
+        {
+            var control = context.visualElement;
+            float w = Mathf.Floor(control.layout.width), h = Mathf.Floor(control.layout.height);
+            if (!(w >= 18 && h >= 16)) return;
+            bool focused = control.panel?.focusController.focusedElement == control;
+            float corner = Mathf.Clamp(Mathf.Ceil(control.resolvedStyle.borderTopLeftRadius), 3, h / 3);
+            float run = Mathf.Min(w < 54 ? 5 : 10, w / 2 - corner);
+            if (run <= 0) return;
+            var p = context.painter2D;
+            void Bar(float x, float y, float width, float height)
+            {
+                p.MoveTo(new Vector2(x, y));
+                p.LineTo(new Vector2(x + width, y));
+                p.LineTo(new Vector2(x + width, y + height));
+                p.LineTo(new Vector2(x, y + height));
+                p.ClosePath();
+            }
+            p.BeginPath();
+            p.fillColor = focused ? Theme.Gold : new Color(1, 1, 1, .32f);
+            Bar(corner, 1, run, 2);
+            Bar(1, corner, 2, 4);
+            Bar(w - corner - run, 1, run, 2);
+            Bar(w - 3, corner, 2, 4);
+            p.Fill();
+            p.BeginPath();
+            p.fillColor = focused ? Theme.Gold : new Color(0, .03f, .10f, .42f);
+            Bar(corner, h - 3, w - 2 * corner, 2);
+            Bar(1, h - corner - 4, 2, 4);
+            Bar(w - 3, h - corner - 4, 2, 4);
+            p.Fill();
+            if (!focused) return;
+            p.BeginPath();
+            p.fillColor = Theme.Gold;
+            Bar(corner, 1, w - 2 * corner, 2);
+            Bar(1, corner, 2, h - 2 * corner);
+            Bar(w - 3, corner, 2, h - 2 * corner);
+            p.Fill();
         }
 
         /// <summary>Плавные переходы перечисленных свойств (0.3 с, ease) — без USS, прямо в коде.</summary>

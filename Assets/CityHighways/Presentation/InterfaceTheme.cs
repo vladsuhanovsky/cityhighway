@@ -37,7 +37,7 @@ namespace CityHighways.Presentation
 
         [Header("Shared control styling")]
         [Range(24f, 64f)] public float commonButtonMinHeight = 38f;
-        [Range(0f, 20f)] public float commonButtonCornerRadius = 8f;
+        [Range(0f, 20f)] public float commonButtonCornerRadius = 3f;
         [Range(0f, 24f)] public float cardCornerRadius = 10f;
         [Range(0f, 10f)] public float cardSectionSpacing = 8f;
 

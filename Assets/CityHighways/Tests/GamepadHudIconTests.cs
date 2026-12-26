@@ -7,6 +7,26 @@ namespace CityHighways.Tests
     public sealed class GamepadHudIconTests
     {
         [Test]
+        public void PixelButtonsKeepNativeFocusAndDisabledStates()
+        {
+            foreach (ButtonKind kind in System.Enum.GetValues(typeof(ButtonKind)))
+            {
+                var button = Ui.Button("Action", () => { }, kind);
+                Assert.IsTrue(button.ClassListContains("pixel-button"), kind.ToString());
+                Ui.SetEnabled(button, false);
+                Assert.IsFalse(button.enabledInHierarchy);
+                Ui.SetEnabled(button, true);
+                Assert.IsTrue(button.focusable);
+            }
+            foreach (IconButton.Glyph glyph in System.Enum.GetValues(typeof(IconButton.Glyph)))
+            {
+                var button = new IconButton(glyph, "", () => { });
+                Assert.IsTrue(button.ClassListContains("pixel-button"), glyph.ToString());
+                Assert.IsTrue(button.focusable);
+            }
+        }
+
+        [Test]
         public void IconButtonsRemainNativeFocusableButtons()
         {
             var icon = new IconButton(IconButton.Glyph.Menu, "Menu", () => { });

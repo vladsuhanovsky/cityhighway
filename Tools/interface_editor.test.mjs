@@ -209,7 +209,12 @@ test("turn controls wrap and Magnate popups stay scrollable after resize", () =>
   assert.match(panel, /GeometryChangedEvent[\s\S]*Execute\(PositionOpenPopup\)/);
   assert.match(panel, /_popupHead\.style\.flexShrink = 0f/);
   assert.match(panel, /scroll\.style\.minHeight = 0f/);
-  assert.equal((panel.match(/_popup\.style\.maxHeight = PopupHeightLimit\(/g) || []).length, 3);
+  const rightPanel = panel.slice(panel.indexOf("static bool RightPanel"), panel.indexOf("void PlaceCoach"));
+  for (const kind of ["cargo", "cargoDetail", "contracts", "players", "menu", "log"])
+    assert.ok(rightPanel.includes('kind == "' + kind + '"'), kind);
+  const position = panel.slice(panel.indexOf("void PositionOpenPopup()"), panel.indexOf("VisualElement Pad("));
+  assert.match(position, /if \(RightPanel\(_popupKind\)\)[\s\S]*PlaceCoach\(true\)[\s\S]*_popup\.style\.maxHeight = PopupHeightLimit\(height, underLayers \+ 14f/);
+  assert.match(position, /PlaceCoach\(false\)[\s\S]*_popup\.style\.maxHeight = PopupHeightLimit\(height, 16f/);
   assert.match(panel, /_cargoListOffset = _popupScroll\.scrollOffset/);
 });
 

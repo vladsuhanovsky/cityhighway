@@ -8,6 +8,37 @@ namespace CityHighways.Tests
     /// <summary>Обучающая партия: карта центра, упрощённые правила, партия доигрывается.</summary>
     public class TutorialTests
     {
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        [TestCase(GameMode.Magnate)]
+        public void TrainingUsesBoundLearnerAppearanceWithoutUnlockingFleetOrCheckpoint(GameMode mode)
+        {
+            var learner = new PlayerProfile { name = "City Planner Long Name 123456", pixelCitizen = "student" };
+            var book = new ProfileBook { active = learner.name };
+            book.profiles.Add(learner);
+            var setup = GameSetup.CreateTraining(mode, GameSetup.CreateDefault(), learner.name);
+            ProfileAppearance Look(int seat = 0, bool online = false, bool bot = false) =>
+                ConstructionFleetPolicy.ResolveWalker(book, setup, seat, setup.players[seat].name, online, bot);
+
+            Assert.IsNull(Look());
+            setup.trainingOwner = learner;
+            Assert.AreEqual("student", Look().Citizen.Id);
+            var displayName = setup.PlayerNames()[0];
+            Assert.AreNotEqual(learner.name, displayName);
+            Assert.AreEqual("student", ConstructionFleetPolicy.ResolveWalker(
+                book, setup, 0, displayName, false, false).Citizen.Id);
+            learner.pixelCitizen = "courier";
+            Assert.AreEqual("courier", Look().Citizen.Id);
+            Assert.IsNull(Look(1));
+            Assert.IsNull(Look(online: true));
+            Assert.IsNull(Look(bot: true));
+            Assert.IsNull(ConstructionFleetPolicy.ResolveWalker(book, setup, 0, "Other", false, false));
+            Assert.IsNull(ConstructionFleetPolicy.Resolve(book, setup, 0, learner.name, false, Resource.Steel));
+            Assert.IsFalse(SaveSystem.AllowsCheckpoint(setup));
+            setup.trainingOwner = new PlayerProfile { name = learner.name };
+            Assert.IsNull(Look());
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void FirstRoadAdviceFollowsTurnAndPayment(bool en)
