@@ -16,7 +16,9 @@ namespace CityHighways.Presentation
         internal enum MissionFilter { All, Playable, Improve, Locked }
         MissionFilter _missionFilter;
         string _missionQuery = "";
-        bool _dailyExpanded;
+        bool _dailyExpanded, _campaignDaily;
+        string _campaignStudyMission;
+        string _campaignStudyOwner;
 
         internal static bool MatchesMission(MissionFilter filter, CampaignMenuPolicy.MissionState state,
             int medal, string description, string[] terms)
@@ -71,6 +73,28 @@ namespace CityHighways.Presentation
             return label;
         }
 
+        internal static VisualElement CampaignProgress(int completed, int[] medals)
+        {
+            var progress = Ui.Row();
+            progress.name = "campaign-progress";
+            progress.style.marginTop = 6;
+            for (int i = 0; i < CampaignCatalog.All.Count; i++)
+            {
+                var mission = CampaignCatalog.All[i];
+                var segment = Ui.Box();
+                segment.name = "campaign-progress-" + mission.Id;
+                segment.style.flexGrow = 1;
+                segment.style.flexBasis = 0;
+                segment.style.height = 7;
+                if (i > 0) segment.style.marginLeft = mission.Coop != CampaignCatalog.All[i - 1].Coop ? 12 : 3;
+                segment.style.backgroundColor = i < completed ? GameColors.Success : i == completed ? Theme.Gold : MenuSkin.Edge;
+                segment.tooltip = CampaignText.MissionTitle(mission) + " · " +
+                    (i < completed && medals != null && i < medals.Length ? CampaignText.MedalName(medals[i]) : CampaignText.StateTitle(CampaignMenuPolicy.State(mission.Id, completed)));
+                progress.Add(segment);
+            }
+            return progress;
+        }
+
         void RefreshCampaign()
         {
             if (_campaignBody == null) return;
@@ -82,7 +106,8 @@ namespace CityHighways.Presentation
             {
                 _missionQuery = "";
                 _missionFilter = MissionFilter.All;
-                _dailyExpanded = false;
+                _dailyExpanded = _campaignDaily = false;
+                _campaignStudyMission = _campaignStudyOwner = null;
             }
             _campaignBody.Clear();
             _campaignScrollOwner = owner;
@@ -95,7 +120,8 @@ namespace CityHighways.Presentation
                 _campaignBody.Add(retry);
                 return;
             }
-            var header = MenuSkin.Card(12f);
+            var header = MenuSkin.Card(10f);
+            header.style.flexShrink = 0;
             header.style.marginBottom = 8f;
             var identity = CampaignLabel(profile.name, 16, Theme.Text, true);
             identity.enableRichText = false;
@@ -114,11 +140,7 @@ namespace CityHighways.Presentation
             count.style.marginLeft = 10;
             summary.Add(count);
             header.Add(summary);
-            var progress = new UnityEngine.UIElements.ProgressBar { lowValue = 0, highValue = CampaignCatalog.All.Count, value = completed, title = $"{completed}/{CampaignCatalog.All.Count}" };
-            progress.name = "campaign-progress";
-            progress.style.height = 18f;
-            progress.style.marginTop = 5f;
-            header.Add(progress);
+            header.Add(CampaignProgress(completed, medals));
             if (completed > 0)
             {
                 var awards = Ui.Row();
@@ -135,7 +157,9 @@ namespace CityHighways.Presentation
                     medal.Add(CampaignLabel($"  {CampaignText.MedalName(tier)} × {CampaignMenuPolicy.MedalCount(medals, completed, tier)}", 14, tint, true));
                     awards.Add(medal);
                 }
-                header.Add(awards);
+                summary.Insert(1, awards);
+                awards.style.marginTop = 0;
+                awards.style.flexShrink = 1;
             }
             var shortcuts = Ui.Row();
             shortcuts.name = "campaign-shortcuts";
@@ -157,12 +181,60 @@ namespace CityHighways.Presentation
             Ui.StyleScroller(scroll);
             _campaignBody.Add(scroll);
             _campaignScroll = scroll;
+            var missions = Ui.Column();
+            missions.name = "campaign-missions";
+            missions.style.flexShrink = 0;
+            scroll.Add(missions);
+            var dailyCard = DailyCard(scroll, owner, profile);
+            scroll.Add(dailyCard);
+            Button missionTab = null, dailyTab = null;
+            float missionOffset = 0, dailyOffset = 0;
+            void SelectPanel(bool daily, bool restore = true)
+            {
+                if (_campaignScroll != scroll) return;
+                if (_campaignDaily) dailyOffset = scroll.scrollOffset.y;
+                else missionOffset = scroll.scrollOffset.y;
+                _campaignDaily = daily;
+                Ui.Show(dailyCard, daily);
+                Ui.Show(missions, !daily);
+                void Mark(Button tab, bool active)
+                {
+                    tab.style.borderBottomWidth = 3;
+                    tab.style.borderBottomColor = active ? Theme.Gold : MenuSkin.Edge;
+                    tab.style.color = active ? Theme.Gold : Theme.Text;
+                }
+                Mark(missionTab, !daily);
+                Mark(dailyTab, daily);
+                if (restore) scroll.schedule.Execute(() =>
+                {
+                    if (_campaignScroll == scroll && _campaignDaily == daily)
+                        scroll.scrollOffset = new Vector2(0, daily ? dailyOffset : missionOffset);
+                });
+            }
+            Button Tab(string id, string label, bool daily)
+            {
+                var tab = MenuSkin.Button(label, () =>
+                {
+                    if (scroll != _campaignScroll || _homeDialogOpen || _page != Page.Campaign) return;
+                    SelectPanel(daily);
+                    if (!daily && _keyboardNavigation) missions.Q<TextField>()?.Focus();
+                }, ButtonKind.Secondary, 15);
+                tab.name = "campaign-jump-" + id;
+                tab.style.marginRight = 6;
+                tab.style.marginBottom = 3;
+                shortcuts.Add(tab);
+                return tab;
+            }
+            missionTab = Tab("search", CampaignString("missions"), false);
+            dailyTab = Tab("daily", CampaignText.T("Daily match", "Партия дня"), true);
+            SelectPanel(_campaignDaily, false);
             Action clearFilters = null;
             void Jump(string id, string label, VisualElement target, VisualElement focus)
             {
                 var shortcut = MenuSkin.Button(label, () =>
                 {
-                    if (scroll != _campaignScroll || target.panel == null) return;
+                    if (scroll != _campaignScroll || target.panel == null || _homeDialogOpen) return;
+                    SelectPanel(false, false);
                     if (target.style.display.value == DisplayStyle.None) clearFilters?.Invoke();
                     scroll.schedule.Execute(() =>
                     {
@@ -180,20 +252,16 @@ namespace CityHighways.Presentation
             if (slotExists)
             {
                 var checkpoint = CampaignCheckpointCard(owner, completed, path);
-                scroll.Add(checkpoint);
+                missions.Add(checkpoint);
                 Jump("save", CampaignText.T("Saved mission", "Сохранение"), checkpoint,
                     checkpoint.Q<Button>("gamepad-campaign-resume") ?? checkpoint.Q<Button>("gamepad-campaign-recover"));
             }
-            var dailyCard = DailyCard(scroll, owner, profile);
-            scroll.Add(dailyCard);
-            Jump("daily", CampaignText.T("Daily match", "Партия дня"), dailyCard, dailyCard.Q<Button>());
-
             var results = new List<(VisualElement card, Button action,
                 CampaignMenuPolicy.MissionState state, int medal, string text, bool coop)>();
             var chapterHeads = new Label[2];
-            var filters = CampaignFilters(scroll, results, chapterHeads);
+            var filters = CampaignFilters(scroll, missions, results, chapterHeads);
             clearFilters = filters.reset;
-            Jump("search", CampaignString("missions"), filters.panel, filters.search);
+            VisualElement grid = null;
 
             bool improvementLink = false;
             for (int i = 0; i < CampaignCatalog.All.Count; i++)
@@ -207,21 +275,37 @@ namespace CityHighways.Presentation
                     var tally = CampaignMenuPolicy.ChapterProgress(mission.Coop, completed, medals);
                     chapter.text += $"   ·   {tally.finished}/{tally.total}   ·   {CampaignText.MedalName(3)} × {tally.gold}";
                     chapter.style.whiteSpace = WhiteSpace.Normal;
-                    chapter.style.marginTop = 8f;
+                    chapter.style.marginTop = 3;
+                    chapter.style.marginBottom = 5;
+                    chapter.style.color = Theme.Gold;
+                    chapter.style.backgroundColor = MenuSkin.Inset;
+                    Ui.Padding(chapter, 5, 10);
                     chapterHeads[mission.Coop ? 1 : 0] = chapter;
-                    scroll.Add(chapter);
+                    missions.Add(chapter);
+                    grid = Ui.Row();
+                    grid.name = mission.Coop ? "campaign-coop-grid" : "campaign-classic-grid";
+                    grid.style.flexWrap = Wrap.Wrap;
+                    grid.style.alignItems = Align.Stretch;
+                    grid.style.flexShrink = 0;
+                    missions.Add(grid);
                 }
                 var state = CampaignMenuPolicy.State(mission.Id, completed);
-                var card = MenuSkin.Card(12f);
+                var card = MenuSkin.Card(9);
                 card.name = "campaign-card-" + mission.Id;
-                card.style.flexShrink = 0;
+                card.style.flexBasis = 560;
+                card.style.flexGrow = 1;
+                card.style.flexShrink = 1;
+                card.style.minWidth = 0;
+                card.style.marginRight = 5;
+                card.style.marginLeft = 2;
+                card.style.backgroundColor = MenuSkin.Surface;
                 bool available = state == CampaignMenuPolicy.MissionState.Available;
-                if (available)
-                {
-                    card.style.backgroundColor = MenuSkin.Surface;
-                    Ui.Border(card, 2f, Theme.Gold);
-                }
-                card.style.marginBottom = 8f;
+                bool finished = state == CampaignMenuPolicy.MissionState.Completed;
+                bool needsStudy = !ModeAccess.Open(profile, mission.Coop ? GameMode.Coop : GameMode.Classic);
+                var accent = available ? Theme.Gold : finished ? GameColors.Success : MenuSkin.Edge;
+                card.style.borderLeftWidth = 4;
+                card.style.borderLeftColor = accent;
+                card.style.marginBottom = 6;
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
                 var icon = new MenuIcon(available ? MenuIcon.Glyph.Flag :
@@ -234,24 +318,37 @@ namespace CityHighways.Presentation
                 content.style.flexGrow = 1f;
                 content.style.flexShrink = 1f;
                 content.style.minWidth = 0f;
-                var statusColor = state == CampaignMenuPolicy.MissionState.Completed ? Theme.Gold
-                    : state == CampaignMenuPolicy.MissionState.Available ? Theme.Text : Theme.TextDim;
-                content.Add(CampaignLabel($"{i + 1:00} · {CampaignText.MissionTitle(mission)}", 17, statusColor, true));
-                content.Add(CampaignLabel(CampaignText.StateTitle(state) + (i < completed ? " · " + CampaignText.MedalName(medals[i]) : "") + " · " + CampaignText.MissionDetails(mission), 13, statusColor));
-                content.Add(CampaignLabel(CampaignText.Goal(mission), 13, Theme.TextDim));
+                string status = CampaignText.StateTitle(state);
+                if (finished) status += " · " + CampaignText.MedalName(medals[i]);
+                else if (available && needsStudy) status = CampaignText.T("Training required", "Нужно обучение");
+                var title = CampaignLabel($"{i + 1:00} · {CampaignText.MissionTitle(mission)}", 17,
+                    available ? Theme.Gold : Theme.Text, true);
+                content.Add(title);
+                content.Add(CampaignLabel(CampaignText.MissionDetails(mission), 14, MenuSkin.Muted));
+                content.Add(CampaignLabel(CampaignText.Goal(mission), 14, Theme.Text));
                 row.Add(content);
+                var actions = Ui.Column();
+                actions.style.width = 146;
+                actions.style.maxWidth = Length.Percent(40);
+                actions.style.flexShrink = 0;
+                actions.style.marginLeft = 6;
+                var badge = CampaignLabel(status, 13, available || finished ? accent : MenuSkin.Muted, true);
+                badge.style.unityTextAlign = TextAnchor.MiddleCenter;
+                badge.style.marginBottom = 4;
+                actions.Add(badge);
                 // Inspect even locked missions, but never start them.
                 var button = MenuSkin.Button(CampaignText.T("Briefing", "Брифинг"), () =>
                 {
                     if (scroll == _campaignScroll) ShowCampaignBriefing(mission, owner);
                 }, available ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
                 button.name = "gamepad-campaign-briefing-" + mission.Id;
-                button.style.width = 124f;
-                button.style.flexShrink = 0f;
-                button.style.marginLeft = 10f;
-                row.Add(button);
+                button.style.minHeight = 34;
+                button.style.whiteSpace = WhiteSpace.Normal;
+                button.tooltip = CampaignText.MissionTitle(mission) + " · " + CampaignText.Goal(mission);
+                actions.Add(button);
+                row.Add(actions);
                 card.Add(row);
-                scroll.Add(card);
+                grid.Add(card);
                 int medal = i < completed ? medals[i] : 0;
                 string description = $"{i + 1:00} {mission.Ru} {mission.En} {CampaignText.MissionDetails(mission)} " +
                     $"{CampaignText.Goal(mission)} {CampaignText.StateTitle(state)} {CampaignText.MedalName(medal)}";
@@ -274,15 +371,15 @@ namespace CityHighways.Presentation
             });
         }
 
-        (VisualElement panel, TextField search, Action apply, Action reset) CampaignFilters(ScrollView scroll,
+        (Action apply, Action reset) CampaignFilters(ScrollView scroll, VisualElement missions,
             List<(VisualElement card, Button action, CampaignMenuPolicy.MissionState state, int medal, string text, bool coop)> results,
             Label[] chapterHeads)
         {
-            var filters = MenuSkin.Card(10f);
+            var filters = MenuSkin.Card(8f);
             filters.name = "campaign-filters";
             filters.style.marginBottom = 8f;
             filters.style.flexShrink = 0;
-            scroll.Add(filters);
+            missions.Add(filters);
             var choices = new List<(Button button, MissionFilter filter, string label)>();
             var empty = CampaignLabel(CampaignString("empty"), 15, MenuSkin.Muted);
             empty.name = "campaign-empty";
@@ -321,8 +418,9 @@ namespace CityHighways.Presentation
             Action clearFilters = () =>
             {
                 _missionFilter = MissionFilter.All;
+                _missionQuery = "";
                 if (input.value != "") input.value = "";
-                else ApplyFilters();
+                ApplyFilters();
             };
             reset = MenuSkin.Button(CampaignString("reset"), () =>
             {
@@ -365,13 +463,15 @@ namespace CityHighways.Presentation
                     bool selected = value == _missionFilter;
                     choice.text = selected ? "✓ " + label : label;
                     choice.style.color = selected ? Theme.Gold : Theme.Text;
+                    choice.style.borderBottomWidth = 3;
+                    choice.style.borderBottomColor = selected ? Theme.Gold : MenuSkin.Edge;
                 }
                 search.Count(classic + coop, results.Count);
                 Ui.Show(empty, classic + coop == 0);
                 Ui.SetEnabled(reset, _missionFilter != MissionFilter.All || _missionQuery.Length > 0);
             }
 
-            return (filters, input, ApplyFilters, clearFilters);
+            return (ApplyFilters, clearFilters);
         }
 
         VisualElement DailyCard(ScrollView scroll, string owner, PlayerProfile profile)
@@ -388,25 +488,43 @@ namespace CityHighways.Presentation
             string score = !readable ? CampaignText.T("Score unavailable", "Рекорд недоступен") :
                 best.HasValue ? CampaignText.T($"Personal best: {best}", $"Личный рекорд: {best}") :
                 CampaignText.T("No attempts yet", "Попыток пока нет");
+            var preview = new CityDiagram { name = "campaign-daily-city" };
+            preview.ShowCity(daily.MapPath, _previewMaps);
+            dailyCard.Add(preview);
             dailyCard.Add(CampaignLabel(CampaignText.T(
                 $"Beat two bots on the same deal. Unlimited retries. Local score only. {score}",
                 $"Обыграйте двух ботов на одной раздаче. Попытки без ограничений. Только местный зачёт. {score}"), 14, Theme.TextDim));
             var dailyActions = Ui.Row();
             dailyActions.style.flexWrap = Wrap.Wrap;
             dailyActions.style.marginTop = 6f;
-            var playDaily = MenuSkin.Button(CampaignText.T("Play daily match", "Сыграть партию дня"), () =>
+            bool classicOpen = ModeAccess.Open(profile, GameMode.Classic);
+            if (!classicOpen)
             {
-                if (_campaignScroll != scroll || _page != Page.Campaign || _homeDialogOpen) return;
+                dailyCard.Add(CampaignLabel(CampaignText.T(
+                    "Unlock Competitive to play today's deal or practice previous days.",
+                    "Для партии дня и прошлых раздач откройте «Соревнование»."), 16, Theme.Gold, true));
+                dailyCard.Add(LearningSteps.Build(profile, GameMode.Classic));
+            }
+            var playDaily = MenuSkin.Button(classicOpen ? CampaignText.T("Play daily match", "Сыграть партию дня")
+                : ModeAccess.Step(profile, GameMode.Classic), () =>
+            {
+                if (_campaignScroll != scroll || _page != Page.Campaign || _homeDialogOpen || !_campaignDaily) return;
                 if (CampaignStorage.Owner(Profiles.Active) != owner ||
                     new DailyMatch(DateTimeOffset.UtcNow, owner).Day != daily.Day)
                 {
                     RefreshCampaign();
                     return;
                 }
-                _app.StartGame(daily.Create(profile.name, _setup.sound));
-            }, ButtonKind.Secondary, 15f);
+                if (!ModeAccess.Open(Profiles.Active, GameMode.Classic))
+                {
+                    StudyFromCampaign(GameMode.Classic, owner);
+                    return;
+                }
+                _app.StartGame(daily.Create(Profiles.Active.name, _setup.sound));
+            }, ButtonKind.Primary, 16f);
             playDaily.name = "gamepad-daily-play";
             playDaily.style.flexGrow = 1;
+            playDaily.style.whiteSpace = WhiteSpace.Normal;
             playDaily.style.marginRight = 6f;
             dailyActions.Add(playDaily);
             var history = Ui.Column();
@@ -435,28 +553,46 @@ namespace CityHighways.Presentation
                 }
                 else if (Array.TrueForAll(scores, s => s.readable))
                     history.Add(CampaignLabel(CampaignString("no_scores"), 14, MenuSkin.Muted));
+                var days = Ui.Row();
+                days.name = "daily-days";
+                days.style.flexWrap = Wrap.Wrap;
+                days.style.marginTop = 8;
+                days.style.flexShrink = 0;
+                history.Add(days);
                 for (int i = 0; i < scores.Length; i++)
                 {
                     var (match, ok, points) = scores[i];
                     var map = Array.Find(GameSetup.Maps, m => m.Path == match.MapPath);
                     string value = !ok ? CampaignText.T("Read error", "Ошибка чтения") :
                         points?.ToString() ?? CampaignText.T("No score", "Нет результата");
-                    var row = Ui.Row();
-                    row.style.alignItems = Align.Center;
-                    row.style.marginTop = 4;
+                    var row = MenuSkin.Card(10);
+                    row.name = "daily-day-" + i;
+                    row.style.backgroundColor = MenuSkin.Inset;
+                    row.style.flexBasis = 285;
+                    row.style.flexGrow = 1;
+                    row.style.flexShrink = 1;
+                    row.style.marginRight = 6;
+                    row.style.marginBottom = 6;
+                    row.style.borderTopWidth = 3;
+                    row.style.borderTopColor = i == week.bestIndex ? Theme.Gold : MenuSkin.Edge;
+                    var date = Ui.Row();
+                    date.style.alignItems = Align.Center;
+                    date.Add(CampaignLabel(match.Day, 14, MenuSkin.Muted, true));
                     if (i == week.bestIndex)
-                        row.Add(new MenuIcon(MenuIcon.Glyph.Trophy, 18f, Theme.Gold));
-                    var label = CampaignLabel($"{match.Day}  ·  {map.DisplayTitle}  ·  {value}", 14,
-                        i == 0 ? Theme.Gold : Theme.Text);
-                    label.style.flexGrow = 1f;
-                    label.style.flexShrink = 1f;
-                    row.Add(label);
+                        date.Add(new MenuIcon(MenuIcon.Glyph.Trophy, 19, Theme.Gold));
+                    row.Add(date);
+                    var cityName = CampaignLabel(map.DisplayTitle, 17, i == 0 ? Theme.Gold : Theme.Text, true);
+                    row.Add(cityName);
+                    var result = CampaignLabel(value, 16, i == week.bestIndex ? Theme.Gold : MenuSkin.Muted, true);
+                    result.style.marginBottom = 6;
+                    result.style.flexGrow = 1;
+                    row.Add(result);
                     if (i > 0)
                     {
                         var practice = MenuSkin.Button(CampaignText.T("Practice", "Тренировка"), () =>
                         {
-                            if (_campaignScroll != scroll || _page != Page.Campaign || _homeDialogOpen) return;
-                        var current = Profiles.Active;
+                            if (_campaignScroll != scroll || _page != Page.Campaign || _homeDialogOpen || !_campaignDaily) return;
+                            var current = Profiles.Active;
                             var now = DateTimeOffset.UtcNow;
                             var archive = match.Archive(now, CampaignStorage.Owner(current));
                             if (archive == null || new DailyMatch(now, owner).Day != daily.Day)
@@ -464,12 +600,19 @@ namespace CityHighways.Presentation
                                 RefreshCampaign();
                                 return;
                             }
+                            if (!ModeAccess.Open(current, GameMode.Classic))
+                            {
+                                StudyFromCampaign(GameMode.Classic, owner);
+                                return;
+                            }
                             _app.StartGame(archive.Create(current.name, _setup.sound));
                         }, ButtonKind.Secondary, 13f);
                         practice.name = "daily-practice-" + match.Day;
+                        Ui.SetEnabled(practice, classicOpen);
                         row.Add(practice);
                     }
-                    history.Add(row);
+                    else row.Add(CampaignLabel(CampaignText.T("Today · UTC", "Сегодня · UTC"), 14, Theme.Gold, true));
+                    days.Add(row);
                 }
             }
             toggle = MenuSkin.Button("", () => ShowWeek(!_dailyExpanded), ButtonKind.Ghost, 14f);
@@ -496,13 +639,23 @@ namespace CityHighways.Presentation
             row.style.flexWrap = Wrap.Wrap;
             if (resumable)
             {
-                var resume = MenuSkin.Button(CampaignText.T("Continue", "Продолжить"), () =>
+                var mode = mission.Coop ? GameMode.Coop : GameMode.Classic;
+                bool canPlay = ModeAccess.Open(Profiles.Active, mode);
+                if (!canPlay) card.Add(LearningSteps.Build(Profiles.Active, mode));
+                var resume = MenuSkin.Button(canPlay ? CampaignText.T("Continue", "Продолжить") :
+                    ModeAccess.Step(Profiles.Active, mode), () =>
                 {
-                    if (!CampaignStorage.TryRead(owner, out int current)) return;
+                    if (_page != Page.Campaign || _homeDialogOpen || !_campaignBody.Contains(card)) return;
+                    if (!CampaignStorage.TryRead(owner, out int current)) { RefreshCampaign(); return; }
                     var fresh = SaveSystem.LoadCampaign(owner);
-                    if (CampaignMenuPolicy.CanResume(fresh, owner, CampaignStorage.Owner(Profiles.Active), current))
-                        _app.ContinueGame(fresh);
-                    else RefreshCampaign();
+                    if (!CampaignMenuPolicy.CanResume(fresh, owner, CampaignStorage.Owner(Profiles.Active), current) ||
+                        fresh.setup.campaignMission != mission.Id || ModeAccess.Open(Profiles.Active, mode) != canPlay)
+                    {
+                        RefreshCampaign();
+                        return;
+                    }
+                    if (canPlay) _app.ContinueGame(fresh);
+                    else StudyFromCampaign(mode, owner);
                 }, ButtonKind.Primary, 14f);
                 resume.name = "gamepad-campaign-resume";
                 row.Add(resume);
@@ -524,6 +677,31 @@ namespace CityHighways.Presentation
             return card;
         }
 
+        void StudyFromCampaign(GameMode mode, string owner, string missionId = null)
+        {
+            if (_page != Page.Campaign || owner != CampaignStorage.Owner(Profiles.Active)) return;
+            if (_homeDialogOpen) CloseHomeDialog(false);
+            if (ModeAccess.Ready(Profiles.Active, mode))
+            {
+                TrainOrStudy(mode);
+                return;
+            }
+            _campaignStudyOwner = owner;
+            _campaignStudyMission = missionId;
+            ShowPlayerBook(PlayerBookView.LessonPage(mode));
+        }
+
+        void ReturnToCampaign(bool restore)
+        {
+            string owner = _campaignStudyOwner;
+            string missionId = _campaignStudyMission;
+            _campaignStudyOwner = _campaignStudyMission = null;
+            if (!restore || _page != Page.Campaign) return;
+            RefreshCampaign();
+            if (owner == null || owner != CampaignStorage.Owner(Profiles.Active)) return;
+            if (missionId != null) ShowCampaignBriefing(CampaignCatalog.Find(missionId), owner);
+        }
+
         bool CampaignDialogActive(VisualElement card) =>
             _page == Page.Campaign && _homeDialogOpen && card != null && card.parent == _overlay;
 
@@ -531,6 +709,7 @@ namespace CityHighways.Presentation
         {
             if (_page != Page.Campaign) return;
             CloseHomeDialog(false);
+            if (showCheckpoint) _campaignDaily = false;
             RefreshCampaign();
             var scroll = _campaignScroll;
             _campaignBody.schedule.Execute(() =>
@@ -630,10 +809,16 @@ namespace CityHighways.Presentation
             map.ShowCity(mission.Map, _previewMaps);
             scroll.Add(map);
             scroll.Add(CampaignLabel(CampaignText.Briefing(mission), 16, Theme.Text));
-            scroll.Add(Ui.SectionTitle(CampaignText.T("Mandatory goal", "Обязательная цель")));
-            var goal = CampaignLabel(CampaignText.Goal(mission), 16, Theme.Gold, true);
+            var goalPanel = MenuSkin.Card(10);
+            goalPanel.style.marginTop = 8;
+            goalPanel.style.backgroundColor = MenuSkin.Inset;
+            goalPanel.style.borderLeftWidth = 4;
+            goalPanel.style.borderLeftColor = Theme.Gold;
+            goalPanel.Add(Ui.SectionTitle(CampaignText.T("Mandatory goal", "Обязательная цель")));
+            var goal = CampaignLabel(CampaignText.Goal(mission), 17, Theme.Gold, true);
             goal.name = "campaign-briefing-goal";
-            scroll.Add(goal);
+            goalPanel.Add(goal);
+            scroll.Add(goalPanel);
             bool readable = CampaignStorage.TryRead(owner, out int completed, out var medals);
             scroll.Add(Ui.SectionTitle(CampaignText.T("Optional medals", "Дополнительные медали")));
             if (readable && index >= 0 && index < completed)
@@ -646,11 +831,41 @@ namespace CityHighways.Presentation
             bool slot = readable && CampaignMenuPolicy.SlotExists(CampaignStorage.CheckpointPath(owner));
             bool launch = readable && CampaignMenuPolicy.CanLaunch(mission.Id, completed, slot, owner, CampaignStorage.Owner(Profiles.Active));
             var state = CampaignMenuPolicy.State(mission.Id, completed);
+            var mode = mission.Coop ? GameMode.Coop : GameMode.Classic;
+            var nextAction = readable ? CampaignMenuPolicy.NextAction(mission, completed, slot, owner,
+                CampaignStorage.Owner(Profiles.Active), Profiles.Active) : CampaignMenuPolicy.BriefingAction.Unavailable;
+            launch &= nextAction == CampaignMenuPolicy.BriefingAction.Launch;
+            bool study = nextAction == CampaignMenuPolicy.BriefingAction.Exercises ||
+                nextAction == CampaignMenuPolicy.BriefingAction.Training;
             string note = !readable ? CampaignText.T("Progress unavailable.", "Прогресс недоступен.")
                 : slot ? CampaignText.T("Resolve the current checkpoint first.", "Сначала продолжите или удалите текущее сохранение.")
                 : state == CampaignMenuPolicy.MissionState.Locked ? CampaignText.T("Complete the previous missions first.", "Сначала завершите предыдущие миссии.")
-                : CampaignText.StateTitle(state);
-            card.Add(CampaignLabel(note, 13, MenuSkin.Muted));
+                : study ? CampaignText.T($"Unlock {ModeTabs.Title(mode)} for this mission.",
+                    $"Для этой миссии откройте режим «{ModeTabs.Title(mode)}».") : CampaignText.StateTitle(state);
+            var status = CampaignLabel(note, 15, study || slot ? Theme.Gold : MenuSkin.Muted, true);
+            status.style.marginTop = status.style.marginBottom = 6;
+            card.Add(status);
+            if (study)
+            {
+                card.Add(LearningSteps.Build(Profiles.Active, mode));
+                var learn = MenuSkin.Button(ModeAccess.Step(Profiles.Active, mode), () =>
+                {
+                    if (!CampaignDialogActive(card)) return;
+                    if (!CampaignStorage.TryRead(owner, out int now) ||
+                        CampaignMenuPolicy.NextAction(mission, now,
+                            CampaignMenuPolicy.SlotExists(CampaignStorage.CheckpointPath(owner)), owner,
+                            CampaignStorage.Owner(Profiles.Active), Profiles.Active) != nextAction)
+                    {
+                        ReloadCampaign();
+                        return;
+                    }
+                    StudyFromCampaign(mode, owner, mission.Id);
+                }, ButtonKind.Primary, 16);
+                learn.name = "gamepad-campaign-learn";
+                learn.style.whiteSpace = WhiteSpace.Normal;
+                learn.style.marginTop = 6;
+                card.Add(learn);
+            }
             if (slot)
             {
                 var checkpoint = MenuSkin.Button(CampaignString("to_save"), () =>
@@ -683,19 +898,27 @@ namespace CityHighways.Presentation
                     ReloadCampaign();
                     return;
                 }
+                if (!ModeAccess.Open(Profiles.Active, mode))
+                {
+                    ShowCampaignBriefing(mission, owner);
+                    return;
+                }
                 _app.StartGame(mission.CreateSetup(Profiles.Active.name, owner, _setup.sound));
             }, ButtonKind.Primary, 16f);
             start.name = "gamepad-campaign-start";
             Ui.SetEnabled(start, launch);
+            Ui.Show(start, launch);
             card.Add(start);
             void Back() { if (CampaignDialogActive(card)) CloseHomeDialog(true); }
             var close = MenuSkin.Button(CampaignText.T("Back", "Назад"), Back, ButtonKind.Ghost, 14f);
             close.name = "gamepad-campaign-briefing-back";
+            close.style.marginTop = 6;
             Ui.MarkBack(close, Back);
             card.Add(close);
             var focus = focusName == null ? null : card.Q<Button>(focusName);
             if (focus == null || !focus.enabledSelf)
-                focus = focusName != null ? close : launch ? start : card.Q<Button>("gamepad-campaign-to-save")
+                focus = focusName != null ? close : launch ? start : card.Q<Button>("gamepad-campaign-learn")
+                    ?? card.Q<Button>("gamepad-campaign-to-save")
                     ?? card.Q<Button>("gamepad-campaign-current-briefing") ?? close;
             card.schedule.Execute(() => { if (CampaignDialogActive(card)) focus.Focus(); });
         }
