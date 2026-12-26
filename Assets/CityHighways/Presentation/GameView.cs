@@ -369,7 +369,9 @@ namespace CityHighways.Presentation
         int _seenGoalOwners;   // сколько целей было взято, когда меню открывали последний раз
 
         // Окна: настройки, правила. «Игроки» — не окно, а панель справа на игровом поле.
-        enum Modal { None, Settings, Rules, Mission }
+        enum Modal { None, Settings, Rules, Mission, Dispatch }
+        VisualElement _dispatchModal, _dispatchBody;
+        CoopDispatch _dispatch;
         Modal _modal = Modal.None;
         readonly VisualElement _modalLayer;
         readonly VisualElement _settingsModal, _rulesModal;
@@ -484,7 +486,7 @@ namespace CityHighways.Presentation
             {
                 if (contract == null) _map.ClearContractHighlight();
                 else _map.ShowCoopRoute(contract);
-            });
+            }, OpenDispatch);
             Ui.Show(_coopPanel, false);
             _coopPanel.style.top = 58f; // под кнопкой «Слои карты»
             _mapArea.Add(_coopPanel);
@@ -1727,7 +1729,7 @@ namespace CityHighways.Presentation
             if (Online) return PixelCitizen.FromNetwork(LookOf(index).Outfit);
             var citizen = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
                 _game.Players[index].Name, false, false)?.Citizen;
-            if (citizen == null && _setup.TrainingMode.HasValue) return PixelCitizen.All[0];
+            if (citizen == null && (_setup.TrainingMode.HasValue || _setup.IsCampaign)) return PixelCitizen.All[0];
             return citizen;
         }
 
@@ -2646,6 +2648,7 @@ namespace CityHighways.Presentation
             RefreshGoals();
             RefreshGhost();
             _coopPanel?.Set(_game, HumanToAct && _game.Phase == GamePhase.AwaitingAction ? _game.ActingPlayerIndex : -1);
+            if (_modal == Modal.Dispatch && !_dispatch.Current) CloseModal();
             RefreshTabs();
             _map.RefreshVisibility();
             RefreshFaceUp();

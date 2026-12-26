@@ -1271,6 +1271,32 @@ namespace CityHighways.Tests
             }
         }
 
+        [TestCase(2)]
+        [TestCase(10)]
+        public void MissionAppearanceFollowsUniqueOwnerAfterRenameWithoutSharingFleet(int missionIndex)
+        {
+            var book = new ProfileBook();
+            var owner = new PlayerProfile { name = "New name", pixelCitizen = "student",
+                campaignId = "0123456789abcdef0123456789abcdef" };
+            var other = new PlayerProfile { name = "Old name" };
+            book.profiles.Add(other);
+            book.profiles.Add(owner);
+            book.active = other.name;
+            var setup = CampaignCatalog.All[missionIndex].CreateSetup(other.name, CampaignStorage.Owner(owner), false);
+            ProfileAppearance Look(int seat = 0, bool online = false) =>
+                ConstructionFleetPolicy.ResolveWalker(book, setup, seat, other.name, online, false);
+            Assert.AreEqual("student", Look().Citizen.Id);
+            Assert.IsNull(ConstructionFleetPolicy.ForLocalSeat(book, setup, 0, other.name, false));
+            Assert.IsNull(Look(1));
+            Assert.IsNull(Look(0, true));
+            Assert.IsTrue(string.IsNullOrEmpty(other.campaignId));
+            other.campaignId = owner.campaignId;
+            Assert.IsNull(Look());
+            other.campaignId = null;
+            book.profiles.Remove(owner);
+            Assert.IsNull(Look());
+        }
+
         [Test]
         public void WalkerUsesCommittedOwnedAppearanceOfVerifiedSeatOnly()
         {
