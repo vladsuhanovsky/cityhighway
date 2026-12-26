@@ -121,6 +121,75 @@ namespace CityHighways.PlayModeTests
             }
         }
 
+        [UnityTest]
+        public IEnumerator MagnateForecastOpensEveryFreeTruckAndReturnsToFilteredList()
+        {
+            const int seed = 62;
+            var setup = new GameSetup
+            {
+                practice = true, sound = false, magnateTutorialDone = true,
+                players = new List<PlayerSlot> { new PlayerSlot("Player", false), new PlayerSlot("Bot", true) }
+            };
+            var game = new LogisticsGame(CityGenerator.Generate(seed), new[] { "Player", "Bot" },
+                new[] { false, true }, seed, new MagnateConfig { RandomFirstPlayer = false, OpeningBuildRound = false });
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Magnate fleet navigation");
+            owner.SetActive(false);
+            var app = owner.AddComponent<CityHighwaysApp>();
+            app.enabled = false;
+            var audio = owner.AddComponent<AudioSource>();
+            typeof(CityHighwaysApp).GetProperty(nameof(CityHighwaysApp.Display)).SetValue(app, new DisplaySettings { city3D = false });
+            typeof(CityHighwaysApp).GetProperty(nameof(CityHighwaysApp.Sound)).SetValue(app, new SoundBank(audio) { Enabled = false });
+            var doc = owner.AddComponent<UIDocument>();
+            doc.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var view = new MagnateView(app, setup, game, recordResults: false);
+                doc.rootVisualElement.Add(view.Root);
+                view.Begin();
+                yield return null;
+                view.Tick(0);
+                void Submit(string name)
+                {
+                    var control = view.Root.Q<Button>(name);
+                    Assert.IsNotNull(control, name);
+                    Assert.IsTrue(control.enabledInHierarchy, name);
+                    using var evt = NavigationSubmitEvent.GetPooled();
+                    evt.target = control;
+                    control.SendEvent(evt);
+                    view.Tick(0);
+                }
+                Submit("gamepad-magnate-routes");
+                Assert.AreEqual(MagnatePhase.Plan, game.Phase);
+                Submit("gamepad-fleet-forecast");
+                var fleet = game.Trucks.Where(t => t.Owner == game.CurrentPlayerIndex).ToList();
+                Assert.IsNotEmpty(fleet);
+                foreach (var truck in fleet)
+                    Assert.IsNotNull(view.Root.Q("magnate-forecast-card-" + truck.Id));
+                Submit("gamepad-forecast-filter-Attention");
+                Assert.IsNull(view.Root.Q("magnate-forecast-card-" + fleet[0].Id));
+                Submit("gamepad-forecast-filter-Free");
+                foreach (var truck in fleet)
+                {
+                    Submit("gamepad-forecast-truck-" + truck.Id);
+                    yield return null;
+                    Submit("gamepad-truck-back");
+                    Assert.IsTrue(view.Root.Q("gamepad-forecast-filter-Free").ClassListContains("menu-active-tab"));
+                    Assert.IsTrue(MagnateView.IdleTruck(truck, game.CurrentPlayerIndex));
+                }
+                Assert.AreEqual(MagnatePhase.Plan, game.Phase);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
         static IEnumerator PlayMatch(int seed, string language)
         {
             var args = Environment.GetCommandLineArgs();
@@ -308,8 +377,12 @@ namespace CityHighways.PlayModeTests
                     Assert.AreEqual(game.TotalRounds,game.LastReport.Round);
                     Assert.Greater(game.Players.Sum(player => player.Delivered),0);
                     yield return null;
-                    string headline = language == "en" ? "Winner: " : "Победил ";
-                    var winner = results.Query<Label>().ToList().Single(label => label.text.StartsWith(headline, StringComparison.Ordinal));
+                    var headlines = results.Query<Label>("magnate-results-winner").ToList();
+                    Assert.AreEqual(1, headlines.Count, "Expected a single winner headline in the results.");
+                    var winner = headlines[0];
+                    var leader = game.Players.OrderByDescending(player => player.Score).First();
+                    Assert.AreEqual((language == "en" ? "Winner · " : "Победитель · ") + leader.Name, winner.text);
+                    Assert.Greater(winner.worldBound.height, 0);
                     Assert.IsTrue(results.worldBound.Contains(winner.worldBound.min));
                     Assert.IsTrue(results.worldBound.Contains(winner.worldBound.max));
                     Debug.Log($"Результат партии через HUD, seed {seed} ({language}): {string.Join(", ",game.Players.Select(player => player.Score))}. " +

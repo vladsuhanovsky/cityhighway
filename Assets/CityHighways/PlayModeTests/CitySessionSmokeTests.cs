@@ -1018,6 +1018,62 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator MagnateResultsKeepActionsVisibleAndSwitchStatsWithoutChangingScores()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var target = new RenderTexture(800, 520, 24);
+            target.Create();
+            settings.targetTexture = target;
+            var owner = new GameObject("Magnate result tabs");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var players = new MagnatePlayer[5];
+                for (int i = 0; i < players.Length; i++)
+                    players[i] = new MagnatePlayer { Index = i, Name = "Company " + i, Score = 50 - i,
+                        TollIn = i, TollOut = 3, HubFees = 12, Confiscated = 1, Thefts = 2 };
+                var frame = MenuSkin.MatchDialog("magnate-results", 886, out var body);
+                body.Add(MagnateView.ResultsBoard(players));
+                var close = new Button { text = "Menu" };
+                close.style.flexShrink = 0;
+                frame.Add(close);
+                document.rootVisualElement.Add(frame);
+                yield return null;
+                yield return null;
+                Assert.AreEqual("3", frame.Q<Label>("magnate-stat-loss-0").text);
+                var scroll = frame.Q<ScrollView>("magnate-results-scroll");
+                Assert.Greater(scroll.verticalScroller.highValue, 0);
+                Assert.LessOrEqual(close.worldBound.yMax, document.rootVisualElement.worldBound.yMax + 1);
+                Assert.GreaterOrEqual(close.worldBound.yMin, scroll.worldBound.yMax - 1);
+                SubmitRuleControl(frame, "gamepad-magnate-results-economy");
+                yield return null;
+                Assert.AreEqual("-3", frame.Q<Label>("magnate-stat-net-0").text);
+                Assert.AreEqual("0", frame.Q<Label>("magnate-stat-net-3").text);
+                Assert.AreEqual("+1", frame.Q<Label>("magnate-stat-net-4").text);
+                Assert.IsNull(frame.Q("magnate-stat-loss-0"));
+                SubmitRuleControl(frame, "gamepad-magnate-results-deliveries");
+                yield return null;
+                Assert.IsNotNull(frame.Q("magnate-stat-loss-0"));
+                Assert.AreEqual(50, players[0].Score);
+                Assert.AreEqual(12, players[0].HubFees);
+            }
+            finally
+            {
+                settings.targetTexture = null;
+                target.Release();
+                Object.Destroy(owner);
+                Object.Destroy(target);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RoadAnimationRepaintsOnAnActivePanelWithoutChangingTheTreeDuringDraw()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

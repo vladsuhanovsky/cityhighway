@@ -10,6 +10,94 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void ItineraryUsesWholeRoadsAndDropsPartialPredictionsOnBlockage()
+        {
+            var legs = new List<int> { 88 };
+            Assert.AreEqual(3, MagnateView.TravelRounds(new[] { 4, 4, 2, 1, 4 }, 6, legs));
+            CollectionAssert.AreEqual(new[] { 1, 2, 2, 3, 3 }, legs);
+            Assert.IsNull(MagnateView.TravelRounds(new[] { 2, 7, 1 }, 6, legs));
+            Assert.IsEmpty(legs);
+            Assert.AreEqual(0, MagnateView.TravelRounds(new int[0], 6, legs));
+            Assert.IsEmpty(legs);
+        }
+
+        [Test]
+        public void FreeTruckIsNotAWarningButBlockedAndConflictingTripsAre()
+        {
+            var truck = new Truck { Id = 4, Owner = 1 };
+            var idle = new MagnateView.TripReview(truck, null, 0, 3, 10, new List<string>());
+            Assert.IsTrue(idle.Visible(MagnateView.FleetScope.Free));
+            Assert.IsFalse(idle.Visible(MagnateView.FleetScope.Attention));
+            truck.Target = "destination";
+            var blocked = new MagnateView.TripReview(truck, null, null, 3, 10, new List<string>());
+            Assert.IsTrue(blocked.Blocked);
+            Assert.IsTrue(blocked.Visible(MagnateView.FleetScope.Attention));
+            Assert.IsFalse(blocked.Visible(MagnateView.FleetScope.Free));
+            var busy = new MagnateView.TripReview(truck, null, 1, 3, 10, new List<string> { "road A", "road B" });
+            Assert.IsTrue(busy.Attention);
+            Assert.IsTrue(busy.Visible(MagnateView.FleetScope.All));
+            Assert.IsFalse(busy.PerishableLate);
+            Assert.AreEqual("destination", truck.Target);
+            Assert.IsEmpty(truck.Route);
+        }
+
+        [TestCase(2, 5, false, false)]
+        [TestCase(3, 5, true, false)]
+        [TestCase(4, 5, true, true)]
+        public void FleetReviewComparesEstimatedArrivalWithBothDeadlines(int duration, int last, bool late, bool pastFinish)
+        {
+            var cargo = new Cargo { Id = "fruit", Kind = CargoKind.Perishable, SpawnRound = 1, Norm = 3 };
+            var truck = new Truck { PlannedCargo = cargo.Id };
+            var trip = new MagnateView.TripReview(truck, cargo, duration, 3, last, new List<string>());
+            Assert.AreEqual(late, trip.PerishableLate);
+            Assert.AreEqual(pastFinish, trip.PastFinish);
+            Assert.AreEqual(late || pastFinish, trip.Attention);
+            Assert.IsFalse(trip.Free);
+        }
+
+        [Test]
+        public void OrdersOnTheMapAndInTheListAgreeOnDeadlineAndRemainingWork()
+        {
+            LogisticsContract Order(int deadline, int done) =>
+                new LogisticsContract { EndRound = deadline, Needed = 3, Progress = new[] { done } };
+            var close = Order(7, 2);
+            var early = Order(6, 0);
+            var far = Order(7, 0);
+            var won = Order(5, 3);
+            won.Winner = 0;
+            var input = new[] { won, far, close, early };
+            CollectionAssert.AreEqual(new[] { early, close, far },
+                MagnateView.RankedOrders(input, 0, 5, MagnateView.OrderScope.Available));
+            CollectionAssert.AreEqual(new[] { early, close, far, won },
+                MagnateView.RankedOrders(input, 0, 5, MagnateView.OrderScope.All));
+            CollectionAssert.AreEqual(new[] { early },
+                MagnateView.RankedOrders(input, 0, 5, MagnateView.OrderScope.Urgent));
+        }
+
+        [TestCase(8, true)]
+        [TestCase(9, true)]
+        [TestCase(10, false)]
+        [TestCase(7, false)]
+        public void UrgentOrdersIncludeOnlyTheCurrentAndNextDeadline(int deadline, bool urgent)
+        {
+            var order = new LogisticsContract { EndRound = deadline };
+            Assert.AreEqual(urgent, MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Urgent));
+            Assert.AreEqual(deadline >= 8, MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Available));
+        }
+
+        [Test]
+        public void SecondPlaceIsOnlyOfferedToCompaniesThatCanStillWinIt()
+        {
+            var order = new LogisticsContract { EndRound = 9, Winner = 1 };
+            Assert.IsFalse(MagnateView.ShowOrder(order, 1, 8, MagnateView.OrderScope.Urgent));
+            Assert.IsFalse(MagnateView.ShowOrder(order, 1, 8, MagnateView.OrderScope.Available));
+            Assert.IsTrue(MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Urgent));
+            order.Second = 2;
+            Assert.IsFalse(MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Available));
+            Assert.IsTrue(MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.All));
+        }
+
+        [Test]
         public void PrioritySwitchChangesTheLoadButNeverAssignsATruckTwice()
         {
             var urgent = new Cargo { Id = "u", Value = 3 };

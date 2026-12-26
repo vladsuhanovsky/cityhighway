@@ -23,6 +23,28 @@ namespace CityHighways.Presentation
             Ui.Border(panel, 1, Edge);
         }
 
+        // Keep actions visible when the report or trade terms need to scroll.
+        internal static VisualElement MatchDialog(string id, float width, out VisualElement body)
+        {
+            var frame = Card(16);
+            frame.name = id;
+            frame.pickingMode = PickingMode.Position;
+            frame.style.width = width;
+            frame.style.maxWidth = Length.Percent(95);
+            frame.style.maxHeight = Length.Percent(92);
+            frame.style.borderTopColor = Theme.Gold;
+            frame.style.borderTopWidth = 3;
+            var scroll = new ScrollView(ScrollViewMode.Vertical) { name = id + "-scroll" };
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            body = Ui.Column();
+            body.style.flexShrink = 0;
+            scroll.Add(body);
+            frame.Add(scroll);
+            return frame;
+        }
+
         internal static VisualElement Card(float padding)
         {
             var card = Ui.Card(padding);

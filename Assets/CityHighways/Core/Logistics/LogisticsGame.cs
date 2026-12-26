@@ -94,6 +94,7 @@ namespace CityHighways.Core
         public bool IsOpen => Second < 0;
         /// <summary>Можно ли этой компании ещё что-то получить за заказ: он открыт и она его не выиграла.</summary>
         public bool OpenFor(int player) => Second < 0 && Winner != player;
+        public const int FirstReputation = 5, SecondReputation = 2;
         public int SecondPoints => (RewardPoints + 1) / 2;
         public int SecondInfluence => RewardInfluence / 2;
     }
@@ -1173,7 +1174,7 @@ namespace CityHighways.Core
                     owner.Score += contract.RewardPoints;
                     owner.Influence += contract.RewardInfluence;
                     owner.ContractsWon++;
-                    AddReputation(owner, 5);
+                    AddReputation(owner, LogisticsContract.FirstReputation);
                     report.Messages.Add($"{owner.Name} выполнил заказ мэрии «{contract.Title}»: +{contract.RewardPoints} очков и +{contract.RewardInfluence} влияния. " +
                                         "Второму — половина награды.");
                 }
@@ -1183,7 +1184,7 @@ namespace CityHighways.Core
                     contract.Second = owner.Index;
                     owner.Score += contract.SecondPoints;
                     owner.Influence += contract.SecondInfluence;
-                    AddReputation(owner, 2);
+                    AddReputation(owner, LogisticsContract.SecondReputation);
                     report.Messages.Add($"{owner.Name} вторым выполнил заказ мэрии «{contract.Title}»: +{contract.SecondPoints} очков" +
                                         (contract.SecondInfluence > 0 ? $" и +{contract.SecondInfluence} влияния." : "."));
                 }

@@ -34,6 +34,10 @@ namespace CityHighways.Presentation
         Label _popupTitle;
         ScrollView _popupScroll;
         string _displayedPopup;
+        MenuSearchBar _search;
+        Action<string> _applySearch;
+        string _cargoQuery = "", _journalQuery = "";
+        int _filterPlayer = -1;
         bool _returnToCargoRow;
         Vector2 _cargoListOffset;
         readonly List<VisualElement> _sections = new List<VisualElement>();
@@ -314,23 +318,28 @@ namespace CityHighways.Presentation
             _bottom.Add(cargo);
 
             // 3. Заказы мэрии.
-            var active = _game.Contracts.Where(c => c.OpenFor(player.Index)).ToList();
+            var active = RankedOrders(_game.Contracts, player.Index, _game.Round, OrderScope.Available);
             var orders = Section(OrdersSection, 1f, () => TogglePopup("contracts", OrdersSection));
             orders.Add(Header(LocalizationService.Get("magnate.panel.007"), Theme.Text, active.Count.ToString()));
             if (active.Count > 0)
             {
-                var first = active.OrderBy(c => c.EndRound).First();
+                var first = active[0];
                 var summary = Ui.Row();
                 if (first.Kind.HasValue) summary.Add(Chip(first.Kind.Value, 30));
-                var line = Ui.Text(first.Title, 14f, Theme.Text, true);
+                var line = Ui.Text(ContractName(first.Title), 14f, Theme.Text, true);
+                line.enableRichText = false;
                 line.style.flexShrink = 1;
                 line.style.minWidth = 0;
                 line.style.whiteSpace = WhiteSpace.Normal;
                 summary.Add(line);
                 orders.Add(summary);
                 orders.Add(ProgressBar(first.Progress[player.Index], first.Needed, Palette.PlayerColor(player.Index)));
+                bool urgentOrder = ShowOrder(first, player.Index, _game.Round, OrderScope.Urgent);
+                string deadline = En ? $"Due round {first.EndRound}" : $"До конца раунда {first.EndRound}";
+                orders.Add(Ui.Text($"{first.Progress[player.Index]}/{first.Needed} · {deadline} →", 12,
+                    urgentOrder ? Theme.Gold : Theme.TextDim, urgentOrder));
             }
-            orders.Add(Ui.Text(active.Count == 0 ? LocalizationService.Get("magnate.panel.008") : LocalizationService.Get("magnate.panel.003"), 12f, Theme.TextDim));
+            else orders.Add(Ui.Text(LocalizationService.Get("magnate.panel.008"), 12f, Theme.TextDim));
             _sections.Add(orders);
             _bottom.Add(orders);
         }
@@ -435,9 +444,10 @@ namespace CityHighways.Presentation
             done.style.flexGrow = 1;
             if (_coachTarget == "done") Highlight(done);
             bottom.Add(done);
-            var conflicts = FleetConflicts(_game, _game.Trucks, player.Index);
-            int idle = _game.Trucks.Count(t => IdleTruck(t, player.Index));
-            var forecast = MenuSkin.Button(string.Format(LocalizationService.Get("magnate.forecast.short"), conflicts.Count, idle),
+            var reviews = FleetReview(player.Index);
+            int risks = reviews.Count(t => t.Attention);
+            int idle = reviews.Count(t => t.Free);
+            var forecast = MenuSkin.Button(string.Format(LocalizationService.Get("magnate.forecast.short"), risks, idle),
                 () =>
                 {
                     if (!HumanTurn || _game.Phase != MagnatePhase.Plan || player.Index != _game.CurrentPlayerIndex) return;
@@ -448,7 +458,8 @@ namespace CityHighways.Presentation
                 }, ButtonKind.Secondary, 13);
             forecast.name = "gamepad-fleet-forecast";
             forecast.style.marginLeft = 6;
-            if (conflicts.Count > 0) forecast.style.color = Theme.Gold;
+            if (risks > 0) forecast.style.color = Theme.Gold;
+            forecast.tooltip = En ? "Review trucks, route conflicts and deadlines" : "Проверить фуры, перегрузку дорог и сроки доставки";
             bottom.Add(forecast);
             forecast.style.flexGrow = 1;
             trucks.tooltip = LocalizationService.Get("magnate.panel.021");
@@ -500,6 +511,8 @@ namespace CityHighways.Presentation
                 }
                 else
                 {
+                    _truckParent = null;
+                    _truckOffset = Vector2.zero;
                     _selectedTruck = truck.Id;
                     OpenPopup("truck", ContextSection);
                 }
@@ -545,7 +558,11 @@ namespace CityHighways.Presentation
 
         string _expandedOrder;
         Vector2 _orderOffset;
-        string DetailParent => _popupSection == OrdersSection ? "contracts" : "cargo";
+        string DetailParent => _popupSection == OrdersSection ? "contracts" :
+            _popupSection == ContextSection && _selectedTruck >= 0 ? "truck" : "cargo";
+        string _truckParent;
+        Vector2 _fleetOffset, _truckOffset;
+        string _fleetFocus;
 
         void TogglePopup(string kind, int section)
         {
@@ -566,9 +583,15 @@ namespace CityHighways.Presentation
         void ClosePopup(bool sound)
         {
             if (_popupKind == null) return;
-            if (_popupKind == "truck") _selectedTruck = -1;
+            if (_popupKind == "truck" || (_popupKind == "cargoDetail" && DetailParent == "truck")) _selectedTruck = -1;
+            _truckParent = _fleetFocus = null;
+            _fleetOffset = _truckOffset = Vector2.zero;
+            _fleetScope = FleetScope.All;
             _popupKind = null;
             _displayedPopup = null;
+            ClearSearch();
+            _cargoQuery = _journalQuery = "";
+            _orderScope = OrderScope.All;
             _returnToCargoRow = false;
             _cargoListOffset = Vector2.zero;
             _orderOffset = Vector2.zero;
@@ -603,6 +626,31 @@ namespace CityHighways.Presentation
             if (_coachStep >= 0) UpdateCoachVisibility();
         }
 
+        void ClearSearch()
+        {
+            _applySearch = null;
+            _search?.RemoveFromHierarchy();
+            _search = null;
+        }
+
+        // Keep the text field (including caret and gamepad focus) outside refreshed rows.
+        MenuSearchBar PopupSearch(string id, string hint, string initial, Action<string> apply)
+        {
+            _applySearch = apply;
+            if (_search != null) return _search;
+            MenuSearchBar field = null;
+            field = new MenuSearchBar(id, hint, initial, query =>
+            {
+                if (field != _search || _popupKind != _displayedPopup || _awaitingHandoff || _resultsShown) return;
+                _applySearch?.Invoke(query);
+                _popupScroll.scrollOffset = Vector2.zero;
+            });
+            field.style.marginTop = 6;
+            field.style.marginBottom = 0;
+            _popup.Insert(_popup.IndexOf(_popupScroll), Pad(field));
+            return _search = field;
+        }
+
         void RefreshPopup()
         {
             _popupPreview = null;
@@ -621,10 +669,27 @@ namespace CityHighways.Presentation
             bool restoreRow = _returnToCargoRow || _gamepadFocusActive;
             _returnToCargoRow = false;
             bool changed = _displayedPopup != _popupKind;
+            if (changed && _displayedPopup == "truck" && _popupKind == "cargoDetail")
+                _truckOffset = _popupScroll.scrollOffset;
             if (changed && _displayedPopup == "cargo")
                 _cargoListOffset = _popupScroll.scrollOffset;
             if (changed && _displayedPopup == "contracts")
                 _orderOffset = _popupScroll.scrollOffset;
+            if (_filterPlayer != _game.CurrentPlayerIndex)
+            {
+                _filterPlayer = _game.CurrentPlayerIndex;
+                _fleetScope = FleetScope.All;
+                _truckParent = _fleetFocus = null;
+                _fleetOffset = _truckOffset = Vector2.zero;
+                _cargoQuery = _journalQuery = "";
+                _orderScope = OrderScope.All;
+                _expandedOrder = null;
+                _orderOffset = _cargoListOffset = Vector2.zero;
+                _journalPage = _journalRound = 0;
+                ClearSearch();
+            }
+            if (changed) ClearSearch();
+            _applySearch = null;
             _displayedPopup = _popupKind;
             _popupBody.Clear();
             switch (_popupKind)
@@ -654,11 +719,17 @@ namespace CityHighways.Presentation
             {
                 string opened = _popupKind;
                 Vector2 offset = opened == "cargo" ? _cargoListOffset :
-                    opened == "contracts" ? _orderOffset : Vector2.zero;
+                    opened == "contracts" ? _orderOffset :
+                    opened == "truck" ? _truckOffset : _fleetFocus != null ? _fleetOffset : Vector2.zero;
+                string fleetFocus = _fleetFocus;
+                _fleetFocus = null;
                 _popupScroll.schedule.Execute(() =>
                 {
                     if (_popupKind != opened) return;
                     _popupScroll.scrollOffset = offset;
+                    if (fleetFocus != null && _gamepadFocusActive && _modal == null &&
+                        !_awaitingHandoff && !_resultsShown && !_map.IsGamepadTargeting)
+                        UiGamepadFocus.RestoreNamedFocus(_popup, fleetFocus);
                     if (returningCargo != null && restoreRow && _modal == null &&
                         !_awaitingHandoff && !_resultsShown && !_map.IsGamepadTargeting)
                         UiGamepadFocus.RestoreNamedFocus(_popup, "gamepad-magnate-cargo-" + returningCargo);
@@ -877,6 +948,18 @@ namespace CityHighways.Presentation
 
         bool _riskOnly, _respectCapacity;
 
+        RouteBudget ConstructionBudget(Cargo cargo,
+            Dictionary<(string from, string to, CargoKind kind), RouteBudget> estimates)
+        {
+            var key = (cargo.From, cargo.To, cargo.Kind);
+            if (!estimates.TryGetValue(key, out var quote))
+            {
+                var plan = ConstructionRoute(_game, cargo.From, cargo.To, cargo.Kind, out _);
+                estimates[key] = quote = new RouteBudget(_game, plan, cargo.Kind);
+            }
+            return quote;
+        }
+
         void FillCargoList()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.022");
@@ -1046,13 +1129,7 @@ namespace CityHighways.Presentation
             RouteBudget Budget(Cargo cargo)
             {
                 if (!building || OpenRoute(cargo)) return default;
-                var key = (cargo.From, cargo.To, cargo.Kind);
-                if (!estimates.TryGetValue(key, out var quote))
-                {
-                    var plan = ConstructionRoute(_game, cargo.From, cargo.To, cargo.Kind, out _);
-                    estimates[key] = quote = new RouteBudget(_game, plan, cargo.Kind);
-                }
-                return quote;
+                return ConstructionBudget(cargo, estimates);
             }
             var choices = Ui.Row();
             choices.style.flexWrap = UnityEngine.UIElements.Wrap.Wrap;
@@ -1153,6 +1230,9 @@ namespace CityHighways.Presentation
             if (building && _routeFilter == RouteFilter.Buildable)
                 _popupBody.Add(Pad(Hint(string.Format(LocalizationService.Get("magnate.budget.hint"),
                     _game.CurrentPlayer.BuildPoints))));
+            // The route, budget and fleet calculations above must not run again on every keystroke.
+            var entries = new List<(VisualElement row, VisualElement group, string text)>();
+            var groups = new List<VisualElement>();
             bool any = false;
             foreach (var hub in _game.Hubs)
             {
@@ -1176,18 +1256,52 @@ namespace CityHighways.Presentation
                     hubIcon.style.marginRight = 6f;
                     title.Add(hubIcon);
                 }
-                title.Add(Ui.Text(En ? $"{Place(_game.Map.LocationName(hub.LocationId))} · {kindName}, level {hub.Level}" : $"{_game.Map.LocationName(hub.LocationId)} · {kindName}, ур. {hub.Level}", 13f, Theme.TextDim, true));
-                _popupBody.Add(Pad(title));
+                title.Add(ReportText(En ? $"{Place(_game.Map.LocationName(hub.LocationId))} · {kindName}, level {hub.Level}"
+                    : $"{_game.Map.LocationName(hub.LocationId)} · {kindName}, ур. {hub.Level}", Theme.TextDim, 13, true));
+                var group = Ui.Column();
+                group.style.flexShrink = 0;
+                groups.Add(group);
+                _popupBody.Add(Pad(group));
+                group.Add(title);
                 if (_game.Config.SpecializedProduction)
-                    _popupBody.Add(Pad(Hint(En ? $"Processing: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · awaiting release: {pending}" : $"Переработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · ожидают выпуска: {pending}")));
+                    group.Add(Hint(En ? $"Processing: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · awaiting release: {pending}" : $"Переработка: {QuickCargoTitle(LogisticsGame.ProcessorOutput(hub.Kind))} · ожидают выпуска: {pending}"));
                 foreach (var cargo in waiting)
                 {
                     bool open = OpenRoute(cargo);
                     RouteBudget? quote = building && !open ? Budget(cargo) : (RouteBudget?)null;
-                    _popupBody.Add(Pad(CargoRow(cargo, true, open, quote, planning ? dispatch[cargo].summary : null,
-                        fleetView ? fleet[cargo] : -1, fleetView && risks.TryGetValue(fleet[cargo], out var warnings) ? warnings : null)));
+                    var row = CargoRow(cargo, true, open, quote, planning ? dispatch[cargo].summary : null,
+                        fleetView ? fleet[cargo] : -1, fleetView && risks.TryGetValue(fleet[cargo], out var warnings) ? warnings : null);
+                    group.Add(row);
+                    string label = QuickCargoTitle(cargo.Kind) + " " + kindName + " " +
+                        Place(_game.Map.LocationName(cargo.From)) + " " + Place(_game.Map.LocationName(cargo.To));
+                    entries.Add((row, group, label));
                 }
             }
+            var noCargo = Hint(En ? "No cargo matches this search. Clear the search or change the filters."
+                : "Грузы не найдены. Очистите поиск или измените фильтры.");
+            noCargo.name = "magnate-cargo-empty";
+            _popupBody.Add(Pad(noCargo));
+            void Search(string query)
+            {
+                _cargoQuery = query;
+                var terms = MenuSearchBar.Terms(query);
+                var visible = new HashSet<VisualElement>();
+                int count = 0;
+                foreach (var entry in entries)
+                {
+                    bool show = MenuSearchBar.Matches(entry.text, terms);
+                    Ui.Show(entry.row, show);
+                    if (!show) continue;
+                    visible.Add(entry.group);
+                    count++;
+                }
+                foreach (var group in groups) Ui.Show(group, terms.Length == 0 || visible.Contains(group));
+                Ui.Show(noCargo, any && count == 0 && terms.Length > 0);
+                _search.Count(count, entries.Count);
+            }
+            PopupSearch("magnate-cargo-search", En ? "Cargo, hub or destination" : "Груз, хаб или пункт назначения",
+                _cargoQuery, Search);
+            Search(_cargoQuery);
             if (!any && fleetView && _priority == FleetPriority.Local && eligible.Count == 0)
                 _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.priority.none"))));
             else if (!any && _respectCapacity && standard.Count > 0)
@@ -1383,30 +1497,36 @@ namespace CityHighways.Presentation
 
         // A truck can only enter a road if it can finish it in the same round.
         // This estimate uses today's speed and excludes future events and traffic.
-        internal static int? TravelRounds(IEnumerable<int> costs, int speed)
+        internal static int? TravelRounds(IEnumerable<int> costs, int speed, List<int> legs = null)
         {
+            legs?.Clear();
             int rounds = 0, left = 0;
             foreach (int cost in costs)
             {
-                if (cost <= 0 || cost > speed) return null;
+                if (cost <= 0 || cost > speed)
+                {
+                    legs?.Clear();
+                    return null;
+                }
                 if (cost > left)
                 {
                     left = speed;
                     rounds++;
                 }
                 left -= cost;
+                legs?.Add(rounds);
             }
             return rounds;
         }
 
-        static int? TravelRounds(LogisticsGame game, IEnumerable<string> route, int owner, CargoKind? kind)
+        static int? TravelRounds(LogisticsGame game, IEnumerable<string> route, int owner, CargoKind? kind, List<int> legs = null)
         {
             int RoadCost(string id)
             {
                 var road = game.Map.GetRoad(id);
                 return road != null && game.Allowed(road, kind) ? game.StepCost(road, owner) : 0;
             }
-            return TravelRounds(route.Select(RoadCost), game.SpeedOf(kind));
+            return TravelRounds(route.Select(RoadCost), game.SpeedOf(kind), legs);
         }
 
         internal static string DetourWaypoint(CityMap map, string origin, IList<string> original, IList<string> alternative)
@@ -1480,48 +1600,182 @@ namespace CityHighways.Presentation
             _popupBody.Add(Pad(block));
         }
 
+        internal enum FleetScope { All, Attention, Free }
+        FleetScope _fleetScope;
+
+        internal readonly struct TripReview
+        {
+            internal readonly Truck Truck;
+            internal readonly Cargo Cargo;
+            internal readonly bool Free, Blocked, PastFinish, PerishableLate;
+            internal readonly int? Duration;
+            internal readonly List<string> Conflicts;
+            internal bool Attention => Blocked || PastFinish || PerishableLate || Conflicts.Count != 0;
+            internal bool Visible(FleetScope scope) =>
+                scope == FleetScope.All || (scope == FleetScope.Free ? Free : Attention);
+
+            internal TripReview(Truck truck, Cargo cargo, int? duration, int round, int lastRound, List<string> conflicts)
+            {
+                Truck = truck;
+                Cargo = cargo;
+                Conflicts = conflicts;
+                Duration = duration;
+                Free = IdleTruck(truck, truck.Owner);
+                Blocked = !Free && (!duration.HasValue || duration.Value <= 0);
+                int arrival = round + duration.GetValueOrDefault() - 1;
+                PastFinish = !Blocked && !Free && arrival > lastRound;
+                PerishableLate = !Blocked && !Free && cargo?.Kind == CargoKind.Perishable &&
+                    arrival > cargo.SpawnRound + cargo.Norm;
+            }
+        }
+
+        // One row per truck, even if several stretches of its route are overloaded.
+        List<TripReview> FleetReview(int owner)
+        {
+            var fleet = _game.Trucks.Where(t => t.Owner == owner).ToList();
+            var warnings = fleet.ToDictionary(t => t.Id, t => new List<string>());
+            foreach (var conflict in FleetConflicts(_game, fleet, owner))
+            {
+                var road = conflict.road;
+                string segment = Place(_game.Map.LocationName(road.A)) + " — " + Place(_game.Map.LocationName(road.B));
+                string load = string.Format(LocalizationService.Get("magnate.forecast.load"), conflict.load, _game.Capacity(road));
+                if (conflict.exclusive) load += " " + LocalizationService.Get("magnate.forecast.exclusive");
+                foreach (var truck in conflict.trucks) warnings[truck.Id].Add(segment + " · " + load);
+            }
+            return fleet.Select(truck =>
+            {
+                var cargo = _game.GetCargo(truck.Cargo ?? truck.PlannedCargo);
+                var duration = TravelRounds(_game, truck.Route, owner, cargo?.Kind);
+                return new TripReview(truck, cargo, duration, _game.Round, _game.TotalRounds, warnings[truck.Id]);
+            }).OrderByDescending(item => item.Attention).ThenByDescending(item => item.Free).ToList();
+        }
+
         void FillForecast()
         {
             _popupTitle.text = LocalizationService.Get("magnate.forecast.title");
             if (!HumanTurn || _game.Phase != MagnatePhase.Plan) return;
-            int owner = _game.CurrentPlayerIndex;
-            var fleet = _game.Trucks.Where(t => t.Owner == owner).ToList();
-            var conflicts = FleetConflicts(_game, fleet, owner);
+            var fleet = FleetReview(_game.CurrentPlayerIndex);
+            var filters = Ui.Row();
+            filters.style.flexWrap = Wrap.Wrap;
+            var list = Ui.Column();
+            var tabs = new List<(FleetScope scope, Button button)>();
+            void Show(FleetScope scope)
+            {
+                _fleetScope = scope;
+                foreach (var tab in tabs) MenuSkin.SelectTab(tab.button, tab.scope == scope);
+                list.Clear();
+                foreach (var review in fleet.Where(item => item.Visible(scope)))
+                {
+                    var truck = review.Truck;
+                    var card = MenuSkin.Card(9);
+                    card.name = "magnate-forecast-card-" + truck.Id;
+                    card.style.marginTop = 6;
+                    card.style.backgroundColor = MenuSkin.Inset;
+                    card.style.borderLeftWidth = 3;
+                    card.style.borderLeftColor = review.Attention ? Theme.Gold : review.Free ? MenuSkin.Blue : GameColors.Success;
+                    var heading = Ui.Row();
+                    heading.style.alignItems = Align.Center;
+                    if (review.Cargo != null) heading.Add(Chip(review.Cargo.Kind, CargoIconPanel));
+                    string state = review.Free ? "idle" : truck.Cargo != null ? "loaded" : truck.PlannedCargo != null ? "planned" : "moving";
+                    string caption = string.Format(LocalizationService.Get("magnate.fleet.truck"), TruckNumber(truck),
+                        LocalizationService.Get("magnate.fleet." + state));
+                    var inspect = MenuSkin.Button(caption + "  ›", () =>
+                    {
+                        if (_popupKind == "forecast" && list.Contains(card) && _popupBody.Contains(list))
+                            OpenFleetTruck(truck);
+                    }, ButtonKind.Secondary, 14);
+                    inspect.name = "gamepad-forecast-truck-" + truck.Id;
+                    inspect.style.flexGrow = 1;
+                    inspect.style.whiteSpace = WhiteSpace.Normal;
+                    heading.Add(inspect);
+                    card.Add(heading);
+                    string route = Place(_game.Map.LocationName(truck.Location));
+                    if (truck.Target != null) route += " → " + Place(_game.Map.LocationName(truck.Target));
+                    card.Add(ReportText(route, Theme.Text, 14, true));
+                    if (!review.Free)
+                    {
+                        card.Add(ReportText(ArrivalNote(review.Duration),
+                            review.PastFinish || review.Blocked ? Theme.Gold : Theme.TextDim));
+                        if (!review.Blocked)
+                        {
+                            int toll = _game.RouteTolls(truck.Owner, truck.Route);
+                            string metrics = En ? $"Tolls · {toll}" : $"За проезд · {toll}";
+                            if (review.Cargo != null && !review.PastFinish)
+                                metrics += string.Format(LocalizationService.Get("magnate.arrival.reward"),
+                                    _game.ValueIfDelivered(review.Cargo, review.Duration.Value, truck.Owner));
+                            card.Add(ReportText(metrics, Theme.TextDim));
+                        }
+                        if (review.PerishableLate && !review.PastFinish)
+                            card.Add(ReportText(En ? "Perishables will arrive late" : "Скоропорт прибудет с опозданием", Theme.Gold));
+                        foreach (var warning in review.Conflicts) card.Add(ReportText(warning, Theme.Gold));
+                    }
+                    list.Add(card);
+                }
+                if (list.childCount == 0)
+                    list.Add(ReportText(scope == FleetScope.Free ? (En ? "No trucks are free." : "Свободных фур нет.")
+                        : (En ? "No route warnings." : "Предупреждений по маршрутам нет."), Theme.TextDim, 14));
+            }
+            foreach (FleetScope scope in Enum.GetValues(typeof(FleetScope)))
+            {
+                string title = scope == FleetScope.All ? (En ? "All" : "Все") :
+                    scope == FleetScope.Attention ? (En ? "Risks" : "Риски") : (En ? "Free" : "Свободны");
+                var tab = MenuSkin.Button($"{title} · {fleet.Count(t => t.Visible(scope))}", () =>
+                {
+                    if (_popupKind != "forecast" || !_popupBody.Contains(filters)) return;
+                    Show(scope);
+                    _popupScroll.scrollOffset = Vector2.zero;
+                }, ButtonKind.Secondary, 13);
+                tab.name = "gamepad-forecast-filter-" + scope;
+                tab.style.flexGrow = 1;
+                tab.style.marginRight = 4;
+                tabs.Add((scope, tab));
+                filters.Add(tab);
+            }
+            _popupBody.Add(Pad(filters));
             _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.forecast.scope"))));
-            if (conflicts.Count == 0)
-                _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.forecast.clear"))));
+            _popupBody.Add(Pad(list));
+            Show(_fleetScope);
+        }
 
-            void Inspect(Truck truck, string context)
+        void RememberTruckParent()
+        {
+            if (_popupKind == "cargoDetail" && DetailParent == "truck") return;
+            _truckOffset = Vector2.zero;
+            _truckParent = _popupKind == "cargoDetail" ? DetailParent : _popupKind;
+            _fleetOffset = _popupScroll.scrollOffset;
+        }
+
+        void AddFleetBack(Truck truck)
+        {
+            if (_truckParent == null) return;
+            string parent = _truckParent;
+            string key = parent == "players" ? "magnate.panel.002" : parent == "forecast" ? "magnate.forecast.title"
+                : parent == "contracts" ? "magnate.panel.007" : "magnate.panel.022";
+            Button back = null;
+            void Return()
             {
-                var button = Ui.Button(string.Format(LocalizationService.Get("magnate.fleet.truck"),
-                    TruckNumber(truck), Place(_game.Map.LocationName(truck.Location))) + "  ›",
-                    () => OpenFleetTruck(truck), ButtonKind.Secondary, 13);
-                button.name = "gamepad-forecast-" + context + "-" + truck.Id;
-                button.style.whiteSpace = WhiteSpace.Normal;
-                _popupBody.Add(Pad(button));
+                if (_popupKind != "truck" || _selectedTruck != truck.Id || !_popupBody.Contains(back)) return;
+                _fleetFocus = parent == "players" ? "gamepad-company-truck-" + truck.Id :
+                    parent == "forecast" ? "gamepad-forecast-truck-" + truck.Id :
+                    _popupCargo != null ? "gamepad-magnate-cargo-" + _popupCargo : null;
+                _selectedTruck = -1;
+                _preview = null;
+                _truckParent = null;
+                OpenPopup(parent, parent == "players" ? PlayersSection : parent == "forecast" ? ContextSection :
+                    parent == "contracts" ? OrdersSection : CargoSection);
             }
-            foreach (var conflict in conflicts)
-            {
-                var road = conflict.road;
-                string route = Place(_game.Map.LocationName(road.A)) + " — " + Place(_game.Map.LocationName(road.B));
-                var label = Ui.Text(route, 15, Theme.Gold, true);
-                label.style.whiteSpace = WhiteSpace.Normal;
-                _popupBody.Add(Pad(label));
-                string load = string.Format(LocalizationService.Get("magnate.forecast.load"),
-                    conflict.load, _game.Capacity(road));
-                if (conflict.exclusive) load += " " + LocalizationService.Get("magnate.forecast.exclusive");
-                _popupBody.Add(Pad(Hint(load)));
-                foreach (var truck in conflict.trucks) Inspect(truck, road.Id);
-            }
-            var idle = fleet.Where(t => IdleTruck(t, owner)).ToList();
-            if (idle.Count == 0) return;
-            _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.forecast.idle"))));
-            foreach (var truck in idle) Inspect(truck, "idle");
+            back = MenuSkin.Button("← " + LocalizationService.Get(key), Return, ButtonKind.Ghost, 13);
+            back.name = "gamepad-truck-back";
+            Ui.MarkBack(back, Return);
+            back.style.alignSelf = Align.FlexStart;
+            back.style.marginBottom = 6;
+            _popupBody.Add(Pad(back));
         }
 
         void OpenFleetTruck(Truck truck)
         {
             if (!HumanTurn || _game.Phase != MagnatePhase.Plan || truck.Owner != _game.CurrentPlayerIndex) return;
+            RememberTruckParent();
             _selectedTruck = truck.Id;
             _preview = null;
             OpenPopup("truck", ContextSection);
@@ -1735,6 +1989,8 @@ namespace CityHighways.Presentation
             }
             if (error != null) { Toast(error); _app.Sound.Play(Sfx.Error, 0.5f); return; }
             _app.Sound.Play(Sfx.Card, 0.6f);
+            RememberTruckParent();
+            _popupCargo = cargo.Id;
             _selectedTruck = truck.Id;
             _popupKind = "truck";
             _popupSection = ContextSection;
@@ -1752,7 +2008,10 @@ namespace CityHighways.Presentation
                 _popupKind = DetailParent;
                 _dirty = true;
             }
-            var back = Ui.Button(LocalizationService.Get(DetailParent == "contracts" ? "magnate.panel.007" : "magnate.panel.035"), BackToList, ButtonKind.Ghost, 12f);
+            string backText = DetailParent == "truck" ? (En ? "← Truck" : "← К фуре") :
+                LocalizationService.Get(DetailParent == "contracts" ? "magnate.panel.007" : "magnate.panel.035");
+            var back = MenuSkin.Button(backText, BackToList, ButtonKind.Ghost, 12f);
+            back.name = "gamepad-cargo-detail-back";
             Ui.MarkBack(back, BackToList);
             back.style.alignSelf = Align.FlexStart;
             _popupBody.Add(Pad(back));
@@ -1907,15 +2166,68 @@ namespace CityHighways.Presentation
 
         // ---------------------------------------------------------------- Фура
 
+        void AddItinerary(Truck truck, List<int> legs)
+        {
+            if (legs.Count == 0) return;
+            var section = Ui.Column();
+            var stops = Ui.Column();
+            bool expanded = false;
+            var toggle = MenuSkin.Button("", null, ButtonKind.Secondary, 13);
+            toggle.name = "gamepad-truck-itinerary";
+            toggle.style.marginTop = 6;
+            void Reveal()
+            {
+                toggle.text = (expanded ? "− " : "+ ") +
+                    (En ? $"Itinerary · rounds {legs[legs.Count - 1]}" : $"Путь по раундам · всего {legs[legs.Count - 1]}");
+                Ui.Show(stops, expanded);
+            }
+            toggle.clicked += () => { expanded = !expanded; Reveal(); };
+            section.Add(toggle);
+            section.Add(stops);
+            string from = truck.Location;
+            int last = -1;
+            for (int i = 0; i < legs.Count; i++)
+            {
+                var road = _game.Map.GetRoad(truck.Route[i]);
+                if (road == null || !road.Connects(from)) return;
+                int round = _game.Round + legs[i] - 1;
+                if (round != last)
+                {
+                    last = round;
+                    string label = string.Format(LocalizationService.Get("magnate.journal.round"), round);
+                    if (round > _game.TotalRounds) label += En ? " · after the match" : " · после конца партии";
+                    var heading = ReportText(label, Theme.Gold, 13, true);
+                    heading.style.marginTop = 5;
+                    stops.Add(heading);
+                }
+                string to = road.OtherEnd(from);
+                int cost = _game.StepCost(road, truck.Owner);
+                int toll = _game.RouteTolls(truck.Owner, new[] { road.Id });
+                string route = Place(_game.Map.LocationName(from)) + " → " + Place(_game.Map.LocationName(to));
+                string info = En ? $"Movement points {cost} · toll {toll}" : $"Очки хода {cost} · плата {toll}";
+                var line = MenuSkin.Card(6);
+                line.style.backgroundColor = MenuSkin.Inset;
+                line.style.marginTop = 3;
+                line.Add(ReportText(route, Theme.Text, 13, true));
+                line.Add(ReportText(info, MenuSkin.Muted, 12));
+                stops.Add(line);
+                from = to;
+            }
+            Reveal();
+            _popupBody.Add(Pad(section));
+        }
+
         void FillTruck(Truck truck)
         {
             if (truck == null) { ClosePopup(false); return; }
+            AddFleetBack(truck);
             int number = TruckNumber(truck);
             var cargo = _game.GetCargo(truck.Cargo);
             var planned = _game.GetCargo(truck.PlannedCargo);
             var kind = cargo?.Kind ?? planned?.Kind;
             _popupTitle.text = En ? $"Truck {number} · {Place(_game.Map.LocationName(truck.Location))} · speed {_game.SpeedOf(kind)}" : $"Фура {number} · {_game.Map.LocationName(truck.Location)} · скорость {_game.SpeedOf(kind)}";
-            int? duration = TravelRounds(_game, truck.Route, truck.Owner, kind);
+            var legs = new List<int>();
+            int? duration = TravelRounds(_game, truck.Route, truck.Owner, kind, legs);
             bool inTime = duration.HasValue && duration.Value > 0 && _game.Round + duration.Value - 1 <= _game.TotalRounds;
             string status = cargo != null
                 ? (En ? $"Delivering {QuickCargoTitle(cargo.Kind).ToLowerInvariant()}: {Place(_game.Map.LocationName(cargo.From))} → {Place(_game.Map.LocationName(cargo.To))} " : $"Везёт ({LogisticsGame.KindTitle(cargo.Kind).ToLowerInvariant()}): {_game.Map.LocationName(cargo.From)} → {_game.Map.LocationName(cargo.To)} ") +
@@ -1925,19 +2237,25 @@ namespace CityHighways.Presentation
                 : planned != null ? (En ? $"Picking up {QuickCargoTitle(planned.Kind).ToLowerInvariant()}: {Place(_game.Map.LocationName(planned.From))} → {Place(_game.Map.LocationName(planned.To))}" : $"Берёт ({LogisticsGame.KindTitle(planned.Kind).ToLowerInvariant()}): {_game.Map.LocationName(planned.From)} → {_game.Map.LocationName(planned.To)}")
                 : truck.Target != null ? (En ? $"Empty → {Place(_game.Map.LocationName(truck.Target))}" : $"Пустая → {_game.Map.LocationName(truck.Target)}")
                 : LocalizationService.Get("magnate.panel.040");
-            var statusLabel = Ui.Text(status, 13f, Theme.Text, true);
-            statusLabel.style.whiteSpace = WhiteSpace.Normal;
-            _popupBody.Add(Pad(statusLabel));
+            var summary = MenuSkin.Card(9);
+            summary.style.backgroundColor = MenuSkin.Inset;
+            var identity = Ui.Row();
+            identity.style.alignItems = Align.Center;
+            if (kind.HasValue) identity.Add(Chip(kind.Value, 34));
+            identity.Add(ReportText(status, Theme.Text, 14, true));
+            summary.Add(identity);
+            _popupBody.Add(Pad(summary));
             if (truck.Route.Count > 0)
             {
                 bool center = kind == CargoKind.Hazard && _game.RouteEntersBribeZone(truck.Location, truck.Route);
                 string routeInfo = string.Format(LocalizationService.Get("magnate.arrival.summary"),
                     _game.RouteLength(truck.Route), _game.RouteTolls(truck.Owner, truck.Route), _game.RouteRisk(truck.Route));
                 if (center) routeInfo += " " + string.Format(LocalizationService.Get("magnate.detour.center"), _game.Config.HazardBribe);
-                _popupBody.Add(Pad(Hint(routeInfo)));
+                summary.Add(Hint(routeInfo));
                 var arrival = Ui.Text(ArrivalNote(duration), 13, inTime ? Theme.Text : Theme.Gold, true);
                 arrival.style.whiteSpace = WhiteSpace.Normal;
-                _popupBody.Add(Pad(arrival));
+                summary.Add(arrival);
+                AddItinerary(truck, legs);
             }
             else if (truck.Target != null && truck.Target != truck.Location)
                 _popupBody.Add(Pad(Hint(ArrivalNote(null))));
@@ -1950,18 +2268,24 @@ namespace CityHighways.Presentation
                 _popupBody.Add(Pad(caption));
                 foreach (var item in waiting)
                 {
-                    var row = CargoRow(item, false);
                     var path = _game.FindRoute(truck.Owner, truck.Location, item.To, item.Kind);
+                    var journey = path == null ? null : TravelRounds(_game, path, truck.Owner, item.Kind);
+                    var row = CargoRow(item, false, journey.HasValue, forecast: journey.HasValue ? ArrivalNote(journey) : null);
                     bool wide = item.Kind == CargoKind.Heavy || item.Kind == CargoKind.Oversized;
                     var reserved = AssignedPickup(_game.Trucks, truck.Owner, item.Id);
-                    var takeButton = Ui.Button(reserved != null ? string.Format(LocalizationService.Get("magnate.fleet.assigned"), TruckNumber(reserved)) : path != null ? (En ? $"Pick Up · {_game.RouteRounds(path, item.Kind)} rounds" : $"Взять · {_game.RouteRounds(path, item.Kind)} р.") : wide ? LocalizationService.Get("magnate.panel.043") : LocalizationService.Get("magnate.panel.044"), () =>
+                    string action = reserved != null ? string.Format(LocalizationService.Get("magnate.fleet.assigned"), TruckNumber(reserved))
+                        : journey.HasValue ? (En ? $"Pick up · {journey} rd." : $"Взять · {journey} р.")
+                        : LocalizationService.Get(wide ? "magnate.panel.043" : "magnate.panel.044");
+                    var takeButton = MenuSkin.Button(action, () =>
                     {
-                        if (!IdleTruck(truck, _game.CurrentPlayerIndex)) { _dirty = true; return; }
+                        if (_popupKind != "truck" || _selectedTruck != truck.Id || !_popupBody.Contains(row) ||
+                            !HumanTurn || !IdleTruck(truck, _game.CurrentPlayerIndex)) return;
                         var error = _game.PlanTruck(truck.Id, item.Id, null);
                         if (error != null) { Toast(error); _app.Sound.Play(Sfx.Error, 0.5f); }
                         else _app.Sound.Play(Sfx.Card, 0.6f);
                     }, ButtonKind.Secondary, 12f);
-                    takeButton.SetEnabled(path != null && reserved == null);
+                    takeButton.name = "gamepad-truck-pick-" + item.Id;
+                    Ui.SetEnabled(takeButton, journey.HasValue && reserved == null);
                     takeButton.style.marginLeft = 6f;
                     takeButton.style.flexShrink = 0f;
                     takeButton.RegisterCallback<ClickEvent>(e => e.StopPropagation());
@@ -1975,7 +2299,13 @@ namespace CityHighways.Presentation
             if (truck.Cargo == null && !IdleTruck(truck, _game.CurrentPlayerIndex))
             {
                 _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.fleet.clear_first"))));
-                var clear = Ui.Button(LocalizationService.Get("magnate.panel.047"), () => _game.ClearTruck(truck.Id), ButtonKind.Ghost, 12f);
+                Button clear = null;
+                clear = MenuSkin.Button(LocalizationService.Get("magnate.panel.047"), () =>
+                {
+                    if (_popupKind == "truck" && _selectedTruck == truck.Id && _popupBody.Contains(clear) &&
+                        HumanTurn && truck.Cargo == null && !IdleTruck(truck, truck.Owner)) _game.ClearTruck(truck.Id);
+                }, ButtonKind.Ghost, 12f);
+                clear.name = "gamepad-truck-clear";
                 clear.style.marginTop = 8f;
                 clear.style.alignSelf = Align.FlexStart;
                 _popupBody.Add(Pad(clear));
@@ -2464,7 +2794,7 @@ namespace CityHighways.Presentation
         void AddOrderCargo(VisualElement card, LogisticsContract order)
         {
             int player = _game.CurrentPlayerIndex;
-            if (!order.OpenFor(player)) return;
+            if (!ShowOrder(order, player, _game.Round, OrderScope.Available)) return;
             var waiting = _game.AllCargo.Where(c => MatchesOrder(order, player, c) && _game.HubAt(c.From) != null).ToList();
             int left = Math.Max(0, order.Needed - order.Progress[player]);
             int rounds = Math.Max(0, order.EndRound - _game.Round + 1);
@@ -2479,61 +2809,152 @@ namespace CityHighways.Presentation
             var toggle = Ui.Button((expanded ? "− " : "+ ") +
                 (En ? $"Matching cargo ({waiting.Count})" : $"Подходящие грузы ({waiting.Count})"), () =>
             {
+                if (_popupKind != "contracts" || !_popupBody.Contains(card)) return;
                 _expandedOrder = expanded ? null : order.Id;
                 if (_gamepadFocusActive) _orderFocus = "gamepad-order-" + order.Id;
                 _dirty = true;
             }, ButtonKind.Secondary, 13);
             toggle.name = "gamepad-order-" + order.Id;
+            toggle.style.marginTop = 6;
             card.Add(toggle);
             if (!expanded) return;
-            foreach (var item in waiting.Select(c => (cargo: c, open: _game.FindRoute(player, c.From, c.To, c.Kind) != null))
-                .OrderByDescending(x => x.open).ThenBy(x => CargoPriority(x.cargo, _game.Round)).ThenByDescending(x => x.cargo.Value))
-                card.Add(CargoRow(item.cargo, false, item.open));
+            bool building = HumanTurn && _game.Phase == MagnatePhase.Build;
+            var estimates = new Dictionary<(string, string, CargoKind), RouteBudget>();
+            var options = waiting.Select(cargo =>
+            {
+                bool open = _game.FindRoute(player, cargo.From, cargo.To, cargo.Kind) != null;
+                RouteBudget? budget = building && !open ? ConstructionBudget(cargo, estimates) : (RouteBudget?)null;
+                return (cargo, open, budget);
+            });
+            foreach (var item in options.OrderByDescending(x => x.open)
+                .ThenByDescending(x => x.budget?.CanFinish == true)
+                .ThenBy(x => CargoPriority(x.cargo, _game.Round)).ThenByDescending(x => x.cargo.Value))
+                card.Add(CargoRow(item.cargo, false, item.open, item.budget));
         }
 
         string _orderFocus;
+        internal enum OrderScope { All, Available, Urgent }
+        OrderScope _orderScope;
+
+        internal static bool ShowOrder(LogisticsContract order, int player, int round, OrderScope scope)
+        {
+            if (scope == OrderScope.All) return true;
+            if (!order.OpenFor(player) || order.EndRound < round) return false;
+            return scope == OrderScope.Available || order.EndRound - round <= 1;
+        }
+
+        internal static List<LogisticsContract> RankedOrders(IEnumerable<LogisticsContract> orders, int player,
+            int round, OrderScope scope) =>
+            orders.Where(c => ShowOrder(c, player, round, scope))
+                .OrderByDescending(c => ShowOrder(c, player, round, OrderScope.Available))
+                .ThenBy(c => c.EndRound).ThenBy(c => c.Needed - c.Progress[player]).ToList();
+
+        static Label ReportText(string text, Color color, float size = 13, bool bold = false)
+        {
+            var label = Ui.Text(text, size, color, bold);
+            label.enableRichText = false;
+            label.style.whiteSpace = WhiteSpace.Normal;
+            label.style.flexShrink = 1;
+            return label;
+        }
+
+        void OrderFilters()
+        {
+            var filters = Ui.Row();
+            filters.style.flexWrap = Wrap.Wrap;
+            int player = _game.CurrentPlayerIndex;
+            foreach (OrderScope scope in Enum.GetValues(typeof(OrderScope)))
+            {
+                string key = "gamepad-order-filter-" + scope;
+                string label = scope == OrderScope.All ? (En ? "All" : "Все") :
+                    scope == OrderScope.Available ? (En ? "Available" : "Доступны") :
+                    (En ? "Due soon" : "Срочные");
+                int count = _game.Contracts.Count(c => ShowOrder(c, player, _game.Round, scope));
+                var button = MenuSkin.Button($"{label} · {count}", () =>
+                {
+                    if (_popupKind != "contracts" || !_popupBody.Contains(filters)) return;
+                    _orderScope = scope;
+                    _expandedOrder = null;
+                    _orderOffset = _popupScroll.scrollOffset = Vector2.zero;
+                    if (_gamepadFocusActive) _orderFocus = key;
+                    _dirty = true;
+                }, scope == _orderScope ? ButtonKind.Primary : ButtonKind.Secondary, 13);
+                button.name = key;
+                button.style.flexGrow = 1;
+                button.style.marginRight = button.style.marginBottom = 4;
+                if (scope == OrderScope.Urgent) button.tooltip = En ? "Available through this or next round" :
+                    "Доступные заказы со сроком до конца этого или следующего раунда";
+                filters.Add(button);
+            }
+            _popupBody.Add(Pad(filters));
+        }
         void FillContracts()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.007");
             if (_game.Contracts.Count == 0) { _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.panel.050")))); return; }
-            foreach (var contract in _game.Contracts)
+            OrderFilters();
+            int player = _game.CurrentPlayerIndex;
+            var orders = RankedOrders(_game.Contracts, player, _game.Round, _orderScope);
+            if (orders.Count == 0)
+                _popupBody.Add(Pad(Hint(_orderScope == OrderScope.Urgent
+                    ? (En ? "No available orders due this round or next." : "Нет доступных заказов со сроком в этом или следующем раунде.")
+                    : (En ? "No orders available to your company." : "Для вашей компании пока нет доступных заказов."))));
+            foreach (var contract in orders)
             {
-                var card = Ui.Card(10f);
-                card.style.marginLeft = 14f;
-                card.style.marginRight = 14f;
-                card.style.marginBottom = 8f;
-                card.style.backgroundColor = Theme.PanelLight;
+                bool open = contract.OpenFor(player);
+                bool urgent = ShowOrder(contract, player, _game.Round, OrderScope.Urgent);
+                var card = MenuSkin.Card(10);
+                card.name = "magnate-order-card-" + contract.Id;
+                card.style.marginBottom = 8;
+                card.style.borderTopWidth = 3;
+                card.style.borderTopColor = urgent ? Theme.Gold : open ? MenuSkin.Blue : MenuSkin.Edge;
                 var titleRow = Ui.Row();
                 titleRow.style.alignItems = Align.Center;
                 if (contract.Kind.HasValue) titleRow.Add(Chip(contract.Kind.Value, CargoIconPanel));
-                string status = contract.Second >= 0 ? (En ? $" — completed by {_game.Players[contract.Winner].Name} and {_game.Players[contract.Second].Name}" : $" — выполнили {_game.Players[contract.Winner].Name} и {_game.Players[contract.Second].Name}")
-                    : contract.Winner >= 0 ? (En ? $" — completed by {_game.Players[contract.Winner].Name}, second place available" : $" — выполнил {_game.Players[contract.Winner].Name}, второе место открыто") : "";
-                var title = Ui.Text(ContractName(contract.Title) + status, 14f, Theme.Text, true);
-                title.style.whiteSpace = WhiteSpace.Normal;
-                title.style.flexShrink = 1f;
+                var title = ReportText(ContractName(contract.Title), Theme.Text, 15, true);
+                title.style.flexGrow = 1;
                 titleRow.Add(title);
                 card.Add(titleRow);
-                card.Add(Hint(En ? $"First place: +{contract.RewardPoints} pts, +{contract.RewardInfluence} influence and reputation. Second place: +{contract.SecondPoints} pts" + (contract.SecondInfluence > 0 ? $", +{contract.SecondInfluence} influence" : "") + $". Deadline: end of round {contract.EndRound}." : $"Первому: +{contract.RewardPoints} очков, +{contract.RewardInfluence} влияния и репутация. Второму — половина: +{contract.SecondPoints} очков" +
-                              (contract.SecondInfluence > 0 ? $", +{contract.SecondInfluence} влияния" : "") + $". Срок — до конца раунда {contract.EndRound}."));
+                string deadline = En ? $"Through round {contract.EndRound}" : $"До конца раунда {contract.EndRound}";
+                string status = contract.Second >= 0 ? (En ? "Closed" : "Закрыт") :
+                    contract.Winner == player ? (En ? "You won" : "Вы победили") :
+                    contract.Winner >= 0 ? (En ? "2nd place open" : "Доступно 2-е место") :
+                    (En ? "1st place open" : "Доступно 1-е место");
+                card.Add(ReportText($"{status} · {deadline}", urgent ? Theme.Gold : Theme.TextDim, 13, true));
+                string Reward(int points, int influence, int reputation) => (En ? $"+{points} pts" : $"+{points} очк.") +
+                    (influence > 0 ? (En ? $" · +{influence} influence" : $" · +{influence} влияния") : "") +
+                    (En ? $" · +{reputation} reputation" : $" · +{reputation} репутации");
+                var rewards = ReportText("1. " + Reward(contract.RewardPoints, contract.RewardInfluence, LogisticsContract.FirstReputation) +
+                    "\n2. " + Reward(contract.SecondPoints, contract.SecondInfluence, LogisticsContract.SecondReputation),
+                    Theme.TextDim, 13);
+                rewards.style.marginTop = rewards.style.marginBottom = 3;
+                card.Add(rewards);
                 foreach (var company in _game.Players)
                 {
                     var row = Ui.Row();
                     row.style.alignItems = Align.Center;
                     row.style.marginTop = 3f;
-                    var name = Ui.Text(company.Name, 11f, Theme.TextDim);
-                    name.style.width = 90f;
+                    string place = contract.Winner == company.Index ? "1. " : contract.Second == company.Index ? "2. " : "";
+                    var name = Ui.Text(place + company.Name, 12, company.Index == player ? Theme.Text : Theme.TextDim, company.Index == player);
+                    name.enableRichText = false;
+                    name.style.width = Length.Percent(40);
+                    name.style.whiteSpace = WhiteSpace.NoWrap;
+                    name.style.overflow = Overflow.Hidden;
+                    name.style.textOverflow = TextOverflow.Ellipsis;
+                    name.tooltip = company.Name;
                     row.Add(name);
                     var bar = ProgressBar(contract.Progress[company.Index], contract.Needed, Palette.PlayerColor(company.Index));
                     bar.style.flexGrow = 1f;
                     bar.style.marginTop = 0f;
                     row.Add(bar);
                     var count = Ui.Text($" {contract.Progress[company.Index]}/{contract.Needed}", 11f, Theme.TextDim);
-                    count.style.width = 34f;
+                    count.style.width = 42f;
+                    count.style.unityTextAlign = TextAnchor.MiddleRight;
                     row.Add(count);
                     card.Add(row);
                 }
                 AddOrderCargo(card, contract);
-                _popupBody.Add(card);
+                _popupBody.Add(Pad(card));
             }
             if (_orderFocus != null)
             {
@@ -2618,7 +3039,9 @@ namespace CityHighways.Presentation
             var controls = Ui.Row();
             controls.style.alignItems = Align.Center;
             var older = Ui.Button("‹", null, ButtonKind.Secondary, 18);
+            older.name = "gamepad-journal-earlier";
             var newer = Ui.Button("›", null, ButtonKind.Secondary, 18);
+            newer.name = "gamepad-journal-later";
             older.tooltip = LocalizationService.Get("magnate.journal.earlier");
             newer.tooltip = LocalizationService.Get("magnate.journal.later");
             var scope = Ui.Button("", null, ButtonKind.Secondary, 13);
@@ -2630,6 +3053,11 @@ namespace CityHighways.Presentation
             controls.Add(newer);
             _popupBody.Add(Pad(controls));
             var rows = Ui.Column();
+            var empty = Hint(En ? "No events match this search in the selected rounds." :
+                "В выбранных раундах нет событий по этому запросу.");
+            empty.name = "magnate-journal-empty";
+            _popupBody.Add(Pad(empty));
+            var translated = _log.Select(item => (item.round, text: JournalText(item.text))).Reverse().ToList();
             var records = new List<(int round, string text)>();
             const int pageSize = 14;
             var pager = new MenuPager("journal-pages", pageSize, (start, end) =>
@@ -2647,7 +3075,10 @@ namespace CityHighways.Presentation
                         heading.style.marginTop = 8;
                         rows.Add(heading);
                     }
-                    var line = Hint(JournalText(item.text));
+                    var line = Hint(item.text);
+                    line.name = "magnate-journal-entry";
+                    line.style.backgroundColor = i % 2 == 0 ? MenuSkin.Inset : MenuSkin.Surface;
+                    Ui.Padding(line, 5, 8);
                     line.style.marginTop = 5;
                     line.enableRichText = false;
                     rows.Add(line);
@@ -2659,8 +3090,16 @@ namespace CityHighways.Presentation
             {
                 _journalRound = round;
                 records.Clear();
-                for (int i = _log.Count - 1; i >= 0; i--)
-                    if (round == 0 || _log[i].round == round) records.Add(_log[i]);
+                int total = 0;
+                var terms = MenuSearchBar.Terms(_journalQuery);
+                foreach (var item in translated)
+                {
+                    if (round != 0 && item.round != round) continue;
+                    total++;
+                    if (MenuSearchBar.Matches(item.text, terms)) records.Add(item);
+                }
+                _search.Count(records.Count, total);
+                Ui.Show(empty, records.Count == 0);
                 scope.text = round == 0 ? LocalizationService.Get("magnate.journal.all")
                     : string.Format(LocalizationService.Get("magnate.journal.round"), round);
                 scope.tooltip = LocalizationService.Get(round == 0 ? "magnate.journal.latest" : "magnate.journal.all");
@@ -2677,6 +3116,11 @@ namespace CityHighways.Presentation
             older.clicked += () => MoveRound(-1);
             newer.clicked += () => MoveRound(1);
             scope.clicked += () => Render(_journalRound == 0 ? rounds[rounds.Count - 1] : 0, 0);
+            PopupSearch("magnate-journal-search", En ? "Search events" : "Поиск по событиям", _journalQuery, query =>
+            {
+                _journalQuery = query;
+                Render(_journalRound, 0);
+            });
             Render(_journalRound, _journalPage);
         }
 
