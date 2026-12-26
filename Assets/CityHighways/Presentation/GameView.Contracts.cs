@@ -11,6 +11,7 @@ namespace CityHighways.Presentation
     public sealed partial class GameView
     {
         float _contractWidth = ContractsSheetWidth;
+        int _filterViewer = -1, _contractFilter;
 
         void FitContracts(float width)
         {
@@ -189,13 +190,57 @@ namespace CityHighways.Presentation
                 return;
             }
 
+            if (_filterViewer != viewer.Index)
+            {
+                _filterViewer = viewer.Index;
+                _contractFilter = 0;
+            }
+            var checks = viewer.Contracts.Select(c => _game.CheckContract(viewer.Index, c))
+                .OrderBy(c => c.Completed).ToList();
+            int complete = checks.Count(c => c.Completed);
+            var filters = Ui.Row();
+            filters.style.flexWrap = Wrap.Wrap;
+            filters.style.marginBottom = 5;
+            void Filter(int id, string label, int count)
+            {
+                var tab = MenuSkin.Button($"{label} · {count}", () =>
+                {
+                    if (_contractFilter == id || Viewer != viewer.Index || NeedsHandoff) return;
+                    _contractFilter = id;
+                    RefreshContracts();
+                    _contractsBox.Q<Button>("gamepad-contract-filter-" + id)?.Focus();
+                }, _contractFilter == id ? ButtonKind.Secondary : ButtonKind.Ghost, 14);
+                tab.name = "gamepad-contract-filter-" + id;
+                tab.style.marginRight = tab.style.marginBottom = 4;
+                MenuSkin.SelectTab(tab, _contractFilter == id);
+                filters.Add(tab);
+            }
+            Filter(0, EnglishUi ? "All" : "Все", checks.Count);
+            Filter(1, EnglishUi ? "Active" : "Активные", checks.Count - complete);
+            Filter(2, EnglishUi ? "Completed" : "Выполнены", complete);
+            _contractsBox.Add(filters);
+            if (_contractFilter != 0) checks.RemoveAll(c => c.Completed != (_contractFilter == 2));
+            if (checks.Count == 0)
+            {
+                string empty = _contractFilter == 2
+                    ? (EnglishUi ? "No completed contracts yet." : "Выполненных контрактов пока нет.")
+                    : (EnglishUi ? "All contracts are complete." : "Все контракты выполнены.");
+                _contractsBox.Add(Ui.Text(empty, 15, MenuSkin.Muted));
+                return;
+            }
             var tip = Ui.Text(LocalizationService.Get("game.ui.080"), 13f, Theme.TextDim);
             tip.style.whiteSpace = WhiteSpace.Normal;
             tip.style.marginBottom = 4f;
             _contractsBox.Add(tip);
 
-            // Сначала невыполненные — о них важнее помнить.
-            var checks = viewer.Contracts.Select(c => _game.CheckContract(viewer.Index, c)).OrderBy(c => c.Completed).ToList();
+            if (checks.Count == 1)
+            {
+                var only = checks[0];
+                var card = ContractCard(viewer.Index, only.Contract, null, false, only.Completed, null);
+                card.style.width = Length.Percent(100);
+                _contractsBox.Add(card);
+                return;
+            }
             _contractCarousel.SetCards(checks.Select(check =>
                 ContractCard(viewer.Index, check.Contract, _contractCarousel, false, check.Completed, null)).ToList());
             _contractsBox.Add(_contractCarousel);
@@ -230,7 +275,7 @@ namespace CityHighways.Presentation
                 : done ? (foreign > 0 ? Theme.Gold : Theme.Success)
                 : Theme.PanelHover;
             card.style.borderTopWidth = 5f;
-            card.style.borderTopColor = edge;
+            card.style.borderTopColor = pinned ? Theme.Gold : edge;
             Ui.Transitions(card, "translate", "background-color");
 
             var tags = Ui.Row();
@@ -244,6 +289,7 @@ namespace CityHighways.Presentation
             tags.Add(tagSpace);
             if (_game.Players[playerIndex].IsMayorContract(contract.Id))
                 tags.Add(Ui.Text(EnglishUi ? $"CITY HALL +{_game.Config.AuctionBonus}" : $"МЭРИЯ +{_game.Config.AuctionBonus}", 11f, Theme.Gold, true));
+            if (pinned) tags.Add(Ui.Text(EnglishUi ? "PINNED" : "НА КАРТЕ", 11, Theme.Gold, true));
             if (selection && marked) tags.Add(Ui.Text(LocalizationService.Get("game.ui.084"), 11f, Theme.Success, true));
             card.Add(tags);
 
@@ -297,7 +343,7 @@ namespace CityHighways.Presentation
             else if (contract.Kind == ContractKind.Hub && check.LegsCompleted > 0)
                 status = EnglishUi ? $"completed {check.LegsCompleted} of {check.LegsTotal}" : $"готово {check.LegsCompleted} из {check.LegsTotal}";
             else status = LocalizationService.Get("game.ui.090");
-            var statusLabel = Ui.Text(pinned ? status + (EnglishUi ? "\nroute pinned" : "\nмаршрут закреплён") : status, 14f, statusColor, selection);
+            var statusLabel = Ui.Text(status, 14f, statusColor, selection);
             statusLabel.style.flexGrow = 1f;
             statusLabel.style.flexShrink = 1f;
             statusLabel.style.whiteSpace = WhiteSpace.Normal;

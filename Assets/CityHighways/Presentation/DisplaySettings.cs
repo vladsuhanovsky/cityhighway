@@ -12,11 +12,15 @@ namespace CityHighways.Presentation
         internal readonly int Pace, Decor, HiddenGuests;
         internal readonly bool Solo;
 
-        internal WalkOptions(int pace, int decor, bool solo, int hiddenGuests = 0)
+        internal readonly bool AnimateWhenReduced;
+        internal bool Frozen(bool reduced) => reduced && !AnimateWhenReduced;
+
+        internal WalkOptions(int pace, int decor, bool solo, int hiddenGuests = 0, bool animateWhenReduced = false)
         {
             Pace = pace >= 0 && pace <= 2 ? pace : 0;
             Decor = decor >= 0 && decor <= 3 ? decor : 0;
             Solo = solo;
+            AnimateWhenReduced = animateWhenReduced;
             HiddenGuests = hiddenGuests >= 0 ? hiddenGuests & 31 : 0;
         }
 
@@ -40,7 +44,7 @@ namespace CityHighways.Presentation
 
         internal bool Invited(string id) => (HiddenGuests & GuestBit(id)) == 0;
         internal WalkOptions ToggleGuest(string id) =>
-            new WalkOptions(Pace, Decor, Solo, HiddenGuests ^ GuestBit(id));
+            new WalkOptions(Pace, Decor, Solo, HiddenGuests ^ GuestBit(id), AnimateWhenReduced);
 
         // Input is always the unlocked district roster with the active hero removed.
         internal PixelCitizen[] Guests(PixelCitizen[] roster)
@@ -54,14 +58,15 @@ namespace CityHighways.Presentation
         internal void CopyTo(DisplaySettings target)
         {
             target.menuWalkPace = Pace;
+            target.menuWalkWhenReduced = AnimateWhenReduced;
             target.menuSidewalk = Decor;
             target.menuSoloWalk = Solo;
             target.menuHiddenGuests = HiddenGuests;
         }
 
-        public bool Equals(WalkOptions other) => Pace == other.Pace && Decor == other.Decor && Solo == other.Solo && HiddenGuests == other.HiddenGuests;
+        public bool Equals(WalkOptions other) => Pace == other.Pace && Decor == other.Decor && Solo == other.Solo && HiddenGuests == other.HiddenGuests && AnimateWhenReduced == other.AnimateWhenReduced;
         public override bool Equals(object obj) => obj is WalkOptions other && Equals(other);
-        public override int GetHashCode() => ((Decor * 3 + Pace) * 2 + (Solo ? 1 : 0)) * 32 + HiddenGuests;
+        public override int GetHashCode() => ((Decor * 3 + Pace) * 2 + (Solo ? 1 : 0)) * 64 + HiddenGuests + (AnimateWhenReduced ? 32 : 0);
     }
 
     internal enum CameraAction { RotateLeft, RotateRight, TiltUp, TiltDown, NorthUp }
@@ -109,10 +114,11 @@ namespace CityHighways.Presentation
         public int menuWeatherMotion;
         // Zero values keep the park, normal pace and the city team on old saves.
         public int menuWalkPace;
+        public bool menuWalkWhenReduced;
         public int menuSidewalk;
         public bool menuSoloWalk;
         public int menuHiddenGuests;
-        internal WalkOptions Walk => new WalkOptions(menuWalkPace, menuSidewalk, menuSoloWalk, menuHiddenGuests);
+        internal WalkOptions Walk => new WalkOptions(menuWalkPace, menuSidewalk, menuSoloWalk, menuHiddenGuests, menuWalkWhenReduced);
 
         internal static int WeatherMode(int mode) => mode == 1 || mode == 2 ? mode : 0;
         internal static bool WeatherMoves(int mode, bool reduced) =>

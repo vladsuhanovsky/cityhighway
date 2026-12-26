@@ -31,15 +31,36 @@ namespace CityHighways.Presentation
                 for (int i = _log.Count - fresh; i < _log.Count; i++) _logBox.Add(LogLine(_log[i]));
                 while (_logBox.childCount > _log.Count) _logBox.RemoveAt(0);
             }
-            // Последняя запись — ярче остальных.
-            for (int i = Math.Max(0, _logBox.childCount - fresh - 1); i < _logBox.childCount; i++)
-                _logBox[i].style.color = i == _logBox.childCount - 1 ? Theme.Text : Theme.TextDim;
-
+            FilterJournal();
             bool hadShown = _logShownTotal >= 0;
             _logShownTotal = _logTotal;
             if (rebuild) _logStick = true;
             if (_logStick) ScrollLogToEnd();
             else if (hadShown && fresh > 0) Ui.Show(_logNewButton, true);
+        }
+
+        // Filter translated captions in place, keeping the journal and its scroll position intact.
+        void FilterJournal()
+        {
+            int visible = 0;
+            Label newest = null;
+            foreach (Label line in _logBox.Children())
+            {
+                bool show = MenuSearchBar.Matches(line.text, _journalTerms);
+                Ui.Show(line, show);
+                if (!show) continue;
+                visible++;
+                line.style.color = MenuSkin.Muted;
+                line.style.backgroundColor = visible % 2 == 0 ? MenuSkin.Inset : Color.clear;
+                newest = line;
+            }
+            if (newest != null)
+            {
+                newest.style.color = Theme.Text;
+                newest.style.backgroundColor = MenuSkin.Blue;
+            }
+            _journalSearch.Count(visible, _logBox.childCount);
+            Ui.Show(_journalEmpty, visible == 0 && _journalTerms.Length > 0);
         }
 
         static string CityOrderLogRoute(string route)
@@ -315,7 +336,8 @@ namespace CityHighways.Presentation
 
         Label LogLine(string text)
         {
-            var line = Ui.Text(JournalDisplayText(text), 12f, Theme.TextDim);
+            var line = Ui.Text(JournalDisplayText(text), 14f, MenuSkin.Muted);
+            Ui.Padding(line, 6, 9);
             line.style.whiteSpace = WhiteSpace.Normal;
             line.style.marginBottom = 4f;
             line.style.flexShrink = 0f;
@@ -331,11 +353,11 @@ namespace CityHighways.Presentation
         void ScrollLogToEnd()
         {
             var scroller = _logPage.verticalScroller;
-            scroller.value = scroller.highValue;
+            scroller.value = Mathf.Max(0, scroller.highValue);
             // Размер прокрутки обновляется после раскладки — повторяем в следующем кадре.
             _logPage.schedule.Execute(() =>
             {
-                if (_logStick) scroller.value = scroller.highValue;
+                if (_logStick) scroller.value = Mathf.Max(0, scroller.highValue);
             });
         }
 

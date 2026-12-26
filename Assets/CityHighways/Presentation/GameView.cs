@@ -343,6 +343,9 @@ namespace CityHighways.Presentation
         readonly CardCarousel _contractCarousel, _choiceCarousel;
         readonly ScrollView _logPage;
         readonly VisualElement _logBox;
+        readonly MenuSearchBar _journalSearch;
+        readonly Label _journalEmpty;
+        string[] _journalTerms = Array.Empty<string>();
         /// <summary>Сколько записей журнала было, когда его открывали последний раз (для «•» на вкладке).</summary>
         int _logSeenTotal;
         /// <summary>Ключ «ход:игрок:фаза», для которого панель уже открывалась сама (повторно не навязываем).</summary>
@@ -726,7 +729,8 @@ namespace CityHighways.Presentation
             // Журнал.
             // Кнопка журнала наверху, поэтому и панель выезжает сверху справа, под верхней полосой.
             _logSheet = Sheet(LocalizationService.Get("game.ui.021"), 640f, CloseSheet, out var logBody);
-            _logSheet.style.height = 360f;
+            _logSheet.name = "match-journal";
+            _logSheet.style.height = 406f;
             _logSheet.style.bottom = StyleKeyword.Auto;
             _logSheet.style.top = 0f;
             _logSheet.style.left = StyleKeyword.Auto;
@@ -734,11 +738,24 @@ namespace CityHighways.Presentation
             _logSheet.style.marginLeft = 0f;
             _logSheet.style.borderTopLeftRadius = 0f;
             _logSheet.style.borderTopRightRadius = 0f;
-            _logSheet.style.borderBottomLeftRadius = 14f;
-            _logSheet.style.borderBottomRightRadius = 14f;
+            MenuSkin.Panel(_logSheet);
+            _logSheet.style.borderBottomLeftRadius = 3f;
+            _logSheet.style.borderBottomRightRadius = 3f;
             _logSheet.style.borderTopWidth = 0f;
-            _logSheet.style.borderBottomWidth = 1f;
-            _logSheet.style.borderBottomColor = Theme.Line;
+            _logSheet.style.borderBottomWidth = 3f;
+            _logSheet.style.borderBottomColor = Theme.Gold;
+            _journalSearch = new MenuSearchBar("match-log-search", EnglishUi ? "Search events" : "Поиск по событиям", "", query =>
+            {
+                _journalTerms = MenuSearchBar.Terms(query);
+                FilterJournal();
+                _logStick = true;
+                Ui.Show(_logNewButton, false);
+                ScrollLogToEnd();
+            });
+            logBody.Add(_journalSearch);
+            _journalEmpty = Ui.Text(EnglishUi ? "No matching events" : "Подходящих событий нет", 14, MenuSkin.Muted);
+            Ui.Show(_journalEmpty, false);
+            logBody.Add(_journalEmpty);
             var logHost = Ui.Column();
             logHost.style.flexGrow = 1f;
             logHost.style.flexShrink = 1f;
@@ -1383,6 +1400,8 @@ namespace CityHighways.Presentation
             _selectionKey = null;
             _selectedContracts.Clear();
             _pinnedContracts.Clear();
+            _contractFilter = 0;
+            _filterViewer = -1;
             HideOverlay();
             _snapshot = TakeSnapshot();
             _dirty = true;
@@ -3447,6 +3466,23 @@ namespace CityHighways.Presentation
         // ================================================================== Сделки и улучшение
 
         /// <summary>Окно сделки: кому, что отдать и что попросить. Карты у вас — видны, у соперника — нет.</summary>
+        // Only use the sender's inventory. The recipient's hand is private.
+        internal static string TradeWarning(Resource give, int giveCount, int owned, int influence, int available,
+            bool givePass, Resource get, int getCount, int getInfluence, bool getPass, string passProblem)
+        {
+            if (giveCount + influence == 0 && !givePass)
+                return EnglishUi ? "Choose what to offer." : "Выберите, что отдать.";
+            if (getCount + getInfluence == 0 && !getPass)
+                return EnglishUi ? "Choose what to request." : "Выберите, что получить.";
+            if (giveCount > 0 && getCount > 0 && give == get)
+                return EnglishUi ? "Choose two different resources." : "Для обмена нужны разные ресурсы.";
+            if (giveCount > owned)
+                return EnglishUi ? $"Missing cards · {giveCount - owned}" : $"Не хватает карт · {giveCount - owned}";
+            if (influence > available)
+                return EnglishUi ? $"Missing influence · {influence - available}" : $"Не хватает влияния · {influence - available}";
+            return (passProblem ?? "").Trim();
+        }
+
         void ShowTradeComposer()
         {
             if (!HumanToAct || !_game.CanProposeTrade()) return;
@@ -3464,9 +3500,10 @@ namespace CityHighways.Presentation
             bool givePass = false, getPass = false;
             int minCards = influenceOn || passesOn ? 0 : 1; // с влиянием или пропуском одна из сторон может быть без карт
 
-            var box = DialogBox(560f);
-            Ui.Border(box, 2f, Theme.Gold);
-            box.Add(Ui.Text(LocalizationService.Get("game.ui.020"), 26f, Theme.Gold, true));
+            var frame = MatchDialog("trade-offer", 610, out var box);
+            var giveCard = new CardView(30, 42, false);
+            var getCard = new CardView(30, 42, false);
+            box.Add(Ui.Text(LocalizationService.Get("game.ui.020"), 21f, Theme.Gold, true));
             var note = Ui.Text(LocalizationService.Get("game.ui.113")
                                + (influenceOn ? LocalizationService.Get("game.ui.114") : "")
                                + (passesOn ? LocalizationService.Get("game.ui.115") : ""),
@@ -3477,33 +3514,41 @@ namespace CityHighways.Presentation
 
             var summary = Ui.Text("", 15f, Theme.Text, true);
             summary.style.whiteSpace = WhiteSpace.Normal;
-            var propose = Ui.Button(LocalizationService.Get("game.ui.116"), () => { }, ButtonKind.Primary, 16f);
+            var propose = MenuSkin.Button(LocalizationService.Get("game.ui.116"), () => { }, ButtonKind.Primary, 16f);
+            propose.name = "gamepad-trade-propose";
+            var warning = Ui.Text("", 14, Theme.Gold, true);
+            warning.name = "trade-warning";
+            warning.style.whiteSpace = WhiteSpace.Normal;
 
             void RefreshSummary()
             {
+                giveCard.Set(give, null, giveCount == 0);
+                getCard.Set(get, null, getCount == 0);
                 string passProblem = givePass && _game.HasPass(to, me.Index)
                     ? (EnglishUi ? $" {_game.Players[to].Name} already has your road pass." : $" У {_game.Players[to].Name} уже есть ваш пропуск.")
                     : getPass && _game.HasPass(me.Index, to)
                         ? (EnglishUi ? $" You already have {_game.Players[to].Name}'s road pass." : $" У вас уже есть пропуск {_game.Players[to].Name}.") : "";
                 summary.text = EnglishUi
-                    ? $"{_game.Players[to].Name} receives {TradeSide(giveCount, give, giveInfluence, givePass)}; you receive {TradeSide(getCount, get, getInfluence, getPass)}. Your {Palette.CardTitle(give)}: {me.CardCount(give)}" + (influenceOn ? $", influence: {me.Influence}." : ".") + passProblem
+                    ? $"{_game.Players[to].Name} receives {TradeSide(giveCount, give, giveInfluence, givePass)}; you receive {TradeSide(getCount, get, getInfluence, getPass)}. Your {Palette.CardTitle(give)}: {me.CardCount(give)}" + (influenceOn ? $", influence: {me.Influence}." : ".")
                     : $"{_game.Players[to].Name} получит {TradeSide(giveCount, give, giveInfluence, givePass)}, " +
                       $"а вы — {TradeSide(getCount, get, getInfluence, getPass)}. У вас {Palette.CardTitle(give)}: {me.CardCount(give)}" +
-                      (influenceOn ? $", влияния: {me.Influence}." : ".") + passProblem;
-                bool valid = (giveCount + giveInfluence > 0 || givePass) && (getCount + getInfluence > 0 || getPass)
-                             && !(giveCount > 0 && getCount > 0 && give == get)
-                             && me.CardCount(give) >= giveCount && me.Influence >= giveInfluence
-                             && passProblem.Length == 0;
-                Ui.SetEnabled(propose, valid);
+                      (influenceOn ? $", влияния: {me.Influence}." : ".");
+                string reason = TradeWarning(give, giveCount, me.CardCount(give), giveInfluence, me.Influence,
+                    givePass, get, getCount, getInfluence, getPass, passProblem);
+                warning.text = reason;
+                Ui.Show(warning, reason.Length > 0);
+                Ui.SetEnabled(propose, reason.Length == 0);
             }
 
             VisualElement Line(string caption, VisualElement content)
             {
                 var row = Ui.Row();
                 row.style.alignItems = Align.Center;
-                row.style.marginBottom = 10f;
+                row.style.marginBottom = 6f;
+                row.style.flexWrap = Wrap.Wrap;
                 var label = Ui.Text(caption, 14f, Theme.TextDim);
                 label.style.width = 120f;
+                label.style.whiteSpace = WhiteSpace.Normal;
                 row.Add(label);
                 row.Add(content);
                 return row;
@@ -3512,13 +3557,14 @@ namespace CityHighways.Presentation
             UnityEngine.UIElements.Button Cycle(Func<string> text, Action next)
             {
                 UnityEngine.UIElements.Button button = null;
-                button = Ui.Button(text(), () =>
+                button = MenuSkin.Button(text(), () =>
                 {
                     next();
                     button.text = text();
                     RefreshSummary();
                 }, ButtonKind.Secondary, 14f);
-                button.style.width = 200f;
+                button.style.width = 188f;
+                button.style.whiteSpace = WhiteSpace.Normal;
                 return button;
             }
 
@@ -3530,8 +3576,8 @@ namespace CityHighways.Presentation
                 var label = Ui.Text(value().ToString(), 16f, Theme.Text, true);
                 label.style.width = 28f;
                 label.style.unityTextAlign = TextAnchor.MiddleCenter;
-                var minus = Ui.Button("–", () => { set(Math.Max(low, value() - 1)); label.text = value().ToString(); RefreshSummary(); }, ButtonKind.Secondary, 16f);
-                var plus = Ui.Button("+", () => { set(Math.Min(high, value() + 1)); label.text = value().ToString(); RefreshSummary(); }, ButtonKind.Secondary, 16f);
+                var minus = MenuSkin.Button("–", () => { set(Math.Max(low, value() - 1)); label.text = value().ToString(); RefreshSummary(); }, ButtonKind.Secondary, 16f);
+                var plus = MenuSkin.Button("+", () => { set(Math.Min(high, value() + 1)); label.text = value().ToString(); RefreshSummary(); }, ButtonKind.Secondary, 16f);
                 row.Add(minus);
                 row.Add(label);
                 row.Add(plus);
@@ -3547,12 +3593,17 @@ namespace CityHighways.Presentation
                 to = others[othersIndex].Index;
             })));
             var giveRow = Ui.Row();
+            giveCard.style.marginRight = getCard.style.marginRight = 6;
+            giveRow.style.flexWrap = Wrap.Wrap;
+            giveRow.Add(giveCard);
             giveRow.Add(Cycle(() => Palette.CardTitle(give), () => give = NextResource(give)));
             giveRow.Add(Counter(() => giveCount, v => giveCount = v, minCards, max));
             box.Add(Line(LocalizationService.Get("game.ui.118"), giveRow));
             if (influenceOn) box.Add(Line(LocalizationService.Get("game.ui.119"), Counter(() => giveInfluence, v => giveInfluence = v, 0, maxInfluence)));
             if (passesOn) box.Add(Line(LocalizationService.Get("game.ui.120"), Cycle(() => givePass ? LocalizationService.Get("game.ui.121") : LocalizationService.Get("game.ui.122"), () => givePass = !givePass)));
             var getRow = Ui.Row();
+            getRow.style.flexWrap = Wrap.Wrap;
+            getRow.Add(getCard);
             getRow.Add(Cycle(() => Palette.CardTitle(get), () => get = NextResource(get)));
             getRow.Add(Counter(() => getCount, v => getCount = v, minCards, max));
             box.Add(Line(LocalizationService.Get("game.ui.123"), getRow));
@@ -3560,13 +3611,21 @@ namespace CityHighways.Presentation
             if (passesOn) box.Add(Line(LocalizationService.Get("game.ui.120"), Cycle(() => getPass ? LocalizationService.Get("game.ui.124") : LocalizationService.Get("game.ui.125"), () => getPass = !getPass)));
 
             summary.style.marginTop = 6f;
-            summary.style.marginBottom = 16f;
+            summary.style.marginBottom = 6f;
+            summary.style.backgroundColor = MenuSkin.Inset;
+            Ui.Padding(summary, 8, 10);
             box.Add(summary);
+            box.Add(warning);
 
             var buttons = Ui.Row();
             buttons.style.justifyContent = Justify.FlexEnd;
-            var cancel = Ui.Button(LocalizationService.Get("game.ui.104"), HideOverlay, ButtonKind.Ghost, 15f);
+            buttons.style.marginTop = 10;
+            buttons.style.flexWrap = Wrap.Wrap;
+            buttons.style.flexShrink = 0;
+            var cancel = MenuSkin.Button(LocalizationService.Get("game.ui.104"), HideOverlay, ButtonKind.Ghost, 15f);
             cancel.style.marginRight = 10f;
+            cancel.name = "gamepad-trade-cancel";
+            Ui.MarkBack(cancel, HideOverlay);
             buttons.Add(cancel);
             propose.clicked += () =>
             {
@@ -3574,9 +3633,9 @@ namespace CityHighways.Presentation
                 Act(() => _game.ProposeTrade(to, give, giveCount, get, getCount, giveInfluence, getInfluence, givePass, getPass));
             };
             buttons.Add(propose);
-            box.Add(buttons);
+            frame.Add(buttons);
             RefreshSummary();
-            ShowOverlay(OverlayKind.TradeCompose, Centered(box), Theme.Shade);
+            ShowOverlay(OverlayKind.TradeCompose, Centered(frame), Theme.Shade);
         }
 
         /// <summary>Получатель сделки (человек) решает. Ему видно, сколько у него просимых карт.</summary>
@@ -3585,9 +3644,9 @@ namespace CityHighways.Presentation
             var offer = _game.PendingTrade;
             if (offer == null) return;
             var me = _game.Players[offer.To];
-            var box = DialogBox(560f);
+            var frame = MatchDialog("trade-response", 560, out var box);
             box.style.alignItems = Align.Center;
-            Ui.Border(box, 3f, Palette.PlayerColor(offer.From));
+            frame.style.borderTopColor = Palette.PlayerColor(offer.From);
             box.Add(Ui.Text(LocalizationService.Get("game.ui.126"), 14f, Theme.TextDim, true));
             var who = Ui.Text(_game.Players[offer.From].Name, 30f, Palette.PlayerColor(offer.From), true);
             who.style.marginTop = 4f;
@@ -3596,20 +3655,44 @@ namespace CityHighways.Presentation
             if (offer.GetInfluence > 0) mine += (mine.Length > 0 ? ", " : "") + (EnglishUi ? $"influence {me.Influence}" : $"влияния {me.Influence}");
             string passNote = offer.GivePass || offer.GetPass
                 ? (EnglishUi ? "\n<size=13>A road pass allows free travel on all roads owned by the seller until the game ends.</size>" : "\n<size=13>Пропуск — бесплатный проезд по всем дорогам продавца до конца партии.</size>") : "";
-            var text = Ui.Text((EnglishUi ? $"You receive {TradeSide(offer.GiveCount, offer.GiveResource, offer.GiveInfluence, offer.GivePass)}\n" + $"and give {TradeSide(offer.GetCount, offer.GetResource, offer.GetInfluence, offer.GetPass)}" : $"Вы получите {TradeSide(offer.GiveCount, offer.GiveResource, offer.GiveInfluence, offer.GivePass)}\n" + $"и отдадите {TradeSide(offer.GetCount, offer.GetResource, offer.GetInfluence, offer.GetPass)}") +
-                               (mine.Length > 0 ? $" ({mine})" : "") + "." + passNote, 17f, Theme.Text);
+            void Side(bool incoming, Resource material, int count, int influence, bool pass)
+            {
+                var row = Ui.Row();
+                row.style.alignSelf = Align.Stretch;
+                row.style.backgroundColor = MenuSkin.Inset;
+                row.style.marginTop = 8;
+                Ui.Padding(row, 8, 10);
+                if (count > 0)
+                {
+                    var icon = new CardView(32, 44, false);
+                    icon.Set(material);
+                    icon.style.marginRight = 10;
+                    row.Add(icon);
+                }
+                string title = incoming ? (EnglishUi ? "You receive" : "Получите") : (EnglishUi ? "You give" : "Отдадите");
+                var label = Ui.Text(title + " · " + TradeSide(count, material, influence, pass), 16,
+                    incoming ? Theme.Success : Theme.Gold, true);
+                label.style.flexShrink = 1;
+                label.style.whiteSpace = WhiteSpace.Normal;
+                row.Add(label);
+                box.Add(row);
+            }
+            Side(true, offer.GiveResource, offer.GiveCount, offer.GiveInfluence, offer.GivePass);
+            Side(false, offer.GetResource, offer.GetCount, offer.GetInfluence, offer.GetPass);
+            var text = Ui.Text(mine + passNote, 14, MenuSkin.Muted);
             text.style.whiteSpace = WhiteSpace.Normal;
-            text.style.unityTextAlign = TextAnchor.MiddleCenter;
-            text.style.marginTop = 14f;
-            text.style.marginBottom = 20f;
+            text.style.marginTop = 8;
             box.Add(text);
             var buttons = Ui.Row();
-            var no = Ui.Button(LocalizationService.Get("game.ui.127"), () => { HideOverlay(); Act(() => _game.RespondTrade(false)); }, ButtonKind.Secondary, 16f);
+            buttons.style.justifyContent = Justify.Center;
+            buttons.style.flexShrink = 0;
+            buttons.style.marginTop = 12;
+            var no = MenuSkin.Button(LocalizationService.Get("game.ui.127"), () => { HideOverlay(); Act(() => _game.RespondTrade(false)); }, ButtonKind.Secondary, 16f);
             no.style.marginRight = 12f;
             buttons.Add(no);
-            buttons.Add(Ui.Button(LocalizationService.Get("game.ui.128"), () => { HideOverlay(); Act(() => _game.RespondTrade(true)); }, ButtonKind.Primary, 16f));
-            box.Add(buttons);
-            ShowOverlay(OverlayKind.TradeRespond, Centered(box), Theme.Shade);
+            buttons.Add(MenuSkin.Button(LocalizationService.Get("game.ui.128"), () => { HideOverlay(); Act(() => _game.RespondTrade(true)); }, ButtonKind.Primary, 16f));
+            frame.Add(buttons);
+            ShowOverlay(OverlayKind.TradeRespond, Centered(frame), Theme.Shade);
         }
 
         void ShowHandoff(int playerIndex)
@@ -3662,11 +3745,33 @@ namespace CityHighways.Presentation
             _overlayPlayer = playerIndex;
         }
 
+        // Keep actions visible when the report or trade terms need to scroll.
+        static VisualElement MatchDialog(string id, float width, out VisualElement body)
+        {
+            var frame = MenuSkin.Card(16);
+            frame.name = id;
+            frame.pickingMode = PickingMode.Position;
+            frame.style.width = width;
+            frame.style.maxWidth = Length.Percent(95);
+            frame.style.maxHeight = Length.Percent(92);
+            frame.style.borderTopColor = Theme.Gold;
+            frame.style.borderTopWidth = 3;
+            var scroll = new ScrollView(ScrollViewMode.Vertical) { name = id + "-scroll" };
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            body = Ui.Column();
+            body.style.flexShrink = 0;
+            scroll.Add(body);
+            frame.Add(scroll);
+            return frame;
+        }
+
         void ShowGameOver()
         {
             if (_game == null || _game.Result == null) return;
             var result = _game.Result;
-            var box = DialogBox(960f);
+            var frame = MatchDialog("match-results", 1030, out var box);
 
             // Победители в полный рост рядом с заголовком.
             var hero = Ui.Row();
@@ -3674,7 +3779,7 @@ namespace CityHighways.Presentation
             hero.style.alignItems = Align.FlexEnd;
             foreach (var winner in result.Winners.Take(3))
             {
-                var figure = MatchPortrait(winner.PlayerIndex, result.Winners.Count > 1 ? 80f : 100f, false);
+                var figure = MatchPortrait(winner.PlayerIndex, result.Winners.Count > 1 ? 46f : 58f, false);
                 figure.style.marginLeft = 6f;
                 figure.style.marginRight = 6f;
                 hero.Add(figure);
@@ -3682,17 +3787,19 @@ namespace CityHighways.Presentation
             if (result.Cooperative && result.Winners.Count == 0)
             {
                 // Поражение команды: вместо победителей — город.
-                var city = new MenuIcon(MenuIcon.Glyph.Skyline, 90f, Theme.Danger);
+                var city = new MenuIcon(MenuIcon.Glyph.Skyline, 62f, Theme.Danger);
                 city.style.marginRight = 6f;
                 hero.Add(city);
             }
             var title = Ui.Text(result.Cooperative
                     ? (result.TeamWon ? LocalizationService.Get("game.ui.134") : LocalizationService.Get("game.ui.135"))
                     : (EnglishUi ? "Victory: " : "Победа: ") + string.Join(", ", result.Winners.Select(w => w.PlayerName)),
-                34f, result.Cooperative && !result.TeamWon ? Theme.Danger : Theme.Gold, true);
+                27f, result.Cooperative && !result.TeamWon ? Theme.Danger : Theme.Gold, true);
             title.style.unityTextAlign = TextAnchor.MiddleCenter;
             title.style.marginLeft = 16f;
-            title.style.marginBottom = 20f;
+            title.style.marginBottom = 12f;
+            title.style.whiteSpace = WhiteSpace.Normal;
+            title.style.flexShrink = 1;
             hero.Add(title);
             box.Add(hero);
             if (result.Cooperative)
@@ -3710,7 +3817,11 @@ namespace CityHighways.Presentation
             subtitle.style.marginBottom = 20f;
             box.Add(subtitle);
 
-            var scores = result.Cooperative ? Ui.Column() : box;
+            var table = new ScrollView(ScrollViewMode.Horizontal) { name = "results-table" };
+            table.style.flexShrink = 0;
+            table.style.marginTop = 6;
+            var scores = Ui.Column();
+            scores.style.flexShrink = 0;
             if (result.Cooperative)
             {
                 var contributions = Ui.Column();
@@ -3735,22 +3846,24 @@ namespace CityHighways.Presentation
                 Button switchView = null;
                 string teamLabel = EnglishUi ? "Team contributions" : "Вклад компаний";
                 string scoreLabel = EnglishUi ? "Score breakdown" : "Подсчёт очков";
-                switchView = Ui.Button(scoreLabel, () =>
+                switchView = MenuSkin.Button(scoreLabel, () =>
                 {
                     detailed = !detailed;
                     Ui.Show(scores, detailed);
                     Ui.Show(subtitle, detailed);
                     Ui.Show(contributions, !detailed);
                     switchView.text = detailed ? teamLabel : scoreLabel;
+                    table.scrollOffset = Vector2.zero;
                 }, ButtonKind.Secondary, 14f);
                 switchView.name = "gamepad-coop-results";
                 box.Add(switchView);
-                box.Add(contributions);
-                box.Add(scores);
+                table.Add(contributions);
                 Ui.Show(scores, false);
                 Ui.Show(subtitle, false);
             }
-            float[] widths = { 190f, 64f, 140f, 70f, 100f, 58f, 62f, 82f, 70f, 64f };
+            table.Add(scores);
+            box.Add(table);
+            float[] widths = { 170f, 78f, 134f, 96f, 100f, 60f, 68f, 92f, 82f, 72f };
             scores.Add(ResultRow(new[] { LocalizationService.Get("game.ui.136"), LocalizationService.Get("game.ui.137"), LocalizationService.Get("game.ui.018"), LocalizationService.Get("game.ui.138"), LocalizationService.Get("game.ui.139"), LocalizationService.Get("game.ui.140"), LocalizationService.Get("game.ui.017"), LocalizationService.Get("game.ui.141"), LocalizationService.Get("game.ui.142"), LocalizationService.Get("game.ui.143") }, widths, Theme.TextDim, -1, false));
 
             int place = 1;
@@ -3844,7 +3957,9 @@ namespace CityHighways.Presentation
 
             var buttons = Ui.Row();
             buttons.style.justifyContent = Justify.Center;
-            buttons.style.marginTop = 24f;
+            buttons.style.marginTop = 12f;
+            buttons.style.flexWrap = Wrap.Wrap;
+            buttons.style.flexShrink = 0;
             if (_setup.tutorial)
             {
                 var done = Ui.Text(EnglishUi ? "Tutorial complete! Full games add city events, City Hall goals, luck cards, characters, trades and passes, road upgrades, City Hall auctions and bribes. See Rules and first-game tips for details." : "Обучение пройдено! В обычной партии есть ещё: городские события, цели мэрии, карты удачи, " +
@@ -3899,9 +4014,9 @@ namespace CityHighways.Presentation
                 }
                 buttons.Add(Ui.Button(LocalizationService.Get("game.ui.031"), _app.ShowMenu, ButtonKind.Secondary, 17f));
             }
-            box.Add(buttons);
+            frame.Add(buttons);
 
-            ShowOverlay(OverlayKind.GameOver, Centered(box), Theme.Shade);
+            ShowOverlay(OverlayKind.GameOver, Centered(frame), Theme.Shade);
         }
 
         /// <summary>Сводка под таблицей итогов: кто взял цели мэрии и как кому везло.</summary>
@@ -3913,11 +4028,10 @@ namespace CityHighways.Presentation
 
             VisualElement Column(string caption)
             {
-                var column = Ui.Card(12f);
+                var column = MenuSkin.Card(12f);
                 column.style.flexGrow = 1f;
                 column.style.flexBasis = 0f;
-                column.style.backgroundColor = Theme.PanelLight;
-                Ui.Radius(column, 10f);
+                column.style.backgroundColor = MenuSkin.Inset;
                 column.Add(Ui.Text(caption, 14f, Theme.Gold, true));
                 return column;
             }
@@ -3973,10 +4087,14 @@ namespace CityHighways.Presentation
             var row = Ui.Row();
             Ui.Padding(row, 9f, 12f);
             row.style.marginBottom = 6f;
-            Ui.Radius(row, 8f);
+            Ui.Radius(row, 3f);
+            row.style.flexShrink = 0;
+            row.style.borderLeftWidth = 4;
+            row.style.borderLeftColor = Color.clear;
+            row.style.backgroundColor = MenuSkin.Inset;
             if (playerIndex >= 0)
             {
-                row.style.backgroundColor = winner ? new Color(0.30f, 0.25f, 0.14f) : Theme.PanelLight;
+                row.style.backgroundColor = winner ? new Color(0.30f, 0.25f, 0.14f) : MenuSkin.Blue;
                 row.style.borderLeftWidth = 4f;
                 row.style.borderLeftColor = Palette.PlayerColor(playerIndex);
             }
@@ -3986,7 +4104,9 @@ namespace CityHighways.Presentation
                 bool total = i == cells.Length - 1 && playerIndex >= 0;
                 var cell = Ui.Text(cells[i], total ? 20f : 15f, total ? Theme.Gold : color, total || i == 0);
                 cell.style.width = widths[i];
-                cell.style.whiteSpace = WhiteSpace.NoWrap;
+                cell.style.flexShrink = 0;
+                cell.style.paddingRight = 5;
+                cell.style.whiteSpace = WhiteSpace.Normal;
                 row.Add(cell);
             }
             return row;

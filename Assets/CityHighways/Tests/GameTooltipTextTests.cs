@@ -127,6 +127,19 @@ namespace CityHighways.Tests
             Assert.LessOrEqual(tooltip.yMax, bounds.y - 8);
         }
 
+        [Test]
+        public void TradeWarningChecksTheSendersInventoryAndTermsOnly()
+        {
+            string Reason(int give, int own, int influence, int cost, bool pass, Resource want, int count) =>
+                GameView.TradeWarning(Resource.Asphalt, give, own, cost, influence, pass, want, count, 0, false, "");
+            Assert.IsEmpty(Reason(1, 1, 0, 0, false, Resource.Steel, 2));
+            Assert.IsEmpty(Reason(0, 0, 0, 0, true, Resource.Steel, 1));
+            Assert.IsNotEmpty(Reason(1, 1, 0, 0, false, Resource.Asphalt, 1));
+            Assert.IsNotEmpty(Reason(2, 1, 0, 0, false, Resource.Steel, 1));
+            Assert.IsNotEmpty(Reason(0, 0, 0, 1, false, Resource.Steel, 1));
+            Assert.IsNotEmpty(Reason(1, 1, 0, 0, false, Resource.Steel, 0));
+        }
+
         [TestCase("ru", "очков")]
         [TestCase("en", "pts")]
         public void PlayerAndPiecesTextUseCoreValues(string language, string scoreLabel)

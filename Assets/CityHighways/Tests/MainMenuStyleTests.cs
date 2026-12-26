@@ -62,6 +62,11 @@ namespace CityHighways.Tests
             Assert.IsNotNull(portrait);
             Assert.IsTrue(string.IsNullOrEmpty(portrait.text));
             Assert.IsNotNull(portrait.Q<CitizenPortrait>());
+            var name = seat.Q<TextField>("seat-name-0");
+            Assert.AreSame(name.parent, portrait.parent);
+            Assert.AreEqual(name.parent.IndexOf(name) - 1, name.parent.IndexOf(portrait));
+            Assert.AreEqual(36, portrait.style.width.value.value);
+            Assert.IsNotNull(seat.Q("seat-owner"));
             Assert.IsNotEmpty(portrait.tooltip);
             Assert.IsNotNull(seat.Q<Button>("seat-character-0").Q<CharacterIcon>());
         }
@@ -1397,6 +1402,53 @@ namespace CityHighways.Tests
                 }
                 Assert.AreEqual(path.Left + half + 8, min, .02f);
                 Assert.AreEqual(path.Right - half - 8, max, .02f);
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void SecondaryMenuPagesUsePaceAndStopToGreetEvenWithTrafficPaused(int pace)
+        {
+            bool before = Ui.ReducedMotion;
+            try
+            {
+                Ui.ReducedMotion = false;
+                var options = new WalkOptions(pace, 0, true);
+                var road = new MenuHighwayOverlay { Walk = options, BetweenCards = false };
+                float crossing = MenuHighwayOverlay.Crossing(800 - PixelCitizen.Width * 2 - 16, options);
+                road.Tick(1, true);
+                Assert.AreEqual(400 + 80 * options.Speed, road.StreetPosition(800, 2).center, .01f);
+                road.Tick(crossing * .5f - 1 + .3f, true);
+                var pose = road.StreetPosition(800, 2);
+                Assert.IsTrue(pose.still);
+                Assert.AreEqual(.3f, pose.greeting, .01f);
+                road.Tick(PixelCitizen.GreetingDuration, true);
+                Assert.IsTrue(road.StreetPosition(800, 2).reverse);
+                Ui.ReducedMotion = true;
+                Assert.IsTrue(road.StreetPosition(800, 2).still);
+                var settings = new DisplaySettings { reducedMotion = true };
+                new WalkOptions(pace, 0, true, 0, true).CopyTo(settings);
+                road.Walk = settings.Walk.ToggleGuest("mechanic");
+                Assert.IsTrue(settings.reducedMotion);
+                Assert.IsFalse(road.StreetPosition(800, 2).still);
+            }
+            finally { Ui.ReducedMotion = before; }
+        }
+
+        [Test]
+        public void ChangingPaceKeepsPositionDirectionAndGreeting()
+        {
+            var old = new WalkOptions(1, 0, false);
+            var next = new WalkOptions(2, 0, false);
+            for (float time = 0; time < 45; time += .137f)
+            {
+                var a = MenuHighwayOverlay.SampleWalk(400, 800, 2, time, old, false);
+                float mapped = MenuHighwayOverlay.ChangePace(time, 800, 2, old, next);
+                var b = MenuHighwayOverlay.SampleWalk(400, 800, 2, mapped, next, false);
+                Assert.AreEqual(a.center, b.center, .01f);
+                Assert.AreEqual(a.reverse, b.reverse);
+                Assert.AreEqual(a.greeting, b.greeting, .001f);
             }
         }
 
