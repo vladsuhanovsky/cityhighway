@@ -1071,6 +1071,63 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RoadPaymentKeepsCancelVisibleAndSubmitsOnlyTheChosenOffer()
+        {
+            var setup = GameSetup.CreateCoopTraining(null, "Player");
+            var game = new Game(CityHighwaysApp.LoadMap(setup.mapResourcePath), setup.PlayerNames(),
+                setup.CreateConfig(), GameSetup.CoopTrainingSeed);
+            var road = game.Map.Roads[0];
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Road choice");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var offers = new[] { new PaymentOption(Resource.Asphalt, 0), new PaymentOption(Resource.Concrete, 0),
+                    new PaymentOption(Resource.Gravel, 0), new PaymentOption(Resource.Steel, 0),
+                    new PaymentOption(Resource.Machinery, game.BuildCost(road)) };
+                int submitted = 0, cancelled = 0;
+                PaymentOption? selected = null;
+                var panel = GameView.RoadPaymentPanel(game, road, offers, false, true,
+                    choice => { submitted++; selected = choice; }, () => cancelled++);
+                var frame = new VisualElement();
+                frame.style.width = 380;
+                frame.style.height = 340;
+                frame.style.flexShrink = 0;
+                document.rootVisualElement.Add(frame);
+                frame.Add(panel);
+                yield return null;
+                yield return null;
+                var cancel = panel.Q<Button>("gamepad-road-cancel");
+                var scroll = panel.Q<ScrollView>("payment-options");
+                Assert.Greater(scroll.layout.height, 0);
+                Assert.Greater(scroll.verticalScroller.highValue, 0);
+                Assert.LessOrEqual(scroll.worldBound.yMax, cancel.worldBound.yMin + 1);
+                Assert.LessOrEqual(cancel.worldBound.yMax, frame.worldBound.yMax);
+                Assert.AreEqual(0, submitted);
+                SubmitRuleControl(panel, cancel.name);
+                Assert.AreEqual(1, cancelled);
+                Assert.AreEqual(0, submitted);
+                SubmitRuleControl(panel, "gamepad-road-free");
+                Assert.AreEqual(1, submitted);
+                Assert.IsFalse(selected.HasValue);
+                SubmitRuleControl(panel, "gamepad-road-pay-Steel");
+                Assert.AreEqual(2, submitted);
+                Assert.AreEqual(Resource.Steel, selected.Value.Resource);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CargoRulesAndGameShareDistinctPixelIconsForEveryKind()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

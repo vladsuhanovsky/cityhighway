@@ -203,11 +203,12 @@ namespace CityHighways.Presentation
             _tooltip = Ui.Text("", 13f * DisplaySettings.NormalizeUiScale(app.Display?.mapTooltipScale ?? 1f), Theme.Text);
             _tooltip.name = "magnate-map-tooltip";
             _tooltip.style.position = Position.Absolute;
-            _tooltip.style.backgroundColor = new Color(0.08f, 0.10f, 0.13f, 0.95f);
+            MenuSkin.Panel(_tooltip);
+            _tooltip.style.borderTopWidth = 3;
+            _tooltip.style.borderTopColor = Theme.Gold;
             _tooltip.style.whiteSpace = WhiteSpace.Normal;
             _tooltip.style.maxWidth = 320f;
             Ui.Padding(_tooltip, 6f, 10f);
-            Ui.Radius(_tooltip, 6f);
             _tooltip.pickingMode = PickingMode.Ignore;
             Ui.Show(_tooltip, false);
             _mapArea.Add(_tooltip);
@@ -1158,7 +1159,7 @@ namespace CityHighways.Presentation
             string blocker = buy || upgrade ? _game.GetRoadConstructionBlocker(road) : null;
             _map.SetConstructionPreview(buy ? road.Id : null, buy && blocker == null, false);
             if (blocker != null)
-                text += "\n" + LocalizationService.TranslateGameError(blocker);
+                text += BlockedConstruction(blocker);
             else if (buy)
                 text += En ? $"\nBuy: {_game.BuildCost(road)} build points" : $"\nКупить: {_game.BuildCost(road)} очков стройки";
             else if (upgrade)
@@ -1166,7 +1167,22 @@ namespace CityHighways.Presentation
             else if (_game.IsPublic(road.Id) && !_game.IsWide(road) && !_game.IsOpeningRound)
                 text += En ? $"\nConstruction phase: upgrade for {_game.UpgradeCost(road)} build points"
                     : $"\nНа этапе стройки можно улучшить за {_game.UpgradeCost(road)} очк.";
+            if ((buy || upgrade) && blocker == null)
+                text += BalanceAfterConstruction(buy ? _game.BuildCost(road) : _game.UpgradeCost(road));
             ShowTooltip(text, position);
+        }
+
+        string BalanceAfterConstruction(int cost)
+        {
+            int points = _game.CurrentPlayer.BuildPoints;
+            string label = En ? "Build points" : "Очки стройки";
+            return $"\n<color=#7FD88A><b>{label}   {points} → {points - cost}</b></color>";
+        }
+
+        string BlockedConstruction(string blocker)
+        {
+            string label = En ? "Available build points" : "Доступно очков стройки";
+            return $"\n<color=#FFBC73>{LocalizationService.TranslateGameError(blocker)}</color>\n{label} · {_game.CurrentPlayer.BuildPoints}";
         }
 
         internal void OnLocationHover(Location location, Vector2 position)
@@ -1200,7 +1216,7 @@ namespace CityHighways.Presentation
                 bool construction = HumanTurn && _game.Phase == MagnatePhase.Build;
                 string blocker = construction ? _game.GetHubUpgradeBlocker(hub) : null;
                 if (blocker != null)
-                    text += "\n" + LocalizationService.TranslateGameError(blocker);
+                    text += BlockedConstruction(blocker);
                 else if (construction)
                 {
                     int me = _game.CurrentPlayerIndex, cost = _game.HubUpgradeCost(hub);
@@ -1210,6 +1226,7 @@ namespace CityHighways.Presentation
                     if (hub.Owner == me) text += En ? $" (your investment: {mine})" : $" (ваших вложений станет {mine})";
                     else if (hub.Owner < 0 || mine > theirs) text += En ? $" — you will own the hub: rivals pay {_game.Config.HubFee} per pickup, and you load first" : $" — хаб станет вашим: с чужих фур {_game.Config.HubFee} за погрузку, вы грузите первым";
                     else text += En ? $" — {_game.Players[hub.Owner].Name} keeps ownership: your {mine} versus {theirs + 1} needed" : $" — владельцем останется {_game.Players[hub.Owner].Name}: у вас будет {mine} из {theirs + 1} нужных";
+                    text += BalanceAfterConstruction(cost);
                 }
             }
             if (location.DistrictId == _game.Config.BribeDistrict) text += En ? $"\nHazardous cargo here requires {_game.Config.HazardBribe} influence" : $"\nОпасный груз здесь — взятка {_game.Config.HazardBribe} влияния";
@@ -1243,9 +1260,9 @@ namespace CityHighways.Presentation
             {
                 _tooltip.text = text;
                 _tooltip.style.width = width;
-                var size = _tooltip.MeasureTextSize(text, width - 20f, VisualElement.MeasureMode.AtMost,
+                var size = _tooltip.MeasureTextSize(text, width - 22f, VisualElement.MeasureMode.AtMost,
                     0f, VisualElement.MeasureMode.Undefined);
-                _tooltipHeight = size.y + 12f;
+                _tooltipHeight = size.y + 18f;
             }
             var local = _mapArea.WorldToLocal(_map.LocalToWorld(position));
             var placement = GameFxTuning.TooltipPosition(local, bounds, width, _tooltipHeight);

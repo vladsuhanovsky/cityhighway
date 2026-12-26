@@ -12,6 +12,130 @@ namespace CityHighways.Presentation
     {
         // ================================================================== Панели, меню и окна
 
+        // Both actions use the exact offers returned by Core. Only the list scrolls.
+        internal static VisualElement RoadPaymentPanel(Game game, Road road, IReadOnlyList<PaymentOption> options,
+            bool upgrade, bool free, Action<PaymentOption?> select, Action cancel)
+        {
+            var box = MenuSkin.Card(14);
+            box.name = "road-payment";
+            box.pickingMode = PickingMode.Position;
+            box.style.width = 476;
+            box.style.maxWidth = Length.Percent(94);
+            box.style.maxHeight = Length.Percent(92);
+            box.style.borderTopColor = Theme.Gold;
+            box.style.borderTopWidth = 3;
+            var player = game.CurrentPlayer;
+            int cost = upgrade ? game.UpgradeCost(road) : game.BuildCost(road);
+            string a = game.Map.LocationName(road.A), b = game.Map.LocationName(road.B);
+            string heading = upgrade ? (EnglishUi ? "Upgrade to highway" : "Улучшить до магистрали")
+                : (EnglishUi ? "Build a road" : "Построить дорогу");
+            var header = Ui.Row();
+            header.style.flexShrink = 0;
+            header.style.alignItems = Align.Center;
+            var title = Ui.Text(heading, 18, Theme.Gold, true);
+            title.style.flexGrow = 1;
+            title.style.whiteSpace = WhiteSpace.Normal;
+            header.Add(title);
+            header.Add(Ui.Text(EnglishUi ? $"Cards needed · {cost}" : $"Цена в картах · {cost}", 14, Theme.Text, true));
+            box.Add(header);
+            var route = Ui.Text(EnglishUi ? $"{DisplayPlace(a)} — {DisplayPlace(b)}" : $"{a} — {b}", 16, Theme.Text, true);
+            route.style.marginTop = 4;
+            route.style.whiteSpace = WhiteSpace.Normal;
+            route.style.flexShrink = 0;
+            box.Add(route);
+            string info = EnglishUi ? "Choose a payment to build this turn." : "Выберите оплату, чтобы построить дорогу в этот ход.";
+            if (upgrade)
+            {
+                string jam = game.IsJammed(road.Id) ? (EnglishUi ? " Clears the jam." : " Пробка исчезнет.")
+                    : (EnglishUi ? " No traffic jams." : " Без пробок.");
+                info = (EnglishUi
+                    ? $"Uses your turn · +{game.Config.UpgradePoints} pts · rival toll ×{game.Config.RushHourTollMultiplier}."
+                    : $"Занимает ход · +{game.Config.UpgradePoints} очк. · плата соперников ×{game.Config.RushHourTollMultiplier}.") + jam;
+            }
+            var detail = Ui.Text(info, 13, MenuSkin.Muted);
+            detail.style.whiteSpace = WhiteSpace.Normal;
+            detail.style.marginTop = 4;
+            detail.style.marginBottom = 8;
+            detail.style.flexShrink = 0;
+            box.Add(detail);
+
+            var list = new ScrollView(ScrollViewMode.Vertical) { name = "payment-options" };
+            list.style.minHeight = 0;
+            list.style.flexShrink = 1;
+            Ui.StyleScroller(list);
+            box.Add(list);
+            if (free && !upgrade)
+            {
+                var foreman = MenuSkin.Button(EnglishUi ? $"Build for free · Foreman × {player.FreeRoadsLeft}"
+                    : $"Построить бесплатно · Прораб × {player.FreeRoadsLeft}", () => select(null));
+                foreman.name = "gamepad-road-free";
+                foreman.style.marginBottom = 5;
+                foreman.style.flexShrink = 0;
+                list.Add(foreman);
+            }
+            foreach (var option in options)
+            {
+                var pay = MenuSkin.Button("", () => select(option), ButtonKind.Secondary);
+                pay.name = "gamepad-road-pay-" + option.Resource;
+                pay.style.flexDirection = FlexDirection.Row;
+                pay.style.alignItems = Align.Center;
+                pay.style.flexShrink = 0;
+                pay.style.marginBottom = 5;
+                Ui.Padding(pay, 5, 12);
+                void Icon(Resource resource)
+                {
+                    var icon = new CardView(30, 42, false) { pickingMode = PickingMode.Ignore };
+                    icon.Set(resource);
+                    icon.style.marginRight = 6;
+                    pay.Add(icon);
+                }
+                Icon(option.Resource);
+                if (option.Resource != Resource.Machinery && option.Machinery > 0) Icon(Resource.Machinery);
+                var lines = Ui.Column();
+                lines.pickingMode = PickingMode.Ignore;
+                lines.style.flexGrow = 1;
+                lines.style.flexShrink = 1;
+                lines.style.minWidth = 0;
+                string label = PaymentLabel(cost, option);
+                string remaining = RemainingCards(player, cost, option);
+                pay.tooltip = label + "\n" + remaining;
+                var amount = Ui.Text(label, 15, Theme.Text, true);
+                var after = Ui.Text(remaining, 13, MenuSkin.Muted);
+                amount.style.whiteSpace = after.style.whiteSpace = WhiteSpace.Normal;
+                lines.Add(amount);
+                lines.Add(after);
+                pay.Add(lines);
+                pay.Add(Ui.Text("›", 21, Theme.Gold, true));
+                list.Add(pay);
+            }
+            if (options.Count == 0 && !free)
+            {
+                var missing = Ui.Text(GameTooltipText.Shortage(player, road, cost), 15, Theme.Gold, true);
+                missing.name = "payment-shortage";
+                missing.style.whiteSpace = WhiteSpace.Normal;
+                missing.style.backgroundColor = MenuSkin.Inset;
+                Ui.Padding(missing, 12, 12);
+                list.Add(missing);
+            }
+            var back = MenuSkin.Button(LocalizationService.Get("game.ui.104"), cancel, ButtonKind.Ghost);
+            back.name = "gamepad-road-cancel";
+            back.style.marginTop = 6;
+            back.style.flexShrink = 0;
+            Ui.MarkBack(back, cancel);
+            box.Add(back);
+            return box;
+        }
+
+        static string RemainingCards(PlayerState player, int cost, PaymentOption option)
+        {
+            string left = EnglishUi ? "Left in hand" : "Останется";
+            int machines = player.CardCount(Resource.Machinery) - option.Machinery;
+            string machinery = $"{Palette.CardTitle(Resource.Machinery)} × {machines}";
+            if (option.Resource == Resource.Machinery) return $"{left} · {machinery}";
+            int material = player.CardCount(option.Resource) - (cost - option.Machinery);
+            return $"{left} · {Palette.CardTitle(option.Resource)} × {material} · {machinery}";
+        }
+
         VisualElement SheetElement(SheetKind kind) =>
             kind == SheetKind.Actions ? _actionsSheet : kind == SheetKind.Contracts ? _contractsSheet : kind == SheetKind.Log ? _logSheet : null;
 
@@ -94,6 +218,63 @@ namespace CityHighways.Presentation
             else if (!HumanToAct && _sheet == SheetKind.Actions) CloseSheet();
         }
 
+        VisualElement DeckCounters()
+        {
+            var row = Ui.Row();
+            row.style.alignItems = Align.Stretch;
+            row.style.marginTop = row.style.marginBottom = 10;
+            var captions = EnglishUi ? new[] { "Deck", "Discard", "Contracts left" }
+                : new[] { "Колода", "Сброс", "Контракты в колоде" };
+            for (int i = 0; i < captions.Length; i++)
+            {
+                var cell = MenuSkin.Card(5);
+                cell.style.flexBasis = 0;
+                cell.style.flexGrow = i == 2 ? 1.4f : 1;
+                cell.style.minWidth = 0;
+                if (i > 0) cell.style.marginLeft = 4;
+                _deckCounts[i] = Ui.Number("0", 18, Theme.Gold, true);
+                _deckCounts[i].style.unityTextAlign = TextAnchor.MiddleCenter;
+                cell.Add(_deckCounts[i]);
+                var label = Ui.Text(captions[i], 12, MenuSkin.Muted);
+                label.style.whiteSpace = WhiteSpace.Normal;
+                label.style.unityTextAlign = TextAnchor.MiddleCenter;
+                cell.Add(label);
+                row.Add(cell);
+            }
+            return row;
+        }
+
+        VisualElement DrawerShortcuts()
+        {
+            var group = Ui.Column();
+            group.style.marginBottom = 10;
+            var top = Ui.Row();
+            var bottom = Ui.Row();
+            bottom.style.marginTop = 5;
+            group.Add(top);
+            group.Add(bottom);
+            void Link(VisualElement row, string id, string label, Action show)
+            {
+                var link = MenuSkin.Button(label, () =>
+                {
+                    CloseDrawer();
+                    show();
+                }, ButtonKind.Secondary, 14);
+                link.name = "gamepad-drawer-" + id;
+                link.style.flexGrow = 1;
+                link.style.flexBasis = 0;
+                link.style.minWidth = 0;
+                link.style.whiteSpace = WhiteSpace.Normal;
+                if (row.childCount > 0) link.style.marginLeft = 5;
+                row.Add(link);
+            }
+            Link(top, "actions", LocalizationService.Get("game.hud.actions"), () => OpenSheet(SheetKind.Actions));
+            Link(top, "contracts", LocalizationService.Get("game.hud.contracts"), () => OpenSheet(SheetKind.Contracts));
+            Link(bottom, "players", EnglishUi ? "Players" : "Игроки", OpenPlayers);
+            Link(bottom, "log", LocalizationService.Get("game.ui.021"), () => OpenSheet(SheetKind.Log));
+            return group;
+        }
+
         void ToggleDrawer()
         {
             if (_drawerOpen) CloseDrawer();
@@ -105,6 +286,7 @@ namespace CityHighways.Presentation
             if (_drawerOpen) return;
             ClosePlayers();
             _drawerOpen = true;
+            _goalsPage.scrollOffset = Vector2.zero;
             Ui.Slide(_drawer, true, 105f, 0f);
             _app.Sound.Play(Sfx.Open, 0.5f);
             if (_game != null)

@@ -3,6 +3,7 @@ using CityHighways.Core;
 using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace CityHighways.Tests
 {
@@ -54,6 +55,60 @@ namespace CityHighways.Tests
                     GameTooltipText.ResourceCards(game, 0, false, Resource.Asphalt));
             }
             finally { LocalizationService.SetLanguage(original); }
+        }
+
+        [TestCase("ru", "Не хватает карт · 1", "Кликните для выбора оплаты")]
+        [TestCase("en", "Missing 1", "Click to choose payment")]
+        public void RoadPreviewCountsOnlyEligibleCardsAndHidesPrivateOptions(string language, string shortage, string choose)
+        {
+            string original = LocalizationService.Language;
+            try
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                var game = TestCities.Started(TestCities.Small());
+                var road = game.Map.GetRoad("r4");
+                game.Debug_SetHand(0, Resource.Concrete, Resource.Gravel, Resource.Machinery);
+                StringAssert.Contains(shortage, GameTooltipText.Road(game, road, 0, false, true));
+                StringAssert.DoesNotContain(shortage, GameTooltipText.Road(game, road, 1, false, true));
+                StringAssert.DoesNotContain(shortage, GameTooltipText.Road(game, road, 0, true, true));
+                var neutral = new Road("neutral", "n1", "s1", 3, null);
+                StringAssert.Contains(shortage, GameTooltipText.Shortage(game.CurrentPlayer, neutral, 3));
+                game.Debug_SetHand(0, Resource.Concrete, Resource.Machinery, Resource.Machinery, Resource.Machinery);
+                StringAssert.Contains(choose, GameTooltipText.Road(game, road, 0, false, true));
+                game.Debug_GiveRoad(0, road.Id);
+                StringAssert.Contains(choose, GameTooltipText.Road(game, road, 0, false, true));
+                StringAssert.DoesNotContain(choose, GameTooltipText.Road(game, road, 0, false, false));
+            }
+            finally { LocalizationService.SetLanguage(original, savePreference: false); }
+        }
+
+        [Test]
+        public void MixedAndMachineryPaymentsPreviewDistinctBalancesWithoutSpendingCards()
+        {
+            var game = TestCities.Started(TestCities.Small());
+            var road = game.Map.GetRoad("r1");
+            game.Debug_SetHand(0, Resource.Asphalt, Resource.Machinery, Resource.Machinery);
+            string before = JsonUtility.ToJson(game.CreateSave());
+            var panel = GameView.RoadPaymentPanel(game, road, game.GetPaymentOptions(road.Id), false, false,
+                _ => Assert.Fail("Unexpected charge"), () => Assert.Fail("Unexpected cancel"));
+            var mixed = panel.Q<Button>("gamepad-road-pay-Asphalt");
+            Assert.AreEqual(2, mixed.Query<CardView>().ToList().Count);
+            StringAssert.Contains("× 0", mixed.tooltip);
+            StringAssert.Contains("× 1", mixed.tooltip);
+            var machines = panel.Q<Button>("gamepad-road-pay-Machinery");
+            Assert.AreEqual(1, machines.Query<CardView>().ToList().Count);
+            StringAssert.Contains("× 0", machines.tooltip);
+            Assert.AreEqual(before, JsonUtility.ToJson(game.CreateSave()));
+        }
+
+        [Test]
+        public void RoadTooltipFlipsAwayFromThePointerAtBothEdges()
+        {
+            var p = GameFxTuning.TooltipPosition(new Vector2(780, 500), new Vector2(800, 520), 300, 180);
+            Assert.Less(p.x + 300, 780);
+            Assert.Less(p.y + 180, 500);
+            Assert.GreaterOrEqual(p.x, 8);
+            Assert.GreaterOrEqual(p.y, 8);
         }
 
         [TestCase("ru", "очков")]

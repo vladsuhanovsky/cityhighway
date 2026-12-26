@@ -87,9 +87,11 @@ namespace CityHighways.Presentation
         {
             float right = Mathf.Max(8f, bounds.x - width - 8f);
             float bottom = Mathf.Max(8f, bounds.y - height - 8f);
-            return new Vector2(
-                Mathf.Clamp(cursor.x + 18f, 8f, right),
-                Mathf.Clamp(cursor.y + 18f, 8f, bottom));
+            // Flip before clamping so the pointer stays off the text near the map edges.
+            float x = cursor.x + 18f, y = cursor.y + 18f;
+            if (x > right && cursor.x - width - 18f >= 8f) x = cursor.x - width - 18f;
+            if (y > bottom && cursor.y - height - 18f >= 8f) y = cursor.y - height - 18f;
+            return new Vector2(Mathf.Clamp(x, 8f, right), Mathf.Clamp(y, 8f, bottom));
         }
 
         // Compact layout stacks the face-up cards above action buttons.

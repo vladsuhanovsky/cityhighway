@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
-    // Палитра главного меню. Ограничена меню, чтобы не менять кнопки игрового поля.
+    // Общая палитра меню, панелей партии и окон выбора.
     internal static class MenuSkin
     {
         internal static readonly Color Surface = new Color32(20, 39, 62, 252);
