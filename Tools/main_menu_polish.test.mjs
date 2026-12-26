@@ -864,6 +864,31 @@ test("settings comparison covers the saved display fields and keeps stable, dist
     assert.doesNotMatch(model, /PlayerPrefs\.|JsonUtility\.|\.Save\(/);
 });
 
+test("settings group captions, actions and original values are localized on both panels", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    const keys = new Set([...page.matchAll(/PanelText\("(\w+)"\)/g)].map(m => "menu.settings_panel." + m[1]));
+    assert.ok(keys.size >= 10);
+    for (const language of [ru, en]) {
+        for (const key of keys) {
+            assert.equal(language.filter(entry => entry.key === key).length, 1, key);
+            assert.ok(translated(language, key).trim(), key);
+        }
+        assert.match(translated(language, "menu.settings_panel.before_hint"), /\{0\}/);
+    }
+});
+
+test("each settings change has a destination in the editor", () => {
+    const page = get("Assets/CityHighways/Presentation/MenuSettingsPage.cs");
+    const model = get("Assets/CityHighways/Presentation/SettingsReview.cs");
+    const changed = [...model.matchAll(/\bAdd\("([\w-]+)",/g)].map(m => m[1]);
+    const destinations = new Set([...page.matchAll(/(?:SettingRow|CameraRow|_targets\.Add)\("([\w-]+)"/g)].map(m => m[1]));
+    const shared = page.match(/new\[\] \{ ("weather"[^}]+) \}\)\s*_targets\.Add\(id, open\)/);
+    assert.ok(shared);
+    for (const m of shared[1].matchAll(/"(\w+)"/g)) destinations.add(m[1]);
+    for (const m of page.matchAll(/"(\w+-scale)"/g)) destinations.add(m[1]);
+    for (const key of [...changed, "keys"]) assert.ok(destinations.has(key), key);
+});
+
 test("settings review has both translations, including matching placeholder numbers", () => {
     const prefix = "menu.settings_review.";
     const keys = entries => entries.filter(e => e.key.startsWith(prefix)).map(e => e.key).sort();

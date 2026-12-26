@@ -1915,6 +1915,77 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator SettingsFiltersAndReviewLinksPreserveSearchAndCategory()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Settings filters");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var menu = new MenuSettingsPage(null, new GameSetup(), new DisplaySettings(), () => { }, null);
+                var root = menu.Root;
+                root.style.position = Position.Absolute;
+                root.style.width = 1380;
+                root.style.height = 980;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+                void Submit(string id) => SubmitRuleControl(root, "gamepad-settings-" + id);
+                TextField Search() => root.Q<TextField>("settings-search-input");
+                bool Shown(string name) => root.Q(name).style.display.value != DisplayStyle.None;
+                Assert.IsTrue(Shown("settings-option-resolution"));
+                Assert.IsFalse(Shown("settings-camera-speed"));
+                Submit("jump-3");
+                Assert.IsFalse(Shown("settings-option-resolution"));
+                Assert.IsTrue(Shown("settings-camera-speed"));
+                string resolution = LocalizationService.Get("menu.settings.detail.008");
+                Search().value = resolution;
+                Assert.IsTrue(Shown("settings-option-resolution"));
+                Submit("category-access");
+                Submit("jump-3");
+                root.Q<TextField>("settings-theme-json").value = "{draft}";
+                Submit("category-screen");
+                Assert.AreEqual(resolution, Search().value);
+                Search().value = "";
+                Assert.IsTrue(Shown("settings-camera-speed"));
+                Assert.IsFalse(Shown("settings-option-resolution"));
+                Search().value = "zzzz-no-such-setting";
+                Assert.IsTrue(Shown("gamepad-settings-search-reset"));
+                Submit("search-reset");
+                Assert.IsTrue(Shown("settings-camera-speed"));
+                Assert.IsTrue(Shown("settings-option-resolution"));
+                Submit("category-access");
+                Assert.AreEqual("{draft}", root.Q<TextField>("settings-theme-json").value);
+                Assert.IsFalse(Shown("settings-option-motion"));
+                Submit("category-review");
+                Assert.IsNotNull(root.Q("settings-review-empty"));
+                Submit("review-return");
+                Assert.IsFalse(Shown("settings-option-motion"));
+                Assert.IsFalse(root.Q<Button>("gamepad-settings-undo").enabledSelf);
+                yield return null;
+                var presets = root.Query<VisualElement>().ToList().FindAll(e =>
+                    e.name != null && e.name.StartsWith("settings-preset-"));
+                Assert.AreEqual(3, presets.Count);
+                foreach (var preset in presets)
+                {
+                    Assert.AreEqual(presets[0].worldBound.yMin, preset.worldBound.yMin, 1f);
+                    Assert.AreEqual(presets[0].worldBound.yMax, preset.worldBound.yMax, 1f);
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator SettingsReviewKeepsChangesAcrossTabsAndRevertsABatchInOneStep()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
@@ -1991,6 +2062,7 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(DisplayStyle.Flex, root.Q<Button>("gamepad-settings-review-shortcut").style.display.value);
                 Submit("category-controls");
                 yield return null;
+                Submit("jump-2");
                 var left = root.Q<DropdownField>("camera-key-rotate_left");
                 var right = root.Q<DropdownField>("camera-key-rotate_right");
                 left.value = "E";
@@ -2008,6 +2080,17 @@ namespace CityHighways.PlayModeTests
                 Assert.IsNotNull(root.Q("settings-change-invert-tilt"));
                 StringAssert.Contains("Q", root.Q<Label>("settings-change-keys-before").text);
                 StringAssert.Contains("E", root.Q<Label>("settings-change-keys-after").text);
+                Submit("show-keys");
+                yield return null;
+                Assert.AreEqual("E", root.Q<DropdownField>("camera-key-rotate_left").value);
+                Assert.IsNotNull(root.Q("gamepad-settings-inspected-back"));
+                Submit("inspected-back");
+                Submit("show-smooth");
+                yield return null;
+                Assert.IsFalse(display.smoothCamera);
+                Assert.AreEqual(DisplayStyle.Flex, root.Q("settings-camera-smooth").resolvedStyle.display);
+                Assert.AreEqual(DisplayStyle.None, root.Q("settings-camera-zoom").resolvedStyle.display);
+                Submit("inspected-back");
                 Submit("revert-Screen");
                 Assert.IsFalse(display.smoothCamera);
                 Submit("revert-Screen");
@@ -2082,6 +2165,9 @@ namespace CityHighways.PlayModeTests
                 yield return null;
                 var scroll = menu.Root.Q<ScrollView>("settings-category-scroll");
                 Assert.IsNotNull(scroll);
+                Submit(scroll.Q<Button>("gamepad-settings-jump-0"));
+                yield return null;
+                yield return null;
                 var scenery = scroll.Q<Button>(MenuSettingsPage.SceneryButton);
                 Assert.IsNotNull(scenery);
                 Submit(scenery);
