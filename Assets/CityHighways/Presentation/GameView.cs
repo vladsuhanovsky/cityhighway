@@ -358,7 +358,8 @@ namespace CityHighways.Presentation
         readonly Label _goalsTitle;
         readonly ScrollView _goalsPage;
         readonly VisualElement _goalsBox;
-        readonly Label _drawerInfo;
+        readonly Label _drawerInfo, _drawerMap, _drawerStep;
+        readonly Label[] _deckCounts = new Label[3];
         int _seenGoalOwners;   // сколько целей было взято, когда меню открывали последний раз
 
         // Окна: настройки, правила. «Игроки» — не окно, а панель справа на игровом поле.
@@ -1029,14 +1030,15 @@ namespace CityHighways.Presentation
             _drawer = Ui.Column();
             _drawer.pickingMode = PickingMode.Position;
             _drawer.style.position = Position.Absolute;
-            _drawer.style.right = 0f;
-            _drawer.style.top = TopBarHeight;
-            _drawer.style.bottom = BottomBarHeight;
+            _drawer.style.right = 12f;
+            _drawer.style.top = TopBarHeight + 8f;
+            _drawer.style.maxHeight = Length.Percent(80f);
             _drawer.style.width = DrawerWidth;
-            _drawer.style.backgroundColor = Theme.PanelGlass;
-            _drawer.style.borderLeftWidth = 1f;
-            _drawer.style.borderLeftColor = Theme.Line;
-            Ui.Padding(_drawer, 16f, 18f);
+            _drawer.name = "match-menu";
+            MenuSkin.Panel(_drawer);
+            _drawer.style.borderTopWidth = 3;
+            _drawer.style.borderTopColor = Theme.Gold;
+            Ui.Padding(_drawer, 12, 14);
             Ui.Shadow(_drawer, 0f, 16f, 0.55f);
             _drawer.style.display = DisplayStyle.None;
             _drawer.style.opacity = 0f;
@@ -1044,18 +1046,42 @@ namespace CityHighways.Presentation
 
             var drawerHeader = Ui.Row();
             drawerHeader.style.marginBottom = 12f;
-            drawerHeader.Add(Ui.Text(LocalizationService.Get("game.ui.025"), 22f, Theme.Text, true));
+            _drawerInfo = Ui.Text("", 19, Theme.Gold, true);
+            _drawerInfo.style.whiteSpace = WhiteSpace.Normal;
+            drawerHeader.style.flexShrink = 0;
+            drawerHeader.Add(_drawerInfo);
             var drawerSpace = Ui.Box();
             drawerSpace.style.flexGrow = 1f;
             drawerHeader.Add(drawerSpace);
             drawerHeader.Add(new IconButton(IconButton.Glyph.Close, "", CloseDrawer, 12f));
             _drawer.Add(drawerHeader);
 
+            _goalsPage = new ScrollView(ScrollViewMode.Vertical) { name = "match-menu-body" };
+            _goalsPage.style.flexGrow = 0;
+            _goalsPage.style.flexShrink = 1;
+            _goalsPage.style.minHeight = 0;
+            Ui.StyleScroller(_goalsPage);
+            _drawer.Add(_goalsPage);
+
+            var summary = MenuSkin.Card(10);
+            summary.style.backgroundColor = MenuSkin.Inset;
+            summary.style.flexShrink = 0;
+            _drawerMap = Ui.Text("", 15, Theme.Text, true);
+            _drawerMap.style.whiteSpace = WhiteSpace.Normal;
+            summary.Add(_drawerMap);
+            _drawerStep = Ui.Text("", 14, MenuSkin.Muted);
+            _drawerStep.style.marginTop = 5;
+            _drawerStep.style.whiteSpace = WhiteSpace.Normal;
+            summary.Add(_drawerStep);
+            _goalsPage.Add(summary);
+            _goalsPage.Add(DeckCounters());
+            _goalsPage.Add(DrawerShortcuts());
+
             _eventCard = Ui.Column();
             _eventCard.style.marginBottom = 14f;
             Ui.Padding(_eventCard, 10f, 12f);
-            Ui.Radius(_eventCard, 10f);
-            _eventCard.style.backgroundColor = Theme.PanelLight;
+            Ui.Radius(_eventCard, 3f);
+            _eventCard.style.backgroundColor = MenuSkin.Inset;
             var eventHeader = Ui.Row();
             eventHeader.style.alignItems = Align.Center;
             _eventChip = Ui.Box();
@@ -1072,29 +1098,20 @@ namespace CityHighways.Presentation
             _eventText.style.whiteSpace = WhiteSpace.Normal;
             _eventCard.Add(_eventText);
             Ui.Show(_eventCard, false);
-            _drawer.Add(_eventCard);
-
+            _goalsPage.Add(_eventCard);
             _goalsTitle = Ui.SectionTitle(LocalizationService.Get("game.ui.026"));
-            _drawer.Add(_goalsTitle);
+            _goalsPage.Add(_goalsTitle);
             _goalsBox = Ui.Column();
-            _goalsPage = new ScrollView(ScrollViewMode.Vertical);
-            _goalsPage.style.flexGrow = 1f;
-            _goalsPage.style.flexShrink = 1f;
-            _goalsPage.style.minHeight = 0f;
-            Ui.StyleScroller(_goalsPage);
             _goalsPage.Add(_goalsBox);
-            _drawer.Add(_goalsPage);
 
-            _drawerInfo = Ui.Text("", 13f, Theme.TextDim);
-            _drawerInfo.style.marginTop = 10f;
-            _drawerInfo.style.marginBottom = 12f;
-            _drawer.Add(_drawerInfo);
             var drawerButtons = Ui.Row();
-            var rulesButton = Ui.Button(LocalizationService.Get("game.ui.027"), () => ToggleModal(Modal.Rules), ButtonKind.Secondary, 14f);
+            drawerButtons.style.flexShrink = 0;
+            drawerButtons.style.marginTop = 10;
+            var rulesButton = MenuSkin.Button(LocalizationService.Get("game.ui.027"), () => ToggleModal(Modal.Rules), ButtonKind.Secondary, 14f);
             rulesButton.style.flexGrow = 1f;
             rulesButton.style.marginRight = 8f;
             drawerButtons.Add(rulesButton);
-            var exitButton = Ui.Button(LocalizationService.Get("game.ui.028"), ShowConfirmExit, ButtonKind.Ghost, 14f);
+            var exitButton = MenuSkin.Button(LocalizationService.Get("game.ui.028"), ShowConfirmExit, ButtonKind.Ghost, 14f);
             exitButton.style.flexGrow = 1f;
             drawerButtons.Add(exitButton);
             _drawer.Add(drawerButtons);
@@ -1164,7 +1181,8 @@ namespace CityHighways.Presentation
             Ui.Fill(_overlay);
             _overlay.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.target == _overlay && _overlayKind == OverlayKind.Payment) HideOverlay();
+                if (e.target == _overlay && (_overlayKind == OverlayKind.Payment || _overlayKind == OverlayKind.Upgrade))
+                    HideOverlay();
             });
             Ui.Show(_overlay, false);
             Root.Add(_overlay);
@@ -1179,11 +1197,13 @@ namespace CityHighways.Presentation
             _tooltip.pickingMode = PickingMode.Ignore;
             _tooltip.style.position = Position.Absolute;
             _tooltip.style.width = 300f;
-            _tooltip.style.backgroundColor = new Color(0.08f, 0.09f, 0.11f, 0.95f);
-            Ui.Radius(_tooltip, 8f);
-            Ui.Border(_tooltip, 1f, Theme.Line);
+            _tooltip.name = "road-map-tooltip";
+            MenuSkin.Panel(_tooltip);
+            _tooltip.style.borderTopColor = Theme.Gold;
+            _tooltip.style.borderTopWidth = 3;
             Ui.Padding(_tooltip, 10f, 12f);
             _tooltipText = Ui.Text("", 13f * DisplaySettings.NormalizeUiScale(app.Display?.mapTooltipScale ?? 1f));
+            _tooltipText.style.whiteSpace = WhiteSpace.Normal;
             _tooltip.Add(_tooltipText);
             Ui.Show(_tooltip, false);
             _fx.Add(_tooltip);
@@ -1851,7 +1871,7 @@ namespace CityHighways.Presentation
                     return;
                 }
                 _map.SelectedRoadId = route.Id;
-                ShowUpgrade(route, position);
+                ShowRoadPayment(route, _game.GetUpgradeOptions(route.Id), true, false);
                 return;
             }
 
@@ -1860,12 +1880,14 @@ namespace CityHighways.Presentation
             {
                 // Прорабу всегда предлагаем выбор: бесплатно или картами.
                 _map.SelectedRoadId = route.Id;
-                ShowPayment(route, options, position, true);
+                ShowRoadPayment(route, options, false, true);
                 return;
             }
             if (options.Count == 0)
             {
-                Flash(_game.GetBuildBlocker(route.Id) ?? LocalizationService.Get("game.ui.049"));
+                Flash(_game.CanPlanRoad(_game.CurrentPlayerIndex, route.Id)
+                    ? GameTooltipText.Shortage(_game.CurrentPlayer, route, _game.BuildCost(route))
+                    : _game.GetBuildBlocker(route.Id) ?? LocalizationService.Get("game.ui.049"));
                 return;
             }
             if (options.Count == 1)
@@ -1875,7 +1897,7 @@ namespace CityHighways.Presentation
                 return;
             }
             _map.SelectedRoadId = route.Id;
-            ShowPayment(route, options, position);
+            ShowRoadPayment(route, options, false, false);
         }
 
         void OnMapHover(Road route, Vector2 position)
@@ -1909,7 +1931,7 @@ namespace CityHighways.Presentation
                 _tooltipText.text = text;
                 _tooltip.style.width = tooltipWidth;
                 _mapTooltipHeight = _tooltipText.MeasureTextSize(text, tooltipWidth - 26f,
-                    VisualElement.MeasureMode.AtMost, 0f, VisualElement.MeasureMode.Undefined).y + 22f;
+                    VisualElement.MeasureMode.AtMost, 0f, VisualElement.MeasureMode.Undefined).y + 26f;
             }
             var tooltipPosition = GameFxTuning.TooltipPosition(local, mapMax, tooltipWidth, _mapTooltipHeight);
             _tooltip.style.left = tooltipPosition.x;
@@ -2608,9 +2630,15 @@ namespace CityHighways.Presentation
 
         void RefreshDrawerInfo()
         {
-            _drawerInfo.text = EnglishUi
-                ? $"Deck: {_game.DeckCount} · discard: {_game.DiscardCount} · contract deck: {_game.ContractDeckCount}" + (_game.Scenario != ScenarioKind.Standard ? $"\nScenario: {ScenarioMenuLocalization.Title(_game.Scenario)}" : "")
-                : $"Колода: {_game.DeckCount} · сброс {_game.DiscardCount} · контрактов в колоде {_game.ContractDeckCount}" + (_game.Scenario != ScenarioKind.Standard ? $"\nСценарий: {Scenarios.Title(_game.Scenario)}" : "");
+            _drawerInfo.text = _game.IsCooperative ? (EnglishUi ? "Cooperative" : "Кооператив")
+                : (EnglishUi ? "Competition" : "Соревнование");
+            _drawerMap.text = (EnglishUi ? DisplayPlace(_game.Map.Name) : _game.Map.Name) + " · " + (EnglishUi ? "Turn " : "Ход ") + _game.TurnNumber;
+            if (_game.Scenario != ScenarioKind.Standard)
+                _drawerMap.text += "\n" + (EnglishUi ? ScenarioMenuLocalization.Title(_game.Scenario) : Scenarios.Title(_game.Scenario));
+            _drawerStep.text = Instruction(_game.ActingPlayerIndex);
+            _deckCounts[0].text = _game.DeckCount.ToString();
+            _deckCounts[1].text = _game.DiscardCount.ToString();
+            _deckCounts[2].text = _game.ContractDeckCount.ToString();
         }
 
         void BuildFaceUpRow()
@@ -3228,52 +3256,37 @@ namespace CityHighways.Presentation
             return box;
         }
 
-        void ShowPayment(Road route, IReadOnlyList<PaymentOption> options, Vector2 mapPosition, bool canBuildFree = false)
+        void ShowRoadPayment(Road route, IReadOnlyList<PaymentOption> options, bool upgrade, bool free)
         {
-            var box = Ui.Card(14f);
-            box.pickingMode = PickingMode.Position;
-            box.style.position = Position.Absolute;
-            box.style.width = 340f;
-            box.style.backgroundColor = Theme.Panel;
-            Ui.Border(box, 2f, Theme.Gold);
+            var kind = upgrade ? OverlayKind.Upgrade : OverlayKind.Payment;
+            var game = _game;
+            int player = game.CurrentPlayerIndex, turn = game.TurnNumber;
+            VisualElement box = null;
+            box = RoadPaymentPanel(game, route, options, upgrade, free, Pay, HideOverlay);
+            var holder = Centered(box);
+            holder.pickingMode = PickingMode.Ignore;
+            ShowOverlay(kind, holder, Theme.Shade);
 
-            box.Add(Ui.Text(EnglishUi ? $"{DisplayPlace(LocationName(route.A))} — {DisplayPlace(LocationName(route.B))}: how will you pay?" : $"{LocationName(route.A)} — {LocationName(route.B)}: чем платить?", 15f, null, true));
-            if (canBuildFree)
+            void Pay(PaymentOption? choice)
             {
-                var free = Ui.Button(EnglishUi ? $"Free — Foreman ({_game.CurrentPlayer.FreeRoadsLeft} left)" : $"Бесплатно — Прораб (осталось {_game.CurrentPlayer.FreeRoadsLeft})", () =>
+                if (_overlayKind != kind || box.panel == null) return;
+                bool valid = _game == game && HumanToAct && game.CurrentPlayerIndex == player &&
+                    game.TurnNumber == turn && game.Phase == GamePhase.AwaitingAction;
+                HideOverlay();
+                if (!valid) return;
+                // Perform swaps _game for the network command copy. Never spend from the captured snapshot.
+                if (!choice.HasValue)
                 {
-                    HideOverlay();
-                    Act(() => _game.BuildRoadFree(route.Id));
-                }, ButtonKind.Primary, 14f);
-                free.style.marginTop = 8f;
-                box.Add(free);
+                    if (free && !upgrade) Act(() => _game.BuildRoadFree(route.Id));
+                    return;
+                }
+                var payment = choice.Value;
+                Act(() => upgrade
+                    ? _game.UpgradeRoad(route.Id, payment.Resource, payment.Machinery)
+                    : _game.BuildRoad(route.Id, payment.Resource, payment.Machinery));
             }
-            foreach (var option in options)
-            {
-                var chosen = option;
-                var button = Ui.Button(PaymentLabel(_game.BuildCost(route), option), () =>
-                {
-                    HideOverlay();
-                    Act(() => _game.BuildRoad(route.Id, chosen.Resource, chosen.Machinery));
-                }, ButtonKind.Secondary, 14f);
-                button.style.marginTop = 8f;
-                box.Add(button);
-            }
-            var cancel = Ui.Button(LocalizationService.Get("game.ui.104"), HideOverlay, ButtonKind.Ghost, 14f);
-            cancel.style.marginTop = 8f;
-            box.Add(cancel);
-
-            float estimatedHeight = 70f + 46f * (options.Count + 1 + (canBuildFree ? 1 : 0));
-            var local = _overlay.WorldToLocal(_map.LocalToWorld(mapPosition));
-            var mapBounds = _map.worldBound;
-            var mapMax = _overlay.WorldToLocal(new Vector2(mapBounds.xMax, mapBounds.yMax));
-            box.style.left = Mathf.Max(10f, Mathf.Min(local.x + 14f, mapMax.x - 350f));
-            box.style.top = Mathf.Max(10f, Mathf.Min(local.y + 14f, mapMax.y - estimatedHeight));
-
-            ShowOverlay(OverlayKind.Payment, box, new Color(0f, 0f, 0f, 0.15f));
         }
 
-        /// <summary>Везунчик: две открытые карты удачи — кликните ту, которую оставляете.</summary>
         /// <summary>
         /// Колода: в начале хода одним нажатием берутся сразу две карты вслепую (это всё равно ход «взять карты»).
         /// Если первая карта уже взята (открытая или удача) — берётся одна, вторая.
@@ -3597,54 +3610,6 @@ namespace CityHighways.Presentation
             buttons.Add(Ui.Button(LocalizationService.Get("game.ui.128"), () => { HideOverlay(); Act(() => _game.RespondTrade(true)); }, ButtonKind.Primary, 16f));
             box.Add(buttons);
             ShowOverlay(OverlayKind.TradeRespond, Centered(box), Theme.Shade);
-        }
-
-        /// <summary>Улучшение своей дороги до магистрали: способы оплаты.</summary>
-        void ShowUpgrade(Road route, Vector2 mapPosition)
-        {
-            var options = _game.GetUpgradeOptions(route.Id);
-            int cost = _game.UpgradeCost(route);
-            var box = Ui.Card(14f);
-            box.pickingMode = PickingMode.Position;
-            box.style.position = Position.Absolute;
-            box.style.width = 360f;
-            box.style.backgroundColor = Theme.Panel;
-            Ui.Border(box, 2f, new Color(1f, 0.60f, 0.20f));
-
-            box.Add(Ui.Text(EnglishUi ? $"{DisplayPlace(LocationName(route.A))} — {DisplayPlace(LocationName(route.B))}: upgrade to highway?" : $"{LocationName(route.A)} — {LocationName(route.B)}: улучшить до магистрали?", 15f, null, true));
-            var info = Ui.Text(EnglishUi ? $"Costs {cost} cards and uses your turn. +{_game.Config.UpgradePoints} pts. Rivals pay ×{_game.Config.RushHourTollMultiplier} tolls afterward" + (_game.IsJammed(route.Id) ? "; this clears the traffic jam." : ". Highways do not suffer traffic jams.") : $"Стоит {cost} карт(ы), занимает ход. +{_game.Config.UpgradePoints} очка, дальше проезд для соперников ×{_game.Config.RushHourTollMultiplier}" +
-                               (_game.IsJammed(route.Id) ? ", и пробка на ней исчезнет." : ". Магистраль не встаёт в пробку."), 12f, Theme.TextDim);
-            info.style.whiteSpace = WhiteSpace.Normal;
-            info.style.marginTop = 4f;
-            box.Add(info);
-            if (options.Count == 0)
-            {
-                var none = Ui.Text(LocalizationService.Get("game.ui.129"), 13f, Theme.Danger);
-                none.style.marginTop = 8f;
-                box.Add(none);
-            }
-            foreach (var option in options)
-            {
-                var chosen = option;
-                var button = Ui.Button(PaymentLabel(cost, option), () =>
-                {
-                    HideOverlay();
-                    Act(() => _game.UpgradeRoad(route.Id, chosen.Resource, chosen.Machinery));
-                }, ButtonKind.Secondary, 14f);
-                button.style.marginTop = 8f;
-                box.Add(button);
-            }
-            var cancel = Ui.Button(LocalizationService.Get("game.ui.104"), HideOverlay, ButtonKind.Ghost, 14f);
-            cancel.style.marginTop = 8f;
-            box.Add(cancel);
-
-            float estimatedHeight = 110f + 46f * (options.Count + 1);
-            var local = _overlay.WorldToLocal(_map.LocalToWorld(mapPosition));
-            var mapBounds = _map.worldBound;
-            var mapMax = _overlay.WorldToLocal(new Vector2(mapBounds.xMax, mapBounds.yMax));
-            box.style.left = Mathf.Max(10f, Mathf.Min(local.x + 14f, mapMax.x - 370f));
-            box.style.top = Mathf.Max(10f, Mathf.Min(local.y + 14f, mapMax.y - estimatedHeight));
-            ShowOverlay(OverlayKind.Upgrade, box, new Color(0f, 0f, 0f, 0.15f));
         }
 
         void ShowHandoff(int playerIndex)
@@ -4383,6 +4348,7 @@ namespace CityHighways.Presentation
             _statusBanner.style.top = width < 900f ? 58f : 12f;
             _notifications.AdaptWidth(width);
             _drawer.style.width = Mathf.Min(DrawerWidth, width * 0.9f);
+            _drawer.style.maxHeight = Mathf.Max(120f, Root.layout.height - TopBarHeight - BottomBarHeight - 16f);
         }
 
         /// <summary>Подсказка над местом карты: район, дороги, ваши контракты с этим районом.</summary>
@@ -4435,7 +4401,8 @@ namespace CityHighways.Presentation
             Ui.Show(_goalsBox, goals.Count > 0);
             Ui.Show(_goalsTitle, goals.Count > 0);
             if (goals.Count == 0) return;
-            var goalsNote = Ui.Text(LocalizationService.Get("game.tooltip.goal_reward"), 11f, Theme.TextDim);
+            var goalsNote = Ui.Text(LocalizationService.Get("game.tooltip.goal_reward"), 13f, MenuSkin.Muted);
+            goalsNote.style.whiteSpace = WhiteSpace.Normal;
             goalsNote.style.marginBottom = 6f;
             _goalsBox.Add(goalsNote);
             var viewer = _game.Players[Viewer];
@@ -4457,7 +4424,7 @@ namespace CityHighways.Presentation
                 string status = owner.HasValue
                     ? LocalizationService.Get("game.ui.167") + _game.Players[owner.Value].Name
                     : (EnglishUi ? $"{MayorGoalDescription(goal, _game.Map)} · yours: {Math.Min(goal.Count, _game.GoalProgress(viewer.Index, goal))}/{goal.Count}" : $"{goal.Describe(_game.Map)} · у вас {Math.Min(goal.Count, _game.GoalProgress(viewer.Index, goal))}/{goal.Count}");
-                var statusLabel = Ui.Text(status, 11f, owner.HasValue ? Palette.PlayerColor(owner.Value) : Theme.TextDim);
+                var statusLabel = Ui.Text(status, 13f, owner.HasValue ? Palette.PlayerColor(owner.Value) : MenuSkin.Muted);
                 statusLabel.style.whiteSpace = WhiteSpace.Normal;
                 texts.Add(statusLabel);
                 row.Add(texts);

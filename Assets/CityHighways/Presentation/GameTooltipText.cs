@@ -33,6 +33,21 @@ namespace CityHighways.Presentation
             }
         }
 
+        // Neutral roads take one material plus machinery. Different materials cannot be pooled.
+        internal static string Shortage(PlayerState player, Road road, int cost)
+        {
+            int best = road.Resource.HasValue ? player.CardCount(road.Resource.Value)
+                : ResourceInfo.Building.Max(resource => player.CardCount(resource));
+            int missing = cost - best - player.CardCount(Resource.Machinery);
+            string material = road.Resource.HasValue ? Palette.CardTitle(road.Resource.Value)
+                : EnglishUi ? "one material" : "один вид материала";
+            return EnglishUi ? $"Missing {missing} · {material} or machinery"
+                : $"Не хватает карт · {missing}. {material} или техника.";
+        }
+
+        static string ChoosePayment => EnglishUi ? "\n<color=#7FD88A>Click to choose payment</color>"
+            : "\n<color=#7FD88A>Кликните для выбора оплаты</color>";
+
         public static string Road(Game game, Road road, int viewer, bool viewerIsBot, bool humanToAct)
         {
             string kind = RoadKindLabel(road.Resource);
@@ -59,6 +74,15 @@ namespace CityHighways.Presentation
                     else text += EnglishUi ? $"\nYour toll: −{game.TollFor(road.Id, viewer)} pts to the owner" : $"\nПроезд для вас: −{game.TollFor(road.Id, viewer)} очк. владельцу";
                     if (game.IsJammed(road.Id)) text += EnglishUi ? $" and −{game.JamFeeFor(road.Id)} to the city" : $" и −{game.JamFeeFor(road.Id)} городу";
                 }
+                if (owner == viewer && humanToAct && !viewerIsBot && viewer == game.CurrentPlayerIndex &&
+                    game.GetUpgradeBlocker(road.Id) == null)
+                {
+                    int price = game.UpgradeCost(road);
+                    text += EnglishUi ? $"\nHighway · {price} cards · +{game.Config.UpgradePoints} pts"
+                        : $"\nМагистраль · карт {price} · +{game.Config.UpgradePoints} очк.";
+                    text += game.GetUpgradeOptions(road.Id).Count > 0
+                        ? ChoosePayment : "\n" + Shortage(game.CurrentPlayer, road, price);
+                }
                 return text;
             }
             if (game.IsScheduledRepair(road.Id)) text += EnglishUi ? "\n<color=#FF6B6B>Repair Year: closed this round (City Hall permit allows construction)</color>" : "\n<color=#FF6B6B>Год ремонта: закрыт в этом круге (разрешение мэрии пускает строить)</color>";
@@ -77,17 +101,23 @@ namespace CityHighways.Presentation
             else if (cost < road.Length) text += EnglishUi ? $"\n<color=#7FC8FF>City Hall subsidy: now costs {cost} cards</color>" : $"\n<color=#7FC8FF>Субсидия мэрии: сейчас стоит {cost} карт(ы)</color>";
             if (game.CurrentEvent != null && game.CurrentEvent.Kind == CityEventKind.RushHour)
                 text += EnglishUi ? "\n<color=#FF9A33>Rush hour: the road built now will charge double tolls</color>" : "\n<color=#FF9A33>Час пик: построенная сейчас дорога станет платной ×2</color>";
-            if (humanToAct && game.Phase == GamePhase.AwaitingAction)
+            if (humanToAct && !viewerIsBot && viewer == game.CurrentPlayerIndex && game.Phase == GamePhase.AwaitingAction)
             {
                 bool free = game.CanBuildRoadFree(road.Id);
                 var ways = game.GetPaymentOptions(road.Id);
                 if (free) text += EnglishUi ? "\n<color=#66E7FF>Free construction available</color>" : "\n<color=#66E7FF>Доступно бесплатное строительство</color>";
+                if (!free && ways.Count == 0)
+                {
+                    string reason = game.CanPlanRoad(viewer, road.Id)
+                        ? Shortage(game.CurrentPlayer, road, cost)
+                        : LocalizationService.TranslateGameError(game.GetBuildBlocker(road.Id));
+                    return text + "\n" + reason;
+                }
                 if (ways.Count > 0)
-                    text += EnglishUi ? $"\n<color=#7FD88A>Preview: {game.BuildCost(road)} cards · {ways.Count} payment options</color>"
-                        : $"\n<color=#7FD88A>Предпросмотр: {game.BuildCost(road)} карт · способов оплаты: {ways.Count}</color>";
-                string blocker = game.GetBuildBlocker(road.Id);
-                return text + "\n" + (blocker != null && !free && ways.Count == 0 ? LocalizationService.TranslateGameError(blocker)
-                    : EnglishUi ? "<color=#7FD88A>Click to build</color>" : "<color=#7FD88A>Кликните, чтобы построить</color>");
+                    text += EnglishUi ? $"\nCards needed · {cost}   Payment options · {ways.Count}"
+                        : $"\nЦена в картах · {cost}   Варианты оплаты · {ways.Count}";
+                if (free || ways.Count > 1) return text + ChoosePayment;
+                return text + (EnglishUi ? "\n<color=#7FD88A>Click to build</color>" : "\n<color=#7FD88A>Кликните, чтобы построить</color>");
             }
             return text;
         }
