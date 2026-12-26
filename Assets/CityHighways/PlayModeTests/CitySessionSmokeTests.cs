@@ -13,6 +13,81 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
+        public IEnumerator LoadingScenesKeepProgressTipsAndErrorReturnVisible()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Mode loading bounds");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var host = new VisualElement();
+                host.style.position = Position.Absolute;
+                host.style.left = host.style.top = 0;
+                document.rootVisualElement.Add(host);
+                foreach (var mode in new[] { GameMode.Magnate, GameMode.Classic, GameMode.Coop })
+                {
+                    var screen = mode == GameMode.Magnate ? LoadingScreen.Magnate() :
+                        mode == GameMode.Classic ? LoadingScreen.Competition() : LoadingScreen.Cooperative();
+                    Assert.AreEqual(mode, screen.Mode);
+                    var root = screen.Root;
+                    host.Add(root);
+                    Assert.IsNotNull(root.Q<LoadingCityScene>("loading-city"));
+                    Assert.IsFalse(screen.TryBack());
+                    Label percent = root.Q<Label>("loading-percent");
+                    var badge = root.Q<Label>("loading-badge");
+                    var tip = root.Q<Label>("loading-tip");
+                    Assert.AreEqual(LocalizationService.Language == "en" ? "TIP" : "СОВЕТ", badge.text);
+                    string original = tip.text;
+                    screen.NextTip();
+                    Assert.AreNotEqual(original, tip.text);
+                    StringAssert.DoesNotStartWith("Совет:", tip.text);
+                    Assert.AreEqual("0%", percent.text);
+                    screen.SetProgress(2, 3, "Поднимаем дома, прокладываем улицы, запускаем машины…");
+                    Assert.AreEqual("66%", percent.text);
+                    foreach (var size in new[] { new Vector2(1920, 1080), new Vector2(800, 520) })
+                    {
+                        host.style.width = size.x;
+                        host.style.height = size.y;
+                        yield return null;
+                        yield return null;
+                        var card = root.Q("loading-card").worldBound;
+                        Assert.Greater(card.height, 0);
+                        Assert.Greater(card.yMin, root.worldBound.yMin + size.y * .67f);
+                        Assert.LessOrEqual(card.yMax, root.worldBound.yMax + 1);
+                        Assert.LessOrEqual(root.Q("loading-stage").worldBound.xMax, percent.worldBound.xMin);
+                        Assert.LessOrEqual(tip.worldBound.yMax, card.yMax + 1);
+                        Assert.LessOrEqual(tip.worldBound.xMax, card.xMax + 1);
+                    }
+                    screen.SetProgress(3, 3, "Ready!");
+                    Assert.AreEqual("100%", percent.text);
+                    int returns = 0;
+                    screen.ShowFailure(new string('x', 3000), () => returns++);
+                    yield return null;
+                    yield return null;
+                    var back = root.Q<Button>("loading-back");
+                    Assert.Greater(back.worldBound.height, 0);
+                    Assert.LessOrEqual(back.worldBound.yMax, root.worldBound.yMax);
+                    Assert.AreSame(back, root.panel.focusController.focusedElement);
+                    SubmitRuleControl(root, back.name);
+                    Assert.AreEqual(1, returns);
+                    Assert.IsFalse(screen.TryBack());
+                    root.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator HomeFooterTransformsKeepTheHeroBetweenOppositeCorners()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
@@ -1967,6 +2042,13 @@ namespace CityHighways.PlayModeTests
                 Submit("review-return");
                 Assert.IsFalse(Shown("settings-option-motion"));
                 Assert.IsFalse(root.Q<Button>("gamepad-settings-undo").enabledSelf);
+                Submit("category-review");
+                Assert.IsTrue(menu.BackWithinSettings());
+                Assert.IsFalse(Shown("settings-option-motion"));
+                Search().value = "zzzz-no-such-setting";
+                Assert.IsTrue(menu.BackWithinSettings());
+                Assert.AreEqual("", Search().value);
+                Assert.IsFalse(menu.BackWithinSettings());
                 yield return null;
                 var presets = root.Query<VisualElement>().ToList().FindAll(e =>
                     e.name != null && e.name.StartsWith("settings-preset-"));
@@ -2084,7 +2166,7 @@ namespace CityHighways.PlayModeTests
                 yield return null;
                 Assert.AreEqual("E", root.Q<DropdownField>("camera-key-rotate_left").value);
                 Assert.IsNotNull(root.Q("gamepad-settings-inspected-back"));
-                Submit("inspected-back");
+                Assert.IsTrue(menu.BackWithinSettings());
                 Submit("show-smooth");
                 yield return null;
                 Assert.IsFalse(display.smoothCamera);

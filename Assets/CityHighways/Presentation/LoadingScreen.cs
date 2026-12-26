@@ -5,24 +5,19 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
-    /// <summary>
-    /// Экран загрузки партии (магнат, соревнование, кооператив): пока готовится карта и строится 3D, видно, что происходит.
-    /// Шаги выполняются по одному за кадр (между ними интерфейс успевает перерисоваться): полоса растёт,
-    /// подпись меняется, по полосе едет фура цвета режима, внизу — советы по правилам режима (сменяются каждые 5 с).
-    /// Фон — картина режима из Scenario с медленным приближением, после первого шага под заголовком — название города.
-    /// Готовые наборы: <see cref="Magnate"/>, <see cref="Competition"/>, <see cref="Cooperative"/>.
-    /// Ошибка на любом шаге — сообщение и кнопка «В меню».
-    /// </summary>
+    /// <summary>Mode-specific pixel scene with progress based on completed loading steps.</summary>
     public sealed class LoadingScreen
     {
         public VisualElement Root { get; }
-        readonly Label _title, _subtitle, _stage, _tip;
-        readonly VisualElement _bar, _truck, _art;
+        internal GameMode Mode { get; }
+        static bool English => LocalizationService.Language == "en";
+        readonly Label _subtitle, _stage, _tip, _percent;
+        readonly VisualElement _track, _card;
         readonly string[] _tips;
         readonly string _failText;
-        readonly Color _accent;
+        readonly Color _fill;
         int _tipIndex;
-        float _time;
+        Action _returnToMenu;
 
         public static readonly string[] MagnateTips =
         {
@@ -132,11 +127,12 @@ namespace CityHighways.Presentation
             new LoadingScreen(LocalizationService.Language == "en" ? "Logistics Magnate" : "Логистический магнат",
                 LocalizationService.Language == "en" ? "Generating a new city" : "Генерируем новый город",
                 LocalizationService.Language == "en" ? MagnateTipsEnglish : MagnateTips,
-                GeneratedArt.MagnateLoading, GameColors.Accent, LocalizationService.Language == "en" ? "Could not generate the city: " : "Не удалось построить город: ");
+                GameMode.Magnate, new Color32(255, 192, 65, 255), LocalizationService.Language == "en" ? "Could not generate the city: " : "Не удалось построить город: ");
 
         public static string CompetitionTitle(string title, bool english)
         {
             if (!english) return title;
+            if (title == "Обучение") return "Training";
             if (title == "Соревнование") return "Competitive";
             if (title == "Рейд на рекорд") return "Record raid";
             return title;
@@ -146,189 +142,152 @@ namespace CityHighways.Presentation
             new LoadingScreen(CompetitionTitle(title, LocalizationService.Language == "en"),
                 LocalizationService.Language == "en" ? "Preparing the game" : "Готовим партию",
                 LocalizationService.Language == "en" ? CompetitionTipsEnglish : CompetitionTips,
-                GeneratedArt.CompetitionLoading, GameColors.Accent, LocalizationService.Language == "en" ? "Could not start the game: " : "Не удалось начать партию: ");
+                GameMode.Classic, new Color32(255, 112, 121, 255), LocalizationService.Language == "en" ? "Could not start the game: " : "Не удалось начать партию: ");
 
         public static LoadingScreen Cooperative() =>
             new LoadingScreen(LocalizationService.Language == "en" ? "Cooperative" : "Кооператив",
                 LocalizationService.Language == "en" ? "Assembling your team" : "Собираем команду против города",
                 LocalizationService.Language == "en" ? CooperativeTipsEnglish : CooperativeTips,
-                GeneratedArt.CooperativeLoading, Theme.Success, LocalizationService.Language == "en" ? "Could not start the game: " : "Не удалось начать партию: ");
+                GameMode.Coop, new Color32(78, 233, 216, 255), LocalizationService.Language == "en" ? "Could not start the game: " : "Не удалось начать партию: ");
 
+        // Preserve the constructor used by external callers of the old illustrated screen.
         public LoadingScreen(string title, string subtitle, string[] tips, string artPath, Color accent, string failText)
+            : this(title, subtitle, tips, artPath == GeneratedArt.CooperativeLoading ? GameMode.Coop :
+                artPath == GeneratedArt.CompetitionLoading ? GameMode.Classic : GameMode.Magnate, accent, failText) { }
+
+        LoadingScreen(string title, string subtitle, string[] tips, GameMode mode, Color accent, string failText)
         {
+            Mode = mode;
             _tips = tips != null && tips.Length > 0 ? tips : MagnateTips;
-            _accent = accent;
-            _failText = failText ?? (LocalizationService.Language == "en" ? "Error: " : "Ошибка: ");
-            Root = new VisualElement();
+            _failText = failText ?? (English ? "Error: " : "Ошибка: ");
+            Root = new VisualElement { name = "game-loading", pickingMode = PickingMode.Position };
             Ui.Fill(Root);
-            Root.style.backgroundColor = new Color(0.07f, 0.09f, 0.12f, 1f);
+            Root.style.backgroundColor = (Color)new Color32(9, 20, 40, 255);
             Root.style.alignItems = Align.Center;
-            Root.style.justifyContent = Justify.Center;
-            Root.pickingMode = PickingMode.Position;
-            // Картина режима из Scenario (если нет — ключевой арт меню): фоном, медленно
-            // приближается (эффект Кена Бёрнса). Сверху — лёгкое затемнение и тёмная плашка под текстом.
-            var art = (artPath != null ? GeneratedArt.Load(artPath) : null) ?? GeneratedArt.Load(GeneratedArt.KeyArt);
-            if (art != null)
+            Root.style.overflow = Overflow.Hidden;
+            Root.Add(new LoadingCityScene(mode));
+
+            var header = Ui.Column();
+            header.style.height = Length.Percent(32);
+            header.style.width = Length.Percent(96);
+            header.style.justifyContent = Justify.Center;
+            header.style.alignItems = Align.Center;
+            var line = Ui.Row();
+            line.style.justifyContent = Justify.Center;
+            line.style.width = Length.Percent(100);
+            var icon = new MenuIcon(ModeTabs.Glyph(mode), 32, accent);
+            icon.style.marginRight = 12;
+            line.Add(icon);
+            var heading = Caption("loading-title", title, 36, Color.white, true);
+            heading.style.unityTextAlign = TextAnchor.MiddleCenter;
+            line.Add(heading);
+            header.Add(line);
+            _subtitle = Caption("loading-subtitle", subtitle, 18, accent, true);
+            _subtitle.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _subtitle.style.marginTop = 4;
+            header.Add(_subtitle);
+            Root.Add(header);
+
+            var footer = Ui.Column();
+            footer.style.position = Position.Absolute;
+            footer.style.bottom = 0;
+            footer.style.height = Length.Percent(31);
+            footer.style.width = Length.Percent(92);
+            footer.style.justifyContent = Justify.Center;
+            Root.Add(footer);
+            _card = MenuSkin.Card(16);
+            _card.name = "loading-card";
+            _card.style.borderTopColor = accent;
+            _card.style.borderTopWidth = 3;
+            footer.Add(_card);
+            var row = Ui.Row();
+            _stage = Caption("loading-stage", "", 17, Color.white, true);
+            _stage.style.flexGrow = 1;
+            _stage.style.minWidth = 0;
+            row.Add(_stage);
+            _percent = Caption("loading-percent", "", 18, accent, true);
+            _percent.style.flexShrink = 0;
+            _percent.style.marginLeft = 12;
+            row.Add(_percent);
+            _card.Add(row);
+            _track = Ui.Row();
+            _track.name = "loading-progress";
+            _track.style.marginTop = 9;
+            _track.style.marginBottom = 10;
+            _card.Add(_track);
+            _fill = accent;
+            for (int i = 0; i < 32; i++)
             {
-                _art = new VisualElement();
-                Ui.Fill(_art);
-                _art.style.backgroundImage = art;
-                _art.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
-                _art.pickingMode = PickingMode.Ignore;
-                Root.Add(_art);
-                var shade = new VisualElement();
-                Ui.Fill(shade);
-                shade.style.backgroundColor = new Color(0.04f, 0.05f, 0.08f, 0.38f);
-                shade.pickingMode = PickingMode.Ignore;
-                Root.Add(shade);
+                var cell = new VisualElement { pickingMode = PickingMode.Ignore };
+                cell.style.flexGrow = 1;
+                cell.style.height = 10;
+                if (i > 0) cell.style.marginLeft = 3;
+                _track.Add(cell);
             }
-
-            var box = Ui.Column();
-            box.style.alignItems = Align.Center;
-            box.style.width = 640f;
-            box.style.backgroundColor = new Color(0.05f, 0.06f, 0.09f, art != null ? 0.72f : 0f);
-            Ui.Radius(box, 18f);
-            box.style.paddingTop = 28f;
-            box.style.paddingBottom = 26f;
-            box.style.paddingLeft = 32f;
-            box.style.paddingRight = 32f;
-            Root.Add(box);
-
-            _title = Ui.Text(title, 34f, Theme.Text, true);
-            _title.style.marginBottom = 6f;
-            box.Add(_title);
-            _subtitle = Ui.Text(subtitle ?? "", 16f, Theme.TextDim);
-            _subtitle.style.marginBottom = 34f;
-            box.Add(_subtitle);
-
-            // Фура едет по полосе загрузки: стоит на её конце и движется вместе с ним.
-            var lane = new VisualElement();
-            lane.style.width = 520f;
-            lane.style.height = 22f;
-            box.Add(lane);
-            _truck = new TruckIcon(_accent);
-            _truck.style.position = Position.Absolute;
-            _truck.style.bottom = 0f;
-            _truck.style.left = Length.Percent(2f);
-            _truck.style.translate = new Translate(Length.Percent(-100f), new Length(0f));
-            Ui.Transitions(_truck, 0.25f, "left");
-            lane.Add(_truck);
-
-            var track = new VisualElement();
-            track.style.width = 520f;
-            track.style.height = 10f;
-            track.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
-            Ui.Radius(track, 5f);
-            track.style.overflow = Overflow.Hidden;
-            box.Add(track);
-            _bar = new VisualElement();
-            _bar.style.height = Length.Percent(100f);
-            _bar.style.width = Length.Percent(2f);
-            _bar.style.backgroundColor = _accent;
-            Ui.Radius(_bar, 5f);
-            Ui.Transitions(_bar, 0.25f, "width");
-            track.Add(_bar);
-
-            _stage = Ui.Text("", 15f, Theme.Text);
-            _stage.style.marginTop = 14f;
-            box.Add(_stage);
-
-            _tipIndex = UnityEngine.Random.Range(0, _tips.Length);
-            _tip = Ui.Text((LocalizationService.Language == "en" ? "Tip: " : "Совет: ") + _tips[_tipIndex], 14f, Theme.TextDim);
-            _tip.style.marginTop = 34f;
-            _tip.style.whiteSpace = WhiteSpace.Normal;
-            _tip.style.unityTextAlign = TextAnchor.MiddleCenter;
-            _tip.style.maxWidth = 560f;
-            _tip.style.minHeight = 38f;
-            Ui.Transitions(_tip, 0.35f, "opacity");
-            box.Add(_tip);
-
-            // Анимация: фон медленно приближается, советы сменяются каждые 5 с (с затуханием), фура покачивается.
-            Root.schedule.Execute(Animate).Every(33);
+            var advice = Ui.Row();
+            var badge = Caption("loading-badge", English ? "TIP" : "СОВЕТ", 13, accent, true);
+            badge.style.flexShrink = 0;
+            badge.style.marginRight = 12;
+            advice.Add(badge);
+            _tipIndex = (Environment.TickCount & int.MaxValue) % _tips.Length;
+            _tip = Caption("loading-tip", _tips[_tipIndex], 15, new Color32(205, 223, 244, 255), false);
+            _tip.style.minWidth = 0;
+            advice.Add(_tip);
+            _card.Add(advice);
+            SetProgress(0, 1, English ? "Preparing…" : "Подготовка…");
+            Root.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                float scale = Mathf.Clamp(Mathf.Min(evt.newRect.height / 800, evt.newRect.width / 1250), .83f, 1.4f);
+                bool compact = evt.newRect.height < 625;
+                footer.style.maxWidth = 920 * scale;
+                heading.style.fontSize = Mathf.Round(36 * scale);
+                icon.style.width = icon.style.height = Mathf.Round(32 * scale);
+                _subtitle.style.fontSize = Mathf.Round(19 * scale);
+                _tip.style.fontSize = Mathf.Round(16 * scale);
+                badge.style.fontSize = Mathf.Round(14 * scale);
+                _stage.style.fontSize = _percent.style.fontSize = Mathf.Round(18 * scale);
+                Ui.Padding(_card, compact ? 8 : 16, compact ? 12 : 20);
+                _track.style.marginTop = _track.style.marginBottom = compact ? 5 : 10;
+            });
+            if (_tips.Length > 1) _tip.schedule.Execute(NextTip).StartingIn(5000).Every(5000);
         }
 
-        void Animate(TimerState timer)
+        static Label Caption(string name, string text, float size, Color color, bool bold)
         {
-            float dt = Mathf.Min(0.1f, timer.deltaTime / 1000f);
-            _time += dt;
-            if (_art != null && !Ui.ReducedMotion)
-            {
-                float zoom = 1f + 0.08f * Mathf.Clamp01(_time / 25f);
-                _art.style.scale = new Scale(new Vector3(zoom, zoom, 1f));
-            }
-            if (_truck != null && !Ui.ReducedMotion)
-                _truck.style.translate = new Translate(Length.Percent(-100f), new Length(Mathf.Sin(_time * 18f) * 0.6f));
-            int slot = (int)(_time / 5f);
-            if (slot != _shownSlot)
-            {
-                _shownSlot = slot;
-                if (slot == 0) return;
-                _tip.style.opacity = 0f;
-                _tip.schedule.Execute(() =>
-                {
-                    _tipIndex = (_tipIndex + 1) % _tips.Length;
-                    _tip.text = "Совет: " + _tips[_tipIndex];
-                    _tip.style.opacity = 1f;
-                }).ExecuteLater(350);
-            }
+            var label = Ui.Text("", size, color, bold);
+            label.name = name;
+            label.enableRichText = false;
+            label.text = text;
+            return label;
         }
 
-        int _shownSlot;
+        internal void NextTip()
+        {
+            _tipIndex = (_tipIndex + 1) % _tips.Length;
+            _tip.text = _tips[_tipIndex];
+        }
 
-        /// <summary>Город сгенерирован или карта загружена — показать его название под заголовком.</summary>
         public void SetCity(string name)
         {
-            if (!string.IsNullOrEmpty(name)) _subtitle.text = LocalizationService.Language == "en" ? $"City: {MagnateLocationText.Name(name)}" : $"Город «{name}»";
+            if (!string.IsNullOrEmpty(name))
+                _subtitle.text = English ? $"City: {MagnateLocationText.Name(name)}" : $"Город «{name}»";
         }
 
-        /// <summary>Своя подпись под заголовком (например, «Карта «Москва» · 4 компании»).</summary>
         public void SetSubtitle(string text)
         {
             if (!string.IsNullOrEmpty(text)) _subtitle.text = text;
         }
 
-        /// <summary>Маленькая фура цвета режима: прицеп, кабина с окном, колёса.</summary>
-        sealed class TruckIcon : VisualElement
+        internal void SetProgress(int completed, int total, string stage)
         {
-            readonly Color _color;
-
-            public TruckIcon(Color color)
-            {
-                _color = color;
-                style.width = 40f;
-                style.height = 20f;
-                pickingMode = PickingMode.Ignore;
-                generateVisualContent += Draw;
-            }
-
-            void Draw(MeshGenerationContext context)
-            {
-                var p = context.painter2D;
-                void Fill(float x, float y, float w, float h, Color color)
-                {
-                    p.fillColor = color;
-                    p.BeginPath();
-                    p.MoveTo(new Vector2(x, y));
-                    p.LineTo(new Vector2(x + w, y));
-                    p.LineTo(new Vector2(x + w, y + h));
-                    p.LineTo(new Vector2(x, y + h));
-                    p.ClosePath();
-                    p.Fill();
-                }
-                Fill(1f, 2f, 25f, 12f, _color);                       // прицеп
-                Fill(27f, 6f, 11f, 8f, new Color(_color.r * 0.85f, _color.g * 0.85f, _color.b * 0.85f, 1f));              // кабина
-                Fill(31f, 7.5f, 5f, 3.5f, new Color(0.75f, 0.88f, 1f, 1f));     // окно
-                p.fillColor = new Color(0.12f, 0.12f, 0.14f, 1f);
-                foreach (float x in new[] { 7f, 19f, 33f })
-                {
-                    p.BeginPath();
-                    p.Arc(new Vector2(x, 16f), 3.2f, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.Fill();
-                }
-            }
+            float ratio = total > 0 ? Mathf.Clamp01((float)completed / total) : 1f;
+            _stage.text = stage;
+            _percent.text = Mathf.FloorToInt(ratio * 100) + "%";
+            int filled = Mathf.FloorToInt(ratio * _track.childCount);
+            for (int i = 0; i < _track.childCount; i++)
+                _track[i].style.backgroundColor = i < filled ? _fill : (Color)new Color32(48, 73, 99, 255);
         }
 
-        /// <summary>Выполнить шаги по одному за кадр; в конце — done. onError — сообщение об ошибке.</summary>
         public void Run(CityHighwaysApp app, IList<(string label, Action action)> steps, Action done, Action onError)
         {
             int index = 0;
@@ -336,28 +295,20 @@ namespace CityHighways.Presentation
             {
                 if (index >= steps.Count)
                 {
-                    _bar.style.width = Length.Percent(100f);
-                    _truck.style.left = Length.Percent(100f);
-                    _stage.text = LocalizationService.Language == "en" ? "Ready!" : "Готово!";
+                    SetProgress(index, steps.Count, English ? "Ready!" : "Готово!");
                     app.Tweener.After(0.25f, done);
                     return;
                 }
                 var step = steps[index];
-                _stage.text = step.label;
-                float percent = Mathf.Max(2f, 100f * index / steps.Count);
-                _bar.style.width = Length.Percent(percent);
-                _truck.style.left = Length.Percent(percent);
-                // Даём кадру отрисовать подпись, потом выполняем тяжёлый шаг.
+                SetProgress(index, steps.Count, step.label);
+                // Allow a repaint with the stage label before doing the expensive work.
                 app.Tweener.After(0.06f, () =>
                 {
-                    try
-                    {
-                        step.action();
-                    }
+                    try { step.action(); }
                     catch (Exception e)
                     {
                         Debug.LogException(e);
-                        Fail(app, _failText + e.Message, onError);
+                        ShowFailure(_failText + e.Message, onError);
                         return;
                     }
                     index++;
@@ -367,13 +318,39 @@ namespace CityHighways.Presentation
             Next();
         }
 
-        void Fail(CityHighwaysApp app, string message, Action onError)
+        internal void ShowFailure(string message, Action onError)
         {
-            _stage.text = message;
-            _stage.style.color = Theme.Danger;
-            var back = Ui.Button(LocalizationService.Language == "en" ? "Back to Menu" : "В меню", () => onError?.Invoke(), ButtonKind.Secondary, 15f);
-            back.style.marginTop = 18f;
-            _stage.parent.Add(back);
+            Ui.Show(_card.parent, false);
+            _returnToMenu = onError;
+            var box = MenuSkin.Card(16);
+            box.name = "loading-failure";
+            box.style.width = Length.Percent(90);
+            box.style.maxWidth = 720;
+            box.style.maxHeight = Length.Percent(60);
+            box.style.borderTopColor = Theme.Danger;
+            box.style.borderTopWidth = 3;
+            var details = new ScrollView(ScrollViewMode.Vertical);
+            details.style.flexShrink = 1;
+            details.Add(Caption("loading-message", message, 16, Theme.Text, false));
+            box.Add(details);
+            var back = MenuSkin.Button(English ? "Back to Menu" : "В меню", () => TryBack());
+            back.name = "loading-back";
+            back.style.flexShrink = 0;
+            back.style.marginTop = 12;
+            Ui.MarkBack(back, () => TryBack());
+            box.Add(back);
+            Root.Add(box);
+            back.Focus();
+            back.schedule.Execute(() => back.Focus());
+        }
+
+        internal bool TryBack()
+        {
+            var action = _returnToMenu;
+            if (action == null) return false;
+            _returnToMenu = null;
+            action();
+            return true;
         }
     }
 

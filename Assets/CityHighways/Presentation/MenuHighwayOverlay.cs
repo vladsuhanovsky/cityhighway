@@ -201,7 +201,7 @@ namespace CityHighways.Presentation
             Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.08f, .72f, darkness));
         internal Color FleetColor = Theme.Gold;
         internal FleetLivery Paver;
-        enum Vehicle { Car, Bus, DumpTruck, Paver }
+        internal enum Vehicle { Car, Bus, DumpTruck, Paver }
 
         internal float TrafficTime => _trafficTime;
         public bool Departing => _departing;
@@ -258,7 +258,7 @@ namespace CityHighways.Presentation
             if ((!reducedMotion && _trafficSpeed > 0f) || repaintDeparture) MarkDirtyRepaint();
         }
 
-        static void PixelCar(ColorMesh mesh, float x, float y, Color paint,
+        internal static void PixelCar(ColorMesh mesh, float x, float y, Color paint,
             bool faceRight, float scale = 2.4f, Vehicle kind = Vehicle.Car, float night = 0f, FleetLivery livery = null)
         {
             float w = (kind == Vehicle.Car ? 17f : kind == Vehicle.Bus ? 30f : 24f) * scale, h = 8f * scale;

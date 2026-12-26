@@ -284,14 +284,7 @@ namespace CityHighways.Presentation
             goPreview.style.whiteSpace = WhiteSpace.Normal;
             goPreview.RegisterCallback<FocusInEvent>(_ => _navigation.ScrollTo(goPreview));
             _nav.Add(goPreview);
-            var goBack = MenuSkin.Button(LocalizationService.Get("menu.settings.preview_return"), () =>
-            {
-                if (!_inlinePreview) return;
-                var offset = _beforePreview ?? Vector2.zero;
-                _beforePreview = null;
-                _items[_category].item.Focus();
-                RestoreOffset(_category, offset);
-            }, ButtonKind.Ghost, 14f);
+            var goBack = MenuSkin.Button(LocalizationService.Get("menu.settings.preview_return"), ReturnFromPreview, ButtonKind.Ghost, 14f);
             goBack.name = "gamepad-settings-preview-return";
             goBack.style.marginTop = 8f;
             previewCard.Add(goBack);
@@ -371,7 +364,7 @@ namespace CityHighways.Presentation
             }
             ++_scrollRevision;
             _beforePreview = null;
-            _dismissKeyConflict = null;
+            _dismissKeyConflict = _cancelKeyConflict = null;
             _content.Clear();
             _targets.Clear();
             var section = MenuSkin.Card(16);
@@ -521,8 +514,7 @@ namespace CityHighways.Presentation
             var back = ReviewAction("inspected-back", PanelText("back"), () =>
             {
                 if (!_content.Contains(section) || _inspected != id) return;
-                SwitchCategory(Category.Review);
-                FocusReview(_changes.Any(change => change.Id == id) ? "show-" + id : "review-return");
+                ReturnToReview(id);
             }, ButtonKind.Secondary);
             var rows = section.Children().Skip(1).ToList();
             foreach (var row in rows)
@@ -793,6 +785,41 @@ namespace CityHighways.Presentation
             item.RegisterCallback<FocusInEvent>(_ => _navigation.ScrollTo(item));
             _items[category] = (item, icon, label);
             _nav.Add(item);
+        }
+
+        internal VisualElement ActiveCategory => _items[_category].item;
+
+        // B / Escape unwinds just the innermost settings task, like its visible return button.
+        internal bool BackWithinSettings()
+        {
+            if (_content.Q("settings-key-conflict") != null)
+                _cancelKeyConflict?.Invoke();
+            else if (AtPreview)
+                ReturnFromPreview();
+            else if (_inspected != null)
+                ReturnToReview(_inspected);
+            else if (_category == Category.Review)
+                SwitchCategory(_returnCategory);
+            else if (_queries.TryGetValue(_category, out var query) && !string.IsNullOrEmpty(query) &&
+                     _content.Q<MenuSearchBar>("settings-search") is MenuSearchBar search)
+                search.ResetQuery();
+            else return false;
+            return true;
+        }
+
+        void ReturnFromPreview()
+        {
+            if (!_inlinePreview) return;
+            var offset = _beforePreview ?? Vector2.zero;
+            _beforePreview = null;
+            ActiveCategory.Focus();
+            RestoreOffset(_category, offset);
+        }
+
+        void ReturnToReview(string id)
+        {
+            SwitchCategory(Category.Review);
+            FocusReview(_changes.Any(change => change.Id == id) ? "show-" + id : "review-return");
         }
 
         void SwitchCategory(Category category, string inspect = null)
@@ -1247,7 +1274,7 @@ namespace CityHighways.Presentation
             }) s.Add(KeyRow(keys, action));
         }
 
-        Action _dismissKeyConflict;
+        Action _dismissKeyConflict, _cancelKeyConflict;
 
         void AddCameraBindings(VisualElement section)
         {
@@ -1281,11 +1308,12 @@ namespace CityHighways.Presentation
             _dismissKeyConflict = Dismiss;
             var swap = ReviewAction("key-swap", ReviewText("swap"), () => pending?.Invoke());
             actions.Add(swap);
-            actions.Add(ReviewAction("key-cancel", ReviewText("cancel"), () =>
+            _cancelKeyConflict = () =>
             {
                 Dismiss();
                 origin?.Focus();
-            }, ButtonKind.Ghost));
+            };
+            actions.Add(ReviewAction("key-cancel", ReviewText("cancel"), _cancelKeyConflict, ButtonKind.Ghost));
 
             void SaveKeys()
             {
