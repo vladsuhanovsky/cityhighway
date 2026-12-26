@@ -589,11 +589,11 @@ namespace CityHighways.Presentation
             if (_playerBookScreen != null) return;
             _bookReturn = _page;
             _bookOrigin = Root.panel?.focusController?.focusedElement as VisualElement;
-            BookPage.Open(Profiles.Active, page, (_page == Page.Tutorial || _page == Page.NewGame) && PlayerBookView.ChapterMode(page).HasValue);
+            BookPage.Open(Profiles.Active, page, (_page == Page.Tutorial || _page == Page.NewGame || _page == Page.Campaign) && PlayerBookView.ChapterMode(page).HasValue);
             if (BookPage.IsOpen) _page = Page.Book;
         }
 
-        void ClosePlayerBook(bool acknowledge)
+        void ClosePlayerBook(bool acknowledge, bool startTraining = false)
         {
             if (_playerBookScreen == null) return;
             if (acknowledge)
@@ -602,7 +602,10 @@ namespace CityHighways.Presentation
             _page = _bookReturn;
             if (_page == Page.Tutorial) RefreshTutorial();
             if (_page == Page.NewGame) Refresh();
+            if (_page == Page.Campaign) ReturnToCampaign(acknowledge && !startTraining);
             var origin = _bookOrigin;
+            if (_page == Page.Campaign && _campaignDaily)
+                origin = _campaignBody.Q<Button>("gamepad-daily-play");
             if (_page == Page.Tutorial && !string.IsNullOrEmpty(origin?.name))
                 origin = _tutorialCards.Q(origin.name) ?? origin;
             _bookOrigin = null;
@@ -630,7 +633,7 @@ namespace CityHighways.Presentation
                 ClosePlayerBook(false);
                 return;
             }
-            ClosePlayerBook(true);
+            ClosePlayerBook(true, startTraining: true);
             _app.StartTraining(mode);
         }
     }

@@ -9,6 +9,89 @@ namespace CityHighways.Tests
     public sealed class CampaignMenuPolicyTests
     {
         const string OwnerA = "local:0123456789abcdef0123456789abcdef";
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MissionBriefingTracksOnlyTheRequiredModesTraining(bool cooperative)
+        {
+            var mission = CampaignCatalog.All.First(m => m.Coop == cooperative);
+            int index = CampaignCatalog.Index(mission.Id);
+            var player = new PlayerProfile();
+            var mode = cooperative ? GameMode.Coop : GameMode.Classic;
+            var other = cooperative ? GameMode.Classic : GameMode.Coop;
+            CampaignMenuPolicy.BriefingAction Next() =>
+                CampaignMenuPolicy.NextAction(mission, index, false, OwnerA, OwnerA, player);
+            ModeAccess.Solve(player, other, 0);
+            ModeAccess.Solve(player, other, 1);
+            ModeAccess.Finish(player, other, true);
+            Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Exercises, Next());
+            ModeAccess.Solve(player, mode, 1);
+            Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Exercises, Next());
+            ModeAccess.Solve(player, mode, 0);
+            Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Training, Next());
+            if (cooperative)
+            {
+                Assert.IsFalse(ModeAccess.Finish(player, mode, false));
+                Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Training, Next());
+            }
+            Assert.IsTrue(ModeAccess.Finish(player, mode, cooperative));
+            Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Launch, Next());
+            Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Checkpoint,
+                CampaignMenuPolicy.NextAction(mission, index, true, OwnerA, OwnerA, player));
+        }
+
+        [Test]
+        public void BriefingCannotSkipMissionOrderOrReplaceAnExistingCheckpoint()
+        {
+            var player = new PlayerProfile();
+            foreach (var mission in CampaignCatalog.All)
+            {
+                int index = CampaignCatalog.Index(mission.Id);
+                Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Checkpoint,
+                    CampaignMenuPolicy.NextAction(mission, 0, true, OwnerA, OwnerA, player));
+                Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Unavailable,
+                    CampaignMenuPolicy.NextAction(mission, index, false, OwnerA, null, player));
+                if (index > 0)
+                    Assert.AreEqual(CampaignMenuPolicy.BriefingAction.PreviousMission,
+                        CampaignMenuPolicy.NextAction(mission, index - 1, false, OwnerA, OwnerA, player));
+            }
+            Assert.AreEqual(0, player.modeLessons);
+            Assert.AreEqual(0, player.modeTraining);
+        }
+
+        [Test]
+        public void BriefingGuardsAlsoApplyToReplaysAndInvalidProgress()
+        {
+            var player = new PlayerProfile { modeLessons = 63, modeTraining = 7 };
+            int all = CampaignCatalog.All.Count;
+            foreach (var mission in CampaignCatalog.All)
+            {
+                Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Launch,
+                    CampaignMenuPolicy.NextAction(mission, all, false, OwnerA, OwnerA, player));
+                foreach (int invalid in new[] { -1, all + 1 })
+                    Assert.AreEqual(CampaignMenuPolicy.BriefingAction.Unavailable,
+                        CampaignMenuPolicy.NextAction(mission, invalid, false, OwnerA, OwnerA, player));
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(4)]
+        [TestCase(8)]
+        [TestCase(12)]
+        public void EachMissionHasOneProgressSegmentAndOnlyTheCurrentOneIsGold(int completed)
+        {
+            var medals = CampaignStorage.BestMedals(completed, null);
+            var progress = MainMenuView.CampaignProgress(completed, medals);
+            Assert.AreEqual(CampaignCatalog.All.Count, progress.childCount);
+            for (int i = 0; i < progress.childCount; i++)
+            {
+                var mission = CampaignCatalog.All[i];
+                var segment = progress[i];
+                Assert.AreEqual("campaign-progress-" + mission.Id, segment.name);
+                StringAssert.Contains(CampaignText.MissionTitle(mission), segment.tooltip);
+                Assert.AreEqual(i == completed, segment.style.backgroundColor.value == Theme.Gold);
+            }
+        }
+
         [Test]
         public void ChapterSummaryCountsOnlyFinishedMissionsInTheRightChapter()
         {

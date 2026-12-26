@@ -35,6 +35,30 @@ test("news reader supports short windows and keyboard paging", () => {
     assert.ok(view.includes("illustration.MarkDirtyRepaint()"));
 });
 
+test("campaign separates daily and mission views without losing the selected filters", () => {
+    const page = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+    const switcher = page.slice(page.indexOf("void SelectPanel("), page.indexOf("Button Tab("));
+    assert.ok(switcher.includes("Ui.Show(dailyCard, daily)"));
+    assert.ok(switcher.includes("Ui.Show(missions, !daily)"));
+    assert.ok(switcher.includes("daily ? dailyOffset : missionOffset"));
+    assert.doesNotMatch(switcher, /_missionQuery =|_missionFilter =/);
+    assert.ok(page.includes('mission.Coop ? "campaign-coop-grid" : "campaign-classic-grid"'));
+    assert.ok(page.includes("grid.style.flexWrap = Wrap.Wrap;"));
+    assert.ok(page.includes("preview.ShowCity(daily.MapPath, _previewMaps)"));
+    assert.ok(page.includes("Ui.SetEnabled(practice, classicOpen)"));
+});
+
+test("campaign study returns to the same owner's briefing and rechecks access before launch", () => {
+    const page = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
+    const book = get("Assets/CityHighways/Presentation/PlayerBookView.cs");
+    const resume = page.slice(page.indexOf("void ReturnToCampaign("), page.indexOf("bool CampaignDialogActive("));
+    assert.match(resume, /owner != CampaignStorage\.Owner\(Profiles\.Active\)[\s\S]*ShowCampaignBriefing\(CampaignCatalog\.Find\(missionId\), owner\)/);
+    assert.ok(book.includes("ReturnToCampaign(acknowledge && !startTraining)"));
+    assert.match(page, /CampaignMenuPolicy\.CanLaunch\(mission.Id, current,[\s\S]*!ModeAccess\.Open\(Profiles.Active, mode\)[\s\S]*_app\.StartGame\(mission.CreateSetup/);
+    assert.ok(page.includes("fresh.setup.campaignMission != mission.Id"));
+    assert.ok(page.includes("StudyFromCampaign(mode, owner, mission.Id)"));
+});
+
 test("campaign offers a briefing shortcut without bypassing launch checks", () => {
     const page = get("Assets/CityHighways/Presentation/MainMenuView.Campaign.cs");
     assert.ok(page.includes("ShowCampaignBriefing(currentMission, owner)"));

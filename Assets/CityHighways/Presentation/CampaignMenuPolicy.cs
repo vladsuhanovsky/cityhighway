@@ -32,6 +32,22 @@ namespace CityHighways.Presentation
             return count;
         }
 
+        // Mission progress, the checkpoint slot and mode access are independent.
+        internal enum BriefingAction { Unavailable, Checkpoint, PreviousMission, Exercises, Training, Launch }
+
+        internal static BriefingAction NextAction(CampaignMission mission, int completed, bool slotExists,
+            string owner, string activeOwner, PlayerProfile player)
+        {
+            if (mission == null || player == null || !CampaignStorage.ValidOwner(owner) || owner != activeOwner ||
+                completed < 0 || completed > CampaignCatalog.All.Count || CampaignCatalog.Index(mission.Id) < 0)
+                return BriefingAction.Unavailable;
+            if (slotExists) return BriefingAction.Checkpoint;
+            if (State(mission.Id, completed) == MissionState.Locked) return BriefingAction.PreviousMission;
+            var mode = mission.Coop ? GameMode.Coop : GameMode.Classic;
+            if (ModeAccess.Open(player, mode)) return BriefingAction.Launch;
+            return ModeAccess.Ready(player, mode) ? BriefingAction.Training : BriefingAction.Exercises;
+        }
+
         public static MissionState State(string id, int completed)
         {
             if (!CampaignCatalog.Unlocked(id, completed)) return MissionState.Locked;
