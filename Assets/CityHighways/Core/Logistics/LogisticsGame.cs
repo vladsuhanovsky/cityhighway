@@ -119,7 +119,11 @@ namespace CityHighways.Core
     public sealed class TruckMove
     {
         public int Truck;
+        public int Company;
         public string From;
+        public List<string> CrossedRoads;
+        public bool MissedPickup, Replacement, Confiscated, Stolen, Late;
+        public int DeliveryPoints, OrderPoints, HubPaid;
         /// <summary>Пройденные места по порядку (From — первое).</summary>
         public List<string> Stops = new List<string>();
         /// <summary>Перед какой дорогой встала и почему.</summary>
@@ -131,8 +135,43 @@ namespace CityHighways.Core
         public string Note;
     }
 
+    // Values at the end of transport, before the next round starts.
+    public sealed class CompanyRound
+    {
+        public readonly int Company, ScoreBefore;
+        public int ScoreAfter { get; private set; }
+        public int ScoreChange => ScoreAfter - ScoreBefore;
+        public int InfluenceChange { get; private set; }
+        public int ReputationChange { get; private set; }
+        public int TollIn { get; private set; }
+        public int TollOut { get; private set; }
+        public int HubIn { get; private set; }
+
+        internal CompanyRound(MagnatePlayer player)
+        {
+            Company = player.Index;
+            ScoreBefore = player.Score;
+            InfluenceChange = -player.Influence;
+            ReputationChange = -player.Reputation;
+            TollIn = -player.TollIn;
+            TollOut = -player.TollOut;
+            HubIn = -player.HubFees;
+        }
+
+        internal void Complete(MagnatePlayer player)
+        {
+            ScoreAfter = player.Score;
+            InfluenceChange += player.Influence;
+            ReputationChange += player.Reputation;
+            TollIn += player.TollIn;
+            TollOut += player.TollOut;
+            HubIn += player.HubFees;
+        }
+    }
+
     public sealed class RoundReport
     {
+        public readonly List<CompanyRound> Companies = new List<CompanyRound>();
         public int Round;
         public readonly List<TruckMove> Moves = new List<TruckMove>();
         public readonly HashSet<string> Jams = new HashSet<string>();
@@ -292,6 +331,13 @@ namespace CityHighways.Core
         public int CurrentPlayerIndex { get; private set; }
         public MagnatePlayer CurrentPlayer => _players[CurrentPlayerIndex];
         public RoundReport LastReport { get; private set; }
+
+        // Headless balance simulations only need LastReport. Checkpoint replay rebuilds
+        // the same history from commands, without adding UI data to saved games.
+        readonly List<RoundReport> _reports = new List<RoundReport>();
+        bool _trackReports;
+        public IReadOnlyList<RoundReport> Reports => _reports;
+        public void TrackRoundReports() => _trackReports = true;
         public int ProductionStarted { get; private set; }
         public int ProductionInputsDelivered { get; private set; }
         public int ProductionOutputsReleased { get; private set; }
@@ -390,7 +436,11 @@ namespace CityHighways.Core
             if (IsOpeningRound)
                 Emit($"Раунд стройки: каждая компания строит {RoadsWord(Config.OpeningRoads)}, фуры стоят. Маршруты — со второго раунда.");
             if (Config.RandomFirstPlayer && _players.Count > 1) Emit($"Жребий: первым ходит {_players[_startPlayer].Name}.");
-            if (recordCommands) BeginCheckpointRecording(seed);
+            if (recordCommands)
+            {
+                TrackRoundReports();
+                BeginCheckpointRecording(seed);
+            }
         }
 
         // ================================================================== Дороги и хабы
@@ -846,6 +896,9 @@ namespace CityHighways.Core
         void Resolve()
         {
             var report = new RoundReport { Round = Round };
+            if (_trackReports)
+                foreach (var player in _players) report.Companies.Add(new CompanyRound(player));
+            var pickups = _trackReports ? new Dictionary<int, (string cargo, int fee)>() : null;
             // 1. Погрузка: на развитом хабе первым грузит владелец, дальше — по очереди хода раунда.
             var loading = _trucks.Where(t => t.PlannedCargo != null)
                 .OrderBy(t => HubAt(t.Location)?.Owner == t.Owner ? 0 : 1)
@@ -853,8 +906,9 @@ namespace CityHighways.Core
             foreach (var truck in loading)
             {
                 var cargo = GetCargo(truck.PlannedCargo);
-                truck.PlannedCargo = null;
                 var owner = _players[truck.Owner];
+                if (_trackReports) pickups[truck.Id] = (truck.PlannedCargo, 0);
+                truck.PlannedCargo = null;
                 if (cargo == null || cargo.Truck >= 0 || cargo.From != truck.Location)
                 {
                     // Груз забрал соперник — фура берёт другой груз с этого хаба (самый выгодный, на который никто
@@ -873,7 +927,9 @@ namespace CityHighways.Core
                     report.Messages.Add($"{owner.Name}: груз на «{Map.LocationName(truck.Location)}» забрал соперник — фура взяла другой: " +
                                         $"{KindTitle(spare.Kind).ToLowerInvariant()} в «{Map.LocationName(spare.To)}».");
                 }
+                int beforeLoad = owner.Score;
                 Load(truck, cargo, owner);
+                if (_trackReports) pickups[truck.Id] = (pickups[truck.Id].cargo, beforeLoad - owner.Score);
             }
 
             // 2. Таможня: опасные и ценные грузы без взятки стоят раунд.
@@ -928,7 +984,17 @@ namespace CityHighways.Core
             foreach (var truck in _trucks)
             {
                 var cargoAtStart = GetCargo(truck.Cargo);
-                var move = new TruckMove { Truck = truck.Id, From = truck.Location, CargoKind = cargoAtStart?.Kind };
+                var move = new TruckMove { Truck = truck.Id, Company = truck.Owner, From = truck.Location, CargoKind = cargoAtStart?.Kind };
+                if (_trackReports)
+                {
+                    move.CrossedRoads = new List<string>();
+                    if (pickups.TryGetValue(truck.Id, out var pickup))
+                    {
+                        move.MissedPickup = cargoAtStart == null;
+                        move.Replacement = cargoAtStart != null && pickup.cargo != cargoAtStart.Id;
+                        move.HubPaid = pickup.fee;
+                    }
+                }
                 move.Stops.Add(truck.Location);
                 var owner = _players[truck.Owner];
                 if (held.Contains(truck.Id))
@@ -974,6 +1040,7 @@ namespace CityHighways.Core
                     report.Traversals[id] = (report.Traversals.TryGetValue(id, out var crossed) ? crossed : 0) + 1;
                     truck.Route.RemoveAt(0);
                     move.Stops.Add(next);
+                    move.CrossedRoads?.Add(id);
 
                     var cargo = GetCargo(truck.Cargo);
                     if (cargo != null && cargo.Kind == CargoKind.Hazard && !cargo.BribePaid && Map.DistrictOf(next) == Config.BribeDistrict)
@@ -988,6 +1055,7 @@ namespace CityHighways.Core
                         {
                             LoseCargo(truck, cargo, owner, Config.ConfiscationPenalty);
                             owner.Confiscated++;
+                            move.Confiscated = true;
                             move.Points -= Config.ConfiscationPenalty;
                             move.Note = "опасный груз конфискован в Центре";
                             report.Messages.Add($"{owner.Name}: опасный груз конфискован — не хватило влияния на взятку.");
@@ -1006,6 +1074,7 @@ namespace CityHighways.Core
                 {
                     LoseCargo(truck, valuable, owner, Config.TheftPenalty);
                     owner.Thefts++;
+                    move.Stolen = true;
                     move.Points -= Config.TheftPenalty;
                     move.Note = "ценный груз украли — не было охраны";
                     report.Messages.Add($"{owner.Name}: ценный груз украли в пути (−{Config.TheftPenalty}).");
@@ -1026,6 +1095,11 @@ namespace CityHighways.Core
             _lastTraffic.Clear();
             foreach (var pair in report.Traffic) _lastTraffic[pair.Key] = pair.Value;
             Board.LogisticsSetTraffic(report.Traffic, report.Jams);
+            if (_trackReports)
+            {
+                foreach (var company in report.Companies) company.Complete(_players[company.Company]);
+                _reports.Add(report);
+            }
             LastReport = report;
             foreach (var message in report.Messages) Emit(message);
 
@@ -1162,6 +1236,8 @@ namespace CityHighways.Core
             }
             AddReputation(owner, onTime ? 3 : 0);
             move.Delivered = cargo.Id;
+            move.DeliveryPoints = points;
+            move.Late = !onTime;
             move.Points += points;
             report.Messages.Add($"{owner.Name} доставил {KindTitle(cargo.Kind).ToLowerInvariant()} в «{Map.LocationName(cargo.To)}»: +{points}.");
             foreach (var contract in _contracts.Where(c => c.OpenFor(owner.Index) && (!c.Kind.HasValue || c.Kind == cargo.Kind)))
@@ -1172,6 +1248,7 @@ namespace CityHighways.Core
                 {
                     contract.Winner = owner.Index;
                     owner.Score += contract.RewardPoints;
+                    move.OrderPoints += contract.RewardPoints;
                     owner.Influence += contract.RewardInfluence;
                     owner.ContractsWon++;
                     AddReputation(owner, LogisticsContract.FirstReputation);
@@ -1183,6 +1260,7 @@ namespace CityHighways.Core
                     // Второе место — половина награды, после этого заказ закрыт.
                     contract.Second = owner.Index;
                     owner.Score += contract.SecondPoints;
+                    move.OrderPoints += contract.SecondPoints;
                     owner.Influence += contract.SecondInfluence;
                     AddReputation(owner, LogisticsContract.SecondReputation);
                     report.Messages.Add($"{owner.Name} вторым выполнил заказ мэрии «{contract.Title}»: +{contract.SecondPoints} очков" +

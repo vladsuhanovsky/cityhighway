@@ -527,6 +527,41 @@ namespace CityHighways.Tests
             var terminal = LogisticsGame.RestoreCommandCheckpoint(WireCopy(restored.CaptureCommandCheckpoint()));
             Assert.AreEqual(original.CheckpointFingerprint(), terminal.CheckpointFingerprint());
             Assert.AreEqual(original.ReportRunId, terminal.ReportRunId);
+            Assert.AreEqual(original.TotalRounds - 1, original.Reports.Count);
+            CheckReports(original, restored);
+            CheckReports(original, terminal);
+        }
+
+        static void CheckReports(LogisticsGame expected, LogisticsGame replay)
+        {
+            CollectionAssert.AreEqual(expected.Reports.Select(r => r.Round), replay.Reports.Select(r => r.Round));
+            Assert.AreSame(replay.LastReport, replay.Reports.Last());
+            foreach (var report in replay.Reports)
+            {
+                var original = expected.Reports.Single(r => r.Round == report.Round);
+                Assert.AreEqual(replay.Players.Count, report.Companies.Count);
+                CollectionAssert.AreEqual(original.Companies.Select(c => (c.Company, c.ScoreBefore, c.ScoreAfter,
+                    c.TollIn, c.TollOut, c.HubIn, c.ReputationChange, c.InfluenceChange)),
+                    report.Companies.Select(c => (c.Company, c.ScoreBefore, c.ScoreAfter,
+                    c.TollIn, c.TollOut, c.HubIn, c.ReputationChange, c.InfluenceChange)));
+                CollectionAssert.AreEqual(original.Moves.Select(m => (m.Truck, m.Company, m.DeliveryPoints, m.OrderPoints,
+                    m.HubPaid, m.MissedPickup, m.Replacement, string.Join(",", m.CrossedRoads))),
+                    report.Moves.Select(m => (m.Truck, m.Company, m.DeliveryPoints, m.OrderPoints,
+                    m.HubPaid, m.MissedPickup, m.Replacement, string.Join(",", m.CrossedRoads))));
+                foreach (var change in report.Companies)
+                {
+                    int trips = report.Moves.Where(m => m.Company == change.Company)
+                        .Sum(m => m.Points + m.OrderPoints - m.HubPaid);
+                    Assert.AreEqual(change.ScoreChange, trips + change.TollIn + change.HubIn);
+                }
+                Assert.AreEqual(report.Companies.Sum(c => c.HubIn), report.Moves.Sum(m => m.HubPaid));
+                Assert.AreEqual(report.Companies.Sum(c => c.TollIn), report.Companies.Sum(c => c.TollOut));
+                Assert.AreEqual(report.Traversals.Values.Sum(), report.Moves.Sum(m => m.CrossedRoads.Count));
+                foreach (var move in report.Moves)
+                    Assert.AreEqual(move.Stops.Count - 1, move.CrossedRoads.Count);
+            }
+            foreach (var player in replay.Players)
+                Assert.AreEqual(player.Score, replay.Reports.Last().Companies[player.Index].ScoreAfter);
         }
 
         [Test]
@@ -542,6 +577,8 @@ namespace CityHighways.Tests
                     Step(recorded, a); Step(plain, b);
                     Assert.AreEqual(recorded.CheckpointFingerprint(), plain.CheckpointFingerprint());
                 }
+                Assert.IsEmpty(plain.Reports);
+                Assert.IsNotEmpty(recorded.Reports);
                 Assert.Throws<InvalidOperationException>(() => plain.CaptureCommandCheckpoint());
                 Assert.Greater(recorded.CaptureCommandCheckpoint().commands.Length, 0);
             }

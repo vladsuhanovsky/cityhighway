@@ -373,6 +373,17 @@ namespace CityHighways.Presentation
                 return;
             }
 
+            if (_popupKind == "report")
+            {
+                card.Add(Header(En ? "Viewing a past round" : "Просмотр завершённого раунда", Theme.Gold));
+                card.Add(Hint(En ? "Select a trip or road in the report to highlight it. Map actions are paused."
+                    : "Выберите рейс или дорогу в отчёте для подсветки. Действия на карте отключены."));
+                var resume = MenuSkin.Button(En ? "Resume turn" : "Вернуться к ходу", ClosePopup, ButtonKind.Primary, 14);
+                resume.name = "gamepad-report-resume";
+                resume.style.alignSelf = Align.FlexStart;
+                card.Add(resume);
+                return;
+            }
             if (_game.IsOpeningRound)
             {
                 // Раунд стройки: по одной дороге на компанию, фуры стоят; маршруты — со второго раунда.
@@ -611,7 +622,7 @@ namespace CityHighways.Presentation
 
         /// <summary>Окна, которые открываются панелью справа на игровом поле, а не над своим разделом.</summary>
         static bool RightPanel(string kind) => kind == "cargo" || kind == "cargoDetail" ||
-            kind == "contracts" || kind == "players" || kind == "menu" || kind == "log";
+            kind == "contracts" || kind == "players" || kind == "menu" || kind == "log" || kind == "report";
 
         /// <summary>Подсказка обучения в правом нижнем углу поля; открыта панель справа — подсказка левее неё.</summary>
         void PlaceCoach(bool besidePanel)
@@ -701,6 +712,7 @@ namespace CityHighways.Presentation
                 case "rules": FillRules(); break;
                 case "menu": FillMenu(); break;
                 case "log": FillLog(); break;
+                case "report": FillRoundReport(); break;
                 case "forecast": FillForecast(); break;
                 case "truck": FillTruck(_game.GetTruck(_selectedTruck)); break;
             }
@@ -3029,6 +3041,14 @@ namespace CityHighways.Presentation
         void FillLog()
         {
             _popupTitle.text = LocalizationService.Get("magnate.panel.052");
+            var recent = FindReport(0);
+            Button history = null;
+            if (recent != null)
+            {
+                history = ReportButton("open", "", OpenRoundReport);
+                history.text = En ? $"View round {recent.Round} report  ›" : $"Отчёт за раунд {recent.Round}  ›";
+                _popupBody.Add(Pad(history));
+            }
             if (_log.Count == 0)
             {
                 _popupBody.Add(Pad(Hint(LocalizationService.Get("magnate.panel.053"))));
@@ -3089,6 +3109,11 @@ namespace CityHighways.Presentation
             void Render(int round, int page)
             {
                 _journalRound = round;
+                if (history != null)
+                {
+                    var selected = FindReport(round) ?? recent;
+                    history.text = En ? $"View round {selected.Round} report  ›" : $"Отчёт за раунд {selected.Round}  ›";
+                }
                 records.Clear();
                 int total = 0;
                 var terms = MenuSearchBar.Terms(_journalQuery);
@@ -3197,6 +3222,7 @@ namespace CityHighways.Presentation
         {
             _map.Affordable.Clear();
             _map.PathRoads.Clear();
+            if (_popupKind == "report") { HighlightReport(); return; }
             if (_popupPreview != null)
                 foreach (var id in _popupPreview) _map.PathRoads[id] = new Color(1f, 0.82f, 0.3f, 0.9f);
             if (_popupBlocked != null)

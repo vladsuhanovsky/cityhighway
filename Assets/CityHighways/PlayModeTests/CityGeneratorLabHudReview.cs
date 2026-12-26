@@ -385,6 +385,36 @@ namespace CityHighways.PlayModeTests
                     Assert.Greater(winner.worldBound.height, 0);
                     Assert.IsTrue(results.worldBound.Contains(winner.worldBound.min));
                     Assert.IsTrue(results.worldBound.Contains(winner.worldBound.max));
+                    if (!capture)
+                    {
+                        Assert.AreEqual(game.TotalRounds - 1, game.Reports.Count);
+                        void Choose(string name)
+                        {
+                            var control = results.Q<Button>("gamepad-" + name);
+                            Assert.IsNotNull(control, name);
+                            Assert.IsTrue(control.enabledInHierarchy, name);
+                            using var submit = NavigationSubmitEvent.GetPooled();
+                            submit.target = control;
+                            control.SendEvent(submit);
+                        }
+                        var scores = game.Players.Select(p => p.Score).ToArray();
+                        Choose("results-history");
+                        yield return null;
+                        foreach (var company in game.Players)
+                            Assert.IsNotNull(results.Q("report-score-" + company.Index));
+                        Choose("report-earlier");
+                        Choose("report-Trips");
+                        var trip = game.Reports[game.Reports.Count - 2].Moves.First();
+                        Assert.IsNotNull(results.Q("report-trip-" + trip.Truck));
+                        Choose("report-Roads");
+                        Choose("report-latest");
+                        Assert.IsFalse(results.Q<Button>("gamepad-report-later").enabledSelf);
+                        Assert.IsNotNull(results.Q("magnate-results-menu"));
+                        Choose("results-history");
+                        yield return null;
+                        Assert.AreEqual(DisplayStyle.Flex, results.Q("gamepad-magnate-results-deliveries").resolvedStyle.display);
+                        CollectionAssert.AreEqual(scores, game.Players.Select(p => p.Score));
+                    }
                     Debug.Log($"Результат партии через HUD, seed {seed} ({language}): {string.Join(", ",game.Players.Select(player => player.Score))}. " +
                         $"Доставки: {game.Players.Sum(player => player.Delivered)}.");
                 }
