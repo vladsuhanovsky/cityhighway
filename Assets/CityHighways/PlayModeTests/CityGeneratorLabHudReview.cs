@@ -405,7 +405,25 @@ namespace CityHighways.PlayModeTests
                         Choose("report-earlier");
                         Choose("report-Trips");
                         var trip = game.Reports[game.Reports.Count - 2].Moves.First();
-                        Assert.IsNotNull(results.Q("report-trip-" + trip.Truck));
+                        var source = results.Q("report-trip-" + trip.Truck);
+                        Assert.IsNotNull(source);
+                        Choose("report-history-" + trip.Truck);
+                        Assert.IsNotNull(results.Q("magnate-truck-history"));
+                        Assert.IsNull(results.Q("magnate-round-report"));
+                        Choose("report-latest-trip");
+                        Assert.IsFalse(results.Q<Button>("gamepad-report-next-trip").enabledSelf);
+                        Choose("report-previous-trip");
+                        if (trip.CrossedRoads.Count > 0)
+                        {
+                            Choose("report-step-next");
+                            Choose("report-step-prev");
+                            Choose("report-speed");
+                            Choose("report-play");
+                            Choose("report-play");
+                        }
+                        Choose("report-return");
+                        Assert.IsNull(results.Q("magnate-truck-history"));
+                        Assert.AreSame(source, results.Q("report-trip-" + trip.Truck));
                         Choose("report-Roads");
                         Choose("report-latest");
                         Assert.IsFalse(results.Q<Button>("gamepad-report-later").enabledSelf);

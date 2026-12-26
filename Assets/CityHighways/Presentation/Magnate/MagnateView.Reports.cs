@@ -21,6 +21,7 @@ namespace CityHighways.Presentation
             public CargoKind? Cargo;
             public string Road;
             public bool Overview;
+            public TruckHistory History;
             public readonly OverviewSelection Scope = new OverviewSelection();
         }
 
@@ -74,6 +75,7 @@ namespace CityHighways.Presentation
             void Toggle()
             {
                 if (expanded && history.childCount == 0) history.Add(BuildReport(state, false));
+                if (!expanded && state.History != null) history.Clear();
                 Ui.Show(board, !expanded);
                 Ui.Show(history, expanded);
                 button.text = expanded ? (En ? "← Standings" : "← Итоги компаний")
@@ -107,8 +109,10 @@ namespace CityHighways.Presentation
 
         VisualElement BuildReport(ReportSelection state, bool onMap, Button back = null)
         {
+            var host = Ui.Column();
             var root = Ui.Column();
             root.name = "magnate-round-report";
+            host.Add(root);
             var rounds = _game.Reports.Where(r => r != _animating).ToList();
             int index = rounds.FindIndex(r => r.Round == state.Round);
             if (index < 0) return root;
@@ -255,6 +259,43 @@ namespace CityHighways.Presentation
                 }
             }
 
+            void ShowHistory(TruckHistory history)
+            {
+                var scroll = onMap ? _popupScroll : host.GetFirstAncestorOfType<ScrollView>();
+                var offset = scroll?.scrollOffset ?? Vector2.zero;
+                state.History = history;
+                host.Clear();
+                void BackToTrips()
+                {
+                    if (state.History != history || host.panel == null) return;
+                    state.History = null;
+                    host.Clear();
+                    host.Add(root);
+                    if (onMap)
+                    {
+                        _popupTitle.text = En ? "Round report" : "Отчёт за раунд";
+                        RefreshHighlights();
+                        _map.Repaint();
+                    }
+                    root.schedule.Execute(() =>
+                    {
+                        var container = root.GetFirstAncestorOfType<ScrollView>();
+                        if (container != null) container.scrollOffset = offset;
+                        if (_gamepadFocusActive)
+                            root.Q<Button>("gamepad-report-history-" + history.Move.Truck)?.Focus();
+                    });
+                }
+                if (onMap) _popupTitle.text = En ? "Truck history" : "История фуры";
+                var panel = HistoryPanel(history, onMap, BackToTrips);
+                host.Add(panel);
+                panel.schedule.Execute(() =>
+                {
+                    if (onMap) _popupScroll.scrollOffset = Vector2.zero;
+                    else panel.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(panel.Q("gamepad-report-return"));
+                    if (_gamepadFocusActive) panel.Q<Button>("gamepad-report-return").Focus();
+                });
+            }
+
             void FillDetail(RoundReport report)
             {
                 Ui.Show(detail, state.Cargo.HasValue || state.Road != null);
@@ -276,12 +317,14 @@ namespace CityHighways.Presentation
                     (En ? "Incidents" : "Проблемы") : (En ? "Jams only" : "Только пробки"));
                 MenuSkin.SelectTab(incidents, state.Incidents);
                 if (state.Tab == ReportTab.Companies) ReportScores(rows, report);
-                else if (state.Tab == ReportTab.Trips) ReportTrips(rows, report, state, onMap);
+                else if (state.Tab == ReportTab.Trips) ReportTrips(rows, report, state, onMap,
+                    truck => ShowHistory(new TruckHistory(rounds, truck, report.Round)));
                 else ReportRoads(rows, report, state, onMap);
             }
 
             RefreshReport();
-            return root;
+            if (state.History != null) ShowHistory(state.History);
+            return host;
         }
 
         internal static bool Incident(TruckMove move) =>
@@ -367,7 +410,7 @@ namespace CityHighways.Presentation
             card.Add(link);
         }
 
-        void ReportTrips(VisualElement rows, RoundReport report, ReportSelection state, bool onMap)
+        void ReportTrips(VisualElement rows, RoundReport report, ReportSelection state, bool onMap, Action<int> history)
         {
             foreach (var move in report.Moves.Where(m => state.Company < 0 || m.Company == state.Company)
                 .Where(m => !state.Cargo.HasValue || m.CargoKind == state.Cargo)
@@ -383,14 +426,19 @@ namespace CityHighways.Presentation
                     TruckNumber(_game.GetTruck(move.Truck)), _game.Players[move.Company].Name);
                 head.Add(ReportText(truck, Theme.Text, 14, true));
                 card.Add(head);
-                int net = move.Points + move.OrderPoints - move.HubPaid;
+                int net = TripNet(move);
                 card.Add(ReportText(TripStatus(move) + (net == 0 ? "" : $" · {Signed(net)} " + (En ? "pts" : "очк.")),
                     Incident(move) ? Theme.Gold : Theme.Text, 13, true));
                 card.Add(ReportText(string.Join(" → ", move.Stops.Select(id => Place(_game.Map.LocationName(id)))), Theme.TextDim));
                 if (!string.IsNullOrEmpty(move.StoppedBefore))
                     card.Add(ReportText((En ? "Stopped before " : "Остановка перед участком ") + RoadTitle(move.StoppedBefore), Theme.Gold));
+                var actions = Ui.Row();
+                actions.style.flexWrap = Wrap.Wrap;
                 if (onMap && (move.CrossedRoads.Count > 0 || move.StoppedBefore != null))
-                    AddMapLink(card, "trip-" + move.Truck, state);
+                    AddMapLink(actions, "trip-" + move.Truck, state);
+                actions.Add(ReportButton("history-" + move.Truck, En ? "Truck history  ›" : "История фуры  ›",
+                    () => history(move.Truck)));
+                card.Add(actions);
                 rows.Add(card);
             }
             if (rows.childCount == 0) rows.Add(Hint(En ? "No matching trips." : "Нет рейсов по выбранным условиям."));
@@ -427,6 +475,11 @@ namespace CityHighways.Presentation
 
         void HighlightReport()
         {
+            if (_report?.History != null)
+            {
+                HighlightHistory(_report.History);
+                return;
+            }
             var selected = _report?.Highlight;
             if (selected == null) return;
             var report = FindReport(_report.Round);
