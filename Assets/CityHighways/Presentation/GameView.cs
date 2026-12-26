@@ -337,7 +337,7 @@ namespace CityHighways.Presentation
         readonly UnityEngine.UIElements.Button _influenceButton;
         readonly UnityEngine.UIElements.Button _contractsButton;
         readonly Label _luckOdds;
-        readonly VisualElement _contractsBox;
+        readonly VisualElement _contractsBox, _contractDecision;
         readonly CardCarousel _contractCarousel, _choiceCarousel;
         readonly ScrollView _logPage;
         readonly VisualElement _logBox;
@@ -672,13 +672,24 @@ namespace CityHighways.Presentation
             _contractsSheet = Sheet(LocalizationService.Get("game.ui.018"), ContractsSheetWidth, CloseSheet, out var contractsBody);
             // Не выше поля: если выбор персонажа и контрактов не помещается — прокрутка.
             _contractsSheet.style.maxHeight = Length.Percent(100f);
+            _contractsSheet.name = "game-contracts-sheet";
+            MenuSkin.Panel(_contractsSheet);
+            _contractsSheet.style.borderTopWidth = 3;
+            _contractsSheet.style.borderTopColor = Theme.Gold;
             var contractsScroll = new ScrollView(ScrollViewMode.Vertical);
+            contractsScroll.name = "game-contracts-scroll";
             contractsScroll.style.flexShrink = 1f;
             contractsScroll.style.minHeight = 0f;
             Ui.StyleScroller(contractsScroll);
             contractsBody.Add(contractsScroll);
             _contractsBox = Ui.Column();
             contractsScroll.Add(_contractsBox);
+            _contractDecision = Ui.Row();
+            _contractDecision.name = "contract-decision";
+            _contractDecision.style.flexShrink = 0;
+            _contractDecision.style.marginTop = 8;
+            _contractDecision.style.flexWrap = Wrap.Wrap;
+            contractsBody.Add(_contractDecision);
             _contractCarousel = new CardCarousel(ContractCardWidth, 12f);
             _contractCarousel.Snapped += () => _app.Sound.Play(Sfx.Tick, 0.5f);
             _choiceCarousel = new CardCarousel(ContractCardWidth, 12f);
@@ -1144,7 +1155,7 @@ namespace CityHighways.Presentation
             Ui.Show(_tooltip, false);
             _fx.Add(_tooltip);
 
-            _notifications = new GameFxNotifications(_effects, _fx, _eventCard, _eventPill, () => Root.layout.width, TopBarHeight);
+            _notifications = new GameFxNotifications(_effects, _fx, _eventCard, _eventPill, () => Root.layout.width, TopBarHeight, _statusBanner);
 
             _gamepadGuide = GamepadControlGuide.Create();
             _gamepadGuide.style.bottom = BottomBarHeight + 8f;
@@ -1326,7 +1337,7 @@ namespace CityHighways.Presentation
 
             if (_coach != null) _coach.Panel.RemoveFromHierarchy();
             _coach = _setup.tutorial ? new TutorialCoach(_game, _map) : null;
-            if (_coach != null) _fx.Add(_coach.Panel);
+            if (_coach != null) _mapArea.Add(_coach.Panel);
             _coopCoach?.Panel.RemoveFromHierarchy();
             _coopCoach = _setup.IsCoopTraining ? new CoopTrainingCoach(_game) : null;
             if (_coopCoach != null) _mapArea.Add(_coopCoach.Panel);
@@ -2204,6 +2215,9 @@ namespace CityHighways.Presentation
             _app.Sound.Play(Sfx.Bell, 0.6f);
             if (NeedsHandoff) return; // покажется окно передачи хода
 
+            // The mentor and the persistent status already explain this choice.
+            if ((_coach != null || _coopCoach != null) && _game.Phase == GamePhase.SetupContracts &&
+                _game.Players[acting].CharacterOffer.Count == 0) return;
             var name = _game.Players[acting].Name;
             if (_game.Phase == GamePhase.SetupContracts)
                 Toast(_game.ActingPlayerIndex >= 0 && _game.Players[_game.ActingPlayerIndex].CharacterOffer.Count > 0
@@ -4273,7 +4287,7 @@ namespace CityHighways.Presentation
                 sheet.style.marginLeft = -w / 2f;
             }
             Fit(_actionsSheet, 860f);
-            Fit(_contractsSheet, ContractsSheetWidth);
+            FitContracts(width);
             _contractsSheet.style.maxHeight = Length.Percent(100f);
             bool compact = GameFxTuning.CompactActions(width);
             _actionsLayoutRow.style.flexDirection = compact ? FlexDirection.Column : FlexDirection.Row;

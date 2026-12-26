@@ -31,11 +31,11 @@ namespace CityHighways.Presentation
             _coachTolls = _coachPlayer.TollOut;
             _coachJams = _coachPlayer.Jams;
         }
-        VisualElement _coach;
+        TrainingPanel _coach;
         Label _coachTitle, _coachText, _coachCounter;
         VisualElement _coachButtons;
 
-        static readonly (string title, string text, string target, bool action)[] CoachSteps =
+        readonly (string title, string text, string target, bool action)[] _coachSteps =
         {
             (LocalizationService.Get("magnate.tutorial.001"),
                 LocalizationService.Get("magnate.tutorial.002") +
@@ -65,43 +65,24 @@ namespace CityHighways.Presentation
 
         void BuildCoach()
         {
-            _coach = new VisualElement();
-            _coach.style.position = Position.Absolute;
-            _coach.style.right = 14f;
-            _coach.style.bottom = 14f;
-            _coach.style.width = 420f;
-            _coach.style.backgroundColor = new Color(0.10f, 0.12f, 0.16f, 0.96f);
-            Ui.Padding(_coach, 12f, 14f);
-            Ui.Radius(_coach, 12f);
-            Ui.Border(_coach, 1.5f, Theme.Gold);
-            Ui.Shadow(_coach, 12f);
-            var head = Ui.Row();
-            head.style.justifyContent = Justify.SpaceBetween;
-            head.style.alignItems = Align.Center;
-            _coachTitle = Ui.Text("", 15f, Theme.Gold, true);
-            _coachTitle.style.whiteSpace = WhiteSpace.Normal;
-            _coachTitle.style.flexShrink = 1f;
-            head.Add(_coachTitle);
-            _coachCounter = Ui.Text("", 11f, Theme.TextDim);
-            _coachCounter.style.marginLeft = 8f;
-            head.Add(_coachCounter);
-            _coach.Add(head);
-            _coachText = Ui.Text("", 13f, Theme.Text);
-            _coachText.style.whiteSpace = WhiteSpace.Normal;
-            _coachText.style.marginTop = 6f;
-            _coach.Add(_coachText);
-            _coachButtons = Ui.Row();
-            _coachButtons.style.marginTop = 10f;
-            _coach.Add(_coachButtons);
+            _coach = new TrainingPanel(GameMode.Magnate, "magnate-training");
+            _coachTitle = _coach.Title;
+            _coachCounter = _coach.Counter;
+            _coachText = _coach.Description;
+            _coachButtons = _coach.Actions;
             Ui.Show(_coach, false);
             _mapArea.Add(_coach);
         }
 
-        void StartCoach() => SetCoachStep(CoachIntro);
+        void StartCoach()
+        {
+            _coach.SetCollapsed(false);
+            SetCoachStep(CoachIntro);
+        }
 
         void SetCoachStep(int step)
         {
-            if (step >= CoachSteps.Length) step = -1;
+            if (step >= _coachSteps.Length) step = -1;
             _coachStep = step;
             if (step < 0)
             {
@@ -110,7 +91,7 @@ namespace CityHighways.Presentation
                 _dirty = true;
                 return;
             }
-            var info = CoachSteps[step];
+            var info = _coachSteps[step];
             _coachTarget = info.target;
             if (step == CoachBuild) _coachRoads = OwnRoads();
             if (step == CoachTruck) RememberCoachTurn();
@@ -122,18 +103,16 @@ namespace CityHighways.Presentation
                     _coachPlayer.Delivered - _coachDelivered, _coachPlayer.TollOut - _coachTolls,
                     (_coachPlayer.Jams - _coachJams) * _game.Config.JamPenalty) + "\n" + info.text;
             }
-            _coachCounter.text = $"{step + 1}/{CoachSteps.Length}";
+            _coach.SetStep(step + 1, _coachSteps.Length, info.action && step != CoachWatch);
             _coachButtons.Clear();
             if (!info.action || step == CoachBuild)
             {
-                var next = Ui.Button(En ? (step == CoachEnd ? "Got it" : info.action ? "Skip Step" : "Next") : (step == CoachEnd ? "Понятно" : info.action ? "Пропустить шаг" : "Дальше"),
+                _coach.AddAction("magnate-training-next", En ? (step == CoachEnd ? "Got it" : info.action ? "Skip Step" : "Next") : (step == CoachEnd ? "Понятно" : info.action ? "Пропустить шаг" : "Дальше"),
                     () => { _app.Sound.Play(Sfx.Click, 0.5f); if (step == CoachEnd) FinishCoach(); else SetCoachStep(step + 1); },
-                    info.action ? ButtonKind.Secondary : ButtonKind.Primary, 13f);
-                next.style.marginRight = 8f;
-                _coachButtons.Add(next);
+                    info.action ? ButtonKind.Secondary : ButtonKind.Primary);
             }
             if (step != CoachEnd)
-                _coachButtons.Add(Ui.Button(En ? "Skip Tutorial" : "Пропустить обучение", FinishCoach, ButtonKind.Ghost, 12f));
+                _coach.AddAction("magnate-training-skip", En ? "Skip tutorial" : "Пропустить обучение", FinishCoach, ButtonKind.Ghost);
             _dirty = true;
             UpdateCoachVisibility();
         }
@@ -168,7 +147,8 @@ namespace CityHighways.Presentation
         {
             if (_coachStep < 0) return;
             bool always = _coachStep == CoachIntro || _coachStep == CoachHubs || _coachStep == CoachWatch || _coachStep == CoachEnd;
-            Ui.Show(_coach, !_resultsShown && (always || HumanTurn));
+            bool covered = RightPanel(_popupKind) && Root.layout.width < PopupWidth + 370;
+            Ui.Show(_coach, !covered && !_resultsShown && (always || HumanTurn));
         }
 
         /// <summary>Шаги с действием идут дальше сами, когда игрок сделал то, о чём просила подсказка.</summary>

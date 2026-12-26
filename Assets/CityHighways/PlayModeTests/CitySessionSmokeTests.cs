@@ -13,6 +13,131 @@ namespace CityHighways.PlayModeTests
     public class CitySessionSmokeTests
     {
         [UnityTest]
+        public IEnumerator CoopMentorStopsAskingForContractsWhenOnlyTeammatesAreChoosing()
+        {
+            var setup = GameSetup.CreateCoopTraining(null, "Player");
+            var game = new Game(CityHighwaysApp.LoadMap(setup.mapResourcePath), setup.PlayerNames(),
+                setup.CreateConfig(), GameSetup.CoopTrainingSeed);
+            var coach = new CoopTrainingCoach(game);
+            var panel = (TrainingPanel)coach.Panel;
+            var ids = new System.Collections.Generic.List<string>();
+            foreach (var contract in game.Players[0].PendingContracts) ids.Add(contract.Id);
+            Assert.IsTrue(game.KeepInitialContracts(0, ids).Success);
+            Assert.AreEqual(GamePhase.SetupContracts, game.Phase);
+            // UI Toolkit dispatches submit events only for controls on a live panel.
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Cooperative mentor contract choice");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                document.rootVisualElement.Add(panel);
+                yield return null;
+                // The welcome screen may still be open when the player confirms.
+                SubmitRuleControl(panel, "gamepad-coop-training-begin");
+                yield return null;
+                Assert.AreEqual(LocalizationService.Language == "en" ? "Contracts confirmed" : "Контракты приняты",
+                    panel.Title.text);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator TrainingMentorsCollapseWithoutAdvancingOrCompletingLessons()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Training mentor bounds");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var host = new VisualElement();
+                host.style.position = Position.Absolute;
+                host.style.width = 800;
+                host.style.height = 520;
+                document.rootVisualElement.Add(host);
+                foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+                {
+                    var setup = GameSetup.CreateTraining(mode, GameSetup.CreateDefault(), "Player");
+                    TrainingPanel panel;
+                    string prefix;
+                    if (mode == GameMode.Magnate)
+                    {
+                        prefix = "magnate-training";
+                        panel = new TrainingPanel(mode, prefix);
+                        panel.SetStep(3, 9, true);
+                        panel.Description.text = new string('A', 1800);
+                        panel.AddAction("magnate-training-next", "Next", () => { }, ButtonKind.Secondary);
+                    }
+                    else
+                    {
+                        var map = CityHighwaysApp.LoadMap(setup.mapResourcePath);
+                        if (mode == GameMode.Classic)
+                        {
+                            prefix = "classic-training";
+                            var game = new Game(map, setup.PlayerNames(), GameSetup.TutorialConfig(), 2026,
+                                new[] { CharacterKind.None, CharacterKind.None });
+                            var coach = new TutorialCoach(game, new MapView());
+                            coach.Update();
+                            panel = (TrainingPanel)coach.Panel;
+                        }
+                        else
+                        {
+                            prefix = "coop-training";
+                            var game = new Game(map, setup.PlayerNames(), setup.CreateConfig(), GameSetup.CoopTrainingSeed);
+                            panel = (TrainingPanel)new CoopTrainingCoach(game).Panel;
+                        }
+                    }
+                    host.Add(panel);
+                    yield return null;
+                    yield return null;
+                    var step = panel.Counter.text;
+                    var description = panel.Description.text;
+                    Assert.IsNotEmpty(description);
+                    float height = panel.layout.height;
+                    Assert.LessOrEqual(panel.worldBound.yMax, host.worldBound.yMax + 1);
+                    Assert.LessOrEqual(panel.Actions.worldBound.yMax, panel.worldBound.yMax + 1);
+                    string toggle = "gamepad-" + prefix + "-toggle";
+                    SubmitRuleControl(host, toggle);
+                    yield return null;
+                    yield return null;
+                    Assert.IsTrue(panel.Collapsed);
+                    Assert.Less(panel.layout.height, height);
+                    SubmitRuleControl(host, toggle);
+                    yield return null;
+                    Assert.IsFalse(panel.Collapsed);
+                    Assert.AreEqual(step, panel.Counter.text);
+                    Assert.AreEqual(description, panel.Description.text);
+                    if (mode != GameMode.Magnate)
+                    {
+                        SubmitRuleControl(host, "gamepad-" + prefix + (mode == GameMode.Coop ? "-begin" : "-next"));
+                        Assert.AreNotEqual(step, panel.Counter.text);
+                    }
+                    host.Clear();
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator LoadingScenesKeepProgressTipsAndErrorReturnVisible()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
