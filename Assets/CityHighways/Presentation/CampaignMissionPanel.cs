@@ -165,8 +165,12 @@ namespace CityHighways.Presentation
                 box.Add(Line(T($"Crisis {game.Crisis}/{game.CrisisMax} · Orders due {forecast.Due}",
                     $"Кризис {game.Crisis}/{game.CrisisMax} · Истекает заказов {forecast.Due}"), 15, risk, true));
                 Meter(box, game.Crisis, game.CrisisMax, risk);
-                var estimate = Line(T($"If all due orders expire, crisis reaches {forecast.Projected} at the next round boundary, before new events.",
-                    $"Если просрочить все ближайшие заказы, к началу следующего круга кризис составит {forecast.Projected} без учёта новых событий."), 14, Theme.TextDim);
+                var estimate = Line(forecast.Due == 0
+                    ? T($"Next round · Crisis {forecast.Projected} before new events or deliveries.",
+                        $"К началу следующего круга · Кризис {forecast.Projected} без учёта новых событий и доставок.")
+                    : T($"If all due orders expire, crisis reaches {forecast.Projected} next round, before new events.",
+                        $"Если просрочить все ближайшие заказы, к началу следующего круга кризис составит {forecast.Projected} без учёта новых событий."),
+                    14, Theme.TextDim);
                 estimate.name = "campaign-crisis-forecast";
                 box.Add(estimate);
                 if (mission.Goal == CampaignGoal.TeamCrisis && game.Crisis > mission.Target)

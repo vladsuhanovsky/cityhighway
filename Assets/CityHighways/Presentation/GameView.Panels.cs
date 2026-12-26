@@ -387,6 +387,7 @@ namespace CityHighways.Presentation
             var previous = ModalElement(_modal);
             if (previous != null) previous.style.display = DisplayStyle.None;
             _modal = modal;
+            _notifications.SetToastCovered(modal == Modal.Mission);
             if (modal == Modal.Settings) BuildSettings();
             if (modal == Modal.Rules)
             {
@@ -411,6 +412,7 @@ namespace CityHighways.Presentation
             if (mission)
             {
                 _refreshMission = null;
+                _notifications.SetToastCovered(false);
                 if (_gamepadFocusActive && _overlayKind == OverlayKind.None) _campaignGoal?.Focus();
             }
             _app.Sound.Play(Sfx.Close, 0.45f);
