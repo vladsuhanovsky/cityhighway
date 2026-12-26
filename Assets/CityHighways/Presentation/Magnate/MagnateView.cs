@@ -703,6 +703,11 @@ namespace CityHighways.Presentation
 
         void DrawOverlay(Painter2D p)
         {
+            if (_popupKind == "report" && _report?.History != null)
+            {
+                DrawHistoryMarker(p, _report.History);
+                return;
+            }
             DrawDistrictGrowth(p, location => _map.ScreenPositionOf(location.Id), false);
             // Перекрытые событиями дороги: красно-белый шлагбаум поперёк и гаечный ключ рядом.
             foreach (var road in _game.Map.Roads)
