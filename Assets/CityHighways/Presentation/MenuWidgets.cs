@@ -30,6 +30,15 @@ namespace CityHighways.Presentation
             return card;
         }
 
+        const string ActiveTab = "menu-active-tab";
+
+        internal static void SelectTab(Button button, bool selected)
+        {
+            button.EnableInClassList(ActiveTab, selected);
+            button.style.color = selected ? Theme.Gold : Theme.Text;
+            button.style.borderBottomColor = selected ? Theme.Gold : Inset;
+        }
+
         internal static Button Button(string text, Action onClick, ButtonKind kind = ButtonKind.Primary, float fontSize = 16f)
         {
             bool primary = kind == ButtonKind.Primary, ghost = kind == ButtonKind.Ghost;
@@ -43,7 +52,7 @@ namespace CityHighways.Presentation
                 Ui.Border(button, 1, focused ? Theme.Gold : ghost ? Edge : normal);
                 button.style.borderTopColor = focused ? Theme.Gold : new Color(1, 1, 1, .2f);
                 button.style.borderBottomWidth = 3;
-                button.style.borderBottomColor = focused ? Theme.Gold : Inset;
+                button.style.borderBottomColor = focused || button.ClassListContains(ActiveTab) ? Theme.Gold : Inset;
             }
             if (primary)
             {
