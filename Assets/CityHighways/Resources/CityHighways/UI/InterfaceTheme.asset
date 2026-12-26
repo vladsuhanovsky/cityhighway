@@ -36,7 +36,7 @@ MonoBehaviour:
   rulesContentHeight: 660
   settingsNavigationWidth: 210
   settingsPreviewWidth: 340
-  statsHistoryHeight: 600
+  statsHistoryHeight: 700
   statsCharactersWidth: 400
   profileContentHeight: 664
   profileSidebarWidth: 280

@@ -59,7 +59,7 @@ namespace CityHighways.Presentation
         [Range(220f, 480f)] public float settingsPreviewWidth = 340f;
 
         [Header("Statistics")]
-        [Range(350f, 850f)] public float statsHistoryHeight = 600f;
+        [Range(350f, 850f)] public float statsHistoryHeight = 700f;
         [Range(260f, 560f)] public float statsCharactersWidth = 400f;
 
         [Header("Profile")]

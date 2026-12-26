@@ -528,6 +528,8 @@ namespace CityHighways.Presentation
             playDaily.style.marginRight = 6f;
             dailyActions.Add(playDaily);
             var history = Ui.Column();
+            history.style.flexShrink = 0;
+            history.style.marginTop = 8;
             Button toggle = null;
             void ShowWeek(bool expanded)
             {
@@ -553,11 +555,7 @@ namespace CityHighways.Presentation
                 }
                 else if (Array.TrueForAll(scores, s => s.readable))
                     history.Add(CampaignLabel(CampaignString("no_scores"), 14, MenuSkin.Muted));
-                var days = Ui.Row();
-                days.name = "daily-days";
-                days.style.flexWrap = Wrap.Wrap;
-                days.style.marginTop = 8;
-                days.style.flexShrink = 0;
+                var days = WeekRow();
                 history.Add(days);
                 for (int i = 0; i < scores.Length; i++)
                 {
@@ -565,31 +563,10 @@ namespace CityHighways.Presentation
                     var map = Array.Find(GameSetup.Maps, m => m.Path == match.MapPath);
                     string value = !ok ? CampaignText.T("Read error", "Ошибка чтения") :
                         points?.ToString() ?? CampaignText.T("No score", "Нет результата");
-                    var row = MenuSkin.Card(10);
-                    row.name = "daily-day-" + i;
-                    row.style.backgroundColor = MenuSkin.Inset;
-                    row.style.flexBasis = 285;
-                    row.style.flexGrow = 1;
-                    row.style.flexShrink = 1;
-                    row.style.marginRight = 6;
-                    row.style.marginBottom = 6;
-                    row.style.borderTopWidth = 3;
-                    row.style.borderTopColor = i == week.bestIndex ? Theme.Gold : MenuSkin.Edge;
-                    var date = Ui.Row();
-                    date.style.alignItems = Align.Center;
-                    date.Add(CampaignLabel(match.Day, 14, MenuSkin.Muted, true));
-                    if (i == week.bestIndex)
-                        date.Add(new MenuIcon(MenuIcon.Glyph.Trophy, 19, Theme.Gold));
-                    row.Add(date);
-                    var cityName = CampaignLabel(map.DisplayTitle, 17, i == 0 ? Theme.Gold : Theme.Text, true);
-                    row.Add(cityName);
-                    var result = CampaignLabel(value, 16, i == week.bestIndex ? Theme.Gold : MenuSkin.Muted, true);
-                    result.style.marginBottom = 6;
-                    result.style.flexGrow = 1;
-                    row.Add(result);
+                    Button practice = null;
                     if (i > 0)
                     {
-                        var practice = MenuSkin.Button(CampaignText.T("Practice", "Тренировка"), () =>
+                        practice = MenuSkin.Button(CampaignText.T("Practice", "Тренировка"), () =>
                         {
                             if (_campaignScroll != scroll || _page != Page.Campaign || _homeDialogOpen || !_campaignDaily) return;
                             var current = Profiles.Active;
@@ -609,10 +586,8 @@ namespace CityHighways.Presentation
                         }, ButtonKind.Secondary, 13f);
                         practice.name = "daily-practice-" + match.Day;
                         Ui.SetEnabled(practice, classicOpen);
-                        row.Add(practice);
                     }
-                    else row.Add(CampaignLabel(CampaignText.T("Today · UTC", "Сегодня · UTC"), 14, Theme.Gold, true));
-                    days.Add(row);
+                    days.Add(WeekTile(i, match.Day, map.DisplayTitle, value, i == week.bestIndex, practice));
                 }
             }
             toggle = MenuSkin.Button("", () => ShowWeek(!_dailyExpanded), ButtonKind.Ghost, 14f);
@@ -622,6 +597,60 @@ namespace CityHighways.Presentation
             ShowWeek(_dailyExpanded);
             dailyCard.Add(history);
             return dailyCard;
+        }
+
+        internal static VisualElement WeekRow()
+        {
+            var days = Ui.Row();
+            days.name = "daily-days";
+            days.style.flexWrap = Wrap.Wrap;
+            days.style.alignItems = Align.Stretch;
+            days.style.marginTop = 8;
+            days.style.flexShrink = 0;
+            return days;
+        }
+
+        internal static VisualElement WeekTile(int index, string day, string city, string value, bool best, Button practice)
+        {
+            // Let the labels determine the tile height. A growing result label in a
+            // wrapped ScrollView can push the action outside its own row.
+            var tile = MenuSkin.Card(10);
+            tile.name = "daily-day-" + index;
+            tile.style.backgroundColor = MenuSkin.Inset;
+            tile.style.flexBasis = 174;
+            tile.style.flexGrow = 1;
+            tile.style.flexShrink = 1;
+            tile.style.marginRight = 5;
+            tile.style.marginBottom = 6;
+            tile.style.borderTopWidth = 3;
+            tile.style.borderTopColor = best ? Theme.Gold : index == 0 ? GameColors.Success : MenuSkin.Edge;
+            var date = Ui.Row();
+            date.style.alignItems = Align.Center;
+            date.style.justifyContent = Justify.SpaceBetween;
+            date.style.minHeight = 21;
+            date.Add(CampaignLabel(day, 14, MenuSkin.Muted, true));
+            if (best) date.Add(new MenuIcon(MenuIcon.Glyph.Trophy, 18, Theme.Gold));
+            tile.Add(date);
+            var title = CampaignLabel(city, 17, index == 0 ? Theme.Gold : Theme.Text, true);
+            title.style.marginTop = 4;
+            tile.Add(title);
+            var result = CampaignLabel(value, 15, best ? Theme.Gold : MenuSkin.Muted, true);
+            result.name = "daily-score-" + index;
+            result.style.marginTop = 4;
+            result.style.marginBottom = 10;
+            tile.Add(result);
+            VisualElement action = practice;
+            if (action == null)
+            {
+                var today = CampaignLabel(CampaignText.T("Today · UTC", "Сегодня · UTC"), 14, Theme.Gold, true);
+                today.style.unityTextAlign = TextAnchor.MiddleCenter;
+                action = today;
+            }
+            action.style.minHeight = 38;
+            action.style.flexShrink = 0;
+            action.style.whiteSpace = WhiteSpace.Normal;
+            tile.Add(action);
+            return tile;
         }
 
         VisualElement CampaignCheckpointCard(string owner, int completed, string path)
