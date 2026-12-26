@@ -173,6 +173,53 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void DirectAssignmentRejectsDuplicateSeatsAndClearsOneRoleAtATime()
+        {
+            var plan = new CoopOrderPlan();
+            Assert.IsFalse(plan.Assign(null, false, 1, 3));
+            Assert.IsFalse(plan.Assign("a", false, 3, 3));
+            Assert.IsTrue(plan.Assign("a", true, 2, 3));
+            Assert.IsFalse(plan.Assign("a", true, 2, 3));
+            Assert.IsFalse(plan.Assign("a", false, 2, 3));
+            Assert.IsTrue(plan.Assign("a", false, 1, 3));
+            Assert.IsTrue(plan.Assign("a", true, -1, 3));
+            Assert.AreEqual(1, plan.Seat("a", false));
+            Assert.IsTrue(plan.Assign("a", false, -1, 3));
+            Assert.IsNull(plan.Capture());
+        }
+
+        [Test]
+        public void TeamPreviewBalancesUrgentLeadsBeforeHelpersAndKeepsManualWork()
+        {
+            var plan = new CoopOrderPlan();
+            plan.Assign("later", true, 2, 3);
+            var active = new[] { Order("later", 3), Order("urgent", 1) };
+            var team = plan.SuggestTeam(active, new[] { 6, 8, 10 }, (id, seat) => true, id => true);
+            Assert.AreEqual(1, team.Seat("urgent", false));
+            Assert.AreEqual(0, team.Seat("later", false));
+            Assert.AreEqual(2, team.Seat("later", true));
+            Assert.AreEqual(2, team.Seat("urgent", true));
+            Assert.AreEqual(-1, plan.Seat("urgent", false));
+            Assert.AreEqual(-1, plan.Seat("later", false));
+            plan.Restore(team.Capture(), 3, new[] { "later" });
+            Assert.AreEqual(-1, plan.Seat("urgent", true));
+            Assert.AreEqual(2, plan.Seat("later", true));
+        }
+
+        [Test]
+        public void NoAutomaticHelperForShortOrIneligibleRoutes()
+        {
+            var plan = new CoopOrderPlan();
+            var active = new[] { Order("short", 1), Order("solo", 2), Order("blocked", 3) };
+            var team = plan.SuggestTeam(active, new[] { 3, 0, 4 },
+                (id, seat) => id == "short" || (id == "solo" && seat != 2), id => id != "short");
+            Assert.AreEqual(2, team.Seat("short", false));
+            Assert.AreEqual(0, team.Seat("solo", false));
+            Assert.AreEqual(-1, team.Seat("blocked", false));
+            foreach (var order in active) Assert.AreEqual(-1, team.Seat(order.Contract.Id, true));
+        }
+
+        [Test]
         public void SupportFirstAndSessionReset()
         {
             var plan = new CoopOrderPlan();
