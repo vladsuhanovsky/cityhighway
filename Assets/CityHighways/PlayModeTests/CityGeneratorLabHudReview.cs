@@ -409,6 +409,37 @@ namespace CityHighways.PlayModeTests
                         Choose("report-Roads");
                         Choose("report-latest");
                         Assert.IsFalse(results.Q<Button>("gamepad-report-later").enabledSelf);
+                        Choose("report-overview");
+                        foreach (var company in game.Players)
+                            Assert.IsNotNull(results.Q("overview-company-" + company.Index));
+                        var latest = game.Reports.Last();
+                        Choose("report-period");
+                        Assert.AreEqual(3, results.Query<Button>().ToList().Count(b =>
+                            b.name != null && b.name.StartsWith("gamepad-report-jump-", StringComparison.Ordinal)));
+                        Choose("report-jump-" + latest.Round);
+                        Assert.IsFalse(results.Q<Button>("gamepad-report-later").enabledSelf);
+                        Choose("report-overview");
+                        Choose("report-summary-Cargo");
+                        Choose("report-owner");
+                        var sample = game.Reports.Skip(game.Reports.Count - 3).SelectMany(r => r.Moves)
+                            .LastOrDefault(m => m.Company == 0 && m.CargoKind.HasValue);
+                        if (sample != null)
+                        {
+                            Choose("report-cargo-" + sample.CargoKind);
+                            Assert.IsNotNull(results.Q("report-trip-" + sample.Truck));
+                            Choose("report-clear-detail");
+                            Choose("report-overview");
+                        }
+                        Choose("report-summary-Jams");
+                        var problem = results.Query<Button>().ToList().FirstOrDefault(b =>
+                            b.name != null && b.name.StartsWith("gamepad-report-jam-", StringComparison.Ordinal));
+                        if (game.Reports.Skip(game.Reports.Count - 3).Any(r => r.Jams.Count > 0))
+                        {
+                            Assert.IsNotNull(problem);
+                            var jam = problem.name.Substring("gamepad-report-jam-".Length);
+                            Choose("report-jam-" + jam);
+                            Assert.IsNotNull(results.Q("report-road-" + jam));
+                        }
                         Assert.IsNotNull(results.Q("magnate-results-menu"));
                         Choose("results-history");
                         yield return null;

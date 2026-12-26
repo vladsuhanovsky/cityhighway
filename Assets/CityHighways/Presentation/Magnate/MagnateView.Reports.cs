@@ -18,6 +18,10 @@ namespace CityHighways.Presentation
             public int Company = -1;
             public bool Incidents;
             public string Highlight;
+            public CargoKind? Cargo;
+            public string Road;
+            public bool Overview;
+            public readonly OverviewSelection Scope = new OverviewSelection();
         }
 
         ReportSelection _report;
@@ -46,7 +50,6 @@ namespace CityHighways.Presentation
 
         void FillRoundReport()
         {
-            _popupTitle.text = En ? "Round report" : "Отчёт за раунд";
             void Back()
             {
                 if (_popupKind == "report") OpenPopup("log", TopSection);
@@ -55,8 +58,7 @@ namespace CityHighways.Presentation
             back.name = "gamepad-report-back";
             Ui.MarkBack(back, Back);
             back.style.alignSelf = Align.FlexStart;
-            _popupBody.Add(Pad(back));
-            _popupBody.Add(Pad(BuildReport(_report, true)));
+            _popupBody.Add(Pad(BuildReport(_report, true, back)));
         }
 
         void AddResultsReports(VisualElement body, VisualElement board)
@@ -103,13 +105,25 @@ namespace CityHighways.Presentation
             return button;
         }
 
-        VisualElement BuildReport(ReportSelection state, bool onMap)
+        VisualElement BuildReport(ReportSelection state, bool onMap, Button back = null)
         {
             var root = Ui.Column();
             root.name = "magnate-round-report";
             var rounds = _game.Reports.Where(r => r != _animating).ToList();
             int index = rounds.FindIndex(r => r.Round == state.Round);
             if (index < 0) return root;
+            var switches = Ui.Row();
+            if (back != null)
+            {
+                back.style.marginTop = 4;
+                back.style.marginRight = 5;
+                switches.Add(back);
+            }
+            var toggle = ReportButton("overview", "", null);
+            switches.Add(toggle);
+            root.Add(switches);
+            var overview = Ui.Column();
+            root.Add(overview);
             var navigation = Ui.Row();
             var tabs = Ui.Row();
             tabs.style.flexWrap = Wrap.Wrap;
@@ -125,6 +139,13 @@ namespace CityHighways.Presentation
             root.Add(rows);
             var choices = new List<(ReportTab key, Button button)>();
             Button older = null, latest = null, newer = null, company = null, incidents = null;
+            var detail = ReportButton("clear-detail", "", null);
+            toggle.clicked += () =>
+            {
+                state.Overview = !state.Overview;
+                RefreshReport();
+                ScrollToControls();
+            };
             older = ReportButton("earlier", "‹", () => ChangeRound(-1));
             latest = ReportButton("latest", "", () => ChangeRound(rounds.Count - 1 - index));
             newer = ReportButton("later", "›", () => ChangeRound(1));
@@ -139,6 +160,7 @@ namespace CityHighways.Presentation
                     tab == ReportTab.Trips ? (En ? "Trucks" : "Фуры") : (En ? "Roads" : "Дороги");
                 var choice = ReportButton(tab.ToString(), caption, () =>
                 {
+                    if (state.Tab != tab) ClearDetail();
                     state.Tab = tab;
                     RefreshReport();
                 });
@@ -160,9 +182,46 @@ namespace CityHighways.Presentation
             });
             filters.Add(company);
             filters.Add(incidents);
+            detail.clicked += () =>
+            {
+                ClearDetail();
+                RefreshReport();
+                if (_gamepadFocusActive) latest.Focus();
+            };
+            detail.style.whiteSpace = WhiteSpace.Normal;
+            detail.style.maxWidth = Length.Percent(100);
+            filters.Add(detail);
+
+            void ClearDetail()
+            {
+                state.Road = null;
+                state.Cargo = null;
+            }
+
+            void ScrollToControls()
+            {
+                if (onMap) _popupScroll.scrollOffset = Vector2.zero;
+                else root.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(toggle);
+                if (_gamepadFocusActive) toggle.Focus();
+            }
+
+            void Inspect(int round, ReportTab tab, int owner, CargoKind? cargo, string road)
+            {
+                index = rounds.FindIndex(r => r.Round == round);
+                state.Round = round;
+                state.Tab = tab;
+                state.Company = owner;
+                state.Incidents = false;
+                state.Cargo = cargo;
+                state.Road = road;
+                state.Overview = false;
+                RefreshReport();
+                ScrollToControls();
+            }
 
             void ChangeRound(int delta)
             {
+                ClearDetail();
                 index = Mathf.Clamp(index + delta, 0, rounds.Count - 1);
                 state.Round = rounds[index].Round;
                 RefreshReport();
@@ -173,7 +232,34 @@ namespace CityHighways.Presentation
             void RefreshReport()
             {
                 var report = rounds[index];
-                state.Highlight = null;
+                state.Highlight = onMap && !state.Overview && state.Road != null ? "road-" + state.Road : null;
+                toggle.text = state.Overview ? (En ? "← Round report" : "← Отчёт за раунд")
+                    : (En ? "Match overview  ›" : "Обзор партии  ›");
+                if (onMap) _popupTitle.text = state.Overview ? (En ? "Match overview" : "Обзор партии")
+                    : (En ? "Round report" : "Отчёт за раунд");
+                Ui.Show(overview, state.Overview);
+                Ui.Show(navigation, !state.Overview);
+                Ui.Show(tabs, !state.Overview);
+                Ui.Show(summary, !state.Overview);
+                Ui.Show(filters, !state.Overview);
+                rows.Clear();
+                overview.Clear();
+                if (state.Overview)
+                    overview.Add(BuildOverview(rounds, state.Scope, Inspect));
+                else
+                    FillDetail(report);
+                if (onMap && root.panel != null)
+                {
+                    RefreshHighlights();
+                    _map.Repaint();
+                }
+            }
+
+            void FillDetail(RoundReport report)
+            {
+                Ui.Show(detail, state.Cargo.HasValue || state.Road != null);
+                detail.text = state.Cargo.HasValue ? QuickCargoTitle(state.Cargo.Value) + "  ×"
+                    : (En ? "Show all roads" : "Все дороги");
                 latest.text = string.Format(LocalizationService.Get("magnate.journal.round"), report.Round);
                 Ui.SetEnabled(older, index > 0);
                 Ui.SetEnabled(newer, index < rounds.Count - 1);
@@ -189,15 +275,9 @@ namespace CityHighways.Presentation
                 incidents.text = (state.Incidents ? "✓ " : "") + (state.Tab == ReportTab.Trips ?
                     (En ? "Incidents" : "Проблемы") : (En ? "Jams only" : "Только пробки"));
                 MenuSkin.SelectTab(incidents, state.Incidents);
-                rows.Clear();
                 if (state.Tab == ReportTab.Companies) ReportScores(rows, report);
                 else if (state.Tab == ReportTab.Trips) ReportTrips(rows, report, state, onMap);
                 else ReportRoads(rows, report, state, onMap);
-                if (onMap && root.panel != null)
-                {
-                    RefreshHighlights();
-                    _map.Repaint();
-                }
             }
 
             RefreshReport();
@@ -290,6 +370,7 @@ namespace CityHighways.Presentation
         void ReportTrips(VisualElement rows, RoundReport report, ReportSelection state, bool onMap)
         {
             foreach (var move in report.Moves.Where(m => state.Company < 0 || m.Company == state.Company)
+                .Where(m => !state.Cargo.HasValue || m.CargoKind == state.Cargo)
                 .Where(m => !state.Incidents || Incident(m)).OrderByDescending(Incident)
                 .ThenByDescending(m => m.Delivered != null).ThenBy(m => m.Company))
             {
@@ -317,7 +398,8 @@ namespace CityHighways.Presentation
 
         void ReportRoads(VisualElement rows, RoundReport report, ReportSelection state, bool onMap)
         {
-            foreach (var entry in report.Traffic.Where(t => !state.Incidents || report.Jams.Contains(t.Key))
+            foreach (var entry in report.Traffic.Where(t => state.Road == null || t.Key == state.Road)
+                .Where(t => !state.Incidents || report.Jams.Contains(t.Key))
                 .OrderByDescending(t => report.Jams.Contains(t.Key)).ThenByDescending(t => t.Value)
                 .ThenBy(t => t.Key, StringComparer.Ordinal))
             {
