@@ -77,6 +77,11 @@ namespace CityHighways.Presentation
             return top + GameFxTuning.ToastVerticalOffset(_screenWidth());
         }
 
+        // The HUD remains visible behind the mission panel. Leave event timers
+        // running so a stale banner cannot reappear when the panel closes.
+        public void SetToastCovered(bool covered) =>
+            _toastHolder.style.visibility = covered ? Visibility.Hidden : Visibility.Visible;
+
         public void Toast(string text, Color color)
         {
             _toast.text = text;

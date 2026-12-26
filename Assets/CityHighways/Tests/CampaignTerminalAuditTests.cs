@@ -202,6 +202,20 @@ namespace CityHighways.Tests
             int actions = 0;
             while (game.Phase != GamePhase.GameOver && actions < 5000)
             {
+                if (actions % 12 == 0 && game.Phase == GamePhase.AwaitingAction)
+                {
+                    var live = new CampaignMissionPanel.Progress(mission, game);
+                    Assert.IsFalse(live.Final);
+                    Assert.AreEqual(0, live.Earned);
+                    Assert.AreEqual(mission.Coop ? mission.Seats : 1, live.Companies.Count);
+                    foreach (var company in live.Companies)
+                    {
+                        if (!mission.Coop) Assert.AreEqual(0, company.seat);
+                        var contracts = game.Players[company.seat].Contracts;
+                        Assert.AreEqual(contracts.Count, company.done + company.remaining);
+                        Assert.AreEqual(contracts.Count(c => game.CheckContract(company.seat, c).Completed), company.done);
+                    }
+                }
                 if (mission.Coop && actions % 12 == 0 && game.Phase == GamePhase.AwaitingAction)
                 {
                     var forecast = game.NextCrisis;
@@ -289,6 +303,15 @@ namespace CityHighways.Tests
                 }
             }
             Assert.AreEqual(mission.Medal(game), mission.Medal(replay));
+            var final = new CampaignMissionPanel.Progress(mission, game);
+            var restoredProgress = new CampaignMissionPanel.Progress(mission, replay);
+            var counted = game.Result.Ranking.Where(s => mission.Coop || s.PlayerIndex == 0).ToArray();
+            Assert.IsTrue(final.Final);
+            Assert.AreEqual(counted.Sum(s => s.CompletedContracts), final.Completed);
+            Assert.AreEqual(counted.Sum(s => s.FailedContracts), final.Remaining);
+            Assert.AreEqual(mission.Medal(game), final.Earned);
+            Assert.AreEqual(final.Earned, restoredProgress.Earned);
+            CollectionAssert.AreEqual(final.Companies, restoredProgress.Companies);
             Assert.AreEqual(mission.Passed(game), !string.IsNullOrEmpty(CampaignText.MedalFeedback(mission, game)));
             var after = mission.Evaluate(replay);
             Assert.AreEqual(outcome.Passed, after.Passed);
