@@ -1018,6 +1018,75 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CoopDispatchPreservesOpeningRolesAndRejectsStaleCommands()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var target = new RenderTexture(800, 520, 24);
+            target.Create();
+            settings.targetTexture = target;
+            var owner = new GameObject("Coop dispatch");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var mission = CampaignCatalog.All[10];
+                var setup = mission.CreateSetup("Player", "local:0123456789abcdef0123456789abcdef", false);
+                var game = new Game(CityHighwaysApp.LoadMap(mission.Map), setup.PlayerNames(),
+                    setup.CreateConfig(), mission.Seed, setup.ResolveCharacters(new System.Random(mission.Seed)));
+                var bot = ClassicBotFactory.Create(15, ClassicBotDifficulty.Standard);
+                for (int i = 0; i < 20 && game.Phase == GamePhase.SetupContracts; i++)
+                    Assert.IsTrue(bot.Act(game).Success);
+                var id = game.CityOrders[0].Contract.Id;
+                var plan = new CoopOrderPlan();
+                plan.Assign(id, true, 1, game.Players.Count);
+                int changes = 0;
+                bool active = true;
+                var frame = new CoopDispatch(game, -1, id, plan, true, () => active, () => changes++, () => { });
+                frame.style.width = 620;
+                frame.style.maxHeight = 390;
+                document.rootVisualElement.Add(frame);
+                yield return null;
+                yield return null;
+                Assert.IsFalse(frame.Q<Button>("gamepad-dispatch-lead-1").enabledSelf);
+                SubmitRuleControl(frame, "gamepad-dispatch-lead-0");
+                yield return null;
+                Assert.AreEqual(0, plan.Seat(id, false));
+                Assert.IsFalse(frame.Q<Button>("gamepad-dispatch-support-0").enabledSelf);
+                SubmitRuleControl(frame, "gamepad-dispatch-tab-Route");
+                yield return null;
+                SubmitRuleControl(frame, "gamepad-dispatch-tab-Suggestions");
+                yield return null;
+                Assert.AreEqual(1, changes);
+                var done = frame.Q<Button>("gamepad-dispatch-done");
+                Assert.Greater(done.worldBound.height, 0);
+                Assert.LessOrEqual(done.worldBound.yMax, frame.worldBound.yMax + 1);
+                SubmitRuleControl(frame, "gamepad-dispatch-reset");
+                yield return null;
+                Assert.AreEqual(-1, plan.Seat(id, false));
+                Assert.AreEqual(1, plan.Seat(id, true));
+                SubmitRuleControl(frame, "gamepad-dispatch-tab-Roles");
+                yield return null;
+                active = false;
+                SubmitRuleControl(frame, "gamepad-dispatch-lead-0");
+                Assert.AreEqual(2, changes);
+                Assert.AreEqual(-1, plan.Seat(id, false));
+            }
+            finally
+            {
+                settings.targetTexture = null;
+                target.Release();
+                Object.Destroy(owner);
+                Object.Destroy(target);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CampaignPanelKeepsGoalsAndMedalsSeparateFromTeamContracts()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

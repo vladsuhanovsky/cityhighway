@@ -306,7 +306,24 @@ namespace CityHighways.Presentation
 
         VisualElement ModalElement(Modal modal) =>
             modal == Modal.Settings ? _settingsModal : modal == Modal.Rules ? _rulesModal :
-            modal == Modal.Mission ? _missionModal : null;
+            modal == Modal.Mission ? _missionModal : modal == Modal.Dispatch ? _dispatchModal : null;
+
+        void OpenDispatch(string order)
+        {
+            if (_game == null || !_game.IsCooperative || _game.CityOrders.Count == 0 ||
+                _game.Phase == GamePhase.GameOver || _modal != Modal.None || _overlayKind != OverlayKind.None) return;
+            if (_dispatchModal == null)
+            {
+                _dispatchModal = ModalCard(EnglishUi ? "City orders" : "Заказы города", 770f, out _dispatchBody);
+                _dispatchModal.name = "coop-dispatch-window";
+                _dispatchModal.style.backgroundColor = MenuSkin.Surface;
+                Ui.Radius(_dispatchModal, 3f);
+            }
+            _dispatchBody.Clear();
+            _dispatch = _coopPanel.Dispatch(order, CloseModal);
+            _dispatchBody.Add(_dispatch);
+            OpenModal(Modal.Dispatch);
+        }
 
         /// <summary>Карточка окна: заголовок с крестиком (или без, если title == null) и тело.</summary>
         VisualElement ModalCard(string title, float width, out VisualElement body)
@@ -387,7 +404,7 @@ namespace CityHighways.Presentation
             var previous = ModalElement(_modal);
             if (previous != null) previous.style.display = DisplayStyle.None;
             _modal = modal;
-            _notifications.SetToastCovered(modal == Modal.Mission);
+            _notifications.SetToastCovered(modal == Modal.Mission || modal == Modal.Dispatch);
             if (modal == Modal.Settings) BuildSettings();
             if (modal == Modal.Rules)
             {
@@ -406,9 +423,16 @@ namespace CityHighways.Presentation
         {
             if (_modal == Modal.None) return;
             bool mission = _modal == Modal.Mission;
+            bool dispatch = _modal == Modal.Dispatch;
             Ui.Slide(ModalElement(_modal), false, 0f, 4f);
             Ui.Slide(_modalLayer, false, 0f, 0f);
             _modal = Modal.None;
+            if (dispatch)
+            {
+                _dispatch.Invalidate();
+                _notifications.SetToastCovered(false);
+                if (_gamepadFocusActive && _overlayKind == OverlayKind.None) _coopPanel.FocusPlan();
+            }
             if (mission)
             {
                 _refreshMission = null;

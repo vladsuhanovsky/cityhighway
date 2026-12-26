@@ -105,6 +105,23 @@ namespace CityHighways.Presentation
             string playerName, bool online, bool isBot)
         {
             if (isBot || online || setup == null) return null;
+            // Mission saves keep the original seat name after a rename. Resolve only
+            // the appearance by the existing campaign identity, never by display name.
+            if (setup.IsCampaign)
+            {
+                if (owner != 0 || book?.profiles == null || !CampaignStorage.ValidOwner(setup.campaignOwner) ||
+                    CampaignCatalog.Find(setup.campaignMission)?.Matches(setup) != true ||
+                    string.IsNullOrWhiteSpace(playerName) || (!SameName(setup.players[0].name, playerName) &&
+                    !SameName(setup.PlayerNames()[0], playerName))) return null;
+                PlayerProfile match = null;
+                foreach (var candidate in book.profiles)
+                {
+                    if (CampaignStorage.Owner(candidate) != setup.campaignOwner) continue;
+                    if (match != null) return null;
+                    match = candidate;
+                }
+                return match == null ? null : ProfileAppearance.FromProfile(match);
+            }
             // Training has a single local seat, bound by StartGame. Only the appearance is
             // shared with the real profile. Practice never borrows a garage or earns rewards.
             if (setup.TrainingMode.HasValue)
