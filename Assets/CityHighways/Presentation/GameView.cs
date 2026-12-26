@@ -3500,7 +3500,7 @@ namespace CityHighways.Presentation
             bool givePass = false, getPass = false;
             int minCards = influenceOn || passesOn ? 0 : 1; // с влиянием или пропуском одна из сторон может быть без карт
 
-            var frame = MatchDialog("trade-offer", 610, out var box);
+            var frame = MenuSkin.MatchDialog("trade-offer", 610, out var box);
             var giveCard = new CardView(30, 42, false);
             var getCard = new CardView(30, 42, false);
             box.Add(Ui.Text(LocalizationService.Get("game.ui.020"), 21f, Theme.Gold, true));
@@ -3644,7 +3644,7 @@ namespace CityHighways.Presentation
             var offer = _game.PendingTrade;
             if (offer == null) return;
             var me = _game.Players[offer.To];
-            var frame = MatchDialog("trade-response", 560, out var box);
+            var frame = MenuSkin.MatchDialog("trade-response", 560, out var box);
             box.style.alignItems = Align.Center;
             frame.style.borderTopColor = Palette.PlayerColor(offer.From);
             box.Add(Ui.Text(LocalizationService.Get("game.ui.126"), 14f, Theme.TextDim, true));
@@ -3745,33 +3745,11 @@ namespace CityHighways.Presentation
             _overlayPlayer = playerIndex;
         }
 
-        // Keep actions visible when the report or trade terms need to scroll.
-        static VisualElement MatchDialog(string id, float width, out VisualElement body)
-        {
-            var frame = MenuSkin.Card(16);
-            frame.name = id;
-            frame.pickingMode = PickingMode.Position;
-            frame.style.width = width;
-            frame.style.maxWidth = Length.Percent(95);
-            frame.style.maxHeight = Length.Percent(92);
-            frame.style.borderTopColor = Theme.Gold;
-            frame.style.borderTopWidth = 3;
-            var scroll = new ScrollView(ScrollViewMode.Vertical) { name = id + "-scroll" };
-            scroll.style.minHeight = 0;
-            scroll.style.flexShrink = 1;
-            Ui.StyleScroller(scroll);
-            body = Ui.Column();
-            body.style.flexShrink = 0;
-            scroll.Add(body);
-            frame.Add(scroll);
-            return frame;
-        }
-
         void ShowGameOver()
         {
             if (_game == null || _game.Result == null) return;
             var result = _game.Result;
-            var frame = MatchDialog("match-results", 1030, out var box);
+            var frame = MenuSkin.MatchDialog("match-results", 1030, out var box);
 
             // Победители в полный рост рядом с заголовком.
             var hero = Ui.Row();

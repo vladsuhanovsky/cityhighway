@@ -1316,6 +1316,87 @@ namespace CityHighways.Presentation
 
         // ================================================================== Итоги
 
+        internal static VisualElement ResultsBoard(IReadOnlyList<MagnatePlayer> ranking)
+        {
+            var board = Ui.Column();
+            var tabs = Ui.Row();
+            var rows = Ui.Column();
+            board.Add(tabs);
+            board.Add(rows);
+            Button deliveries = null, economy = null;
+            void Render(bool money)
+            {
+                MenuSkin.SelectTab(deliveries, !money);
+                MenuSkin.SelectTab(economy, money);
+                rows.Clear();
+                int place = 0;
+                foreach (var company in ranking)
+                {
+                    var color = Palette.PlayerColor(company.Index);
+                    var row = MenuSkin.Card(9);
+                    row.name = "magnate-result-" + company.Index;
+                    row.style.backgroundColor = MenuSkin.Inset;
+                    row.style.marginTop = 6;
+                    row.style.borderLeftWidth = 4;
+                    row.style.borderLeftColor = color;
+                    var head = Ui.Row();
+                    var title = ReportText($"{++place}. {company.Name}", Theme.Text, 16, true);
+                    title.style.flexGrow = 1;
+                    title.style.marginRight = 8;
+                    head.Add(title);
+                    var score = Ui.Text(En ? $"{company.Score} pts" : $"{company.Score} очк.", 17, Theme.Gold, true);
+                    score.style.flexShrink = 0;
+                    head.Add(score);
+                    row.Add(head);
+                    var metrics = Ui.Row();
+                    metrics.style.flexWrap = Wrap.Wrap;
+                    void Metric(string key, string caption, string value)
+                    {
+                        var cell = Ui.Column();
+                        cell.style.flexBasis = 112;
+                        cell.style.flexGrow = 1;
+                        cell.style.marginTop = 5;
+                        cell.Add(ReportText(caption, MenuSkin.Muted, 12));
+                        var number = ReportText(value, Theme.Text, 14, true);
+                        number.name = $"magnate-stat-{key}-{company.Index}";
+                        cell.Add(number);
+                        metrics.Add(cell);
+                    }
+                    if (money)
+                    {
+                        Metric("income", En ? "Tolls earned" : "Сборы дорог", $"+{company.TollIn}");
+                        Metric("expense", En ? "Tolls paid" : "За проезд", $"−{company.TollOut}");
+                        int net = company.TollIn - company.TollOut;
+                        Metric("net", En ? "Road balance" : "Баланс дорог", net.ToString("+0;-0;0"));
+                        Metric("hubs", En ? "Hub fees" : "Сборы хабов", $"+{company.HubFees}");
+                        Metric("influence", En ? "Influence" : "Влияние", company.Influence.ToString());
+                        Metric("reputation", En ? "Reputation" : "Репутация", $"{company.Reputation} / 120");
+                    }
+                    else
+                    {
+                        Metric("delivered", En ? "Deliveries" : "Доставки", company.Delivered.ToString());
+                        Metric("fresh", En ? "Fresh on time" : "Скоропорт в срок", company.PerishableOnTime.ToString());
+                        Metric("orders", En ? "Orders won" : "Заказы мэрии", company.ContractsWon.ToString());
+                        Metric("jams", En ? "Jams" : "Пробки", company.Jams.ToString());
+                        Metric("loss", En ? "Losses" : "Потери", (company.Confiscated + company.Thefts).ToString());
+                        Metric("level", En ? "Rank" : "Ранг", ReputationName(company.Level));
+                    }
+                    row.Add(metrics);
+                    rows.Add(row);
+                }
+            }
+            deliveries = MenuSkin.Button(En ? "Deliveries" : "Перевозки", () => Render(false), ButtonKind.Secondary, 15);
+            economy = MenuSkin.Button(En ? "Economy" : "Экономика", () => Render(true), ButtonKind.Secondary, 15);
+            deliveries.name = "gamepad-magnate-results-deliveries";
+            economy.name = "gamepad-magnate-results-economy";
+            deliveries.style.flexGrow = economy.style.flexGrow = 1;
+            deliveries.style.marginRight = 6;
+            tabs.Add(deliveries);
+            tabs.Add(economy);
+            Render(false);
+            return board;
+        }
+
         void ShowResults()
         {
             if (_resultsShown) return;
@@ -1335,9 +1416,7 @@ namespace CityHighways.Presentation
                 SocialCloud.ReportMagnate(_game, human);
             }
             _results.Clear();
-            var card = Ui.Card(26f);
-            card.style.backgroundColor = Theme.Panel;
-            card.style.minWidth = 620f;
+            var frame = MenuSkin.MatchDialog("magnate-results", 886, out var card);
             if (!rewardsSaved)
             {
                 Button retry = null;
@@ -1348,10 +1427,13 @@ namespace CityHighways.Presentation
                 card.Add(retry);
             }
             var ranking = _game.Players.OrderByDescending(p => p.Score).ToList();
-            card.Add(Ui.Text(En ? $"Winner: {ranking[0].Name}!" : $"Победил {ranking[0].Name}!", 28f, Palette.PlayerColor(ranking[0].Index), true));
+            var winner = ranking[0];
+            card.Add(ReportText(En ? $"Winner · {winner.Name}" : $"Победитель · {winner.Name}", Theme.Gold, 25, true));
             string rounds = En ? (_game.Config.OpeningBuildRound ? $"opening construction round + {_game.Config.Rounds} transport rounds" : $"{_game.Config.Rounds} rounds") : (_game.Config.OpeningBuildRound ? $"раунд стройки и {_game.Config.Rounds} раундов перевозок" : $"{_game.Config.Rounds} раундов");
             var sub = Ui.Text(En ? $"{Place(_game.Map.Name)}, {rounds}, difficulty: {DifficultyName(_game.Config.Difficulty)}" : $"{_game.Map.Name}, {rounds}, сложность «{MagnateConfig.Title(_game.Config.Difficulty)}»", 14f, Theme.TextDim);
-            sub.style.marginBottom = 16f;
+            sub.style.whiteSpace = WhiteSpace.Normal;
+            sub.enableRichText = false;
+            sub.style.marginBottom = 10f;
             card.Add(sub);
             if (_setup.IsMagnateEconomyPreview)
             {
@@ -1359,20 +1441,13 @@ namespace CityHighways.Presentation
                 preview.style.whiteSpace = WhiteSpace.Normal;
                 card.Add(preview);
             }
-            int place = 1;
-            foreach (var p in ranking)
-            {
-                var row = Ui.Column();
-                row.style.marginBottom = 8f;
-                row.Add(Ui.Text(En ? $"{place++}. {p.Name} — {p.Score} pts · {ReputationName(p.Level)}" : $"{place++}. {p.Name} — {p.Score} очк. · {LogisticsGame.LevelTitle(p.Level)}", 17f, Palette.PlayerColor(p.Index), true));
-                row.Add(Ui.Text(En ? $"deliveries {p.Delivered} · city orders {p.ContractsWon} · jams {p.Jams} · tolls +{p.TollIn}/−{p.TollOut} · hub fees +{p.HubFees}" + (p.Confiscated + p.Thefts > 0 ? $" · losses {p.Confiscated + p.Thefts}" : "") : $"доставок {p.Delivered} · заказов мэрии {p.ContractsWon} · пробок {p.Jams} · проезд +{p.TollIn}/−{p.TollOut} · хабы +{p.HubFees}" +
-                                (p.Confiscated + p.Thefts > 0 ? $" · потерь {p.Confiscated + p.Thefts}" : ""), 13f, Theme.TextDim));
-                card.Add(row);
-            }
+            card.Add(ResultsBoard(ranking));
             foreach (var credit in credits)
                 MatchReceipt.AddTo(card, credit, En);
             var buttons = Ui.Row();
-            buttons.style.marginTop = 18f;
+            buttons.style.marginTop = 10f;
+            buttons.style.flexWrap = Wrap.Wrap;
+            buttons.style.flexShrink = 0;
             if (_setup.TrainingMode is GameMode mode)
                 _app.AddTrainingActions(buttons, mode);
             else
@@ -1393,8 +1468,13 @@ namespace CityHighways.Presentation
             var menu = Ui.Button(LocalizationService.Get("magnate.ui.046"), _app.ShowMenu, ButtonKind.Secondary, 16f);
             menu.name = "magnate-results-menu";
             buttons.Add(menu);
-            card.Add(buttons);
-            _results.Add(card);
+            foreach (var action in buttons.Children())
+            {
+                action.style.marginTop = 4;
+                action.style.flexGrow = 1;
+            }
+            frame.Add(buttons);
+            _results.Add(frame);
             Ui.Show(_results, true);
             _app.Sound.Play(Sfx.Fanfare, 0.7f);
         }

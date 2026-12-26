@@ -10,6 +10,48 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void OrdersOnTheMapAndInTheListAgreeOnDeadlineAndRemainingWork()
+        {
+            LogisticsContract Order(int deadline, int done) =>
+                new LogisticsContract { EndRound = deadline, Needed = 3, Progress = new[] { done } };
+            var close = Order(7, 2);
+            var early = Order(6, 0);
+            var far = Order(7, 0);
+            var won = Order(5, 3);
+            won.Winner = 0;
+            var input = new[] { won, far, close, early };
+            CollectionAssert.AreEqual(new[] { early, close, far },
+                MagnateView.RankedOrders(input, 0, 5, MagnateView.OrderScope.Available));
+            CollectionAssert.AreEqual(new[] { early, close, far, won },
+                MagnateView.RankedOrders(input, 0, 5, MagnateView.OrderScope.All));
+            CollectionAssert.AreEqual(new[] { early },
+                MagnateView.RankedOrders(input, 0, 5, MagnateView.OrderScope.Urgent));
+        }
+
+        [TestCase(8, true)]
+        [TestCase(9, true)]
+        [TestCase(10, false)]
+        [TestCase(7, false)]
+        public void UrgentOrdersIncludeOnlyTheCurrentAndNextDeadline(int deadline, bool urgent)
+        {
+            var order = new LogisticsContract { EndRound = deadline };
+            Assert.AreEqual(urgent, MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Urgent));
+            Assert.AreEqual(deadline >= 8, MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Available));
+        }
+
+        [Test]
+        public void SecondPlaceIsOnlyOfferedToCompaniesThatCanStillWinIt()
+        {
+            var order = new LogisticsContract { EndRound = 9, Winner = 1 };
+            Assert.IsFalse(MagnateView.ShowOrder(order, 1, 8, MagnateView.OrderScope.Urgent));
+            Assert.IsFalse(MagnateView.ShowOrder(order, 1, 8, MagnateView.OrderScope.Available));
+            Assert.IsTrue(MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Urgent));
+            order.Second = 2;
+            Assert.IsFalse(MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.Available));
+            Assert.IsTrue(MagnateView.ShowOrder(order, 0, 8, MagnateView.OrderScope.All));
+        }
+
+        [Test]
         public void PrioritySwitchChangesTheLoadButNeverAssignsATruckTwice()
         {
             var urgent = new Cargo { Id = "u", Value = 3 };
