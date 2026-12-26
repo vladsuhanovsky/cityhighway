@@ -1145,7 +1145,7 @@ namespace CityHighways.Presentation
         {
             if (road == null || _modal != null) { ClearMapTooltip(); return; }
             var owner = _game.Board.GetRoadOwner(road.Id);
-            string who = !owner.HasValue ? LocalizationService.Get("magnate.ui.029") : owner == _game.PublicOwner ? LocalizationService.Get("magnate.ui.030")
+            string who = !owner.HasValue ? (En ? "unowned" : "свободна") : owner == _game.PublicOwner ? LocalizationService.Get("magnate.ui.030")
                 : (En ? $"company {_game.Players[owner.Value].Name}" : $"компания {_game.Players[owner.Value].Name}") + (owner == _game.CurrentPlayerIndex ? LocalizationService.Get("magnate.ui.031") : En ? $" · toll −{_game.Config.TollPerRoad}" : $" · проезд −{_game.Config.TollPerRoad}");
             string kind = _game.IsHighway(road.Id) ? LocalizationService.Get("magnate.ui.032") : road.IsBridge ? LocalizationService.Get("magnate.ui.033") : _game.IsWide(road) ? LocalizationService.Get("magnate.ui.034") : LocalizationService.Get("magnate.ui.035");
             string text = En ? $"{Place(_game.Map.LocationName(road.A))} — {Place(_game.Map.LocationName(road.B))}\n{kind}, length {road.Length} · {who}\n" +
@@ -1266,6 +1266,8 @@ namespace CityHighways.Presentation
             }
             var local = _mapArea.WorldToLocal(_map.LocalToWorld(position));
             var placement = GameFxTuning.TooltipPosition(local, bounds, width, _tooltipHeight);
+            if (_coach != null && _coach.resolvedStyle.display != DisplayStyle.None)
+                placement = GameFxTuning.AvoidCoach(placement, new Vector2(width, _tooltipHeight), bounds, _coach.layout);
             _tooltip.style.left = placement.x;
             _tooltip.style.top = placement.y;
             Ui.Show(_tooltip, true);

@@ -111,6 +111,22 @@ namespace CityHighways.Tests
             Assert.GreaterOrEqual(p.y, 8);
         }
 
+        [TestCase(770, 250)]
+        [TestCase(280, 250)]
+        public void MagnateTooltipAvoidsTheMentorWhenSpaceAllows(int x, int y)
+        {
+            var coach = new Rect(x, y, 400, 270);
+            var size = new Vector2(300, 160);
+            var bounds = new Vector2(x + 420, 540);
+            var position = GameFxTuning.AvoidCoach(new Vector2(x - 100, y + 20), size, bounds, coach);
+            var tooltip = new Rect(position, size);
+            Assert.IsFalse(tooltip.Overlaps(coach));
+            Assert.GreaterOrEqual(tooltip.xMin, 8);
+            Assert.GreaterOrEqual(tooltip.yMin, 8);
+            Assert.LessOrEqual(tooltip.xMax, bounds.x - 8);
+            Assert.LessOrEqual(tooltip.yMax, bounds.y - 8);
+        }
+
         [TestCase("ru", "очков")]
         [TestCase("en", "pts")]
         public void PlayerAndPiecesTextUseCoreValues(string language, string scoreLabel)

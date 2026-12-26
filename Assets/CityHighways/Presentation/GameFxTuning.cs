@@ -94,6 +94,25 @@ namespace CityHighways.Presentation
             return new Vector2(Mathf.Clamp(x, 8f, right), Mathf.Clamp(y, 8f, bottom));
         }
 
+        // The Magnate mentor and the tooltip share the same map-area coordinates.
+        internal static Vector2 AvoidCoach(Vector2 position, Vector2 size, Vector2 bounds, Rect coach)
+        {
+            if (!(coach.width > 0 && coach.height > 0) || !coach.Overlaps(new Rect(position, size)))
+                return position;
+            const float gap = 8;
+            float left = coach.xMin - size.x - gap;
+            float right = coach.xMax + gap;
+            float above = coach.yMin - size.y - gap;
+            if (left >= gap)
+            {
+                float opposite = position.x - size.x - 36;
+                return new Vector2(opposite >= gap ? Mathf.Min(left, opposite) : left, position.y);
+            }
+            if (right + size.x <= bounds.x - gap) return new Vector2(right, position.y);
+            if (above >= gap) return new Vector2(position.x, above);
+            return position;
+        }
+
         // Compact layout stacks the face-up cards above action buttons.
         public static bool CompactActions(float screenWidth) => screenWidth < 980f;
 
