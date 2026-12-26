@@ -296,7 +296,10 @@ namespace CityHighways.Presentation
         readonly VisualElement _statusBanner;
         readonly VisualElement _statusChip;
         readonly Label _statusName;
-        readonly Label _statusText, _campaignGoal;
+        readonly Label _statusText;
+        readonly Button _campaignGoal;
+        readonly VisualElement _missionModal, _missionBody;
+        Action _refreshMission;
         readonly Label _finalRound;
         readonly Label _flashLabel;
         readonly UnityEngine.UIElements.Button _passButton;
@@ -366,7 +369,7 @@ namespace CityHighways.Presentation
         int _seenGoalOwners;   // сколько целей было взято, когда меню открывали последний раз
 
         // Окна: настройки, правила. «Игроки» — не окно, а панель справа на игровом поле.
-        enum Modal { None, Settings, Rules }
+        enum Modal { None, Settings, Rules, Mission }
         Modal _modal = Modal.None;
         readonly VisualElement _modalLayer;
         readonly VisualElement _settingsModal, _rulesModal;
@@ -548,8 +551,16 @@ namespace CityHighways.Presentation
             status.Add(_statusText);
             if (_setup.IsCampaign)
             {
-                _campaignGoal = Ui.Text("", 14f, Theme.Gold, true);
-                _campaignGoal.name = "campaign-live-goal";
+                _campaignGoal = MenuSkin.Button("", () =>
+                {
+                    if (_game != null && _game.Phase != GamePhase.GameOver &&
+                        _overlayKind == OverlayKind.None && _modal == Modal.None)
+                        OpenModal(Modal.Mission);
+                }, ButtonKind.Secondary, 14f);
+                _campaignGoal.name = "gamepad-campaign-live-goal";
+                _campaignGoal.style.color = Theme.Gold;
+                _campaignGoal.style.alignSelf = Align.FlexStart;
+                _campaignGoal.style.maxWidth = Length.Percent(100);
                 _campaignGoal.style.whiteSpace = WhiteSpace.Normal;
                 _campaignGoal.style.marginTop = 2f;
                 status.Add(_campaignGoal);
@@ -1192,6 +1203,13 @@ namespace CityHighways.Presentation
             playersDock.Add(_playersPanel);
             _settingsModal = ModalCard(LocalizationService.Get("game.hud.settings"), 480f, out _settingsBody);
             _rulesModal = ModalCard(LocalizationService.Get("game.hud.rules"), 1200f, out _rulesBody);
+            if (_setup.IsCampaign)
+            {
+                _missionModal = ModalCard(CampaignText.T("Mission", "Миссия"), 660f, out _missionBody);
+                _missionModal.name = "campaign-live-panel";
+                _missionModal.style.backgroundColor = MenuSkin.Surface;
+                Ui.Radius(_missionModal, 3f);
+            }
 
             // ---------- Оверлеи и эффекты
             _overlay = new VisualElement();
@@ -3126,7 +3144,12 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission != null && _campaignGoal != null)
                 {
-                    _campaignGoal.text = CampaignText.LiveGoal(mission, _game);
+                    _campaignGoal.text = CampaignText.T("Mission · ", "Миссия · ") + CampaignText.LiveGoal(mission, _game) + "  ›";
+                    if (_modal == Modal.Mission)
+                    {
+                        if (_game.Phase == GamePhase.GameOver) CloseModal();
+                        else _refreshMission?.Invoke();
+                    }
                     _campaignGoal.tooltip = CampaignText.MissionTitle(mission) + " · " + CampaignText.Goal(mission);
                 }
             }
@@ -3914,10 +3937,7 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission != null)
                 {
-                    var outcome = Ui.Text(CampaignText.MissionTitle(mission) + " — " + CampaignText.Result(_campaignPassed, _campaignSaved) + (_campaignPassed ? " · " + CampaignText.MedalName(mission.Medal(_game)) : "") + "\n" + CampaignText.Debrief(mission, mission.Evaluate(_game)) + (_campaignPassed ? "\n" + CampaignText.MedalFeedback(mission, _game) : ""), 16f, _campaignPassed && _campaignSaved ? Theme.Gold : Theme.Danger, true);
-                    outcome.style.whiteSpace = WhiteSpace.Normal;
-                    outcome.style.marginTop = 10f;
-                    box.Add(outcome);
+                    box.Add(CampaignMissionPanel.Results(mission, _game, _campaignSaved));
                 }
             }
             if (_setup.daily != null)

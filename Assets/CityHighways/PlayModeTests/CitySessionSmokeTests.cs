@@ -1018,6 +1018,67 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CampaignPanelKeepsGoalsAndMedalsSeparateFromTeamContracts()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var target = new RenderTexture(800, 520, 24);
+            target.Create();
+            settings.targetTexture = target;
+            var owner = new GameObject("Campaign live objectives");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                foreach (int index in new[] { 2, 10 })
+                {
+                    var mission = CampaignCatalog.All[index];
+                    var setup = mission.CreateSetup("Player", "local:0123456789abcdef0123456789abcdef", false);
+                    var game = new Game(CityHighwaysApp.LoadMap(mission.Map), setup.PlayerNames(),
+                        setup.CreateConfig(), mission.Seed, setup.ResolveCharacters(new System.Random(mission.Seed)));
+                    var phase = game.Phase;
+                    bool closed = false;
+                    var frame = CampaignMissionPanel.Live(mission, game, () => closed = true, out var refresh);
+                    frame.style.width = 480;
+                    frame.style.maxHeight = 340;
+                    document.rootVisualElement.Add(frame);
+                    yield return null;
+                    yield return null;
+                    Assert.IsNotNull(frame.Q("campaign-required"));
+                    Assert.AreEqual(mission.Coop, frame.Q("campaign-crisis-forecast") != null);
+                    SubmitRuleControl(frame, "gamepad-mission-medals");
+                    yield return null;
+                    for (int tier = 1; tier <= 3; tier++)
+                        Assert.IsNotNull(frame.Q("campaign-medal-tier-" + tier));
+                    SubmitRuleControl(frame, "gamepad-mission-company");
+                    refresh();
+                    yield return null;
+                    for (int seat = 0; seat < mission.Seats; seat++)
+                        Assert.AreEqual(mission.Coop || seat == 0, frame.Q("campaign-contribution-" + seat) != null);
+                    var back = frame.Q<Button>("gamepad-mission-back");
+                    Assert.Greater(back.worldBound.height, 0);
+                    Assert.LessOrEqual(back.worldBound.yMax, frame.worldBound.yMax + 1);
+                    SubmitRuleControl(frame, "gamepad-mission-back");
+                    Assert.IsTrue(closed);
+                    Assert.AreEqual(phase, game.Phase);
+                    frame.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                settings.targetTexture = null;
+                target.Release();
+                Object.Destroy(owner);
+                Object.Destroy(target);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator MagnateResultsKeepActionsVisibleAndSwitchStatsWithoutChangingScores()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

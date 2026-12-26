@@ -305,7 +305,8 @@ namespace CityHighways.Presentation
         }
 
         VisualElement ModalElement(Modal modal) =>
-            modal == Modal.Settings ? _settingsModal : modal == Modal.Rules ? _rulesModal : null;
+            modal == Modal.Settings ? _settingsModal : modal == Modal.Rules ? _rulesModal :
+            modal == Modal.Mission ? _missionModal : null;
 
         /// <summary>Карточка окна: заголовок с крестиком (или без, если title == null) и тело.</summary>
         VisualElement ModalCard(string title, float width, out VisualElement body)
@@ -375,7 +376,14 @@ namespace CityHighways.Presentation
 
         void OpenModal(Modal modal)
         {
-            if (modal == Modal.None) return;
+            if (modal == Modal.None || ModalElement(modal) == null) return;
+            if (modal == Modal.Mission)
+            {
+                var mission = CampaignCatalog.Find(_setup.campaignMission);
+                if (mission == null || _game == null || _game.Phase == GamePhase.GameOver) return;
+                _missionBody.Clear();
+                _missionBody.Add(CampaignMissionPanel.Live(mission, _game, CloseModal, out _refreshMission));
+            }
             var previous = ModalElement(_modal);
             if (previous != null) previous.style.display = DisplayStyle.None;
             _modal = modal;
@@ -396,9 +404,15 @@ namespace CityHighways.Presentation
         void CloseModal()
         {
             if (_modal == Modal.None) return;
+            bool mission = _modal == Modal.Mission;
             Ui.Slide(ModalElement(_modal), false, 0f, 4f);
             Ui.Slide(_modalLayer, false, 0f, 0f);
             _modal = Modal.None;
+            if (mission)
+            {
+                _refreshMission = null;
+                if (_gamepadFocusActive && _overlayKind == OverlayKind.None) _campaignGoal?.Focus();
+            }
             _app.Sound.Play(Sfx.Close, 0.45f);
         }
 

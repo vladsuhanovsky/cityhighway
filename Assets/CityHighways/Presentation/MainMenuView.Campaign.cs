@@ -849,11 +849,7 @@ namespace CityHighways.Presentation
             goalPanel.Add(goal);
             scroll.Add(goalPanel);
             bool readable = CampaignStorage.TryRead(owner, out int completed, out var medals);
-            scroll.Add(Ui.SectionTitle(CampaignText.T("Optional medals", "Дополнительные медали")));
-            if (readable && index >= 0 && index < completed)
-                scroll.Add(CampaignLabel(CampaignText.T("Personal best · ", "Лучший результат · ") +
-                    CampaignText.MedalName(medals[index]), 14, Theme.Gold, true));
-            scroll.Add(CampaignLabel(CampaignText.MedalRules(mission), 14, Theme.TextDim));
+            scroll.Add(CampaignMissionPanel.Briefing(mission, readable && index < completed ? medals[index] : 0));
             scroll.Add(Ui.SectionTitle(CampaignText.T("Starting conditions", "Стартовые условия")));
             scroll.Add(CampaignLabel(CampaignText.StartingRules(mission), 14, Theme.Text));
             card.Add(scroll);
