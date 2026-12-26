@@ -10,6 +10,52 @@ namespace CityHighways.Tests
     public sealed class MagnateEconomyCoachTests
     {
         [Test]
+        public void ItineraryUsesWholeRoadsAndDropsPartialPredictionsOnBlockage()
+        {
+            var legs = new List<int> { 88 };
+            Assert.AreEqual(3, MagnateView.TravelRounds(new[] { 4, 4, 2, 1, 4 }, 6, legs));
+            CollectionAssert.AreEqual(new[] { 1, 2, 2, 3, 3 }, legs);
+            Assert.IsNull(MagnateView.TravelRounds(new[] { 2, 7, 1 }, 6, legs));
+            Assert.IsEmpty(legs);
+            Assert.AreEqual(0, MagnateView.TravelRounds(new int[0], 6, legs));
+            Assert.IsEmpty(legs);
+        }
+
+        [Test]
+        public void FreeTruckIsNotAWarningButBlockedAndConflictingTripsAre()
+        {
+            var truck = new Truck { Id = 4, Owner = 1 };
+            var idle = new MagnateView.TripReview(truck, null, 0, 3, 10, new List<string>());
+            Assert.IsTrue(idle.Visible(MagnateView.FleetScope.Free));
+            Assert.IsFalse(idle.Visible(MagnateView.FleetScope.Attention));
+            truck.Target = "destination";
+            var blocked = new MagnateView.TripReview(truck, null, null, 3, 10, new List<string>());
+            Assert.IsTrue(blocked.Blocked);
+            Assert.IsTrue(blocked.Visible(MagnateView.FleetScope.Attention));
+            Assert.IsFalse(blocked.Visible(MagnateView.FleetScope.Free));
+            var busy = new MagnateView.TripReview(truck, null, 1, 3, 10, new List<string> { "road A", "road B" });
+            Assert.IsTrue(busy.Attention);
+            Assert.IsTrue(busy.Visible(MagnateView.FleetScope.All));
+            Assert.IsFalse(busy.PerishableLate);
+            Assert.AreEqual("destination", truck.Target);
+            Assert.IsEmpty(truck.Route);
+        }
+
+        [TestCase(2, 5, false, false)]
+        [TestCase(3, 5, true, false)]
+        [TestCase(4, 5, true, true)]
+        public void FleetReviewComparesEstimatedArrivalWithBothDeadlines(int duration, int last, bool late, bool pastFinish)
+        {
+            var cargo = new Cargo { Id = "fruit", Kind = CargoKind.Perishable, SpawnRound = 1, Norm = 3 };
+            var truck = new Truck { PlannedCargo = cargo.Id };
+            var trip = new MagnateView.TripReview(truck, cargo, duration, 3, last, new List<string>());
+            Assert.AreEqual(late, trip.PerishableLate);
+            Assert.AreEqual(pastFinish, trip.PastFinish);
+            Assert.AreEqual(late || pastFinish, trip.Attention);
+            Assert.IsFalse(trip.Free);
+        }
+
+        [Test]
         public void OrdersOnTheMapAndInTheListAgreeOnDeadlineAndRemainingWork()
         {
             LogisticsContract Order(int deadline, int done) =>

@@ -1428,7 +1428,9 @@ namespace CityHighways.Presentation
             }
             var ranking = _game.Players.OrderByDescending(p => p.Score).ToList();
             var winner = ranking[0];
-            card.Add(ReportText(En ? $"Winner · {winner.Name}" : $"Победитель · {winner.Name}", Theme.Gold, 25, true));
+            var headline = ReportText(En ? $"Winner · {winner.Name}" : $"Победитель · {winner.Name}", Theme.Gold, 25, true);
+            headline.name = "magnate-results-winner";
+            card.Add(headline);
             string rounds = En ? (_game.Config.OpeningBuildRound ? $"opening construction round + {_game.Config.Rounds} transport rounds" : $"{_game.Config.Rounds} rounds") : (_game.Config.OpeningBuildRound ? $"раунд стройки и {_game.Config.Rounds} раундов перевозок" : $"{_game.Config.Rounds} раундов");
             var sub = Ui.Text(En ? $"{Place(_game.Map.Name)}, {rounds}, difficulty: {DifficultyName(_game.Config.Difficulty)}" : $"{_game.Map.Name}, {rounds}, сложность «{MagnateConfig.Title(_game.Config.Difficulty)}»", 14f, Theme.TextDim);
             sub.style.whiteSpace = WhiteSpace.Normal;
