@@ -7,6 +7,50 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [Test]
+        public void LearningRecommendationPrioritizesReadyMatchesAndSkipsUnlockedModes()
+        {
+            var owner = new PlayerProfile();
+            Assert.AreEqual(GameMode.Magnate, ModeAccess.Recommended(owner));
+            ModeAccess.Solve(owner, GameMode.Classic, 1);
+            Assert.AreEqual(GameMode.Classic, ModeAccess.Recommended(owner));
+            Assert.AreEqual(1, LearningSteps.TaskNumber(owner, GameMode.Classic));
+            ModeAccess.Solve(owner, GameMode.Coop, 0);
+            ModeAccess.Solve(owner, GameMode.Coop, 1);
+            Assert.AreEqual(GameMode.Coop, ModeAccess.Recommended(owner));
+            Assert.IsFalse(ModeAccess.Finish(owner, GameMode.Coop, false));
+            Assert.AreEqual(2, ModeAccess.Progress(owner, GameMode.Coop));
+            Assert.IsTrue(ModeAccess.Finish(owner, GameMode.Coop, true));
+            Assert.AreEqual(GameMode.Classic, ModeAccess.Recommended(owner));
+            ModeAccess.Solve(owner, GameMode.Classic, 0);
+            ModeAccess.Finish(owner, GameMode.Classic, false);
+            Assert.AreEqual(GameMode.Magnate, ModeAccess.Recommended(owner));
+            ModeAccess.Solve(owner, GameMode.Magnate, 0);
+            ModeAccess.Solve(owner, GameMode.Magnate, 1);
+            ModeAccess.Finish(owner, GameMode.Magnate, false);
+            Assert.IsNull(ModeAccess.Recommended(owner));
+            Assert.AreEqual(GameMode.Magnate, ModeAccess.Recommended(new PlayerProfile()));
+        }
+
+        [TestCase(GameMode.Magnate, 0)]
+        [TestCase(GameMode.Classic, 1)]
+        [TestCase(GameMode.Coop, 0)]
+        public void LearningStepsAndBookResumeTheMissingExercise(GameMode mode, int completed)
+        {
+            var owner = new PlayerProfile();
+            ModeAccess.Solve(owner, mode, completed);
+            var practice = new BookPractice(owner);
+            practice.Select(mode, completed);
+            Assert.AreEqual(PlayerBookView.LessonPage(mode), practice.Resume(mode));
+            Assert.AreEqual(1 - completed, practice.Current(mode).Scenario);
+            var steps = LearningSteps.Build(owner, mode);
+            Assert.AreEqual(3, steps.childCount);
+            StringAssert.StartsWith("✓", steps.Q<Label>("learning-step-" + completed).text);
+            Assert.AreEqual(Theme.Gold, steps.Q<Label>("learning-step-" + (1 - completed)).style.color.value);
+            Assert.IsFalse(practice.Trained(mode));
+            Assert.IsFalse(ModeAccess.Ready(owner, mode));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void SetupKeepsCitizenPortraitSeparateFromRole(bool cooperative)

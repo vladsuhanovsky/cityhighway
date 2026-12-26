@@ -334,7 +334,7 @@ namespace CityHighways.Presentation
             if (page == Page.Settings && previous != page) _settings.Open();
             if (page == Page.Online) _online.RefreshNickname();
             if (page == Page.Club) _club.Rebuild();
-            if (page == Page.NewGame) { RefreshGhostBanner(); RefreshMagnatePreviewButton(); }
+            if (page == Page.NewGame) Refresh();
             if (page == Page.Tutorial) RefreshTutorial();
             if (page == Page.Campaign) RefreshCampaign();
             // Navigation changes the controls, never the scene or traffic phase.
@@ -2518,6 +2518,7 @@ namespace CityHighways.Presentation
 
         ModePicker _modePicker;
         Label _launchSummary;
+        VisualElement _launchSteps;
         Button _launchButton;
         string _launchCaption;
 
@@ -2533,6 +2534,8 @@ namespace CityHighways.Presentation
             header.Add(modeRules);
             page.Add(header);
             var content = AddMenuViewport(page, "new-game-scroll");
+            // Keep the summary with the settings on tall screens, above the animated highway.
+            content.style.maxHeight = NewGameCardsHeight + 204f;
             var modes = MenuSkin.Card(14f);
             modes.style.backgroundColor = MenuSkin.Surface;
             modes.style.marginBottom = 12f;
@@ -2693,21 +2696,40 @@ namespace CityHighways.Presentation
             _launchSummary = Ui.Text("", 15f, Theme.Gold, true);
             _launchSummary.name = "new-game-summary";
             _launchSummary.style.whiteSpace = WhiteSpace.Normal;
-            _launchSummary.style.unityTextAlign = TextAnchor.MiddleCenter;
-            _launchSummary.style.backgroundColor = MenuSkin.Surface;
+            _launchSummary.style.unityTextAlign = TextAnchor.MiddleLeft;
             _launchSummary.style.flexShrink = 0f;
-            _launchSummary.style.marginTop = 6f;
             Ui.Padding(_launchSummary, 5f, 10f);
             Ui.Radius(_launchSummary, 3f);
-            page.Add(_launchSummary);
+            var launch = Ui.Row();
+            launch.name = "new-game-launch";
+            launch.style.backgroundColor = MenuSkin.Surface;
+            launch.style.marginTop = 8;
+            launch.style.flexShrink = 0;
+            launch.style.flexWrap = Wrap.Wrap;
+            launch.style.alignItems = Align.Center;
+            Ui.Padding(launch, 10, 12);
+            var info = Ui.Column();
+            info.style.flexGrow = 1;
+            info.style.flexBasis = 400;
+            info.style.minWidth = 0;
+            info.style.marginRight = 10;
+            info.Add(_launchSummary);
+            _launchSteps = Ui.Column();
+            _launchSteps.name = "new-game-learning";
+            info.Add(_launchSteps);
+            launch.Add(info);
             _launchButton = start;
             _launchCaption = start.text;
             start.name = "new-game-start";
-            start.style.marginTop = 6f;
+            start.style.flexGrow = 1;
+            start.style.flexBasis = 310;
+            start.style.maxWidth = Length.Percent(100);
+            start.style.marginTop = 3f;
             start.style.minHeight = 54f;
             start.style.flexShrink = 0f;
             start.style.whiteSpace = WhiteSpace.Normal;
-            page.Add(start);
+            launch.Add(start);
+            page.Add(launch);
             return page;
         }
 
@@ -2999,10 +3021,14 @@ namespace CityHighways.Presentation
             var mode = _modePicker.Selected;
             bool available = ModeAccess.Open(Profiles.Active, mode);
             _launchButton.text = available ? _launchCaption : ModeAccess.Step(Profiles.Active, mode);
+            _launchSteps.Clear();
+            Ui.Show(_launchSteps, !available);
             if (!available)
             {
-                _launchSummary.text = ModeTabs.Title(mode) + "   ·   " + LocalizationService.Get("menu.access.guide");
-                _hint.text = LocalizationService.Get("menu.access.hint");
+                _launchSummary.text = ModeTabs.Title(mode) + "   ·   " +
+                    (ModeAccess.Ready(Profiles.Active, mode) ? LearningSteps.Text("ready") : LocalizationService.Get("menu.access.closed"));
+                _launchSteps.Add(LearningSteps.Build(Profiles.Active, mode));
+                _hint.text = LearningSteps.Text("trainhint");
             }
         }
 
@@ -3864,8 +3890,7 @@ namespace CityHighways.Presentation
         {
             if (_page == Page.NewGame && !ModeAccess.Open(Profiles.Active, _setup.Mode))
             {
-                if (ModeAccess.Ready(Profiles.Active, _setup.Mode)) _app.StartTraining(_setup.Mode);
-                else ShowPlayerBook(PlayerBookView.LessonPage(_setup.Mode));
+                TrainOrStudy(_setup.Mode);
                 return;
             }
             _app.StartGame(_setup);

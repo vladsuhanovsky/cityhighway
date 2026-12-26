@@ -331,6 +331,24 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        internal static int Progress(PlayerProfile player, GameMode mode) =>
+            Open(player, mode) ? 3 : Ready(player, mode) ? 2 : Lessons(player, mode) == 0 ? 0 : 1;
+
+        // Prefer a training match, then an unfinished pair of exercises. Never recommend an open mode.
+        internal static GameMode? Recommended(PlayerProfile player)
+        {
+            GameMode? best = null;
+            int progress = -1;
+            foreach (var mode in new[] { GameMode.Magnate, GameMode.Classic, GameMode.Coop })
+            {
+                int value = Progress(player, mode);
+                if (value >= 3 || value <= progress) continue;
+                best = mode;
+                progress = value;
+            }
+            return best;
+        }
+
         internal static string Step(PlayerProfile player, GameMode mode) =>
             Ready(player, mode) ? LocalizationService.Get(mode == GameMode.Coop ? "menu.access.win" : "menu.access.train") :
             string.Format(LocalizationService.Get("menu.access.solve"), Lessons(player, mode) == 0 ? 0 : 1);
@@ -346,9 +364,19 @@ namespace CityHighways.Presentation
         readonly int[] _current = new int[Count / Exercises];
 
         readonly Action<GameMode, int> _onSolved;
+        readonly PlayerProfile _owner;
+        internal bool Trained(GameMode mode) => ModeAccess.Open(_owner, mode);
+
+        internal int Resume(GameMode mode)
+        {
+            for (int i = 0; i < Exercises; i++)
+                if (!Solved(mode, i)) { Select(mode, i); break; }
+            return PlayerBookView.LessonPage(mode);
+        }
 
         internal BookPractice(PlayerProfile player = null, Action<GameMode, int> onSolved = null)
         {
+            _owner = player;
             _onSolved = onSolved;
             if (player == null) return;
             foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })

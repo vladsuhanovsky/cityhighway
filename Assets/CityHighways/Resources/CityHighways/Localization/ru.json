@@ -10625,6 +10625,114 @@
       "value": "Клавиша занята. Обменять назначения?\n{0} · {1}\n{2} · {3}"
     },
     {
+      "key": "menu.learning.goal_magnate",
+      "value": "Завершите все раунды учебной партии. Для открытия режима побеждать не обязательно."
+    },
+    {
+      "key": "menu.learning.goal_classic",
+      "value": "Доиграйте партию до подсчёта очков. Для открытия режима подойдёт любой результат."
+    },
+    {
+      "key": "menu.learning.goal_coop",
+      "value": "Выиграйте вместе с союзниками. Цель команды — выполнить заказы города ({0}), пока кризис не достиг {1}."
+    },
+    {
+      "key": "menu.learning.load_magnate",
+      "value": "Раундов · {0}       Фур на игрока · {1}"
+    },
+    {
+      "key": "menu.learning.load_classic",
+      "value": "Участков на игрока · {0}"
+    },
+    {
+      "key": "menu.learning.load_coop",
+      "value": "Игроков в команде · {0}       Карт на старте · {1}"
+    },
+    {
+      "key": "menu.learning.task1",
+      "value": "Задание 1"
+    },
+    {
+      "key": "menu.learning.task2",
+      "value": "Задание 2"
+    },
+    {
+      "key": "menu.learning.match",
+      "value": "Партия"
+    },
+    {
+      "key": "menu.learning.victory",
+      "value": "Победа"
+    },
+    {
+      "key": "menu.learning.ready",
+      "value": "К учебной партии"
+    },
+    {
+      "key": "menu.learning.replay",
+      "value": "Повторить партию"
+    },
+    {
+      "key": "menu.learning.status",
+      "value": "Открыто режимов · {0} из 3"
+    },
+    {
+      "key": "menu.learning.continue",
+      "value": "{0}  ·  Задание {1}"
+    },
+    {
+      "key": "menu.learning.play",
+      "value": "{0}  ·  Учебная партия"
+    },
+    {
+      "key": "menu.learning.step",
+      "value": "Шаг {0} из 3"
+    },
+    {
+      "key": "menu.learning.help",
+      "value": "В каждом режиме решите два задания и завершите учебную партию. В кооперативе нужна победа команды."
+    },
+    {
+      "key": "menu.learning.complete",
+      "value": "Все режимы открыты. Можно повторить любое задание или учебную партию."
+    },
+    {
+      "key": "menu.learning.alltasks",
+      "value": "Все задания решены. Пройдите оставшиеся учебные партии, чтобы открыть режимы."
+    },
+    {
+      "key": "menu.learning.win",
+      "value": "Победить в кооперативе"
+    },
+    {
+      "key": "menu.learning.trainer",
+      "value": "Учебная партия"
+    },
+    {
+      "key": "menu.learning.rules",
+      "value": "Правила"
+    },
+    {
+      "key": "menu.learning.tasks",
+      "value": "Задания"
+    },
+    {
+      "key": "menu.learning.next",
+      "value": "К заданию {0}"
+    },
+    {
+      "key": "menu.learning.bonus",
+      "value": "Экономика 2.0"
+    },
+    {
+      "key": "menu.learning.brief",
+      "value": "Вводный курс"
+    },
+    {
+      "key": "menu.learning.trainhint",
+      "value": "Учебная партия проходит с заданными параметрами. Настройки обычной партии сохранятся на этом экране."
+    },
+    {
       "key": "menu.access.solve",
       "value": "Открыть книгу  ·  Задания {0}/2"
     },

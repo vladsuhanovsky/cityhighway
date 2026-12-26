@@ -138,6 +138,26 @@ test("journal and wallet pages and save summaries have matching localization arg
     }
 });
 
+test("tutorial preview uses the selected mode and defers the match until confirmation", () => {
+    const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
+    const shortcut = tutorial.slice(tutorial.indexOf("_nextLesson.clicked"), tutorial.indexOf("shortcuts.Add(_nextLesson)"));
+    assert.match(shortcut, /ModeAccess\.Recommended\(Profiles\.Active\)/);
+    assert.ok(shortcut.includes("ShowTrainingGoal(mode.Value, target)"));
+    assert.doesNotMatch(shortcut, /StartTraining\(|TrainOrStudy\(/);
+    assert.match(tutorial, /ReferenceEquals\(owner, Profiles\.Active\)\) TrainOrStudy\(mode\)/);
+    assert.ok(tutorial.includes("config.CoopOrdersToWin(team)"));
+    for (const locale of [ru, en]) {
+        for (const [mode, loadArgs] of [["classic", 1], ["coop", 2], ["magnate", 2]]) {
+            for (const [kind, count] of [["load", loadArgs], ["goal", mode === "coop" ? 2 : 0]]) {
+                const key = "menu.learning." + kind + "_" + mode;
+                const line = translated(locale, key);
+                assert.ok(line, key);
+                assert.deepEqual((line.match(/\{\d+\}/g) || []).sort(), ["{0}", "{1}"].slice(0, count), key);
+            }
+        }
+    }
+});
+
 test("tutorial shortcuts navigate without starting a match and dialogs isolate input", () => {
     const tutorial = get("Assets/CityHighways/Presentation/MainMenuView.Tutorial.cs");
     assert.ok(tutorial.includes("content.ScrollTo(target)"));
@@ -764,7 +784,9 @@ test("players reach ordinary modes only through their profile progress", () => {
     assert.ok(app.includes("!RequireMode(replay.IsCoop"));
     assert.ok(app.includes("ReferenceEquals(owner, Profiles.Active)"));
     assert.ok(source("MenuOnlinePage").includes("available && session.Seats.Count >= 2"));
-    assert.ok(view.includes("ShowPlayerBook(PlayerBookView.LessonPage(_setup.Mode))"));
+    assert.ok(view.includes("TrainOrStudy(_setup.Mode)"));
+    const tutorial = source("MainMenuView.Tutorial");
+    assert.match(tutorial, /void TrainOrStudy\(GameMode mode\)[\s\S]*?if \(!ModeAccess\.Ready\(Profiles\.Active, mode\)\) ShowPlayerBook\(PlayerBookView\.LessonPage\(mode\)\);\s*else _app\.StartTraining\(mode\);/);
     for (const locale of ["ru", "en"]) {
         const { entries } = JSON.parse(get("Assets/CityHighways/Resources/CityHighways/Localization/" + locale + ".json"));
         for (const id of ["solve", "train", "win", "guide", "open", "closed", "hint", "play", "retry"])
@@ -1888,7 +1910,8 @@ test("return navigation targets the original control across rebuilt pages", () =
     assert.ok(view.includes('name = "' + id + '"'));
     assert.ok(view.includes('Root.Q("' + id + '")'));
   }
-  assert.match(tutorial, /rules\.name = "tutorial-rules-" \+ mode/);
+  assert.ok(tutorial.includes('Link("tutorial-rules-" + mode'));
+  assert.ok(tutorial.includes("button.name = name;"));
   assert.match(view, /Root\.Q\("tutorial-rules-" \+ _tutorialRulesMode\.Value\)/);
 });
 

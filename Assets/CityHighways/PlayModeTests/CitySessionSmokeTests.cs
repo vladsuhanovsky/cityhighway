@@ -1216,6 +1216,62 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator BookOverviewRoutesEachModeToItsOwnExerciseOrMatch()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Mode progress in book overview");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var city = new VisualElement();
+                var home = new Button();
+                root.Add(city);
+                root.Add(home);
+                GameMode? launched = null;
+                var book = new PlayerBookPage(root, () => { }, mode => launched = mode, child => child == city);
+                // Classic task 1, both co-op tasks, both magnate tasks plus a completed training match.
+                var player = new PlayerProfile { modeLessons = 61, modeTraining = 4 };
+                book.Open(player);
+                yield return null;
+                Assert.AreEqual(DisplayStyle.Flex, city.resolvedStyle.display);
+                Assert.IsFalse(home.enabledInHierarchy);
+                var counter = root.Q<Label>("practice-unlocked");
+                StringAssert.Contains("1", counter.text);
+                SubmitRuleControl(root, "gamepad-player-book-start-classic");
+                yield return null;
+                Assert.IsNull(launched);
+                Assert.AreEqual(1, book.CurrentPage);
+                Assert.AreEqual(LocalizationService.Get("game.book_lesson.classic_goal2"),
+                    root.Q<Label>("book-lesson-goal").text);
+                SubmitRuleControl(root, "player-book-chapter-4");
+                yield return null;
+                SubmitRuleControl(root, "gamepad-player-book-start-coop");
+                Assert.AreEqual(GameMode.Coop, launched);
+                Assert.AreEqual(4, player.modeTraining);
+                Assert.AreEqual(61, player.modeLessons);
+                book.Close();
+                Assert.IsTrue(home.enabledInHierarchy);
+                book.Open(new PlayerProfile());
+                yield return null;
+                StringAssert.Contains("0", root.Q<Label>("practice-unlocked").text);
+                Assert.IsTrue(root.Q("gamepad-practice-continue").enabledInHierarchy);
+                book.Close();
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PlayerBookPageFirstRunBlocksBackgroundAndReopensForAnotherProfile()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

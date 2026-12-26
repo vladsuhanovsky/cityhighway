@@ -78,18 +78,29 @@ namespace CityHighways.Presentation
 
         static string PracticeText(string key) => LocalizationService.Get("game.practice." + key);
 
-        static VisualElement Overview(BookPractice practice, Action<int> startExercise)
+        static VisualElement Overview(BookPractice practice, Action<int> startExercise, Action<GameMode> start)
         {
             var panel = MenuSkin.Card(12);
             panel.name = "player-book-practice";
             panel.style.marginBottom = 12;
             panel.style.backgroundColor = MenuSkin.Inset;
+            var totals = Ui.Row();
+            totals.style.justifyContent = Justify.SpaceBetween;
+            totals.style.flexWrap = Wrap.Wrap;
+            panel.Add(totals);
             var summary = Ui.Text(string.Format(PracticeText("overview"), practice.Total, BookPractice.Count),
                 17, Theme.Gold, true);
             summary.name = "practice-total";
             summary.style.whiteSpace = WhiteSpace.Normal;
-            panel.Add(summary);
-            var note = Ui.Text(PracticeText("temporary"), 14, MenuSkin.Muted);
+            totals.Add(summary);
+            int unlocked = 0;
+            foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
+                if (practice.Trained(mode)) unlocked++;
+            var count = Ui.Text(string.Format(LearningSteps.Text("status"), unlocked),
+                16, unlocked == 3 ? GameColors.Success : Theme.Text, true);
+            count.name = "practice-unlocked";
+            totals.Add(count);
+            var note = Ui.Text(LearningSteps.Text(unlocked == 3 ? "complete" : "help"), 15, MenuSkin.Muted);
             note.style.whiteSpace = WhiteSpace.Normal;
             note.style.marginTop = 4;
             panel.Add(note);
@@ -98,15 +109,32 @@ namespace CityHighways.Presentation
             modes.style.marginTop = 8;
             foreach (var mode in new[] { GameMode.Classic, GameMode.Coop, GameMode.Magnate })
             {
-                var column = Ui.Column();
+                bool trained = practice.Trained(mode);
+                bool ready = practice.Score(mode) == BookPractice.Exercises;
+                var column = MenuSkin.Card(12);
+                column.name = "practice-mode-" + ModeTabs.Key(mode);
+                column.style.borderTopWidth = 3;
+                column.style.borderTopColor = trained ? GameColors.Success : ready ? Theme.Gold : MenuSkin.Edge;
                 column.style.flexGrow = 1;
                 column.style.flexBasis = 224;
                 column.style.marginRight = 5;
                 column.style.marginBottom = 6;
-                var heading = Ui.Text(ModeTabs.Title(mode), 15, Theme.Text, true);
+                var head = Ui.Row();
+                head.style.alignItems = Align.Center;
+                var icon = new MenuIcon(ModeTabs.Glyph(mode), 23, Theme.Gold);
+                icon.style.marginRight = 8;
+                head.Add(icon);
+                var heading = Ui.Text(ModeTabs.Title(mode), 17, Theme.Text, true);
+                heading.style.flexShrink = 1;
                 heading.style.whiteSpace = WhiteSpace.Normal;
                 heading.style.marginBottom = 5;
-                column.Add(heading);
+                head.Add(heading);
+                column.Add(head);
+                string status = trained ? LocalizationService.Get("menu.access.open") : ready ? LearningSteps.Text("ready")
+                    : string.Format(LearningSteps.Text("step"), practice.Score(mode) + 1);
+                var progress = Ui.Text(status, 14, trained ? GameColors.Success : ready ? Theme.Gold : MenuSkin.Muted, true);
+                progress.style.marginBottom = 10;
+                column.Add(progress);
                 for (int i = 0; i < BookPractice.Exercises; i++)
                 {
                     int scenario = i;
@@ -119,11 +147,28 @@ namespace CityHighways.Presentation
                         startExercise(LessonPage(mode));
                     }, ButtonKind.Secondary, 14);
                     button.name = "gamepad-practice-" + key;
+                    if (done) button.style.color = GameColors.Success;
                     button.style.whiteSpace = WhiteSpace.Normal;
                     button.style.minHeight = 38;
                     button.style.marginBottom = 4;
                     column.Add(button);
                 }
+                var gap = Ui.Box();
+                gap.style.flexGrow = 1;
+                gap.style.minHeight = 5;
+                column.Add(gap);
+                string captionTraining = trained ? LearningSteps.Text("replay") :
+                    ready ? LearningSteps.Text(mode == GameMode.Coop ? "win" : "trainer")
+                    : string.Format(LearningSteps.Text("next"), practice.Solved(mode, 0) ? 2 : 1);
+                var training = MenuSkin.Button(captionTraining, () =>
+                {
+                    if (practice.Score(mode) == BookPractice.Exercises) start(mode);
+                    else startExercise(practice.Resume(mode));
+                }, ready && !trained ? ButtonKind.Primary : ButtonKind.Secondary, 15);
+                training.name = "gamepad-player-book-start-" + ModeTabs.Key(mode);
+                training.style.whiteSpace = WhiteSpace.Normal;
+                training.style.minHeight = 44;
+                column.Add(training);
                 modes.Add(column);
             }
             panel.Add(modes);
@@ -135,9 +180,9 @@ namespace CityHighways.Presentation
                 next.style.whiteSpace = WhiteSpace.Normal;
                 panel.Add(next);
             }
-            else
+            else if (unlocked < 3)
             {
-                var done = Ui.Text(PracticeText("complete"), 15, GameColors.Success, true);
+                var done = Ui.Text(LearningSteps.Text("alltasks"), 15, Theme.Gold, true);
                 done.style.whiteSpace = WhiteSpace.Normal;
                 panel.Add(done);
             }
@@ -157,6 +202,7 @@ namespace CityHighways.Presentation
             card.style.width = 1120f;
             card.style.maxWidth = Length.Percent(94f);
             card.style.height = Length.Percent(88f);
+            if (!ChapterMode(index).HasValue) card.style.height = 770f;
             card.style.maxHeight = Length.Percent(94f);
             card.style.backgroundColor = MenuSkin.Surface;
             Ui.Border(card, 2f, Theme.Gold);
@@ -236,19 +282,24 @@ namespace CityHighways.Presentation
                 index == 2 ? MenuIcon.Glyph.Skyline : index == 3 ? MenuIcon.Glyph.Road :
                 index == 4 ? MenuIcon.Glyph.Cap : MenuIcon.Glyph.Document, index >= 1 && index <= 3 ? 38f : 54f, Theme.Gold);
             icon.style.alignSelf = Align.Center;
-            body.Add(icon);
-            var title = Ui.Text(pageText.title, 32f, Theme.Gold, true);
+            var heading = Ui.Row();
+            heading.style.alignItems = Align.Center;
+            heading.style.justifyContent = Justify.Center;
+            icon.style.marginRight = 12f;
+            heading.Add(icon);
+            var title = Ui.Text(pageText.title, mode.HasValue ? 26f : 30f, Theme.Gold, true);
+            title.style.flexShrink = 1;
             title.style.whiteSpace = WhiteSpace.Normal;
             title.style.unityTextAlign = TextAnchor.MiddleCenter;
-            title.style.marginTop = 12f;
-            body.Add(title);
-            var text = Ui.Text(pageText.body, 19f, Theme.Text);
+            heading.Add(title);
+            body.Add(heading);
+            var text = Ui.Text(pageText.body, 17f, Theme.Text);
             text.style.whiteSpace = WhiteSpace.Normal;
             text.style.marginTop = 10f;
-            text.style.marginBottom = 14f;
+            text.style.marginBottom = 10f;
             body.Add(text);
             if (!mode.HasValue && practice != null)
-                body.Add(Overview(practice, startExercise ?? navigate));
+                body.Add(Overview(practice, startExercise ?? navigate, start));
             if (mode.HasValue)
             {
                 var train = MenuSkin.Button(LocalizationService.Get(mode == GameMode.Coop ? "menu.access.win" : "menu.access.train"),
@@ -274,17 +325,11 @@ namespace CityHighways.Presentation
                 footerTraining = train;
                 RefreshProgress();
             }
-            if (index == PageCount - 1)
+            if (index == PageCount - 1 && practice == null)
             {
-                void Begin(GameMode target)
-                {
-                    if (practice != null && practice.Score(target) < BookPractice.Exercises)
-                        (startExercise ?? navigate)(LessonPage(target));
-                    else start(target);
-                }
-                AddTraining(body, GameMode.Classic, "classic", LocalizationService.Get("menu.player_book.start_classic"), Begin);
-                AddTraining(body, GameMode.Coop, "coop", LocalizationService.Get("menu.player_book.start_coop"), Begin);
-                AddTraining(body, GameMode.Magnate, "magnate", LocalizationService.Get("menu.player_book.start_magnate"), Begin);
+                AddTraining(body, GameMode.Classic, "classic", LocalizationService.Get("menu.player_book.start_classic"), start);
+                AddTraining(body, GameMode.Coop, "coop", LocalizationService.Get("menu.player_book.start_coop"), start);
+                AddTraining(body, GameMode.Magnate, "magnate", LocalizationService.Get("menu.player_book.start_magnate"), start);
             }
             scroll.Add(body);
             card.Add(scroll);
@@ -340,6 +385,7 @@ namespace CityHighways.Presentation
     public sealed class PlayerBookPage
     {
         readonly VisualElement _root;
+        readonly Func<VisualElement, bool> _isScenery;
         readonly List<(VisualElement element, StyleEnum<DisplayStyle> display, bool enabled)> _previous =
             new List<(VisualElement, StyleEnum<DisplayStyle>, bool)>();
         readonly Action _dismiss;
@@ -354,9 +400,11 @@ namespace CityHighways.Presentation
         Vector2 _beforeRules;
         BookPractice _practice;
 
-        public PlayerBookPage(VisualElement root, Action dismiss, Action<GameMode> start)
+        public PlayerBookPage(VisualElement root, Action dismiss, Action<GameMode> start,
+            Func<VisualElement, bool> isScenery = null)
         {
             _root = root;
+            _isScenery = isScenery;
             _dismiss = dismiss;
             _start = start;
         }
@@ -379,12 +427,14 @@ namespace CityHighways.Presentation
             });
             Screen = new VisualElement { name = "player-book-page", pickingMode = PickingMode.Position };
             Ui.Fill(Screen);
-            Screen.style.backgroundColor = Theme.Background;
+            Screen.style.backgroundColor = _isScenery == null ? Theme.Background : new Color(.02f, .06f, .12f, .28f);
             Screen.style.alignItems = Align.Center;
             Screen.style.justifyContent = Justify.Center;
             _previous.Clear();
             foreach (var child in _root.Children())
             {
+                // The full-screen input shield keeps the city visible behind the book.
+                if (_isScenery?.Invoke(child) == true) continue;
                 _previous.Add((child, child.style.display, child.enabledSelf));
                 child.SetEnabled(false);
                 Ui.Show(child, false);
@@ -517,7 +567,8 @@ namespace CityHighways.Presentation
         VisualElement _playerBookScreen => _playerBook?.Screen;
 
         PlayerBookPage BookPage => _playerBook ?? (_playerBook =
-            new PlayerBookPage(Root, () => ClosePlayerBook(true), StartPlayerBookTraining));
+            new PlayerBookPage(Root, () => ClosePlayerBook(true), StartPlayerBookTraining,
+                child => child == _background || child == _keyArt || child == _highway || child == _legibility));
 
         void MaybeShowPlayerBook()
         {
@@ -552,6 +603,8 @@ namespace CityHighways.Presentation
             if (_page == Page.Tutorial) RefreshTutorial();
             if (_page == Page.NewGame) Refresh();
             var origin = _bookOrigin;
+            if (_page == Page.Tutorial && !string.IsNullOrEmpty(origin?.name))
+                origin = _tutorialCards.Q(origin.name) ?? origin;
             _bookOrigin = null;
             if (acknowledge && (_gamepadActive || _keyboardNavigation))
             {
