@@ -472,6 +472,7 @@ namespace CityHighways.Presentation
                     if (restore) UiGamepadFocus.RestoreNamedFocus(_layersList, row.name);
                 }
                 row.RegisterCallback<ClickEvent>(_ => ToggleLayer());
+                Ui.PixelEdges(row);
                 GamepadSelectable.Attach(row, ToggleLayer);
                 _layersList.Add(row);
             }
@@ -714,7 +715,7 @@ namespace CityHighways.Presentation
                 Wrench(p, mid + n * 18f);
             }
 
-            // Хабы: кольцо цвета владельца, точки уровня, грузы — квадратики цвета вида (с учётом фильтра).
+            // Хабы: кольцо цвета владельца, точки уровня, грузы — пиксельные значки (с учётом фильтра).
             foreach (var hub in _game.Hubs)
             {
                 var at = _map.ScreenPositionOf(hub.LocationId);
@@ -743,13 +744,14 @@ namespace CityHighways.Presentation
                 foreach (var waiting in _game.WaitingAt(hub.LocationId))
                 {
                     if (_hiddenKinds.Contains(waiting.Kind)) continue;
-                    var c = at + new Vector2(16f + k * 13f, -18f);
+                    var c = at + new Vector2(18f + k * 19f, -21f);
                     // Срочный скоропорт — пульсирующая красная рамка; груз для заказа мэрии — золотая точка.
                     if (Urgent(waiting))
-                        Square(p, c, 6.6f + 0.8f * Mathf.Sin(_time * 6f), new Color(0.95f, 0.2f, 0.18f, 0.9f));
-                    Square(p, c, 5.6f, new Color(0f, 0f, 0f, 0.65f));
-                    Square(p, c, 4.7f, KindColor(waiting.Kind));
-                    if (ForContract(waiting)) Disc(p, c + new Vector2(4.5f, -4.5f), 2.2f, Theme.Gold);
+                        Square(p, c, 9.4f + 0.6f * Mathf.Sin(_time * 6f), new Color(0.95f, 0.2f, 0.18f, 0.9f));
+                    Square(p, c, 8f, KindColor(waiting.Kind));
+                    Square(p, c, 7f, MenuSkin.Inset);
+                    CargoIcons.Marker(p, c, waiting.Kind);
+                    if (ForContract(waiting)) Disc(p, c + new Vector2(7f, -7f), 2.6f, Theme.Gold);
                     k++;
                 }
             }

@@ -159,9 +159,10 @@ namespace CityHighways.Presentation
             style.flexDirection = FlexDirection.Row;
             style.alignItems = Align.Center;
             style.justifyContent = Justify.Center;
-            style.backgroundColor = new Color(1f, 1f, 1f, 0.06f);
+            style.backgroundColor = MenuSkin.Blue;
             style.minHeight = 34f;
-            Ui.Radius(this, 8f);
+            Ui.Radius(this, 3f);
+            Ui.PixelEdges(this);
             Ui.Border(this, 0f, Color.clear);
             Ui.Margin(this, 0f);
             Ui.Padding(this, 6f, string.IsNullOrEmpty(caption) ? 8f : 12f);
@@ -182,26 +183,24 @@ namespace CityHighways.Presentation
             Ui.Transitions(this, "background-color", "translate");
             RegisterCallback<PointerEnterEvent>(_ =>
             {
-                style.backgroundColor = new Color(1f, 1f, 1f, 0.14f);
-                style.translate = new Translate(new Length(0f), new Length(-1.5f));
+                style.backgroundColor = MenuSkin.Hover;
+                style.translate = new Translate(new Length(0f), new Length(GameFxTuning.ButtonHoverLift(Ui.ReducedMotion)));
             });
             RegisterCallback<PointerLeaveEvent>(_ =>
             {
                 if (panel?.focusController.focusedElement != this)
-                    style.backgroundColor = new Color(1f, 1f, 1f, 0.06f);
+                    style.backgroundColor = MenuSkin.Blue;
                 style.translate = new Translate(new Length(0f), new Length(0f));
             });
             // Icons in the HUD, minimap and carousel are native Buttons but
             // were missing the keyboard/controller focus treatment of Ui.Button.
             RegisterCallback<FocusInEvent>(_ =>
             {
-                Ui.Border(this, 2f, Theme.Gold);
-                style.backgroundColor = Theme.PanelHover;
+                style.backgroundColor = MenuSkin.Hover;
             });
             RegisterCallback<FocusOutEvent>(_ =>
             {
-                Ui.Border(this, 0f, Color.clear);
-                style.backgroundColor = new Color(1f, 1f, 1f, 0.06f);
+                style.backgroundColor = MenuSkin.Blue;
             });
         }
 
@@ -211,103 +210,39 @@ namespace CityHighways.Presentation
             _icon.MarkDirtyRepaint();
         }
 
+        // One byte per row, most significant bit on the left. Order matches Glyph.
+        static readonly byte[][] Pixels =
+        {
+            new byte[] { 255, 255, 0, 255, 255, 0, 255, 255 }, // menu
+            new byte[] { 24, 90, 255, 231, 231, 255, 90, 24 }, // settings
+            new byte[] { 195, 231, 126, 60, 60, 126, 231, 195 }, // close
+            new byte[] { 24, 24, 24, 255, 255, 24, 24, 24 }, // plus
+            new byte[] { 0, 0, 0, 255, 255, 0, 0, 0 }, // minus
+            new byte[] { 231, 195, 129, 0, 0, 129, 195, 231 }, // fit
+            new byte[] { 12, 24, 48, 96, 96, 48, 24, 12 }, // left
+            new byte[] { 48, 24, 12, 6, 6, 12, 24, 48 }, // right
+            new byte[] { 32, 126, 255, 99, 35, 3, 102, 60 }, // rotate left
+            new byte[] { 4, 126, 255, 198, 196, 192, 102, 60 }, // rotate right
+            new byte[] { 24, 60, 102, 195, 0, 0, 255, 255 }, // tilt up
+            new byte[] { 255, 255, 0, 0, 195, 102, 60, 24 } // tilt down
+        };
+        readonly ColorMesh _glyphMesh = new ColorMesh();
+
         void Draw(MeshGenerationContext context)
         {
             var r = _icon.contentRect;
-            if (float.IsNaN(r.width) || r.width < 2f) return;
-            var p = context.painter2D;
-            p.strokeColor = _ink;
-            p.fillColor = _ink;
-            p.lineWidth = Mathf.Max(1.6f, r.width * 0.12f);
-            p.lineCap = LineCap.Round;
-            float w = r.width, h = r.height;
-            switch (_glyph)
+            if (!(r.width >= 8 && r.height >= 8)) return;
+            _glyphMesh.Clear();
+            var rows = Pixels[(int)_glyph];
+            for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++)
             {
-                case Glyph.Menu:
-                    for (int i = 0; i < 3; i++) Line(p, new Vector2(w * 0.12f, h * (0.22f + 0.28f * i)), new Vector2(w * 0.88f, h * (0.22f + 0.28f * i)));
-                    break;
-                case Glyph.Gear:
-                {
-                    var c = new Vector2(w / 2f, h / 2f);
-                    for (int i = 0; i < 8; i++)
-                    {
-                        float a = i * Mathf.PI / 4f;
-                        var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
-                        Line(p, c + d * w * 0.30f, c + d * w * 0.46f);
-                    }
-                    p.BeginPath();
-                    p.Arc(c, w * 0.30f, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.Stroke();
-                    p.BeginPath();
-                    p.Arc(c, w * 0.11f, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.Fill();
-                    break;
-                }
-                case Glyph.Close:
-                    Line(p, new Vector2(w * 0.2f, h * 0.2f), new Vector2(w * 0.8f, h * 0.8f));
-                    Line(p, new Vector2(w * 0.8f, h * 0.2f), new Vector2(w * 0.2f, h * 0.8f));
-                    break;
-                case Glyph.Plus:
-                    Line(p, new Vector2(w * 0.5f, h * 0.18f), new Vector2(w * 0.5f, h * 0.82f));
-                    Line(p, new Vector2(w * 0.18f, h * 0.5f), new Vector2(w * 0.82f, h * 0.5f));
-                    break;
-                case Glyph.Minus:
-                    Line(p, new Vector2(w * 0.18f, h * 0.5f), new Vector2(w * 0.82f, h * 0.5f));
-                    break;
-                case Glyph.Left:
-                    Line(p, new Vector2(w * 0.65f, h * 0.15f), new Vector2(w * 0.3f, h * 0.5f));
-                    Line(p, new Vector2(w * 0.3f, h * 0.5f), new Vector2(w * 0.65f, h * 0.85f));
-                    break;
-                case Glyph.Right:
-                    Line(p, new Vector2(w * 0.35f, h * 0.15f), new Vector2(w * 0.7f, h * 0.5f));
-                    Line(p, new Vector2(w * 0.7f, h * 0.5f), new Vector2(w * 0.35f, h * 0.85f));
-                    break;
-                case Glyph.RotateLeft:
-                case Glyph.RotateRight:
-                {
-                    // Дуга почти по кругу и стрелка на её конце — «повернуть карту».
-                    bool left = _glyph == Glyph.RotateLeft;
-                    var c = new Vector2(w / 2f, h / 2f);
-                    float radius = w * 0.34f;
-                    float start = left ? -60f : 240f, end = left ? 200f : -20f;
-                    p.BeginPath();
-                    p.Arc(c, radius, Angle.Degrees(Mathf.Min(start, end)), Angle.Degrees(Mathf.Max(start, end)));
-                    p.Stroke();
-                    float tip = (left ? start : end) * Mathf.Deg2Rad;
-                    var at = c + new Vector2(Mathf.Cos(tip), Mathf.Sin(tip)) * radius;
-                    var tangent = new Vector2(-Mathf.Sin(tip), Mathf.Cos(tip)) * (left ? -1f : 1f);
-                    var side = new Vector2(-tangent.y, tangent.x);
-                    Line(p, at, at - tangent * w * 0.22f + side * w * 0.16f);
-                    Line(p, at, at - tangent * w * 0.22f - side * w * 0.16f);
-                    break;
-                }
-                case Glyph.TiltUp:
-                    Line(p, new Vector2(w * 0.15f, h * 0.65f), new Vector2(w * 0.5f, h * 0.3f));
-                    Line(p, new Vector2(w * 0.5f, h * 0.3f), new Vector2(w * 0.85f, h * 0.65f));
-                    break;
-                case Glyph.TiltDown:
-                    Line(p, new Vector2(w * 0.15f, h * 0.35f), new Vector2(w * 0.5f, h * 0.7f));
-                    Line(p, new Vector2(w * 0.5f, h * 0.7f), new Vector2(w * 0.85f, h * 0.35f));
-                    break;
-                default: // Fit — рамка «показать всё»
-                    Line(p, new Vector2(w * 0.15f, h * 0.38f), new Vector2(w * 0.15f, h * 0.15f));
-                    Line(p, new Vector2(w * 0.15f, h * 0.15f), new Vector2(w * 0.38f, h * 0.15f));
-                    Line(p, new Vector2(w * 0.62f, h * 0.15f), new Vector2(w * 0.85f, h * 0.15f));
-                    Line(p, new Vector2(w * 0.85f, h * 0.15f), new Vector2(w * 0.85f, h * 0.38f));
-                    Line(p, new Vector2(w * 0.85f, h * 0.62f), new Vector2(w * 0.85f, h * 0.85f));
-                    Line(p, new Vector2(w * 0.85f, h * 0.85f), new Vector2(w * 0.62f, h * 0.85f));
-                    Line(p, new Vector2(w * 0.38f, h * 0.85f), new Vector2(w * 0.15f, h * 0.85f));
-                    Line(p, new Vector2(w * 0.15f, h * 0.85f), new Vector2(w * 0.15f, h * 0.62f));
-                    break;
+                if ((rows[y] & (0x80 >> x)) == 0) continue;
+                _glyphMesh.Rect(Rect.MinMaxRect(
+                    Mathf.Round(x * r.width / 8), Mathf.Round(y * r.height / 8),
+                    Mathf.Round((x + 1) * r.width / 8), Mathf.Round((y + 1) * r.height / 8)), _ink);
             }
-        }
-
-        static void Line(Painter2D p, Vector2 a, Vector2 b)
-        {
-            p.BeginPath();
-            p.MoveTo(a);
-            p.LineTo(b);
-            p.Stroke();
+            _glyphMesh.Flush(context);
         }
     }
 

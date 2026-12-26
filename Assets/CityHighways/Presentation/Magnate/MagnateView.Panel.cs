@@ -60,8 +60,9 @@ namespace CityHighways.Presentation
             _bottom.style.height = BottomHeight;
             // Все разделы одной высоты — по высоте панели, а не по содержимому.
             _bottom.style.alignItems = Align.Stretch;
-            _bottom.style.backgroundColor = Theme.Panel;
-            Ui.Padding(_bottom, 10f, 12f);
+            _bottom.name = "magnate-turn-bar";
+            _bottom.style.backgroundColor = MenuSkin.Inset;
+            Ui.Padding(_bottom, 6, 10);
             Root.Add(_bottom);
 
             _popup = new VisualElement();
@@ -69,9 +70,9 @@ namespace CityHighways.Presentation
             _popup.style.bottom = BottomHeight + 8f;
             _popup.style.width = PopupWidth;
             _popup.style.maxHeight = 560f;
-            _popup.style.backgroundColor = new Color(0.11f, 0.13f, 0.17f, 0.98f);
-            Ui.Radius(_popup, 12f);
-            Ui.Border(_popup, 1f, Theme.Line);
+            MenuSkin.Panel(_popup);
+            _popup.style.borderTopColor = Theme.Gold;
+            _popup.style.borderTopWidth = 3;
             Ui.Shadow(_popup, 14f);
             _popupHead = Ui.Row();
             _popupHead.style.alignItems = Align.Center;
@@ -118,21 +119,25 @@ namespace CityHighways.Presentation
             var card = new VisualElement();
             card.style.flexGrow = grow;
             card.style.flexBasis = 0f;
-            card.style.marginRight = index < LastSection ? 10f : 0f;
-            card.style.backgroundColor = Theme.PanelLight;
+            card.style.minWidth = 0;
+            card.style.marginRight = index < LastSection ? 7 : 0;
+            card.style.backgroundColor = MenuSkin.Surface;
             card.style.justifyContent = Justify.SpaceBetween;
-            Ui.Padding(card, 8f, 12f);
-            Ui.Radius(card, 10f);
+            Ui.Padding(card, 4, 10);
+            Ui.Radius(card, 3);
             bool open = _popupKind != null && _popupSection == index;
-            Ui.Border(card, open ? 2f : 1f, open ? GameColors.Accent : Theme.Line);
+            Ui.Border(card, 1, open ? Theme.Gold : MenuSkin.Edge);
+            card.style.borderTopWidth = 3;
+            card.style.borderTopColor = open ? Theme.Gold : index == ContextSection ? Theme.Accent : MenuSkin.Blue;
             if (onClick != null)
             {
                 card.pickingMode = PickingMode.Position;
                 card.name = "gamepad-magnate-section-" + index;
                 card.RegisterCallback<ClickEvent>(_ => onClick());
+                Ui.PixelEdges(card);
                 GamepadSelectable.Attach(card, onClick);
-                card.RegisterCallback<PointerEnterEvent>(_ => card.style.backgroundColor = Theme.PanelHover);
-                card.RegisterCallback<PointerLeaveEvent>(_ => card.style.backgroundColor = Theme.PanelLight);
+                card.RegisterCallback<PointerEnterEvent>(_ => card.style.backgroundColor = MenuSkin.Blue);
+                card.RegisterCallback<PointerLeaveEvent>(_ => card.style.backgroundColor = MenuSkin.Surface);
             }
             return card;
         }
@@ -141,8 +146,13 @@ namespace CityHighways.Presentation
         {
             var row = Ui.Row();
             row.style.alignItems = Align.Center;
-            var label = Ui.Text(title, 14f, color, true);
+            var label = Ui.Text(title, 15, color, true);
+            label.enableRichText = false;
             label.style.flexShrink = 1f;
+            label.style.whiteSpace = WhiteSpace.NoWrap;
+            label.style.overflow = Overflow.Hidden;
+            label.style.textOverflow = TextOverflow.Ellipsis;
+            label.tooltip = title;
             row.Add(label);
             if (counter != null)
             {
@@ -186,6 +196,29 @@ namespace CityHighways.Presentation
             _eventChip.tooltip = string.Join("\n", events.Select(e => En ? $"{EventTitle(e)}: {EventDescription(e)}" + (e.EndRound > _game.Round ? $" (until round {e.EndRound})" : "") : $"{e.Title}: {e.Description}" + (e.EndRound > _game.Round ? $" (до раунда {e.EndRound})" : "")));
         }
 
+        readonly Dictionary<int, PixelCitizen> _companyFaces = new Dictionary<int, PixelCitizen>();
+
+        CitizenPortrait CompanyPortrait(MagnatePlayer player, float size)
+        {
+            if (!_companyFaces.TryGetValue(player.Index, out var citizen))
+            {
+                if (player.IsBot) citizen = PixelCitizen.BotPortrait(player.Index);
+                else if (_setup.TrainingMode.HasValue || (_recordResults && !_setup.practice))
+                    citizen = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, player.Index,
+                        player.Name, false, false)?.Citizen;
+                if (citizen == null && _setup.TrainingMode.HasValue) citizen = PixelCitizen.All[0];
+                _companyFaces[player.Index] = citizen;
+            }
+            if (citizen == null) return null;
+            var portrait = new CitizenPortrait(size, true) { name = "magnate-portrait-" + player.Index };
+            portrait.Set(citizen);
+            portrait.style.marginRight = 5;
+            portrait.style.backgroundColor = MenuSkin.Inset;
+            Ui.Border(portrait, 2, Palette.PlayerColor(player.Index));
+            Ui.Radius(portrait, 3);
+            return portrait;
+        }
+
         void RefreshBottom()
         {
             _bottom.Clear();
@@ -195,9 +228,9 @@ namespace CityHighways.Presentation
             // 0. Игроки: все компании — цвет, имя и очки; клик — панель «Игроки» справа на поле.
             var players = Section(PlayersSection, 1f, () => TogglePopup("players", PlayersSection));
             players.Add(Header(LocalizationService.Get("magnate.panel.002"), Theme.Text, _game.Players.Count.ToString()));
-            var list = Ui.Row();
-            list.style.flexWrap = UnityEngine.UIElements.Wrap.Wrap;
-            list.style.marginTop = 4f;
+            bool showNames = _game.Players.Count <= 2;
+            var list = showNames ? Ui.Column() : Ui.Row();
+            list.style.flexWrap = Wrap.Wrap;
             // В порядке хода раунда: первыми ходят отстающие — номер перед именем.
             int position = 0;
             foreach (var p in _game.TurnOrder.Select(i => _game.Players[i]))
@@ -206,17 +239,33 @@ namespace CityHighways.Presentation
                 bool current = p.Index == _game.CurrentPlayerIndex && _game.Phase != MagnatePhase.GameOver;
                 var chip = Ui.Row();
                 chip.style.alignItems = Align.Center;
-                chip.style.marginRight = 8f;
-                chip.style.marginBottom = 3f;
-                var dot = new VisualElement();
-                dot.style.width = 10f;
-                dot.style.height = 10f;
-                dot.style.backgroundColor = Palette.PlayerColor(p.Index);
-                Ui.Radius(dot, 3f);
-                if (current) Ui.Border(dot, 1.5f, Color.white);
-                dot.style.marginRight = 4f;
-                chip.Add(dot);
-                chip.Add(Ui.Text($"{position}. {PlayerIdentity.Label(p.Index, p.Name)} {p.Score}", 12f, current ? Theme.Text : Theme.TextDim, current));
+                chip.style.marginRight = 5;
+                chip.style.marginBottom = 2;
+                chip.style.minWidth = 0;
+                chip.tooltip = $"{position}. {p.Name} · {p.Score}";
+                var face = CompanyPortrait(p, showNames ? 30 : 24);
+                if (face != null) chip.Add(face);
+                else
+                {
+                    var dot = Ui.Box();
+                    dot.style.width = dot.style.height = 10;
+                    dot.style.backgroundColor = Palette.PlayerColor(p.Index);
+                    dot.style.marginRight = 4;
+                    chip.Add(dot);
+                }
+                if (showNames)
+                {
+                    var label = Ui.Text($"{position}. {PlayerIdentity.Label(p.Index, p.Name)}", 14,
+                        current ? Theme.Text : MenuSkin.Muted, current);
+                    label.enableRichText = false;
+                    label.style.flexGrow = label.style.flexShrink = 1;
+                    label.style.minWidth = 0;
+                    label.style.whiteSpace = WhiteSpace.NoWrap;
+                    label.style.overflow = Overflow.Hidden;
+                    label.style.textOverflow = TextOverflow.Ellipsis;
+                    chip.Add(label);
+                }
+                chip.Add(Ui.Number(p.Score.ToString(), 15, current ? Theme.Gold : Theme.Text, true));
                 list.Add(chip);
             }
             players.Add(list);
@@ -226,6 +275,7 @@ namespace CityHighways.Presentation
 
             // 1. Контекстный раздел.
             var context = Section(ContextSection, 2.3f, null);
+            context.name = "magnate-turn-context";
             BuildContext(context, player);
             _sections.Add(context);
             _bottom.Add(context);
@@ -237,18 +287,24 @@ namespace CityHighways.Presentation
             var kinds = Ui.Row();
             kinds.style.flexWrap = UnityEngine.UIElements.Wrap.Wrap;
             kinds.style.marginTop = 4f;
-            foreach (var group in waiting.GroupBy(c => c.Kind).OrderBy(g => g.Key))
+            var groups = waiting.GroupBy(c => c.Kind).OrderBy(g => g.Key).ToList();
+            foreach (var group in groups)
             {
-                var chip = Chip(group.Key, CargoIconBottom);
-                chip.tooltip = $"{QuickCargoTitle(group.Key)}: {group.Count()}";
-                chip.style.marginRight = 3f;
-                chip.style.marginBottom = 2f;
+                int count = group.Count();
+                var chip = Chip(group.Key, groups.Count > 4 ? 25 : CargoIconBottom);
+                chip.tooltip = $"{QuickCargoTitle(group.Key)} × {count}";
+                chip.style.marginRight = 5;
+                chip.style.marginBottom = 2;
+                if (count > 1)
+                {
+                    var badge = Ui.Number(count.ToString(), 12, Color.white, true);
+                    badge.style.position = Position.Absolute;
+                    badge.style.right = badge.style.bottom = -2;
+                    badge.style.backgroundColor = MenuSkin.Inset;
+                    Ui.Padding(badge, 0, 2);
+                    chip.Add(badge);
+                }
                 kinds.Add(chip);
-                // Сколько грузов этого вида — рядом с иконкой (на самой иконке число не читается).
-                var count = Ui.Text(group.Count() > 1 ? $"×{group.Count()}" : "", 13f, Theme.TextDim, true);
-                count.style.marginRight = 6f;
-                count.style.alignSelf = Align.Center;
-                kinds.Add(count);
             }
             cargo.Add(kinds);
             int urgent = waiting.Count(Urgent);
@@ -264,10 +320,14 @@ namespace CityHighways.Presentation
             if (active.Count > 0)
             {
                 var first = active.OrderBy(c => c.EndRound).First();
-                var line = Ui.Text(first.Title, 12f, Theme.Text);
+                var summary = Ui.Row();
+                if (first.Kind.HasValue) summary.Add(Chip(first.Kind.Value, 30));
+                var line = Ui.Text(first.Title, 14f, Theme.Text, true);
+                line.style.flexShrink = 1;
+                line.style.minWidth = 0;
                 line.style.whiteSpace = WhiteSpace.Normal;
-                line.style.marginTop = 4f;
-                orders.Add(line);
+                summary.Add(line);
+                orders.Add(summary);
                 orders.Add(ProgressBar(first.Progress[player.Index], first.Needed, Palette.PlayerColor(player.Index)));
             }
             orders.Add(Ui.Text(active.Count == 0 ? LocalizationService.Get("magnate.panel.008") : LocalizationService.Get("magnate.panel.003"), 12f, Theme.TextDim));
@@ -278,7 +338,7 @@ namespace CityHighways.Presentation
         /// <summary>Контекстный раздел: что делать прямо сейчас.</summary>
         void BuildContext(VisualElement card, MagnatePlayer player)
         {
-            var color = Palette.PlayerColor(player.Index);
+            var color = Theme.Gold;
             if (_game.Phase == MagnatePhase.GameOver)
             {
                 card.Add(Header(LocalizationService.Get("magnate.panel.009"), Theme.Text));
@@ -313,12 +373,13 @@ namespace CityHighways.Presentation
                     ? LocalizationService.Get("magnate.panel.015")
                     : En ? $"Opening round: each company builds {(_game.Config.OpeningRoads == 1 ? "one road" : _game.Config.OpeningRoads + " roads")} (no highways or hubs). " + LocalizationService.Get("magnate.panel.016")
                     : $"Первый раунд — только стройка: каждая компания строит {(_game.Config.OpeningRoads == 1 ? "одну дорогу" : _game.Config.OpeningRoads + " дороги")} (без магистралей и хабов). " + LocalizationService.Get("magnate.panel.016")));
-                var pass = Ui.Button(_game.IsLastTurnInRound ? LocalizationService.Get("magnate.panel.017") : LocalizationService.Get("magnate.panel.018"), () =>
+                var pass = MenuSkin.Button(_game.IsLastTurnInRound ? LocalizationService.Get("magnate.panel.017") : LocalizationService.Get("magnate.panel.018"), () =>
                 {
                     _game.FinishBuild();
                     _app.Sound.Play(Sfx.Ticket, 0.6f);
                     AfterTurn();
                 }, built ? ButtonKind.Primary : ButtonKind.Secondary, 14f);
+                pass.name = "gamepad-magnate-opening-finish";
                 pass.style.alignSelf = Align.FlexStart;
                 pass.style.marginTop = 4f;
                 if (_setup.IsMagnateEconomyPreview && _coachTarget == "next") Highlight(pass);
@@ -327,9 +388,18 @@ namespace CityHighways.Presentation
             }
             if (_game.Phase == MagnatePhase.Build)
             {
-                card.Add(Header(En ? $"{player.Name} · Construction · {player.BuildPoints} build points" : $"{player.Name} · Стройка · {player.BuildPoints} очков стройки", color));
-                card.Add(Hint(En ? $"Click a dashed road to buy it: its number is the construction cost (length, bridge +{_game.Config.BridgeExtraCost}; grey means insufficient points). Click your road to upgrade it or a hub to develop it. Gain +{_game.Config.BuildPointsPerRound} construction points each round." : $"Клик по пунктирной дороге — купить: цифра на ней — цена в очках стройки (длина, мост +{_game.Config.BridgeExtraCost}; серая — не хватает). По своей — магистраль, по хабу — развить. " + $"Каждый раунд +{_game.Config.BuildPointsPerRound} очков."));
-                var next = Ui.Button(LocalizationService.Get("magnate.panel.019"), () => { _game.FinishBuild(); _app.Sound.Play(Sfx.Click, 0.6f); }, ButtonKind.Primary, 14f);
+                card.Add(Header(En ? $"Construction · {player.BuildPoints} build points · {player.Name}"
+                    : $"Стройка · {player.BuildPoints} очков стройки · {player.Name}", color));
+                var guide = Hint(En
+                    ? $"Select a dashed road to build, a road to upgrade or a hub to develop. Bridges cost +{_game.Config.BridgeExtraCost}."
+                    : $"Пунктир — построить дорогу. Нажмите на дорогу или хаб для улучшения. Мост стоит на {_game.Config.BridgeExtraCost} дороже.");
+                guide.style.fontSize = 14;
+                card.Add(guide);
+                var next = MenuSkin.Button(En ? "Plan truck routes →" : "К маршрутам фур →",
+                    () => { _game.FinishBuild(); _app.Sound.Play(Sfx.Click, 0.6f); }, ButtonKind.Primary, 15);
+                next.name = "gamepad-magnate-routes";
+                next.tooltip = En ? $"Gain {_game.Config.BuildPointsPerRound} build points each round."
+                    : $"Каждый раунд вы получаете {_game.Config.BuildPointsPerRound} очков стройки.";
                 next.style.alignSelf = Align.FlexStart;
                 next.style.marginTop = 4f;
                 if (_coachTarget == "next") Highlight(next);
@@ -338,9 +408,10 @@ namespace CityHighways.Presentation
             }
 
             // Маршруты: фуры кнопками, клик — выбрать (откроется карточка фуры), «Готово».
-            card.Add(Header(En ? $"{player.Name} · Truck Routes" : $"{player.Name} · Маршруты фур", color));
+            card.Add(Header(En ? $"Choose a truck to plan its route · {player.Name}" :
+                $"Выберите фуру для маршрута · {player.Name}", color));
             var trucks = Ui.Row();
-            trucks.style.marginTop = 4f;
+            trucks.style.marginTop = 2;
             int number = 0;
             foreach (var truck in _game.Trucks.Where(t => t.Owner == player.Index))
             {
@@ -352,18 +423,21 @@ namespace CityHighways.Presentation
             var bottom = Ui.Row();
             bottom.style.alignItems = Align.Center;
             bottom.style.marginTop = 4f;
-            var done = Ui.Button(_game.IsLastTurnInRound ? LocalizationService.Get("magnate.panel.020") : LocalizationService.Get("magnate.panel.018"), () =>
+            var done = MenuSkin.Button(_game.IsLastTurnInRound ? (En ? "Dispatch trucks" : "Отправить фуры")
+                : (En ? "End turn" : "Передать ход"), () =>
             {
                 ClosePopup(false);
                 _game.FinishPlanning();
                 _app.Sound.Play(Sfx.Ticket, 0.6f);
                 AfterTurn();
             }, ButtonKind.Primary, 14f);
+            done.name = "gamepad-magnate-plan-finish";
+            done.style.flexGrow = 1;
             if (_coachTarget == "done") Highlight(done);
             bottom.Add(done);
             var conflicts = FleetConflicts(_game, _game.Trucks, player.Index);
             int idle = _game.Trucks.Count(t => IdleTruck(t, player.Index));
-            var forecast = Ui.Button(string.Format(LocalizationService.Get("magnate.forecast.short"), conflicts.Count, idle),
+            var forecast = MenuSkin.Button(string.Format(LocalizationService.Get("magnate.forecast.short"), conflicts.Count, idle),
                 () =>
                 {
                     if (!HumanTurn || _game.Phase != MagnatePhase.Plan || player.Index != _game.CurrentPlayerIndex) return;
@@ -376,9 +450,8 @@ namespace CityHighways.Presentation
             forecast.style.marginLeft = 6;
             if (conflicts.Count > 0) forecast.style.color = Theme.Gold;
             bottom.Add(forecast);
-            var tip = Hint(LocalizationService.Get("magnate.panel.021"));
-            tip.style.flexShrink = 1f;
-            bottom.Add(tip);
+            forecast.style.flexGrow = 1;
+            trucks.tooltip = LocalizationService.Get("magnate.panel.021");
             card.Add(bottom);
         }
 
@@ -389,9 +462,10 @@ namespace CityHighways.Presentation
             chip.style.flexGrow = 1f;
             chip.style.flexBasis = 0f;
             chip.style.marginRight = 6f;
-            Ui.Padding(chip, 4f, 8f);
-            Ui.Radius(chip, 8f);
-            chip.style.backgroundColor = selected ? Theme.PanelHover : new Color(1f, 1f, 1f, 0.05f);
+            chip.style.minWidth = 0;
+            Ui.Padding(chip, 2, 8);
+            Ui.Radius(chip, 3);
+            chip.style.backgroundColor = selected ? MenuSkin.Blue : MenuSkin.Inset;
             Ui.Border(chip, selected ? 2f : 1f, selected ? GameColors.Accent : Theme.Line);
             if (!selected && _coachTarget == "truck") Highlight(chip);
             chip.pickingMode = PickingMode.Position;
@@ -400,7 +474,7 @@ namespace CityHighways.Presentation
             title.style.alignItems = Align.Center;
             if (cargo != null)
             {
-                var kind = Chip(cargo.Kind, 14f);
+                var kind = Chip(cargo.Kind, 18f);
                 kind.style.marginRight = 5f;
                 title.Add(kind);
             }
@@ -410,10 +484,11 @@ namespace CityHighways.Presentation
                  : truck.PlannedCargo != null ? (En ? $"picking up → {Place(_game.Map.LocationName(cargo?.To))}" : $"берёт → {_game.Map.LocationName(cargo?.To)}")
                  : truck.Target != null ? (En ? $"empty → {Place(_game.Map.LocationName(truck.Target))}" : $"пустая → {_game.Map.LocationName(truck.Target)}")
                  : (En ? $"waiting · {Place(_game.Map.LocationName(truck.Location))}" : $"ждёт · {_game.Map.LocationName(truck.Location)}");
-            var line = Ui.Text(status, 11f, truck.Route.Count > 0 || truck.Cargo != null ? Theme.TextDim : new Color(1f, 0.8f, 0.4f));
+            var line = Ui.Text(status, 13f, truck.Route.Count > 0 || truck.Cargo != null ? Theme.TextDim : new Color(1f, 0.8f, 0.4f));
             line.style.overflow = Overflow.Hidden;
             line.style.textOverflow = TextOverflow.Ellipsis;
             line.style.whiteSpace = WhiteSpace.NoWrap;
+            chip.tooltip = status;
             chip.Add(line);
             chip.name = "gamepad-magnate-truck-" + truck.Id;
             void ActivateTruck()
@@ -437,6 +512,7 @@ namespace CityHighways.Presentation
                 e.StopPropagation();
                 ActivateTruck();
             });
+            Ui.PixelEdges(chip);
             GamepadSelectable.Attach(chip, ActivateTruck);
             return chip;
         }
@@ -511,15 +587,16 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Окна, которые открываются панелью справа на игровом поле, а не над своим разделом.</summary>
-        static bool RightPanel(string kind) => kind == "cargo" || kind == "cargoDetail" || kind == "contracts" || kind == "players";
+        static bool RightPanel(string kind) => kind == "cargo" || kind == "cargoDetail" ||
+            kind == "contracts" || kind == "players" || kind == "menu" || kind == "log";
 
-        /// <summary>Подсказка обучения в правом нижнем углу поля; открыта панель грузов справа — подсказка левее неё.</summary>
-        void PlaceCoach(bool besideCargo)
+        /// <summary>Подсказка обучения в правом нижнем углу поля; открыта панель справа — подсказка левее неё.</summary>
+        void PlaceCoach(bool besidePanel)
         {
             if (_coach == null) return;
-            float offset = besideCargo ? PopupWidth + 28f : 14f;
+            float offset = besidePanel ? PopupWidth + 28f : 14f;
             _coach.style.right = offset;
-            if (besideCargo && Root.layout.width > 0)
+            if (besidePanel && Root.layout.width > 0)
                 _coach.style.maxWidth = Mathf.Max(0, Root.layout.width - offset - 14);
             else
                 _coach.style.maxWidth = Length.Percent(85);
@@ -606,7 +683,7 @@ namespace CityHighways.Presentation
             _popup.style.width = popupWidth;
             if (RightPanel(_popupKind))
             {
-                // Грузы, заказы мэрии и игроки — панелью справа на игровом поле, под кнопкой «Слои карты»
+                // Панели справа открываются под кнопкой «Слои карты»
                 // (её список прячем, чтобы не наслаивался).
                 Ui.Show(_layersList, false);
                 PlaceCoach(true);
@@ -619,20 +696,6 @@ namespace CityHighways.Presentation
                 return;
             }
             PlaceCoach(false);
-            if (_popupSection == TopSection)
-            {
-                // Журнал и меню партии — под верхней строкой, правым краем у кнопок справа.
-                _popup.style.top = TopBarHeight + 8f;
-                _popup.style.bottom = StyleKeyword.Auto;
-                _popup.style.maxHeight = PopupHeightLimit(height, 24f, float.MaxValue);
-                float right = 12f;
-                if (_topActions != null && !float.IsNaN(_topActions.worldBound.xMax) && !float.IsNaN(width))
-                    right = Mathf.Max(12f, Root.worldBound.xMax - _topActions.worldBound.xMax);
-                float left = Mathf.Max(12f, width - right - popupWidth);
-                _popup.style.left = left;
-                Ui.Show(_popup, true);
-                return;
-            }
             // Окно — над своим разделом, не вылезая за край экрана.
             _popup.style.top = StyleKeyword.Auto;
             _popup.style.bottom = BottomHeight + 8f;
@@ -829,7 +892,7 @@ namespace CityHighways.Presentation
             foreach (CargoKind kind in Enum.GetValues(typeof(CargoKind)))
             {
                 bool hidden = _hiddenKinds.Contains(kind);
-                var chip = Chip(kind, CargoIconPanel);
+                var chip = Chip(kind, 40);
                 chip.style.opacity = hidden ? 0.25f : 1f;
                 chip.style.marginBottom = 4f;
                 chip.tooltip = QuickCargoTitle(kind) + (hidden ? LocalizationService.Get("magnate.panel.023") : LocalizationService.Get("magnate.panel.024"));
@@ -842,6 +905,7 @@ namespace CityHighways.Presentation
                     _dirty = true;
                 }
                 chip.RegisterCallback<ClickEvent>(_ => ToggleCargoFilter());
+                Ui.PixelEdges(chip);
                 GamepadSelectable.Attach(chip, ToggleCargoFilter);
                 filters.Add(chip);
             }
@@ -1140,12 +1204,12 @@ namespace CityHighways.Presentation
             row.style.alignItems = Align.Center;
             row.style.marginTop = 4f;
             Ui.Padding(row, 5f, 6f);
-            Ui.Radius(row, 6f);
-            row.style.backgroundColor = new Color(1f, 1f, 1f, 0.05f);
+            Ui.Radius(row, 3);
+            row.style.backgroundColor = MenuSkin.Inset;
             if (Urgent(cargo)) Ui.Border(row, 1.5f, new Color(0.95f, 0.25f, 0.2f));
             row.pickingMode = PickingMode.Position;
-            row.tooltip = En ? "Click for cargo details" : $"{LogisticsGame.KindTitle(cargo.Kind)} — подробнее о грузе";
-            row.Add(Chip(cargo.Kind, CargoIconPanel));
+            row.tooltip = QuickCargoTitle(cargo.Kind) + (En ? " · Cargo details" : " · Подробнее о грузе");
+            row.Add(Chip(cargo.Kind, 36));
             int roundsLeft = cargo.Kind == CargoKind.Perishable ? Mathf.Max(0, cargo.SpawnRound + cargo.Norm - _game.Round) : -1;
             // Маршрут груза — откуда (станция, где он ждёт) и куда; вид груза показывает значок слева.
             var text = Ui.Text(En
@@ -1184,12 +1248,13 @@ namespace CityHighways.Presentation
                 _dirty = true;
             }
             row.RegisterCallback<ClickEvent>(_ => OpenDetails());
+            Ui.PixelEdges(row);
             GamepadSelectable.Attach(row, OpenDetails);
             if (withPick)
             {
                 string action = suggested < 0 ? LocalizationService.Get("magnate.panel.030") :
                     LocalizationService.Get("magnate.dispatch.send");
-                var pick = Ui.Button(action, () => AssignCargo(cargo, suggested, suggested >= 0), ButtonKind.Secondary, 12f);
+                var pick = MenuSkin.Button(action, () => AssignCargo(cargo, suggested, suggested >= 0), ButtonKind.Secondary, 14f);
                 pick.style.marginLeft = 6f;
                 pick.style.flexShrink = 0f;
                 pick.RegisterCallback<ClickEvent>(e => e.StopPropagation());
@@ -1940,31 +2005,21 @@ namespace CityHighways.Presentation
             {
                 var color = Palette.PlayerColor(p.Index);
                 bool current = p.Index == _game.CurrentPlayerIndex && _game.Phase != MagnatePhase.GameOver;
-                var card = Ui.Card(10f);
-                card.style.marginLeft = 14f;
-                card.style.marginRight = 14f;
-                card.style.marginBottom = 8f;
-                card.style.backgroundColor = current ? Theme.PanelHover : Theme.PanelLight;
+                var card = MenuSkin.Card(10);
+                card.style.marginLeft = 14;
+                card.style.marginRight = 14;
+                card.style.marginBottom = 8;
+                card.style.backgroundColor = current ? MenuSkin.Blue : MenuSkin.Inset;
                 Ui.Border(card, current ? 2f : 1f, current ? color : Theme.Line);
                 card.style.borderLeftWidth = 5f;
                 card.style.borderLeftColor = color;
 
                 var head = Ui.Row();
                 head.style.alignItems = Align.Center;
-                if (_recordResults && !_setup.practice && !p.IsBot)
-                {
-                    var citizen = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, p.Index,
-                        p.Name, false, false)?.Citizen;
-                    if (citizen != null)
-                    {
-                        var portrait = new CitizenPortrait(38, true);
-                        portrait.Set(citizen);
-                        portrait.style.marginRight = 8;
-                        head.Add(portrait);
-                    }
-                }
+                var portrait = CompanyPortrait(p, 40);
+                if (portrait != null) head.Add(portrait);
                 int turn = _game.TurnOrder.ToList().IndexOf(p.Index) + 1;
-                var name = Ui.Text(p.Name + (p.IsBot ? LocalizationService.Get("magnate.panel.048") : "") + (current ? LocalizationService.Get("magnate.panel.049") : En ? $" · turn {turn}" : $" · ход {turn}-й"), 15f, color, true);
+                var name = Ui.Text(p.Name + (p.IsBot ? LocalizationService.Get("magnate.panel.048") : "") + (current ? LocalizationService.Get("magnate.panel.049") : En ? $" · turn {turn}" : $" · ход {turn}-й"), 15f, Theme.Text, true);
                 name.style.flexGrow = 1f;
                 name.style.flexShrink = 1f;
                 name.style.whiteSpace = WhiteSpace.Normal;

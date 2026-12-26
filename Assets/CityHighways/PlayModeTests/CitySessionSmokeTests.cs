@@ -1071,6 +1071,52 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CargoRulesAndGameShareDistinctPixelIconsForEveryKind()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Cargo legend");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = MenuRulesPage.BuildForGame(new GameConfig(), () => { }, GameMode.Magnate);
+                root.style.width = 1240;
+                root.style.height = 800;
+                root.style.flexShrink = 0;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                yield return null;
+                SubmitRuleControl(root, "gamepad-rules-section-1");
+                yield return null;
+                yield return null;
+                var icons = new System.Collections.Generic.HashSet<Sprite>();
+                foreach (CargoKind kind in System.Enum.GetValues(typeof(CargoKind)))
+                {
+                    var icon = CargoIcons.Get(kind);
+                    Assert.IsNotNull(icon, kind.ToString());
+                    Assert.IsTrue(icons.Add(icon), kind.ToString());
+                    Assert.AreEqual(FilterMode.Point, icon.texture.filterMode);
+                    var rules = root.Q<Label>("cargo-icon-" + kind);
+                    Assert.IsNotNull(rules, kind.ToString());
+                    Assert.Greater(rules.layout.width, 0);
+                    Assert.AreEqual("", rules.text);
+                    Assert.AreSame(icon, rules.style.backgroundImage.value.sprite);
+                    Assert.AreSame(icon, CargoIcons.Chip(kind, 18).style.backgroundImage.value.sprite);
+                }
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RulesExamplesSupportUndoResetAndReturnToArticle()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

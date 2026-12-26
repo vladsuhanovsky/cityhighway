@@ -220,6 +220,7 @@ namespace CityHighways.Presentation
                     if (restore) UiGamepadFocus.RestoreNamedFocus(_layersList, row.name);
                 }
                 row.RegisterCallback<ClickEvent>(_ => ToggleLayer());
+                Ui.PixelEdges(row);
                 GamepadSelectable.Attach(row, ToggleLayer);
                 _layersList.Add(row);
             }
@@ -336,7 +337,8 @@ namespace CityHighways.Presentation
         readonly UnityEngine.UIElements.Button _tradeButton;
         readonly UnityEngine.UIElements.Button _influenceButton;
         readonly UnityEngine.UIElements.Button _contractsButton;
-        readonly Label _luckOdds;
+        readonly Label _luckOdds, _drawGuide, _drawStep;
+        const float ActionsWidth = 968;
         readonly VisualElement _contractsBox, _contractDecision;
         readonly CardCarousel _contractCarousel, _choiceCarousel;
         readonly ScrollView _logPage;
@@ -616,7 +618,23 @@ namespace CityHighways.Presentation
             }
 
             // Действия: открытый ряд карт и кнопки хода.
-            _actionsSheet = Sheet("Действия", 860f, CloseSheet, out var actionsBody);
+            _actionsSheet = Sheet(LocalizationService.Get("game.hud.actions"), ActionsWidth, CloseSheet, out var actionsBody);
+            _actionsSheet.name = "match-actions-sheet";
+            MenuSkin.Panel(_actionsSheet);
+            _actionsSheet.style.borderTopWidth = 3;
+            _actionsSheet.style.borderTopColor = Theme.Gold;
+            var drawHeader = _actionsSheet[0];
+            _drawStep = Ui.Text("", 15, Theme.Gold, true);
+            _drawStep.name = "match-draw-step";
+            _drawStep.style.marginLeft = 14;
+            _drawStep.style.flexShrink = 0;
+            drawHeader.Insert(1, _drawStep);
+            _drawGuide = Ui.Text("", 15, MenuSkin.Muted);
+            _drawGuide.name = "match-draw-guide";
+            _drawGuide.style.marginLeft = 12;
+            _drawGuide.style.flexShrink = 1;
+            _drawGuide.style.minWidth = 0;
+            drawHeader.Insert(2, _drawGuide);
             _actionsSheet.style.maxHeight = Length.Percent(100f);
             var actionsRow = Ui.Row();
             _actionsLayoutRow = actionsRow;
@@ -629,6 +647,9 @@ namespace CityHighways.Presentation
             actionsBody.Add(actionsScroll);
             actionsScroll.Add(actionsRow);
             _faceUpRow = Ui.Row();
+            _faceUpRow.name = "match-market";
+            _faceUpRow.style.paddingTop = 6;
+            _faceUpRow.style.justifyContent = Justify.Center;
             _faceUpRow.style.marginRight = 18f;
             actionsRow.Add(_faceUpRow);
             var actionButtons = Ui.Column();
@@ -646,7 +667,8 @@ namespace CityHighways.Presentation
             actionButtons.Add(secondRow);
             UnityEngine.UIElements.Button ActionButton(VisualElement row, string text, Action onClick, ButtonKind kind, bool last = false)
             {
-                var button = Ui.Button(text, onClick, kind, 14f);
+                var button = MenuSkin.Button(text, onClick, kind, 15);
+                button.style.minHeight = 48;
                 button.style.flexGrow = 1f;
                 button.style.flexBasis = 112f;
                 button.style.maxWidth = Length.Percent(100f);
@@ -663,7 +685,12 @@ namespace CityHighways.Presentation
             _contractsButton = ActionButton(secondRow, LocalizationService.Get("game.ui.018"), () => Act(() => _game.DrawContracts()), ButtonKind.Secondary);
             _influenceButton = ActionButton(secondRow, LocalizationService.Get("game.ui.019"), ShowInfluenceMenu, ButtonKind.Secondary);
             _tradeButton = ActionButton(secondRow, LocalizationService.Get("game.ui.020"), ShowTradeComposer, ButtonKind.Secondary, true);
-            _luckOdds = Ui.Text("", 13f, Theme.TextDim);
+            _deckButton.name = "gamepad-draw-deck";
+            _luckButton.name = "gamepad-draw-luck";
+            _contractsButton.name = "gamepad-draw-contracts";
+            _influenceButton.name = "gamepad-spend-influence";
+            _tradeButton.name = "gamepad-offer-trade";
+            _luckOdds = Ui.Text("", 14, MenuSkin.Muted);
             _luckOdds.style.whiteSpace = WhiteSpace.Normal;
             _luckOdds.style.marginTop = 6f;
             actionButtons.Add(_luckOdds);
@@ -784,7 +811,8 @@ namespace CityHighways.Presentation
             _eventPill = Ui.Row();
             _eventPill.pickingMode = PickingMode.Position;
             _eventPill.style.backgroundColor = Theme.PanelLight;
-            Ui.Radius(_eventPill, 14f);
+            Ui.Radius(_eventPill, 3f);
+            Ui.PixelEdges(_eventPill);
             Ui.Padding(_eventPill, 4f, 12f);
             Ui.Border(_eventPill, 1f, Theme.Line);
             Ui.Transitions(_eventPill, "background-color", "border-top-color", "border-bottom-color", "border-left-color", "border-right-color");
@@ -867,7 +895,8 @@ namespace CityHighways.Presentation
             bottomBar.style.right = 0f;
             bottomBar.style.bottom = 0f;
             bottomBar.style.height = BottomBarHeight;
-            bottomBar.style.backgroundColor = Theme.Panel;
+            bottomBar.name = "match-turn-bar";
+            bottomBar.style.backgroundColor = MenuSkin.Surface;
             bottomBar.style.borderTopWidth = 1f;
             bottomBar.style.borderTopColor = Theme.Line;
             Ui.Padding(bottomBar, 0f, 14f);
@@ -896,7 +925,7 @@ namespace CityHighways.Presentation
 
             UnityEngine.UIElements.Button Tab(VisualElement parent, string text, Action onClick)
             {
-                var button = Ui.Button(text, onClick, ButtonKind.Ghost, 15f);
+                var button = MenuSkin.Button(text, onClick, ButtonKind.Ghost, 15f);
                 button.style.marginRight = 8f;
                 button.style.minHeight = 52f;
                 Ui.Border(button, 0f, Color.clear);
@@ -915,6 +944,9 @@ namespace CityHighways.Presentation
             bottomLeft.Add(_viewHint);
             // У кнопки «Игроки» внутри — подпись и портреты игроков из профилей (текст кнопки пустой, иначе наложится).
             _playersTab = Tab(bottomCenter, "", TogglePlayers);
+            _actionsTab.name = "gamepad-match-actions";
+            _contractsTab.name = "gamepad-match-contracts";
+            _playersTab.name = "gamepad-match-players";
             _playersTab.style.marginRight = 0f;
             _playersTab.style.flexDirection = FlexDirection.Row;
             _playersTab.style.alignItems = Align.Center;
@@ -1100,9 +1132,10 @@ namespace CityHighways.Presentation
             _playersPanel.pickingMode = PickingMode.Position;
             _playersPanel.style.flexShrink = 1f;
             _playersPanel.style.minHeight = 0f;
-            _playersPanel.style.backgroundColor = Theme.PanelGlass;
-            Ui.Radius(_playersPanel, 14f);
-            Ui.Border(_playersPanel, 1f, Theme.Line);
+            _playersPanel.name = "match-players-panel";
+            MenuSkin.Panel(_playersPanel);
+            _playersPanel.style.borderTopWidth = 3;
+            _playersPanel.style.borderTopColor = Theme.Gold;
             Ui.Padding(_playersPanel, 12f, 14f);
             Ui.Shadow(_playersPanel, 14f);
             var playersHeader = Ui.Row();
@@ -1631,11 +1664,19 @@ namespace CityHighways.Presentation
             return index >= 0 && index < _setup.players.Count && _setup.players[index].isBot;
         }
 
+        PixelCitizen MatchCitizen(int index)
+        {
+            if (IsRealBot(index)) return PixelCitizen.BotPortrait(index);
+            if (Online) return PixelCitizen.FromNetwork(LookOf(index).Outfit);
+            var citizen = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
+                _game.Players[index].Name, false, false)?.Citizen;
+            if (citizen == null && _setup.TrainingMode.HasValue) return PixelCitizen.All[0];
+            return citizen;
+        }
+
         VisualElement MatchPortrait(int index, float width, bool head)
         {
-            var citizen = IsRealBot(index) ? PixelCitizen.BotPortrait(index)
-                : Online ? PixelCitizen.FromNetwork(LookOf(index).Outfit) : ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
-                    _game.Players[index].Name, false, false)?.Citizen;
+            var citizen = MatchCitizen(index);
             if (citizen != null)
             {
                 var portrait = new CitizenPortrait(width, head);
@@ -1650,8 +1691,7 @@ namespace CityHighways.Presentation
         // Keep the seat control (and its focus/tooltip) when a bot takes over or the player returns.
         VisualElement RefreshPortrait(VisualElement old, int index, float size)
         {
-            var citizen = IsRealBot(index) ? PixelCitizen.BotPortrait(index) :
-                Online ? PixelCitizen.FromNetwork(LookOf(index).Outfit) : null;
+            var citizen = MatchCitizen(index);
             if (old is CitizenPortrait pixel && citizen != null)
             {
                 pixel.Set(citizen);
@@ -1662,17 +1702,16 @@ namespace CityHighways.Presentation
                 human.Set(Outfit.Parse(LookOf(index).Outfit));
                 return old;
             }
-            if (!Online) return old;
             var parent = old.parent;
             int position = parent.IndexOf(old);
             var next = MatchPortrait(index, size, true);
-            next.style.backgroundColor = Theme.Panel;
+            next.style.backgroundColor = MenuSkin.Inset;
             if (size > 32)
             {
                 next.style.marginRight = 10;
                 Ui.Border(next, 2, Palette.PlayerColor(index));
             }
-            Ui.Radius(next, size > 32 ? 12 : 16);
+            Ui.Radius(next, size > 32 ? 4 : 16);
             old.RemoveFromHierarchy();
             parent.Insert(position, next);
             return next;
@@ -2581,7 +2620,18 @@ namespace CityHighways.Presentation
             for (int i = 0; i < _faceUp.Length; i++)
             {
                 int slot = i;
-                var card = new CardView(64f, 92f, false);
+                var card = new CardView(84, 116, false) { name = "gamepad-market-card-" + slot };
+                if (slot > 0) card.style.marginLeft = 8;
+                var lockLabel = Ui.Text(EnglishUi ? "First only" : "Только 1-я", 13, Theme.Gold, true);
+                lockLabel.name = "market-first-only";
+                lockLabel.style.position = Position.Absolute;
+                lockLabel.style.left = lockLabel.style.right = 0;
+                lockLabel.style.bottom = 10;
+                lockLabel.style.backgroundColor = MenuSkin.Inset;
+                lockLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
+                lockLabel.style.whiteSpace = WhiteSpace.NoWrap;
+                Ui.Show(lockLabel, false);
+                card.Add(lockLabel);
                 void DrawCard() => Act(() => _game.DrawFaceUpCard(slot));
                 card.RegisterCallback<ClickEvent>(_ => DrawCard());
                 GamepadSelectable.Attach(card, DrawCard,
@@ -2623,15 +2673,33 @@ namespace CityHighways.Presentation
                 _faceUp[i].Set(card, null, card.HasValue && forbidden);
                 bool available = GameFxTuning.CanHighlightFaceUp(
                     HumanToAct, canDraw, card.HasValue, forbidden);
+                _faceUp[i].tooltip = !card.HasValue ? "" : forbidden
+                    ? (EnglishUi ? "Machinery must be taken first." : "Технику можно взять только первой.")
+                    : Palette.CardTitle(card.Value);
                 // Keep mouse click validation in Act(), but exclude unavailable
                 // cards from controller/tab focus navigation.
+                Ui.Show(_faceUp[i].Q("market-first-only"), forbidden);
                 _faceUp[i].focusable = available;
                 if (!available) _faceUp[i].style.top = 0f;
             }
             _faceUpRow.style.opacity = canDraw ? 1f : 0.7f;
 
             bool firstCard = _game.Phase == GamePhase.AwaitingAction;
-            _deckButton.text = (firstCard ? LocalizationService.Get("game.ui.057") : LocalizationService.Get("game.ui.058"));
+            bool second = _game.Phase == GamePhase.DrawingSecondCard;
+            Ui.Show(_drawStep, canDraw);
+            Ui.Show(_drawGuide, canDraw);
+            _drawStep.text = second ? (EnglishUi ? "Card 2 / 2" : "Карта 2 / 2")
+                : (EnglishUi ? "Card 1 / 2" : "Карта 1 / 2");
+            _drawGuide.text = second
+                ? (EnglishUi ? "Take a resource or draw from the deck. No face-up machinery."
+                    : "Возьмите ресурс или карту из колоды. Открытая техника недоступна.")
+                : (EnglishUi ? "Take two resources or one face-up machinery card."
+                    : "Возьмите два ресурса или одну открытую карту техники.");
+            bool two = firstCard && _game.DeckCount + _game.DiscardCount >= 2;
+            _deckButton.text = two ? (EnglishUi ? "Draw two from deck" : "Взять две из колоды")
+                : (EnglishUi ? "Draw one from deck" : "Взять одну из колоды");
+            _deckButton.tooltip = EnglishUi ? $"Deck: {_game.DeckCount} · Discard: {_game.DiscardCount}"
+                : $"В колоде {_game.DeckCount} · В сбросе {_game.DiscardCount}";
             Ui.SetEnabled(_deckButton, canDraw && _game.DeckCount + _game.DiscardCount > 0);
             Ui.Show(_luckButton, _game.Config.LuckEnabled);
             // На кнопке — сколько карт осталось до перемешивания; под кнопками — шансы.
@@ -2857,7 +2925,7 @@ namespace CityHighways.Presentation
                 var row = Ui.Column();
                 row.style.marginBottom = 8f;
                 Ui.Padding(row, 10f, 12f);
-                Ui.Radius(row, 10f);
+                Ui.Radius(row, 3f);
                 Ui.Transitions(row, "background-color", "border-top-color", "border-bottom-color", "border-left-color", "border-right-color");
 
                 var line = Ui.Row();
@@ -2865,8 +2933,8 @@ namespace CityHighways.Presentation
                 // Только картинка из профиля — без кружка персонажа (персонаж назван в строке имени).
                 var portrait = MatchPortrait(player.Index, 56f, true);
                 portrait.style.marginRight = 10f;
-                portrait.style.backgroundColor = Theme.Panel;
-                Ui.Radius(portrait, 12f);
+                portrait.style.backgroundColor = MenuSkin.Inset;
+                Ui.Radius(portrait, 4f);
                 Ui.Border(portrait, 2f, color);
                 line.Add(portrait);
                 var badge = new ProfileBadge(16f);
@@ -2876,6 +2944,7 @@ namespace CityHighways.Presentation
                 names.style.flexGrow = 1f;
                 names.style.flexShrink = 1f;
                 var name = Ui.Text("", 16f, null, true);
+                name.enableRichText = false;
                 name.style.overflow = Overflow.Hidden;
                 name.style.textOverflow = TextOverflow.Ellipsis;
                 name.style.whiteSpace = WhiteSpace.NoWrap;
@@ -2926,7 +2995,7 @@ namespace CityHighways.Presentation
                 Ui.Border(dot, 2f, new Color(0f, 0f, 0f, 0f));
                 Ui.Transitions(dot, "scale", "border-top-color", "border-bottom-color", "border-left-color", "border-right-color");
                 var face = MatchPortrait(player.Index, 32f, true);
-                face.style.backgroundColor = Theme.Panel;
+                face.style.backgroundColor = MenuSkin.Inset;
                 Ui.Radius(face, 16f);
                 dot.Add(face);
                 chip.Add(dot);
@@ -2974,7 +3043,7 @@ namespace CityHighways.Presentation
                 row.Score.text = scoreText;
                 row.Stats.text = data.Stats;
                 row.Pieces.Set(data.PiecesRatio);
-                row.Root.style.backgroundColor = active ? Theme.PanelHover : Theme.PanelLight;
+                row.Root.style.backgroundColor = active ? MenuSkin.Blue : MenuSkin.Inset;
                 var look = LookOf(player.Index);
                 var frame = Profiles.FrameColor(look.Frame);
                 bool framed = frame.a > 0f;
@@ -4209,7 +4278,9 @@ namespace CityHighways.Presentation
 
         static void StyleTab(UnityEngine.UIElements.Button tab, bool active)
         {
-            tab.style.color = active ? Theme.Text : Theme.TextDim;
+            if (tab.name?.StartsWith("gamepad-match-", StringComparison.Ordinal) == true)
+                MenuSkin.SelectTab(tab, active);
+            tab.style.color = active ? Theme.Gold : MenuSkin.Muted;
             tab.style.borderBottomColor = active ? Theme.Accent : new Color(0f, 0f, 0f, 0f);
         }
 
@@ -4286,7 +4357,7 @@ namespace CityHighways.Presentation
                 sheet.style.width = w;
                 sheet.style.marginLeft = -w / 2f;
             }
-            Fit(_actionsSheet, 860f);
+            Fit(_actionsSheet, ActionsWidth);
             FitContracts(width);
             _contractsSheet.style.maxHeight = Length.Percent(100f);
             bool compact = GameFxTuning.CompactActions(width);

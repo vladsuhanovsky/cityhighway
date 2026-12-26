@@ -104,7 +104,23 @@ namespace CityHighways.Presentation
         public static ProfileAppearance ResolveWalker(ProfileBook book, GameSetup setup, int owner,
             string playerName, bool online, bool isBot)
         {
-            if (isBot || setup == null || setup.forceMagnateTutorial || setup.magnateTutorialMap) return null;
+            if (isBot || online || setup == null) return null;
+            // Training has a single local seat, bound by StartGame. Only the appearance is
+            // shared with the real profile. Practice never borrows a garage or earns rewards.
+            if (setup.TrainingMode.HasValue)
+            {
+                var learner = setup.trainingOwner;
+                if (owner != 0 || learner == null || book?.profiles == null ||
+                    !book.profiles.Contains(learner) || setup.players == null || setup.players.Count == 0)
+                    return null;
+                var slot = setup.players[0];
+                if (slot == null || slot.isBot || string.IsNullOrWhiteSpace(playerName)) return null;
+                // Older profiles can contain names longer than the in-game display limit.
+                if (!SameName(slot.name, playerName) && !SameName(setup.PlayerNames()[0], playerName))
+                    return null;
+                return ProfileAppearance.FromProfile(learner);
+            }
+            if (setup.forceMagnateTutorial || setup.magnateTutorialMap) return null;
             var profile = ForLocalSeat(book, setup, owner, playerName, online);
             return profile == null ? null : ProfileAppearance.FromProfile(profile);
         }
