@@ -1461,6 +1461,54 @@
       "value": "Точно сбросить? Нажмите ещё раз"
     },
     {
+      "key": "menu.settings_panel.all",
+      "value": "Все"
+    },
+    {
+      "key": "menu.settings_panel.display",
+      "value": "Изображение"
+    },
+    {
+      "key": "menu.settings_panel.motion",
+      "value": "Движение"
+    },
+    {
+      "key": "menu.settings_panel.scale",
+      "value": "Масштаб и цвета"
+    },
+    {
+      "key": "menu.settings_panel.show",
+      "value": "К настройке"
+    },
+    {
+      "key": "menu.settings_panel.back",
+      "value": "К изменениям"
+    },
+    {
+      "key": "menu.settings_panel.clear",
+      "value": "Показать все настройки раздела"
+    },
+    {
+      "key": "menu.settings_panel.before_hint",
+      "value": "При входе — {0}"
+    },
+    {
+      "key": "menu.settings_panel.top",
+      "value": "К поиску"
+    },
+    {
+      "key": "menu.settings_panel.theme",
+      "value": "Тема"
+    },
+    {
+      "key": "menu.settings_panel.camera",
+      "value": "Камера"
+    },
+    {
+      "key": "menu.settings_panel.background",
+      "value": "Фон меню"
+    },
+    {
       "key": "menu.settings.screen",
       "value": "Экран"
     },

@@ -301,6 +301,12 @@ namespace CityHighways.Presentation
         /// <summary>Открыть страницу по имени (home, stats, club…); неизвестное имя — главная.</summary>
         public void OpenPage(string name)
         {
+            // The book is an overlay with its own return page, not a child of the page host.
+            if (string.Equals(name, nameof(Page.Book), StringComparison.OrdinalIgnoreCase))
+            {
+                if (!_homeDialogOpen && !_settingsPopupOpen && !_bellOpen) ShowPlayerBook(0);
+                return;
+            }
             foreach (Page page in Enum.GetValues(typeof(Page)))
             {
                 if (!string.Equals(page.ToString(), name, StringComparison.OrdinalIgnoreCase) || !_pages.ContainsKey(page)) continue;
@@ -481,7 +487,8 @@ namespace CityHighways.Presentation
         {
             float w = Root.layout.width, h = Root.layout.height;
             if (!(w > 0 && h > 0)) return;
-            _pageHost.style.width = MenuViewport.PageWidth(w, _page == Page.Home);
+            var hostedPage = _page == Page.Book ? _bookReturn : _page;
+            _pageHost.style.width = MenuViewport.PageWidth(w, hostedPage == Page.Home);
             var home = _pages[Page.Home];
             // Keep the entire saved-game card above the highway on short screens.
             if (home.layout.height > 0)

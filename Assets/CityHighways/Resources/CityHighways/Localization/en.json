@@ -1461,6 +1461,54 @@
       "value": "Are you sure? Click again"
     },
     {
+      "key": "menu.settings_panel.all",
+      "value": "All"
+    },
+    {
+      "key": "menu.settings_panel.display",
+      "value": "Display"
+    },
+    {
+      "key": "menu.settings_panel.motion",
+      "value": "Motion"
+    },
+    {
+      "key": "menu.settings_panel.scale",
+      "value": "Scale and colors"
+    },
+    {
+      "key": "menu.settings_panel.show",
+      "value": "Show setting"
+    },
+    {
+      "key": "menu.settings_panel.back",
+      "value": "Back to changes"
+    },
+    {
+      "key": "menu.settings_panel.clear",
+      "value": "Show all settings in this section"
+    },
+    {
+      "key": "menu.settings_panel.before_hint",
+      "value": "On entry — {0}"
+    },
+    {
+      "key": "menu.settings_panel.top",
+      "value": "Find a setting"
+    },
+    {
+      "key": "menu.settings_panel.theme",
+      "value": "Theme"
+    },
+    {
+      "key": "menu.settings_panel.camera",
+      "value": "Camera"
+    },
+    {
+      "key": "menu.settings_panel.background",
+      "value": "Menu background"
+    },
+    {
       "key": "menu.settings.screen",
       "value": "Display"
     },
