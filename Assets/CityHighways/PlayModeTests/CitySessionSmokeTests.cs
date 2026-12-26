@@ -170,7 +170,7 @@ namespace CityHighways.PlayModeTests
                 var provider = service;
                 var screen = new MenuOnlinePage(null, new GameSetup(), () => { }, () => provider);
                 var root = screen.Root;
-                root.style.width = 920;
+                root.style.width = 1380;
                 root.style.height = 650;
                 document.rootVisualElement.Add(root);
                 yield return null;
@@ -189,6 +189,13 @@ namespace CityHighways.PlayModeTests
                 Assert.IsNull(root.Q("lobby-failed"));
                 Assert.IsTrue(root.Q<Button>("gamepad-room-enter-0").enabledSelf);
                 Assert.IsFalse(root.Q<Button>("gamepad-room-enter-2").enabledSelf);
+                var results = root.Q("gamepad-lobby-page-results");
+                Assert.AreEqual(results[0].worldBound.yMin, results[1].worldBound.yMin, 1f);
+                Assert.Greater(results[2].worldBound.yMin, results[0].worldBound.yMin);
+                root.style.width = 920;
+                yield return null;
+                yield return null;
+                Assert.Greater(results[1].worldBound.yMin, results[0].worldBound.yMin);
                 Submit("gamepad-lobby-order");
                 Assert.AreEqual("Beta", root.Q("lobby-room-0").Q<Label>().text);
                 Submit("gamepad-lobby-free");
@@ -250,6 +257,9 @@ namespace CityHighways.PlayModeTests
                 var root = new MenuOnlinePage(null, new GameSetup(), () => { }, () => service).Root;
                 document.rootVisualElement.Add(root);
                 yield return null;
+                Assert.AreEqual(Profiles.Active.name, root.Q<Label>("online-profile-name").text);
+                Assert.IsFalse(root.Q<Label>("online-profile-name").enableRichText);
+                Assert.IsNotNull(root.Q("online-profile-portrait"));
                 var code = root.Q<TextField>("online-code");
                 var join = root.Q<Button>("gamepad-online-code-join");
                 code.value = "1234567890123";
@@ -273,8 +283,93 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual("ABCDE", code.value);
                 Assert.AreEqual("host.local:27777", address.value);
                 Assert.AreEqual(DisplayStyle.None, root.Q("online-code-validation").resolvedStyle.display);
+                document.rootVisualElement.Clear();
+                var offline = new MenuOnlinePage(null, new GameSetup(), () => { }, () => null).Root;
+                document.rootVisualElement.Add(offline);
+                yield return null;
+                SubmitRuleControl(offline, "gamepad-connect-method-0");
+                SubmitRuleControl(offline, "gamepad-internet-to-lan");
+                yield return null;
+                Assert.AreEqual(DisplayStyle.Flex, offline.Q("online-lan").resolvedStyle.display);
+                Assert.AreEqual(DisplayStyle.None, offline.Q("online-internet").resolvedStyle.display);
                 Assert.IsEmpty(service.Requests);
                 Assert.AreEqual(0, service.Connections);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator LocalRecordsRememberPageAndFilterTheBestReplayPerPlayer()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Local records");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                int opened = 0;
+                var entries = new System.Collections.Generic.List<Replays.Entry>();
+                var view = new MenuClubPage(null, () => { }, () => opened++, () => entries);
+                var root = view.Root;
+                root.style.width = 1380;
+                root.style.height = 980;
+                document.rootVisualElement.Add(root);
+                yield return null;
+                void Submit(string id) => SubmitRuleControl(root, id);
+                VisualElement Results() => root.Q("local-results");
+                string First() => Results()[0].Q<Label>().text;
+
+                Submit("gamepad-clubs-tab-Local");
+                Assert.IsNotNull(root.Q("local-overview"));
+                Assert.IsNull(Results());
+                Submit("gamepad-local-stats");
+                Assert.AreEqual(1, opened);
+
+                for (int i = 0; i < 9; i++)
+                    entries.Add(new Replays.Entry
+                    {
+                        author = i == 0 ? Profiles.Active.name : "Guest " + i,
+                        mapPath = "A", map = "East", id = "test" + i,
+                        mode = i % 2 == 0 ? "classic" : "coop", scenarioCode = 1,
+                        won = i % 3 == 0, authorScore = 100 - i, date = $"2026-12-{10 + i}"
+                    });
+                // A lower replay of the same rules must not replace the record.
+                entries.Add(new Replays.Entry { author = Profiles.Active.name, mapPath = "A", map = "East",
+                    id = "older", mode = "classic", scenarioCode = 1, authorScore = 42 });
+                view.Rebuild();
+                yield return null;
+                Assert.AreEqual(6, Results().childCount);
+                StringAssert.Contains("100", First());
+                Submit("gamepad-local-page-next");
+                Assert.AreEqual(3, Results().childCount);
+                Submit("gamepad-clubs-tab-Friends");
+                Submit("gamepad-clubs-tab-Local");
+                Assert.AreEqual(3, Results().childCount);
+                Submit("gamepad-local-sort-Points");
+                StringAssert.Contains("100", First());
+                Submit("gamepad-local-sort-Recent");
+                StringAssert.Contains("Guest 8", First());
+                Submit("gamepad-record-mode-classic");
+                Submit("gamepad-record-wins");
+                Assert.AreEqual(2, Results().childCount);
+                Submit("gamepad-local-mine");
+                Assert.AreEqual(1, Results().childCount);
+                StringAssert.Contains("100", First());
+                root.Q<TextField>("local-record-search-input").value = "absent";
+                Assert.AreEqual(0, Results().childCount);
+                Submit("gamepad-record-reset");
+                Assert.AreEqual(6, Results().childCount);
+                Assert.AreEqual("", root.Q<TextField>("local-record-search-input").value);
+                Assert.AreEqual(10, entries.Count);
             }
             finally
             {

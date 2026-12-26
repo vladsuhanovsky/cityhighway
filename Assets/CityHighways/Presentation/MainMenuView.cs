@@ -174,7 +174,7 @@ namespace CityHighways.Presentation
             _pages[Page.Stats] = BuildStatsPage(null);
             _settings = new MenuSettingsPage(app, _setup, _display, () => ShowPage(Page.Home), ApplyBackgroundSettings, () => ShowPlayerBook(0), ShowSceneryPreview);
             _pages[Page.Settings] = _settings.Root;
-            _club = new MenuClubPage(app, () => ShowPage(Page.Home));
+            _club = new MenuClubPage(app, () => ShowPage(Page.Home), () => OpenStats(Page.Club));
             _pages[Page.Club] = _club.Root;
             foreach (var page in _pages.Values) _pageHost.Add(page);
 
@@ -383,6 +383,8 @@ namespace CityHighways.Presentation
                     case Page.Stats: target = _statsButton; break;
                 }
             }
+            else if (page == Page.Club && previous == Page.Stats)
+                target = _club.Root.Q<Button>("gamepad-local-stats");
             else if (page == Page.Profile && previous == Page.Stats && _statsOrigin != null)
                 target = _profile.Root.Q<Button>(_statsOrigin);
             else if (page == Page.Stats && previous == Page.Profile && _statsOrigin != "gamepad-profile-full-stats")

@@ -2377,6 +2377,58 @@
       "value": "All settings were reset. Profiles, statistics and saved games were preserved."
     },
     {
+      "key": "menu.online.host",
+      "value": "Host a game"
+    },
+    {
+      "key": "menu.online.enter",
+      "value": "Join by invitation"
+    },
+    {
+      "key": "menu.online.connect_lan",
+      "value": "Join by address"
+    },
+    {
+      "key": "menu.online.try_lan",
+      "value": "Switch to LAN"
+    },
+    {
+      "key": "menu.online.profile_hint",
+      "value": "Your profile nickname and character"
+    },
+    {
+      "key": "menu.clubs.local",
+      "value": "On this device"
+    },
+    {
+      "key": "menu.clubs.open_local",
+      "value": "View local records"
+    },
+    {
+      "key": "menu.clubs.mine",
+      "value": "My records"
+    },
+    {
+      "key": "menu.clubs.order_map",
+      "value": "By map"
+    },
+    {
+      "key": "menu.clubs.order_points",
+      "value": "By score"
+    },
+    {
+      "key": "menu.clubs.order_recent",
+      "value": "Newest first"
+    },
+    {
+      "key": "menu.clubs.local_totals",
+      "value": "Records {0}   ·   Players {1}   ·   Maps {2}"
+    },
+    {
+      "key": "menu.clubs.local_intro",
+      "value": "Best scores from saved replays, grouped by map, mode, rules and difficulty."
+    },
+    {
       "key": "menu.online.001",
       "value": "Online Game"
     },
@@ -2390,11 +2442,11 @@
     },
     {
       "key": "menu.online.004",
-      "value": "Internet rooms are unavailable in this build. Try Steam or a local network."
+      "value": "Internet play is unavailable in this build. Players on the same network can use the host address."
     },
     {
       "key": "menu.online.005",
-      "value": "Unity Relay servers allow cross-network play without router configuration."
+      "value": "Create a lobby and share its code with friends, even on different networks."
     },
     {
       "key": "menu.online.006",
@@ -2414,11 +2466,11 @@
     },
     {
       "key": "menu.online.010",
-      "value": "Open rooms appear here. Select Refresh to find a game."
+      "value": "Browse public lobbies or use an invitation code above."
     },
     {
       "key": "menu.online.011",
-      "value": "Steamworks.NET is not installed; Steam play is unavailable. See README: Online Game. Local network play is still available."
+      "value": "To play through Steam, launch a Steam-enabled build."
     },
     {
       "key": "menu.online.012",
@@ -2446,7 +2498,7 @@
     },
     {
       "key": "menu.online.018",
-      "value": "Host address, e.g. 192.168.1.5 (optional port after a colon)."
+      "value": "Enter the host address, for example 192.168.1.5 or 192.168.1.5:27777."
     },
     {
       "key": "menu.online.019",
@@ -2678,11 +2730,11 @@
     },
     {
       "key": "menu.clubs.007",
-      "value": "Without Steam you can compete against other profiles on this PC. Their records are shown in New Game above the Start Game button, "
+      "value": "Local records are available without Steam. "
     },
     {
       "key": "menu.clubs.008",
-      "value": "and replays are available in Game Statistics."
+      "value": "Watch replays or try to beat a high score."
     },
     {
       "key": "menu.clubs.009",
@@ -5594,7 +5646,7 @@
     },
     {
       "key": "menu.online.dynamic.lan_help",
-      "value": "Computers on the same network (or two game windows on one PC). The host opens port {0}; your firewall may request permission."
+      "value": "For players on the same network. Share your address and port {0} with friends."
     },
     {
       "key": "menu.online.dynamic.lobby",

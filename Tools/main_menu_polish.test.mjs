@@ -87,6 +87,24 @@ test("friend search precedes paging and account changes clear record queries", (
     assert.ok(clubs.includes("result.enableRichText = details.enableRichText = false"));
 });
 
+test("network and local leaderboard controls have unique labels and complete counters", () => {
+    const keys = [
+        "online.host", "online.enter", "online.connect_lan", "online.try_lan", "online.profile_hint",
+        "clubs.local", "clubs.open_local", "clubs.mine", "clubs.order_map", "clubs.order_points",
+        "clubs.order_recent", "clubs.local_totals", "clubs.local_intro"
+    ];
+    for (const lang of [ru, en]) {
+        for (const suffix of keys) {
+            const key = "menu." + suffix;
+            assert.equal(lang.filter(entry => entry.key === key).length, 1, key);
+            assert.ok(translated(lang, key).trim(), key);
+        }
+        const totals = translated(lang, "menu.clubs.local_totals");
+        assert.deepEqual(totals.match(/\{\d+\}/g)?.sort(), ["{0}", "{1}", "{2}"]);
+        assert.match(translated(lang, "menu.online.dynamic.lan_help"), /\{0\}/);
+    }
+});
+
 test("search prompts and empty states have both translations", () => {
     for (const key of ["menu.settings.search","menu.settings.search_empty","menu.online.search","menu.online.free_only","menu.online.retry","menu.clubs.find_record","menu.clubs.show_more"])
         for (const lang of [ru, en]) assert.ok(translated(lang, key), key);
@@ -988,7 +1006,7 @@ test("network lists page only matched rows and guard stale join actions", () => 
     assert.match(online, /request == _lobbyRequest && seats > 0 && page.Contains\(row\)/);
     assert.ok(online.includes("id != 0 && _friends.Contains(page) && page.Contains(row)"));
     assert.ok(clubs.includes("MatchesRecordMode(_recordMode, r.mode)"));
-    assert.ok(clubs.includes("MatchesRecordMode(_recordMode, item.mode)"));
+    assert.ok(clubs.includes("MatchesRecordMode(_recordMode, item.entry.mode)"));
 });
 
 test("district buildings and tabs use the same guarded branch selection", () => {
