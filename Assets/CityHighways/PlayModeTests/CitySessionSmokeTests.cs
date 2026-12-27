@@ -496,6 +496,76 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ConnectionCardShowsTwoIndependentDeadlinesAndDropsDetachedCancel()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Lobby wait");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            double now = 0;
+            var hub = new CityHighways.Net.LoopbackHub();
+            using var server = hub.CreateHost();
+            using var guest = new CityHighways.Net.ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Guest", () => now);
+            try
+            {
+                owner.SetActive(true);
+                int cancels = 0;
+                var root = document.rootVisualElement;
+                root.style.width = 380;
+                var view = new OnlineConnectionCard(guest, "Opening", false, () => cancels++);
+                root.Add(view);
+                yield return null;
+                yield return null;
+                var title = view.Q<Label>("online-connection-title");
+                var clock = view.Q<Label>("online-connection-clock");
+                var hint = view.Q<Label>("online-connection-hint");
+                string initial = hint.text;
+                Assert.AreEqual("Opening", title.text);
+                StringAssert.Contains("30", clock.text);
+                now = 11;
+                view.Refresh();
+                Assert.AreNotEqual(initial, hint.text);
+                StringAssert.Contains("19", clock.text);
+                guest.Poll();
+                view.Refresh();
+                Assert.AreNotEqual("Opening", title.text);
+                StringAssert.Contains("15", clock.text);
+                yield return null;
+                Assert.Greater(view.Cancel.worldBound.height, 0);
+                Assert.LessOrEqual(view.Cancel.worldBound.xMax, root.worldBound.xMax + 1);
+                Assert.LessOrEqual(title.worldBound.xMax, clock.worldBound.xMin + 1);
+                SubmitRuleControl(view, view.Cancel.name);
+                Assert.AreEqual(1, cancels);
+                view.RemoveFromHierarchy();
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = view.Cancel;
+                    view.Cancel.SendEvent(submit);
+                }
+                Assert.AreEqual(1, cancels);
+                var returning = new OnlineConnectionCard(guest, "Rejoining", true, () => cancels++);
+                root.Add(returning);
+                Assert.AreNotEqual(title.text, returning.Q<Label>("online-connection-title").text);
+                now += CityHighways.Net.ClientSession.HelloTimeoutSeconds;
+                guest.Poll();
+                returning.Refresh();
+                Assert.AreEqual(DisplayStyle.None, returning.style.display.value);
+                string failure = OnlineConnectionCard.Failure(guest, "private transport details");
+                Assert.IsNotEmpty(failure);
+                StringAssert.DoesNotContain("private", failure);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RecoveryBannerReflectsOnlyDelayedRepliesAndNeverTakesInput()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

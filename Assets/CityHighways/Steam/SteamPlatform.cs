@@ -410,7 +410,8 @@ namespace CityHighways.Steam
         bool _disposed;
 
         readonly CallResult<LobbyCreated_t> _lobbyCreated;
-        readonly Callback<LobbyEnter_t> _lobbyEnter;
+        readonly CallResult<LobbyEnter_t> _lobbyEnter;
+        readonly ulong _requestedLobby;
         readonly Callback<LobbyChatUpdate_t> _chatUpdate;
         readonly Callback<SteamNetworkingMessagesSessionRequest_t> _sessionRequest;
 
@@ -435,17 +436,21 @@ namespace CityHighways.Steam
             LocalId = SteamUser.GetSteamID().m_SteamID;
             if (host) HostId = LocalId;
 
-            _lobbyEnter = Callback<LobbyEnter_t>.Create(OnLobbyEnter);
+            _requestedLobby = lobby;
+            // Bind the reply to this JoinLobby call. A broadcast from an
+            // earlier cancelled attempt must not choose a different room.
+            _lobbyEnter = CallResult<LobbyEnter_t>.Create(OnLobbyEnter);
             _chatUpdate = Callback<LobbyChatUpdate_t>.Create(OnChatUpdate);
             _sessionRequest = Callback<SteamNetworkingMessagesSessionRequest_t>.Create(OnSessionRequest);
             _lobbyCreated = CallResult<LobbyCreated_t>.Create(OnLobbyCreated);
 
             if (host) _lobbyCreated.Set(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, _maxMembers));
-            else SteamMatchmaking.JoinLobby(new CSteamID(lobby));
+            else _lobbyEnter.Set(SteamMatchmaking.JoinLobby(new CSteamID(lobby)));
         }
 
         void OnLobbyCreated(LobbyCreated_t result, bool ioFailure)
         {
+            if (_disposed || IsReady) return;
             if (ioFailure || result.m_eResult != EResult.k_EResultOK)
             {
                 Failed?.Invoke("Steam не создал лобби: " + (ioFailure ? "ошибка связи" : result.m_eResult.ToString()));
@@ -458,10 +463,11 @@ namespace CityHighways.Steam
             Ready?.Invoke();
         }
 
-        void OnLobbyEnter(LobbyEnter_t entered)
+        void OnLobbyEnter(LobbyEnter_t entered, bool ioFailure)
         {
-            if (IsHost) return; // хост входит в своё лобби сам при создании
-            if ((EChatRoomEnterResponse)entered.m_EChatRoomEnterResponse != EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
+            if (_disposed || IsHost || IsReady) return;
+            if (ioFailure || entered.m_ulSteamIDLobby != _requestedLobby ||
+                (EChatRoomEnterResponse)entered.m_EChatRoomEnterResponse != EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
             {
                 Failed?.Invoke("Не удалось войти в лобби (оно закрыто или заполнено).");
                 return;

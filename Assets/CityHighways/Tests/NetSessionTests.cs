@@ -700,6 +700,205 @@ namespace CityHighways.Tests
             Assert.AreEqual(0, resynced);
         }
 
+        // A controllable adapter for deadlines. Queue and release events
+        // through Poll just like the live transports.
+        sealed class JoiningTransport : INetTransport
+        {
+            public bool IsHost { get; set; }
+            public ulong LocalId => IsHost ? 1UL : 2UL;
+            public ulong HostId => 1;
+            public bool IsReady { get; private set; }
+            public string Kind => "Test";
+            public string ConnectHint => "";
+            public bool CanInvite => false;
+            public void Invite() { }
+            public void SetJoinable(bool joinable) { }
+            public event Action Ready;
+            public event Action<ulong> PeerConnected;
+            public event Action<ulong> PeerDisconnected { add { } remove { } }
+            public event Action<ulong, byte[]> Received;
+            public event Action<string> Failed;
+            public Action Queued;
+            public int Hellos, Disposals;
+            public void Send(ulong peer, byte[] data)
+            {
+                if (NetCodec.Decode(data).type == NetMessage.Hello) Hellos++;
+            }
+            public void Poll()
+            {
+                var next = Queued;
+                Queued = null;
+                next?.Invoke();
+            }
+            public void Connect()
+            {
+                IsReady = true;
+                Ready?.Invoke();
+                if (!IsHost) PeerConnected?.Invoke(HostId);
+            }
+            public void Fail() => Failed?.Invoke("provider unavailable");
+            public void Lobby() => Received?.Invoke(HostId, NetCodec.Encode(new NetMessage
+            {
+                type = NetMessage.Lobby, seat = 1, seats = new[] { new NetSeat(), new NetSeat() }
+            }));
+            public void Dispose() => Disposals++;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void StalledTransportTimesOutOnceAndLateEventsCannotReopenIt(bool hosting)
+        {
+            double now = 4;
+            var wire = new JoiningTransport { IsHost = hosting };
+            using NetSession session = hosting
+                ? (NetSession)new HostSession(wire, LoadSmall, "Host", () => now)
+                : new ClientSession(wire, LoadSmall, "Guest", () => now);
+            int closed = 0, seats = 0;
+            session.Closed += _ => closed++;
+            session.SeatsChanged += () => seats++;
+            Assert.AreEqual(NetSession.JoinStep.Connecting, session.ConnectionStep);
+            Assert.AreEqual(NetSession.ConnectTimeoutSeconds, session.ConnectionSeconds);
+            now += NetSession.ConnectTimeoutSeconds - .01;
+            session.Poll();
+            Assert.AreEqual(1, session.ConnectionSeconds);
+            Assert.IsFalse(session.IsClosed);
+            now += .02;
+            session.Poll();
+            Assert.AreEqual(NetSession.JoinStep.Connecting, session.TimedOutAt);
+            Assert.AreEqual(NetSession.JoinStep.Closed, session.ConnectionStep);
+            Assert.AreEqual(0, session.ConnectionSeconds);
+            wire.Connect();
+            wire.Lobby();
+            wire.Fail();
+            session.Poll();
+            Assert.AreEqual(1, closed);
+            Assert.AreEqual(0, seats);
+            Assert.AreEqual(0, wire.Hellos);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void QueuedTransportReadyWinsAndLobbyWaitIsUnlimited(bool hosting)
+        {
+            double now = 0;
+            var wire = new JoiningTransport { IsHost = hosting };
+            using NetSession session = hosting
+                ? (NetSession)new HostSession(wire, LoadSmall, "Host", () => now)
+                : new ClientSession(wire, LoadSmall, "Guest", () => now);
+            wire.Queued = wire.Connect;
+            now = NetSession.ConnectTimeoutSeconds;
+            session.Poll();
+            if (!hosting)
+            {
+                Assert.AreEqual(NetSession.JoinStep.AssigningSeat, session.ConnectionStep);
+                Assert.AreEqual(ClientSession.HelloTimeoutSeconds, session.ConnectionSeconds);
+                now += ClientSession.HelloTimeoutSeconds - 1;
+                wire.Queued = wire.Connect;
+                session.Poll();
+                Assert.AreEqual(1, wire.Hellos);
+                Assert.AreEqual(1, session.ConnectionSeconds);
+                wire.Queued = wire.Lobby;
+                now++;
+                session.Poll();
+            }
+            now += 3600;
+            session.Poll();
+            Assert.AreEqual(NetSession.JoinStep.Ready, session.ConnectionStep);
+            Assert.IsNull(session.TimedOutAt);
+            Assert.AreEqual(0, session.ConnectionSeconds);
+        }
+
+        [Test]
+        public void ProviderErrorAtDeadlineTakesPriorityAndCannotAffectRetry()
+        {
+            double now = 0;
+            var wire = new JoiningTransport();
+            using var first = new ClientSession(wire, LoadSmall, "Guest", () => now);
+            string reason = "";
+            first.Closed += text => reason = text;
+            wire.Queued = wire.Fail;
+            now = NetSession.ConnectTimeoutSeconds;
+            first.Poll();
+            Assert.AreEqual("provider unavailable", reason);
+            Assert.IsNull(first.TimedOutAt);
+            var secondWire = new JoiningTransport();
+            using var second = new ClientSession(secondWire, LoadSmall, "Guest", () => now);
+            wire.Connect();
+            wire.Lobby();
+            Assert.AreEqual(0, wire.Hellos);
+            Assert.AreEqual(NetSession.JoinStep.Connecting, second.ConnectionStep);
+            secondWire.Connect();
+            secondWire.Lobby();
+            Assert.AreEqual(NetSession.JoinStep.Ready, second.ConnectionStep);
+        }
+
+        [Test]
+        public void CancellingAnAssignedTransportCannotConsumeQueuedLobbyOrStart()
+        {
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest");
+            int starts = 0, updates = 0;
+            guest.Started += () => starts++;
+            guest.SeatsChanged += () => updates++;
+            guest.Poll();
+            host.Poll();
+            Assert.AreEqual(2, host.Seats.Count);
+            host.StartGame(Start(host, 9), "small", 0);
+            guest.Dispose();
+            guest.Dispose();
+            guest.Poll();
+            Assert.IsTrue(guest.IsClosed);
+            Assert.IsFalse(guest.InGame);
+            Assert.AreEqual(0, starts);
+            Assert.AreEqual(0, updates);
+            host.Poll();
+            Assert.IsTrue(host.Seats[1].isBot);
+        }
+
+        [Test]
+        public void SeatDeadlineIsSeparateFromTransportAndRepeatedReadyCannotExtendIt()
+        {
+            double now = 0;
+            var wire = new JoiningTransport();
+            var guest = new ClientSession(wire, LoadSmall, "Guest", () => now);
+            now = 28;
+            wire.Connect();
+            now += ClientSession.HelloTimeoutSeconds;
+            wire.Queued = wire.Connect;
+            guest.Poll();
+            Assert.AreEqual(NetSession.JoinStep.AssigningSeat, guest.TimedOutAt);
+            Assert.AreEqual(1, wire.Hellos);
+            guest.Dispose();
+            guest.Dispose();
+            Assert.AreEqual(1, wire.Disposals);
+        }
+
+        [Test]
+        public void ClosingTcpWhileConnectingLeavesNoCallbacksForNextTable()
+        {
+            using var host = TcpTransport.HostLoopback();
+            int received = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                var wire = TcpTransport.Connect(host.HostAddresses.Single());
+                wire.Ready += () => received++;
+                wire.Failed += _ => received++;
+                wire.Dispose();
+                wire.Poll();
+            }
+            using var retry = TcpTransport.Connect(host.HostAddresses.Single());
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!retry.IsReady && timer.Elapsed.TotalSeconds < 5)
+            {
+                host.Poll();
+                retry.Poll();
+                System.Threading.Thread.Sleep(1);
+            }
+            Assert.IsTrue(retry.IsReady);
+            Assert.AreEqual(0, received);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void HelloDeadlineIsBoundedButQueuedLobbyWins(bool reply)
