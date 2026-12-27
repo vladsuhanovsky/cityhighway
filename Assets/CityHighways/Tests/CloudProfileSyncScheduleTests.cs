@@ -10,6 +10,181 @@ namespace CityHighways.Tests
 {
     public class CloudProfileSyncScheduleTests
     {
+        static CloudProfiles.SyncResponse Reply(PlayerProfile profile, params CloudProfiles.AdminAction[] actions) =>
+            new CloudProfiles.SyncResponse
+            {
+                id = "steam:" + profile.steamId, platformUserId = profile.steamId, verified = true,
+                revision = profile.pendingCloudRevision, actions = actions
+            };
+
+        [TestCase("invalid-id")]
+        [TestCase("duplicate")]
+        [TestCase("null-entry")]
+        [TestCase("missing")]
+        [TestCase("unsupported")]
+        [TestCase("empty-item")]
+        [TestCase("wrong-player")]
+        [TestCase("wrong-record")]
+        [TestCase("wrong-revision")]
+        [TestCase("stale")]
+        [TestCase("error")]
+        [TestCase("overflow")]
+        [TestCase("earnings")]
+        public void InvalidDeliveryDoesNotAdvanceTheRevisionOrApplyEarlierActions(string problem)
+        {
+            var profile = MakeReview().Local;
+            profile.appliedActions.Add(4);
+            var first = new CloudProfiles.AdminAction { id = 5, kind = "grant_influence", amount = 25 };
+            var last = new CloudProfiles.AdminAction { id = 6, kind = "grant_item", item = "gear/camera" };
+            var reply = Reply(profile, first, last);
+            reply.acknowledged = new long[] { 4 };
+            string revision = reply.revision;
+            switch (problem)
+            {
+                case "invalid-id": last.id = 0; break;
+                case "duplicate": last.id = first.id; break;
+                case "null-entry": reply.actions[1] = null; break;
+                case "missing": reply.actions = null; break;
+                case "unsupported": last.kind = "not_supported"; break;
+                case "empty-item": last.item = " "; break;
+                case "wrong-player": reply.platformUserId = "456"; break;
+                case "wrong-record": reply.id = "steam:456"; break;
+                case "wrong-revision": reply.revision = Guid.NewGuid().ToString("N"); break;
+                case "stale": profile.pendingCloudRevision = Guid.NewGuid().ToString("N"); break;
+                case "error": reply.error = "rejected"; break;
+                case "overflow": profile.wallet = int.MaxValue; break;
+                case "earnings": profile.earnedTotal = int.MaxValue; break;
+            }
+            string original = JsonUtility.ToJson(profile);
+            int writes = 0;
+            var messages = new List<string>();
+            var result = CloudProfileDelivery.Commit(profile, reply, profile.steamId, revision,
+                new long[] { 4 }, () => { writes++; return true; }, messages);
+            Assert.AreEqual(CloudProfileDelivery.Result.Invalid, result);
+            Assert.AreEqual(0, writes);
+            Assert.AreEqual(original, JsonUtility.ToJson(profile));
+            Assert.IsEmpty(messages);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FailedWalletAndInventoryWriteRollsBackAllFieldsAndRetryAppliesOnce(bool throws)
+        {
+            var profile = MakeReview().Local;
+            profile.cloudRevision = Guid.NewGuid().ToString("N");
+            profile.appliedActions.Add(7);
+            profile.frame = "gear/camera";
+            for (int i = 0; i < 400; i++) profile.history.Add(new WalletEntry { amount = i });
+            var history = profile.history;
+            var owned = profile.owned;
+            var receipts = profile.appliedActions;
+            string original = JsonUtility.ToJson(profile);
+            var reply = Reply(profile,
+                new CloudProfiles.AdminAction { id = 8, kind = "grant_influence", amount = 10 },
+                new CloudProfiles.AdminAction { id = 9, kind = "revoke_item", item = "gear/camera" },
+                new CloudProfiles.AdminAction { id = 10, kind = "grant_item", item = "gear/satchel" },
+                new CloudProfiles.AdminAction { id = 11, kind = "message", note = "Receipt" });
+            reply.acknowledged = new long[] { 7 };
+            var messages = new List<string> { "Existing" };
+            var sent = new long[] { 7 };
+            string staged = null;
+            bool FailSave()
+            {
+                staged = JsonUtility.ToJson(profile);
+                if (throws) throw new IOException();
+                return false;
+            }
+            var result = CloudProfileDelivery.Commit(profile, reply, profile.steamId, reply.revision, sent, FailSave, messages);
+            Assert.AreEqual(CloudProfileDelivery.Result.StorageFailed, result);
+            Assert.AreEqual(original, JsonUtility.ToJson(profile));
+            Assert.AreSame(history, profile.history);
+            Assert.AreSame(owned, profile.owned);
+            Assert.AreSame(receipts, profile.appliedActions);
+            CollectionAssert.AreEqual(new[] { "Existing" }, messages);
+            Assert.AreEqual(32, JsonUtility.FromJson<PlayerProfile>(staged).wallet);
+            reply.repeated = true;
+            result = CloudProfileDelivery.Commit(profile, reply, profile.steamId, reply.revision, sent, () => true, messages);
+            Assert.AreEqual(CloudProfileDelivery.Result.FollowUp, result);
+            Assert.AreEqual(32, profile.wallet);
+            Assert.AreEqual(10, profile.earnedTotal);
+            Assert.AreEqual(400, profile.history.Count);
+            Assert.AreEqual(1, profile.history[0].amount);
+            Assert.IsEmpty(profile.frame);
+            Assert.IsFalse(profile.cloudBanned);
+            CollectionAssert.Contains(profile.owned, "gear/satchel");
+            CollectionAssert.DoesNotContain(profile.owned, "gear/camera");
+            CollectionAssert.AreEqual(new long[] { 8, 9, 10, 11 }, profile.appliedActions);
+            Assert.AreEqual("Receipt", messages.Last());
+            Assert.AreEqual(4, messages.Count);
+
+            // The server can return an outstanding action after a lost acknowledgement.
+            reply.repeated = false;
+            profile.pendingCloudRevision = reply.revision = Guid.NewGuid().ToString("N");
+            reply.acknowledged = profile.appliedActions.ToArray();
+            result = CloudProfileDelivery.Commit(profile, reply, profile.steamId, reply.revision,
+                reply.acknowledged, () => true, messages);
+            Assert.AreEqual(CloudProfileDelivery.Result.Saved, result);
+            Assert.AreEqual(32, profile.wallet);
+            Assert.AreEqual(4, messages.Count);
+            CollectionAssert.AreEqual(reply.acknowledged, profile.appliedActions);
+        }
+
+        [Test]
+        public void NoChangeReceiptKeepsBaseAndEditsMadeDuringTheRequest()
+        {
+            var profile = MakeReview().Local;
+            string baseline = profile.cloudRevision = Guid.NewGuid().ToString("N");
+            var reply = Reply(profile);
+            reply.unchanged = true;
+            profile.wallet++;
+            profile.appliedActions.AddRange(new long[] { 41, 42 });
+            reply.acknowledged = new long[] { 41, 42 };
+            var result = CloudProfileDelivery.Commit(profile, reply, profile.steamId, reply.revision,
+                new long[] { 41 }, () => true, new List<string>());
+            Assert.AreEqual(CloudProfileDelivery.Result.FollowUp, result);
+            Assert.AreEqual(baseline, profile.cloudRevision);
+            Assert.IsEmpty(profile.pendingCloudRevision);
+            Assert.AreEqual(23, profile.wallet);
+            CollectionAssert.AreEqual(new long[] { 42 }, profile.appliedActions);
+        }
+
+        [Test]
+        public void DebitAndWalletHistoryReflectTheAmountActuallyRemoved()
+        {
+            var profile = MakeReview().Local;
+            var reply = Reply(profile,
+                new CloudProfiles.AdminAction { id = 5, kind = "grant_influence", amount = -100 },
+                new CloudProfiles.AdminAction { id = 6, kind = "set_wallet", amount = 12 });
+            var result = CloudProfileDelivery.Commit(profile, reply, profile.steamId, reply.revision,
+                Array.Empty<long>(), () => true, new List<string>());
+            Assert.AreEqual(CloudProfileDelivery.Result.FollowUp, result);
+            Assert.AreEqual(12, profile.wallet);
+            CollectionAssert.AreEqual(new[] { -22, 12 }, profile.history.Select(e => e.amount));
+        }
+
+        [Test]
+        public void MissingHttpCompletionDoesNotBlockLaterSyncOrAcceptStaleReplies()
+        {
+            var schedule = new CloudProfileSyncSchedule();
+            Assert.IsTrue(schedule.TryBegin(0, out var first));
+            Assert.AreEqual(15, schedule.SecondsLeft(0));
+            Assert.IsTrue(schedule.BeginHttp(first, 14));
+            Assert.IsFalse(schedule.TicketExpired(20));
+            Assert.AreEqual(1, schedule.SecondsLeft(38.1f));
+            Assert.IsFalse(schedule.HttpExpired(38.99f));
+            Assert.IsTrue(schedule.HttpExpired(39));
+            Assert.IsTrue(schedule.Fail(first, 39));
+            Assert.IsFalse(schedule.TryBegin(53, out _));
+            Assert.IsTrue(schedule.TryBegin(54, out var second));
+            Assert.IsFalse(schedule.Complete(first, 55));
+            Assert.IsFalse(schedule.HttpExpired(55));
+            Assert.IsTrue(schedule.IsCurrent(second));
+            Assert.IsFalse(schedule.BeginHttp(second, 69));
+            schedule.Reset(70);
+            Assert.AreEqual(0, schedule.SecondsLeft(70));
+            Assert.IsFalse(schedule.Fail(second, 80));
+        }
+
         static CloudProfiles.Review MakeReview()
         {
             var local = new PlayerProfile
@@ -316,6 +491,49 @@ namespace CityHighways.Tests
             schedule.TryBegin(2, out int current);
             Assert.IsFalse(schedule.Fail(old, 2));
             Assert.IsTrue(schedule.IsCurrent(current));
+        }
+
+        [Test]
+        public void ReloadAfterCommitCannotDuplicateRewardEvenIfAcknowledgementWasLost()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "cityhighways-sync-" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(folder, "profile.json");
+            try
+            {
+                var profile = MakeReview().Local;
+                var reward = new CloudProfiles.AdminAction { id = 42, kind = "grant_influence", amount = 5 };
+                var response = Reply(profile, reward);
+                bool Save()
+                {
+                    ReplayStorageIO.WriteAtomic(path, JsonUtility.ToJson(profile));
+                    return true;
+                }
+                var messages = new List<string>();
+                Assert.AreEqual(CloudProfileDelivery.Result.FollowUp,
+                    CloudProfileDelivery.Commit(profile, response, profile.steamId, response.revision,
+                        Array.Empty<long>(), Save, messages));
+                profile = JsonUtility.FromJson<PlayerProfile>(File.ReadAllText(path));
+                Assert.AreEqual(27, profile.wallet);
+                Assert.AreEqual(response.revision, profile.cloudRevision);
+                Assert.IsEmpty(profile.pendingCloudRevision);
+                CollectionAssert.AreEqual(new long[] { 42 }, profile.appliedActions);
+
+                profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
+                response = Reply(profile, reward);
+                Assert.AreEqual(CloudProfileDelivery.Result.Saved,
+                    CloudProfileDelivery.Commit(profile, response, profile.steamId, response.revision,
+                        CloudActionReceipts.Batch(profile.appliedActions), Save, messages));
+                var restored = JsonUtility.FromJson<PlayerProfile>(File.ReadAllText(path));
+                Assert.AreEqual(27, restored.wallet);
+                Assert.AreEqual(1, restored.history.Count);
+                Assert.AreEqual(1, messages.Count);
+                CollectionAssert.AreEqual(new long[] { 42 }, restored.appliedActions);
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+                if (Directory.Exists(folder)) Directory.Delete(folder);
+            }
         }
 
         [Test]

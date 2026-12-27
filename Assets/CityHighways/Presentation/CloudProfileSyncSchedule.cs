@@ -24,16 +24,18 @@ namespace CityHighways.Presentation
     }
 
     /// <summary>Single-flight sync schedule. Ticket callbacks are fenced by token;
-    /// HTTP completion uses Unity's existing request timeout.</summary>
+    /// A separate deadline covers a missing HTTP completion callback.</summary>
     public sealed class CloudProfileSyncSchedule
     {
         public const float TicketTimeout = 15f;
+        public const int RequestTimeout = 20;
+        public const float HttpTimeout = RequestTimeout + 5f;
         public const float SaveDelay = 8f;
         public const float Period = 300f;
         const float InitialRetry = 15f;
         enum Phase { Idle, Ticket, Http }
         Phase _phase;
-        float _due = 1f, _retryAt, _ticketDeadline;
+        float _due = 1f, _retryAt, _deadline;
         int _token, _failures;
 
         public int Token => _token;
@@ -66,7 +68,10 @@ namespace CityHighways.Presentation
 
         public bool Due(float now) => !Busy && now >= _due && now >= _retryAt;
         public bool IsCurrent(int token) => Busy && token != 0 && token == _token;
-        public bool TicketExpired(float now) => WaitingForTicket && now >= _ticketDeadline;
+        public bool TicketExpired(float now) => WaitingForTicket && now >= _deadline;
+
+        internal bool HttpExpired(float now) => _phase == Phase.Http && now >= _deadline;
+        internal int SecondsLeft(float now) => Busy ? (int)Math.Ceiling(Math.Max(0, _deadline - now)) : 0;
 
         public bool TryBegin(float now, out int token)
         {
@@ -75,15 +80,18 @@ namespace CityHighways.Presentation
             Advance();
             token = _token;
             _phase = Phase.Ticket;
-            _ticketDeadline = now + TicketTimeout;
+            _deadline = now + TicketTimeout;
             _due = float.PositiveInfinity;
             return true;
         }
 
-        public bool BeginHttp(int token)
+        public bool BeginHttp(int token) => BeginHttp(token, _deadline - TicketTimeout);
+
+        public bool BeginHttp(int token, float now)
         {
-            if (!IsCurrent(token) || !WaitingForTicket) return false;
+            if (!IsCurrent(token) || !WaitingForTicket || TicketExpired(now)) return false;
             _phase = Phase.Http;
+            _deadline = now + HttpTimeout;
             return true;
         }
 

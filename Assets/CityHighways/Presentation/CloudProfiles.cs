@@ -50,7 +50,7 @@ namespace CityHighways.Presentation
         }
 
         [Serializable]
-        class SyncResponse
+        internal class SyncResponse
         {
             public string id;
             public string platformUserId;
@@ -179,10 +179,17 @@ namespace CityHighways.Presentation
             _conflictedLocal = null;
             Messages.Remove(Problem);
             Problem = "";
+            LastIssue = Issue.None;
+            LastSuccess = "";
             Schedule.Reset(Now);
             Changed?.Invoke();
             return ChoiceResult.Saved;
         }
+
+        internal enum Issue { None, Account, Timeout, Network, Storage, Invalid, Update }
+        internal static Issue LastIssue { get; private set; }
+        internal static string LastSuccess { get; private set; } = "";
+        static UnityWebRequest _inFlight;
 
         internal enum SyncState { Offline, Conflict, Connecting, Sending, Retry, Pending, Current }
 
@@ -192,7 +199,7 @@ namespace CityHighways.Presentation
                 _observedSteamId != profile.steamId || !ReferenceEquals(Target, profile))
                 return (SyncState.Offline, 0);
             if (_conflict) return (SyncState.Conflict, 0);
-            if (Schedule.Busy) return (Schedule.WaitingForTicket ? SyncState.Connecting : SyncState.Sending, 0);
+            if (Schedule.Busy) return (Schedule.WaitingForTicket ? SyncState.Connecting : SyncState.Sending, Schedule.SecondsLeft(Now));
             if (Problem.Length > 0) return (SyncState.Retry, Schedule.RetrySeconds(Now));
             return (Schedule.Pending || ServerId.Length == 0 || !string.IsNullOrEmpty(profile.pendingCloudRevision)
                 ? SyncState.Pending : SyncState.Current, 0);
@@ -227,8 +234,11 @@ namespace CityHighways.Presentation
             // A stale in-flight Steam request must not keep a new account
             // busy or apply another person's admin actions and sync receipt.
             Schedule.Reset(Now);
+            AbortRequest();
             ServerId = "";
             Problem = "";
+            LastIssue = Issue.None;
+            LastSuccess = "";
             Messages.Clear();
             Changed?.Invoke();
         }
@@ -267,7 +277,12 @@ namespace CityHighways.Presentation
             }
             if (Schedule.TicketExpired(now))
             {
-                Fail(Schedule.Token, "Steam auth ticket timed out.");
+                Fail(Schedule.Token, "Steam auth ticket timed out.", Issue.Timeout);
+            }
+            else if (Schedule.HttpExpired(now))
+            {
+                Fail(Schedule.Token, "Profile request timed out.", Issue.Timeout);
+                AbortRequest();
             }
             if (!_conflict && Schedule.Due(now)) SyncNow();
         }
@@ -275,9 +290,18 @@ namespace CityHighways.Presentation
         static bool Current(int epoch, string owner, int token) =>
             _accountEpoch == epoch && CurrentSteamId() == owner && Schedule.IsCurrent(token);
 
-        static void Fail(int token, string problem)
+        static void AbortRequest()
+        {
+            var web = _inFlight;
+            _inFlight = null;
+            // The token is invalidated first. Abort may deliver completion inline.
+            if (web != null) web.Abort();
+        }
+
+        static void Fail(int token, string problem, Issue issue = Issue.Network)
         {
             if (!Schedule.Fail(token, Now)) return;
+            LastIssue = issue;
             Problem = problem;
             Changed?.Invoke();
         }
@@ -304,17 +328,17 @@ namespace CityHighways.Presentation
                     if (!Current(epoch, owner, token) || !Schedule.WaitingForTicket) return;
                     if (Schedule.TicketExpired(Now))
                     {
-                        Fail(token, "Steam auth ticket timed out.");
+                        Fail(token, "Steam auth ticket timed out.", Issue.Timeout);
                         return;
                     }
                     if (string.IsNullOrWhiteSpace(ticket))
                     {
-                        Fail(token, "Steam auth ticket unavailable.");
+                        Fail(token, "Steam auth ticket unavailable.", Issue.Account);
                         return;
                     }
                     if (!ReferenceEquals(Target, profile))
                     {
-                        Fail(token, "Steam profile changed during sync.");
+                        Fail(token, "Steam profile changed during sync.", Issue.Account);
                         return;
                     }
                     if (string.IsNullOrEmpty(profile.pendingCloudRevision))
@@ -322,10 +346,14 @@ namespace CityHighways.Presentation
                     // Persist all pending receipts and progress before sending them.
                     if (!Profiles.TrySaveLocal())
                     {
-                        Fail(token, "Local profile could not be saved.");
+                        Fail(token, "Local profile could not be saved.", Issue.Storage);
                         return;
                     }
-                    if (!Schedule.BeginHttp(token)) return;
+                    if (!Schedule.BeginHttp(token, Now))
+                    {
+                        Fail(token, "Steam auth ticket timed out.", Issue.Timeout);
+                        return;
+                    }
                     try { Send(profile, owner, ticket, epoch, token); }
                     catch (Exception e) { Fail(token, e.Message); }
                 });
@@ -353,7 +381,7 @@ namespace CityHighways.Presentation
             {
                 uploadHandler = new UploadHandlerRaw(body),
                 downloadHandler = new DownloadHandlerBuffer(),
-                timeout = 20
+                timeout = CloudProfileSyncSchedule.RequestTimeout
             };
             web.SetRequestHeader("Content-Type", "application/json");
             web.SetRequestHeader("apikey", PublishableKey);
@@ -364,8 +392,10 @@ namespace CityHighways.Presentation
                 web.Dispose();
                 throw;
             }
+            _inFlight = web;
             operation.completed += _ =>
             {
+                if (ReferenceEquals(_inFlight, web)) _inFlight = null;
                 EnsureSteamAccount();
                 if (!Current(epoch, steamId, token))
                 {
@@ -374,6 +404,11 @@ namespace CityHighways.Presentation
                 }
                 try
                 {
+                    if (Schedule.HttpExpired(Now))
+                    {
+                        Fail(token, "Profile request timed out.", Issue.Timeout);
+                        return;
+                    }
                     var text = web.downloadHandler?.text ?? "";
                     var response = string.IsNullOrEmpty(text) ? null : JsonUtility.FromJson<SyncResponse>(text);
                     if (web.responseCode == 409 && response?.error == "profile_conflict" && ReferenceEquals(Target, profile))
@@ -389,7 +424,7 @@ namespace CityHighways.Presentation
                         if (!_conflict)
                         {
                             _conflictedLocal = null;
-                            Fail(token, "Cloud profile could not be verified.");
+                            Fail(token, "Cloud profile could not be verified.", Issue.Invalid);
                             return;
                         }
                         if (Problem != message) Messages.Add(message);
@@ -398,46 +433,42 @@ namespace CityHighways.Presentation
                     }
                     if (web.result != UnityWebRequest.Result.Success || response == null || !string.IsNullOrEmpty(response.error))
                     {
-                        Fail(token, response?.error ?? web.error ?? "No profile sync response.");
-                        return;
-                    }
-                    if (!string.Equals(response.id, "steam:" + steamId, StringComparison.Ordinal) ||
-                        !string.Equals(response.platformUserId, steamId, StringComparison.Ordinal))
-                    {
-                        Fail(token, "Steam profile sync identity mismatch");
+                        Fail(token, response?.error ?? web.error ?? "No profile sync response.",
+                            web.responseCode == 426 ? Issue.Update : web.responseCode == 401 ? Issue.Account :
+                            web.result == UnityWebRequest.Result.Success ? Issue.Invalid : Issue.Network);
                         return;
                     }
                     if (!ReferenceEquals(Target, profile))
                     {
-                        Fail(token, "Steam profile changed during sync.");
+                        Fail(token, "Steam profile changed during sync.", Issue.Account);
                         return;
                     }
-                    if (response.revision != revision || profile.pendingCloudRevision != revision)
+                    var delivery = CloudProfileDelivery.Commit(profile, response, steamId, revision,
+                        request.applied, Profiles.TrySaveLocal, Messages);
+                    if (delivery == CloudProfileDelivery.Result.Invalid)
                     {
-                        Fail(token, "Cloud profile revision mismatch.");
+                        Fail(token, "Invalid profile sync response.", Issue.Invalid);
+                        return;
+                    }
+                    if (delivery == CloudProfileDelivery.Result.StorageFailed)
+                    {
+                        Fail(token, "Local profile could not be saved.", Issue.Storage);
                         return;
                     }
                     _conflict = false;
                     _remote = null;
                     _conflictedLocal = null;
-                    if (!response.unchanged) profile.cloudRevision = revision;
-                    profile.pendingCloudRevision = "";
-                    // An earlier attempt committed but its response was lost. Send any newer local changes.
-                    if (response.repeated) Schedule.MarkDirty(Now, 1f);
-                    if (!Apply(profile, response, request.applied))
-                    {
-                        Fail(token, "Local profile could not be saved.");
-                        return;
-                    }
-                    bool notify = Problem.Length > 0 || ServerId != response.id;
+                    if (delivery == CloudProfileDelivery.Result.FollowUp) Schedule.MarkDirty(Now, 1f);
                     Problem = "";
+                    LastIssue = Issue.None;
+                    LastSuccess = DateTime.Now.ToString("HH:mm");
                     ServerId = response.id;
                     Schedule.Complete(token, Now);
-                    if (notify) Changed?.Invoke();
+                    Changed?.Invoke();
                 }
                 catch (Exception e)
                 {
-                    Fail(token, e.Message);
+                    Fail(token, e.Message, Issue.Invalid);
                 }
                 finally
                 {
@@ -445,84 +476,5 @@ namespace CityHighways.Presentation
                 }
             };
         }
-
-        static bool Apply(PlayerProfile profile, SyncResponse response, long[] sent)
-        {
-            // Invalid response entries must never clear the pending receipt set.
-            if (response.actions == null || response.actions.Any(a => a == null || a.id <= 0))
-                throw new InvalidOperationException("Invalid admin action response.");
-            bool changed = profile.cloudBanned != response.banned || profile.cloudBanReason != (response.banReason ?? "");
-            profile.cloudBanned = response.banned;
-            profile.cloudBanReason = response.banReason ?? "";
-            if (profile.appliedActions == null) profile.appliedActions = new List<long>();
-            bool receiptsChanged = CloudActionReceipts.Confirm(profile.appliedActions, sent,
-                response.acknowledged, response.actions.Select(a => a.id));
-            bool appliedNew = false;
-            foreach (var action in response.actions ?? Array.Empty<AdminAction>())
-            {
-                if (profile.appliedActions.Contains(action.id)) continue; // уже применено, ждёт подтверждения
-                ApplyAction(profile, action);
-                profile.appliedActions.Add(action.id);
-                appliedNew = true;
-            }
-            if (changed || appliedNew || receiptsChanged || !string.IsNullOrEmpty(profile.cloudRevision))
-            {
-                // Keep in-memory receipts after an I/O error; the next attempt
-                // must persist them before it can acknowledge them to the server.
-                if (!Profiles.TrySaveLocal()) return false;
-                Changed?.Invoke();
-            }
-            // Legacy servers omit acknowledgements. Retain the receipts, but do not
-            // retry every second when the last request made no progress.
-            if (appliedNew || (receiptsChanged && profile.appliedActions.Count > 0))
-                Schedule.MarkDirty(Now, 1f);
-            return true;
-        }
-
-        static void ApplyAction(PlayerProfile profile, AdminAction action)
-        {
-            string note = string.IsNullOrWhiteSpace(action.note) ? "" : action.note.Trim();
-            switch (action.kind)
-            {
-                case "grant_influence":
-                    profile.wallet = Math.Max(0, profile.wallet + action.amount);
-                    if (action.amount > 0) profile.earnedTotal += action.amount;
-                    Profiles.Record(profile, action.amount, "admin", note.Length > 0 ? note : "Начисление от разработчика");
-                    Messages.Add(action.amount >= 0 ? $"Разработчик начислил {action.amount} влияния." : $"Разработчик списал {-action.amount} влияния.");
-                    break;
-                case "set_wallet":
-                    int delta = Math.Max(0, action.amount) - profile.wallet;
-                    profile.wallet = Math.Max(0, action.amount);
-                    Profiles.Record(profile, delta, "admin", note.Length > 0 ? note : "Кошелёк изменён разработчиком");
-                    break;
-                case "grant_item":
-                    if (!string.IsNullOrEmpty(action.item) && !profile.owned.Contains(action.item))
-                    {
-                        profile.owned.Add(action.item);
-                        Messages.Add($"Подарок от разработчика: {ItemName(action.item)}.");
-                    }
-                    break;
-                case "revoke_item":
-                    if (!string.IsNullOrEmpty(action.item))
-                    {
-                        profile.owned.Remove(action.item);
-                        // Надетое — снять.
-                        if (profile.emblem == action.item) profile.emblem = "";
-                        if (profile.title == action.item) profile.title = "";
-                        if (profile.frame == action.item) profile.frame = "";
-                        var clothing = CharacterCatalog.Item(action.item);
-                        if (clothing != null && profile.Outfit.Get(clothing.slot) == action.item)
-                        {
-                            var fallback = CharacterCatalog.IsRequired(clothing.slot) ? CharacterCatalog.DefaultFor(clothing.slot, profile.Outfit.Gender) : "";
-                            profile.outfit = profile.Outfit.With(clothing.slot, fallback ?? "").Serialize();
-                        }
-                    }
-                    break;
-            }
-            if (action.kind == "message" || (note.Length > 0 && action.kind != "grant_influence" && action.kind != "set_wallet"))
-                Messages.Add(note.Length > 0 ? note : "Сообщение от разработчика.");
-        }
-
-        static string ItemName(string id) => Profiles.Item(id)?.Name ?? CharacterCatalog.Item(id)?.name ?? id;
     }
 }

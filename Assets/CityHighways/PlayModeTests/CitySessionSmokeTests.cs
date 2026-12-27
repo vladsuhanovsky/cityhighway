@@ -646,6 +646,57 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CloudSyncPanelGatesManualSendAndHidesPreviousAccountDetails()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Cloud sync panel");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                int sends = 0;
+                var panel = new CloudProfileReview.SyncBar(() => sends++);
+                panel.style.width = 335;
+                document.rootVisualElement.Add(panel);
+                panel.ShowStatus(CloudProfiles.SyncState.Pending, 0, CloudProfiles.Issue.None, "", 3);
+                yield return null;
+                var sync = panel.Q<Button>("gamepad-cloud-sync");
+                var detail = panel.Q<Label>("cloud-sync-detail");
+                Assert.IsFalse(sync.worldBound.Overlaps(detail.worldBound));
+                Assert.LessOrEqual(sync.worldBound.xMax, panel.worldBound.xMax + 1);
+                SubmitRuleControl(panel, sync.name);
+                Assert.AreEqual(1, sends);
+
+                panel.ShowStatus(CloudProfiles.SyncState.Sending, 17, CloudProfiles.Issue.None, "", 3);
+                yield return null;
+                StringAssert.Contains("17", panel.Q<Label>("cloud-sync-caption").text);
+                Assert.AreEqual(DisplayStyle.None, sync.resolvedStyle.display);
+                panel.ShowStatus(CloudProfiles.SyncState.Retry, 49, CloudProfiles.Issue.Storage, "", 0);
+                Assert.AreEqual(CloudProfileReview.RetryHint(CloudProfiles.Issue.Storage), detail.text);
+                panel.ShowStatus(CloudProfiles.SyncState.Retry, 49, CloudProfiles.Issue.Network, "", 0);
+                Assert.AreEqual(CloudProfileReview.RetryHint(CloudProfiles.Issue.Network), detail.text);
+                panel.ShowStatus(CloudProfiles.SyncState.Current, 0, CloudProfiles.Issue.None, "12:34", 0);
+                StringAssert.Contains("12:34", detail.text);
+                panel.ShowStatus(CloudProfiles.SyncState.Offline, 0, CloudProfiles.Issue.None, "12:34", 7);
+                yield return null;
+                Assert.IsEmpty(detail.text);
+                Assert.AreEqual(DisplayStyle.None, detail.resolvedStyle.display);
+                Assert.AreEqual(DisplayStyle.None, sync.resolvedStyle.display);
+                Assert.AreEqual(1, sends);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator OnlineReturnShowsOnlyMatchDetailsAndKeepsActionsSeparate()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
