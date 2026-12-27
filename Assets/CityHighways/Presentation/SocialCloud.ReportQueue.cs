@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using CityHighways.Net;
 using UnityEngine;
 
@@ -8,7 +9,19 @@ namespace CityHighways.Presentation
     public static partial class SocialCloud
     {
         static SocialReportOutbox _reportOutbox;
-        static bool _reportInFlight;
+        static SocialReportOutbox.Entry _reportInFlight;
+        // Only a coarse reason lives in memory. Do not persist server messages,
+        // Steam IDs or credentials in a second store.
+        static readonly Dictionary<SocialReportOutbox.Entry, long> _lastFailure =
+            new Dictionary<SocialReportOutbox.Entry, long>();
+
+        internal static ReportQueueView.Snapshot CurrentReports()
+        {
+            string owner = CurrentSteamAccount;
+            if (owner == null) return new ReportQueueView.Snapshot();
+            return ReportQueueView.Capture(ReportOutbox, owner, Available, _reportInFlight,
+                _acknowledgedPending, _diskRetryAfterUtcTicks, _lastFailure);
+        }
         // The server accepted this report but the local removal failed.
         // Retry the disk operation, never the already-acknowledged HTTP POST.
         static SocialReportOutbox.Entry _acknowledgedPending;
@@ -61,8 +74,7 @@ namespace CityHighways.Presentation
             // A report can be persisted while the profile is still syncing,
             // but it MUST be associated with an established Steam identity.
             // Never store a Web API ticket on disk.
-            var steam = NetPlatforms.Steam;
-            string owner = steam != null ? steam.SteamId : null;
+            string owner = _accountScope.Owner;
             if (!SocialReportOutbox.ValidOwner(owner))
             {
                 News.Add(LocalizationService.Language == "en"
@@ -98,7 +110,7 @@ namespace CityHighways.Presentation
         static void TrySendQueuedReport()
         {
             EnsureSocialAccount();
-            if (_reportInFlight) return;
+            if (_reportInFlight != null) return;
             long nowTicks = DateTime.UtcNow.Ticks;
             if (nowTicks < _diskRetryAfterUtcTicks) return;
 
@@ -109,11 +121,12 @@ namespace CityHighways.Presentation
                     DeferAfterDiskError();
                     return;
                 }
+                _lastFailure.Remove(_acknowledgedPending);
                 _acknowledgedPending = null;
                 Changed?.Invoke();
             }
 
-            if (!Available) return;
+            if (!Available || ReportOutbox.Count == 0) return;
             var steam = NetPlatforms.Steam;
             if (steam == null || !SocialReportOutbox.ValidOwner(steam.SteamId)) return;
             var entry = ReportOutbox.Next(steam.SteamId, nowTicks);
@@ -127,8 +140,6 @@ namespace CityHighways.Presentation
                     throw new InvalidOperationException("Invalid pending social report");
                 request.ticket = null;
                 request.claimedId = null;
-                request.skipClub = !SocialReportOutbox.SameUtcWeek(
-                    entry.createdUtcTicks, DateTime.UtcNow.Ticks);
             }
             catch (Exception error)
             {
@@ -136,6 +147,7 @@ namespace CityHighways.Presentation
                 // this entry for an hour and allow other valid games to upload.
                 // A later game patch or manual queue repair may recover it.
                 Debug.LogWarning("Unreadable social report retained for later repair: " + error.Message);
+                _lastFailure[entry] = 422;
                 if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, 422))
                     DeferAfterDiskError();
                 News.Add(LocalizationService.Language == "en"
@@ -145,14 +157,31 @@ namespace CityHighways.Presentation
                 return;
             }
 
-            _reportInFlight = true;
+            int generation = _accountScope.Generation;
+            _reportInFlight = entry;
+            bool Finish()
+            {
+                if (!_accountScope.Matches(entry.ownerSteamId, generation) ||
+                    !ReferenceEquals(_reportInFlight, entry)) return false;
+                _reportInFlight = null;
+                return true;
+            }
+
+            void Retry(long status)
+            {
+                _lastFailure[entry] = status;
+                if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, status))
+                    DeferAfterDiskError();
+                Changed?.Invoke();
+            }
+
+
             Send<ReportResponse>(request, response =>
             {
-                _reportInFlight = false;
+                if (!Finish()) return;
                 if (response == null)
                 {
-                    if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, 0))
-                        DeferAfterDiskError();
+                    Retry(0);
                     Debug.LogWarning("Social report response was empty; keeping it for retry.");
                     return;
                 }
@@ -160,6 +189,7 @@ namespace CityHighways.Presentation
                 // Acknowledge only a successful server response. If removing
                 // that ACK from disk fails, retry the write without resending
                 // the same HTTP report every frame.
+                _lastFailure.Remove(entry);
                 if (!ReportOutbox.Complete(entry))
                 {
                     _acknowledgedPending = entry;
@@ -169,18 +199,16 @@ namespace CityHighways.Presentation
                 // The server response is for the original Steam account.
                 // If the user switched accounts while HTTP was in flight,
                 // do not display their record/club notifications in the new account.
-                if (NetPlatforms.Steam?.SteamId == entry.ownerSteamId)
+                if (BelongsToCurrentSession(entry.ownerSteamId, generation))
                     AfterReport(response);
                 TrySendQueuedReport();
             }, reportFailure: (message, status) =>
             {
-                _reportInFlight = false;
-                // The report remains on disk until acknowledged, even for
-                // temporary authentication, schema or server rollout errors.
-                if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, status))
-                    DeferAfterDiskError();
+                if (!Finish()) return;
+                Retry(status);
                 Debug.LogWarning("Social report will retry: " + message);
-            }, expectedSteamId: entry.ownerSteamId);
+            }, expectedSteamId: entry.ownerSteamId, createdUtcTicks: entry.createdUtcTicks);
+            if (ReferenceEquals(_reportInFlight, entry)) Changed?.Invoke();
         }
     }
 }

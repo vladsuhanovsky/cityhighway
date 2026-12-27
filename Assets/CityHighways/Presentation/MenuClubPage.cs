@@ -18,7 +18,7 @@ namespace CityHighways.Presentation
     public sealed class MenuClubPage
     {
         static bool En => LocalizationService.Language == "en";
-        enum Tab { Club, Friends, Local }
+        enum Tab { Club, Friends, Local, Reports }
         enum RecordOrder { Map, Points, Recent }
 
         readonly Action _openStats;
@@ -35,9 +35,10 @@ namespace CityHighways.Presentation
         readonly CityHighwaysApp _app;
         readonly VisualElement _body;
         readonly ScrollView _scroll;
-        readonly float[] _offsets = new float[3];
+        readonly float[] _offsets = new float[4];
         readonly Label _status;
-        readonly Label _pendingReports;
+        ReportQueueView.Navigation _reportNav = new ReportQueueView.Navigation();
+        static string ReportsTitle => En ? "Uploads" : "Отправка";
         Tab _tab = Tab.Club;
         bool _searching, _withSpace;
         SocialDirectory.Order _directoryOrder;
@@ -120,6 +121,7 @@ namespace CityHighways.Presentation
             AddTab(tabs, LocalizationService.Get("menu.clubs.005"), Tab.Club);
             AddTab(tabs, LocalizationService.Get("menu.clubs.006"), Tab.Friends);
             AddTab(tabs, LocalizationService.Get("menu.clubs.local"), Tab.Local);
+            AddTab(tabs, ReportsTitle, Tab.Reports);
             Root.Add(tabs);
 
             _status = Ui.Text("", 13f, MenuSkin.Muted);
@@ -127,11 +129,6 @@ namespace CityHighways.Presentation
             _status.style.marginBottom = 8f;
             _status.style.whiteSpace = WhiteSpace.Normal;
             Root.Add(_status);
-
-            _pendingReports = Ui.Text("", 13f, Theme.Gold);
-            _pendingReports.style.marginBottom = 8f;
-            _pendingReports.style.whiteSpace = WhiteSpace.Normal;
-            Root.Add(_pendingReports);
 
             _scroll = MainMenuView.AddMenuViewport(Root, "clubs-scroll");
             _body = Ui.Column();
@@ -154,7 +151,17 @@ namespace CityHighways.Presentation
                 int anchor = field?.selectIndex ?? 0;
                 int generation = _viewSteamGeneration;
                 string account = _viewSteamAccount;
+                string uploadControl = _tab == Tab.Reports && focused is Button && _body.Contains(focused)
+                    ? focused.name : null;
                 Rebuild();
+                if (!string.IsNullOrEmpty(uploadControl) && generation == _viewSteamGeneration &&
+                    account == _viewSteamAccount && _tab == Tab.Reports)
+                {
+                    var button = _body.Q<Button>(uploadControl);
+                    if (button == null || !button.enabledInHierarchy)
+                        button = _body.Q<Button>("gamepad-reports-all") ?? _tabButtons[(int)Tab.Reports];
+                    button.Focus();
+                }
                 if (string.IsNullOrEmpty(key) || generation != _viewSteamGeneration || account != _viewSteamAccount) return;
                 var replacement = _body.Q<TextField>(key);
                 if (replacement == null) return;
@@ -239,21 +246,23 @@ namespace CityHighways.Presentation
                 _newTag = "";
                 _newLogo = ClubLogo.Starters[0];
                 _newOpen = true;
+                _reportNav = new ReportQueueView.Navigation();
                 Array.Clear(_offsets, 0, _offsets.Length);
                 _scroll.scrollOffset = Vector2.zero;
                 SetStatus("", MenuSkin.Muted);
             }
             int pending = SocialCloud.PendingReportsForCurrentAccount;
-            _pendingReports.text = pending > 0
-                ? (En ? $"Pending game reports: {pending}. They will retry when Steam is connected."
-                      : $"Ожидают отправки отчёты партий: {pending}. Повторная отправка — при подключении к Steam.")
-                : "";
-            Ui.Show(_pendingReports, pending > 0);
+            _tabButtons[(int)Tab.Reports].text = ReportsTitle + (pending == 0 ? "" : " · " + pending);
             foreach (var button in _tabButtons)
                 MenuSkin.SelectTab(button, (Tab)button.userData == _tab);
-            Ui.Show(_refresh, _tab != Tab.Local && SocialCloud.Available);
+            Ui.Show(_refresh, _tab != Tab.Local && _tab != Tab.Reports && SocialCloud.Available);
             _renderDirectory = null;
             _body.Clear();
+            if (_tab == Tab.Reports)
+            {
+                _body.Add(new ReportQueueView(SocialCloud.CurrentReports(), _reportNav, () => SwitchTab(Tab.Local)));
+                return;
+            }
             if (_tab == Tab.Local)
             {
                 BuildLocalRecords();

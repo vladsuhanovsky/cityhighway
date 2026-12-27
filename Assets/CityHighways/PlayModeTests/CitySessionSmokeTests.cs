@@ -370,6 +370,73 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator UploadsFilterRepagesAndDiscardsOldControls()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Match uploads");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var snapshot = new ReportQueueView.Snapshot { SignedIn = true, Available = true };
+                var nav = new ReportQueueView.Navigation();
+                long now = System.DateTime.UtcNow.Ticks;
+                for (int i = 0; i < 7; i++)
+                    snapshot.Items.Add(new ReportQueueView.Item
+                    {
+                        Mode = "classic", Score = i, Created = now, Due = now + System.TimeSpan.TicksPerMinute,
+                        Attempts = i % 2, Accepted = i == 5
+                    });
+                var view = new ReportQueueView(snapshot, nav, () => Assert.Fail(), () => now);
+                view.style.width = 480;
+                root.Add(view);
+                yield return null;
+                yield return null;
+                int Count() => view.Query<VisualElement>("report-entry").ToList().Count;
+                Assert.AreEqual(4, Count());
+                var first = view.Q("report-entry");
+                Assert.Greater(first.worldBound.height, 0);
+                Assert.LessOrEqual(first.worldBound.xMax, view.worldBound.xMax + 1);
+                var next = view.Q<Button>("gamepad-reports-next");
+                SubmitRuleControl(view, next.name);
+                Assert.AreEqual(3, Count());
+                Assert.AreEqual(1, nav.Page);
+                SubmitRuleControl(view, "gamepad-reports-retry");
+                Assert.AreEqual(2, Count());
+                Assert.AreEqual(0, nav.Page);
+                Assert.IsNull(view.Q("gamepad-reports-next"));
+                Assert.IsTrue(nav.Retries);
+                SubmitRuleControl(view, "gamepad-reports-all");
+                Assert.AreEqual(4, Count());
+                view.RemoveFromHierarchy();
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = next;
+                    next.SendEvent(submit);
+                }
+                Assert.AreEqual(0, nav.Page);
+                var page = new MenuClubPage(null, () => { }, null, () => new Replays.Entry[0]);
+                root.Add(page.Root);
+                yield return null;
+                SubmitRuleControl(page.Root, "gamepad-clubs-tab-Reports");
+                Assert.IsNotNull(page.Root.Q("report-queue"));
+                SubmitRuleControl(page.Root, "gamepad-clubs-tab-Local");
+                Assert.IsNull(page.Root.Q("report-queue"));
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CloudReviewCancelsWithoutWritingAndRejectsDetachedConfirmation()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

@@ -29,6 +29,133 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void MissingSteamReplyExpiresOnceAndCannotReviveAfterRetry()
+        {
+            double clock = 0;
+            var tickets = new SocialTicketQueue(() => clock);
+            var queue = new SocialReportOutbox(_path);
+            Assert.IsTrue(queue.Enqueue(SteamA, "coop:A", "{\"action\":\"report\",\"mode\":\"coop\"}", Now));
+            var first = queue.Next(SteamA, Now);
+            Action<string> old = null;
+            int sent = 0;
+            tickets.Request(cb => old = cb, _ => sent++, () => Assert.IsTrue(queue.Reschedule(first, Now, 0)));
+            clock = SocialTicketQueue.Timeout - 0.1;
+            tickets.Tick();
+            Assert.AreEqual(0, first.attempts);
+            clock = SocialTicketQueue.Timeout;
+            tickets.Tick();
+            tickets.Tick();
+            Assert.AreEqual(1, first.attempts);
+            Assert.IsNull(queue.Next(SteamA, Now));
+            var restart = new SocialReportOutbox(_path);
+            var pending = restart.Next(SteamA, first.nextAttemptUtcTicks);
+            Assert.IsNotNull(pending);
+            Assert.IsNull(restart.Next(SteamB, first.nextAttemptUtcTicks));
+            tickets.Request(cb => { old("late"); cb("ok"); cb("duplicate"); },
+                _ => { sent++; Assert.IsTrue(restart.Complete(pending)); }, () => Assert.Fail());
+            Assert.AreEqual(1, sent);
+            Assert.AreEqual(0, new SocialReportOutbox(_path).Count);
+        }
+
+        [Test]
+        public void SwitchCancelsAllWaitersAndOldAccountDoesNotRevive()
+        {
+            double clock = 0;
+            var tickets = new SocialTicketQueue(() => clock);
+            var replies = new List<Action<string>>();
+            int sent = 0, failed = 0;
+            void Start() => tickets.Request(replies.Add, _ => sent++, () => failed++);
+            Start();
+            Start();
+            tickets.CancelAll();
+            Start();
+            tickets.CancelAll();
+            Start();
+            foreach (var send in replies) send("ticket");
+            clock = 99;
+            tickets.Tick();
+            Assert.AreEqual(1, sent);
+            Assert.AreEqual(0, failed);
+        }
+
+        [Test]
+        public void ExpiryCanStartAnotherOperationWithoutExpiringIt()
+        {
+            double clock = 0;
+            var tickets = new SocialTicketQueue(() => clock);
+            int sent = 0, failed = 0;
+            Action<string> reply = null;
+            tickets.Request(_ => { }, _ => Assert.Fail(), () =>
+            {
+                failed++;
+                tickets.Request(cb => reply = cb, _ => sent++, () => Assert.Fail());
+            });
+            clock = 100;
+            tickets.Tick();
+            reply("valid");
+            Assert.AreEqual(1, sent);
+            Assert.AreEqual(1, failed);
+        }
+
+        [Test]
+        public void InvalidTicketsAndProviderExceptionsFailWithoutOpeningHttp()
+        {
+            double clock = 0;
+            var tickets = new SocialTicketQueue(() => clock);
+            int failed = 0;
+            Action<string> late = null;
+            void Begin(Action<Action<string>> provider) =>
+                tickets.Request(provider, _ => Assert.Fail(), () => failed++);
+            Begin(cb => cb(null));
+            Begin(cb => cb(" "));
+            Begin(cb => throw new InvalidOperationException());
+            Begin(cb => late = cb);
+            clock = SocialTicketQueue.Timeout;
+            late("after deadline before Tick");
+            tickets.Tick();
+            Assert.AreEqual(4, failed);
+        }
+
+        [Test]
+        public void QueueViewIsPrivateUsesKnownMapsAndSurvivesAnUnreadableEntry()
+        {
+            var queue = new SocialReportOutbox(_path);
+            const string data = "{\"action\":\"report\",\"mode\":\"classic\",\"score\":-7," +
+                "\"mapName\":\"<b>raw</b>\",\"mapPath\":\"CityHighways/Maps/paris\"}";
+            Assert.IsTrue(queue.Enqueue(SteamA, "first", data, Now + 1));
+            Assert.IsTrue(queue.Enqueue(SteamB, "hidden", data, Now));
+            Assert.IsTrue(queue.Enqueue(SteamA, "unknown", "broken", Now));
+            var snapshot = ReportQueueView.Capture(queue, SteamA, true);
+            Assert.AreEqual(2, snapshot.Items.Count);
+            Assert.IsNull(snapshot.Items[0].Mode);
+            Assert.AreEqual(-7, snapshot.Items[1].Score);
+            Assert.AreEqual(GameSetup.MapOf("CityHighways/Maps/paris").DisplayTitle, snapshot.Items[1].Map);
+            Assert.AreEqual(0, ReportQueueView.Capture(queue, null, false).Items.Count);
+            Assert.AreEqual(1, ReportQueueView.Capture(queue, SteamB, true).Items.Count);
+            Assert.AreEqual(3, queue.Count);
+        }
+
+        [Test]
+        public void ConfirmationOnDiskOutranksNetworkRetryAndClockIsReadOnly()
+        {
+            var queue = new SocialReportOutbox(_path);
+            Assert.IsTrue(queue.Enqueue(SteamA, "a", "{}", Now));
+            var entry = queue.Next(SteamA, Now);
+            Assert.IsTrue(queue.Reschedule(entry, Now, 0));
+            var view = ReportQueueView.Capture(queue, SteamA, true);
+            var row = view.Items[0];
+            Assert.IsTrue(row.Retry);
+            StringAssert.Contains("0:15", ReportQueueView.State(view, row, Now));
+            StringAssert.Contains("0:01", ReportQueueView.State(view, row, row.Due - 1));
+            StringAssert.DoesNotContain("0:00", ReportQueueView.State(view, row, row.Due));
+            var saved = ReportQueueView.Capture(queue, SteamA, false, null, entry, Now + 10);
+            Assert.IsTrue(saved.Items[0].Accepted);
+            Assert.IsFalse(saved.Items[0].Retry);
+            StringAssert.DoesNotContain("0:15", ReportQueueView.State(saved, saved.Items[0], Now));
+            Assert.AreEqual(1, new SocialReportOutbox(_path).Count);
+        }
+
+        [Test]
         public void ReportSurvivesFreshProcessAndIsOwnedByOneSteamAccount()
         {
             var first = new SocialReportOutbox(_path);

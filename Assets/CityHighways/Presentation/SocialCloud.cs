@@ -207,6 +207,7 @@ namespace CityHighways.Presentation
 
         static float _friendsAt = -999f, _clubAt = -999f;
         static bool _friendsBusy, _clubBusy, _clubActionBusy;
+        static readonly SocialTicketQueue Tickets = new SocialTicketQueue(() => Time.realtimeSinceStartupAsDouble);
         static readonly SocialAccountScope _accountScope = new SocialAccountScope();
         static readonly SocialRequestGate _friendRequests = new SocialRequestGate();
         static readonly SocialRequestGate _clubRequests = new SocialRequestGate();
@@ -238,6 +239,8 @@ namespace CityHighways.Presentation
 
             // Club invite codes, friend records, and notifications belong to
             // the old account. They must not survive a Steam account switch.
+            Tickets.CancelAll();
+            _reportInFlight = null;
             FriendRecords.Clear();
             Club = null;
             News.Clear();
@@ -290,6 +293,8 @@ namespace CityHighways.Presentation
         {
             // Clear old account data even if the new account is offline.
             EnsureSocialAccount();
+            Tickets.Tick();
+            if (_acknowledgedPending != null) TrySendQueuedReport();
             if (!Available) return;
             float now = Time.realtimeSinceStartup;
             if (!_friendsBusy && now - _friendsAt > FriendsPeriod) RefreshFriends();
@@ -300,7 +305,7 @@ namespace CityHighways.Presentation
         // ---------------------------------------------------------------- Транспорт
 
         static void Send<T>(Request request, Action<T> done, Action<string> failed = null,
-            Action<string, long> reportFailure = null, string expectedSteamId = null) where T : class
+            Action<string, long> reportFailure = null, string expectedSteamId = null, long createdUtcTicks = 0) where T : class
         {
             EnsureSocialAccount();
             var steam = NetPlatforms.Steam;
@@ -312,7 +317,7 @@ namespace CityHighways.Presentation
             }
             string owner = _accountScope.Owner;
             int epoch = _accountScope.Generation;
-            steam.RequestWebApiTicket(TicketIdentity, ticket =>
+            Tickets.Request(callback => steam.RequestWebApiTicket(TicketIdentity, callback), ticket =>
             {
                 try
                 {
@@ -333,6 +338,9 @@ namespace CityHighways.Presentation
                     request.rulesVersion = 1;
                     // Older functions must reject scoped results instead of replacing a shared best.
                     string action = request.action;
+                    // A ticket requested just before Monday can arrive after rollover.
+                    if (action == "report")
+                        request.skipClub = !SocialReportOutbox.SameUtcWeek(createdUtcTicks, DateTime.UtcNow.Ticks);
                     byte[] body;
                     try
                     {
@@ -349,7 +357,14 @@ namespace CityHighways.Presentation
                     };
                     web.SetRequestHeader("Content-Type", "application/json");
                     web.SetRequestHeader("apikey", CloudProfiles.PublishableKey);
-                    web.SendWebRequest().completed += _ =>
+                    UnityWebRequestAsyncOperation operation;
+                    try { operation = web.SendWebRequest(); }
+                    catch
+                    {
+                        web.Dispose();
+                        throw;
+                    }
+                    operation.completed += _ =>
                     {
                         try
                         {
@@ -450,6 +465,14 @@ namespace CityHighways.Presentation
                     failed?.Invoke(e.Message);
                     reportFailure?.Invoke(e.Message, 0);
                 }
+            }, () =>
+            {
+                if (!BelongsToCurrentSession(owner, epoch)) return;
+                Problem = LocalizationService.Language == "en"
+                    ? "Steam did not confirm sign-in. Please try again."
+                    : "Steam не подтвердил вход. Повторите попытку.";
+                failed?.Invoke(Problem);
+                reportFailure?.Invoke(Problem, 0);
             });
         }
 
