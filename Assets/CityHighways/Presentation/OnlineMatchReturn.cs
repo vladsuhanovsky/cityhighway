@@ -8,7 +8,7 @@ using static CityHighways.Presentation.CampaignText;
 
 namespace CityHighways.Presentation
 {
-    // One interrupted client match per running application. No transport, UI,
+    // One interrupted client match. No transport, UI,
     // reconnect secret or pending local move is retained here.
     internal sealed class OnlineMatchReturn
     {
@@ -64,6 +64,27 @@ namespace CityHighways.Presentation
         readonly bool _coop;
         internal readonly bool Unconfirmed;
         readonly GameCommand[] _confirmed;
+        readonly OnlineReturnCheckpoint _checkpoint;
+        int ConfirmedCount => _checkpoint?.count ?? _confirmed.Length;
+        internal bool Restored => _checkpoint != null;
+        internal bool SameCard(OnlineReturnCheckpoint saved) => Restored && saved != null &&
+            saved.saved == _checkpoint.saved && saved.destination == Target.Destination &&
+            saved.fingerprint == _checkpoint.fingerprint && saved.seat == Seat;
+        internal bool Fresh => !Restored || _checkpoint.Fresh(DateTime.UtcNow.Ticks);
+
+        internal OnlineMatchReturn(Route target, OnlineReturnCheckpoint checkpoint)
+        {
+            Target = target;
+            _checkpoint = checkpoint;
+            Played = checkpoint.played;
+            Seat = checkpoint.seat;
+            Turn = checkpoint.turn;
+            Unconfirmed = checkpoint.unconfirmed;
+            _map = checkpoint.map;
+            _city = checkpoint.city;
+            _timer = checkpoint.timer;
+            _coop = checkpoint.coop;
+        }
 
         OnlineMatchReturn(Route target, ClientSession previous, float played)
         {
@@ -82,13 +103,13 @@ namespace CityHighways.Presentation
 
         internal static OnlineMatchReturn Capture(Route target, ClientSession previous, float played)
         {
-            if (target == null || previous == null || !previous.IsClosed || !previous.InGame ||
+            if (target == null || previous == null || previous.HostEndedMatch || !previous.IsClosed || !previous.InGame ||
                 previous.LocalSeat <= 0 || previous.Game?.StartInfo == null ||
                 previous.Game.Phase == GamePhase.GameOver) return null;
             return new OnlineMatchReturn(target, previous, played);
         }
 
-        internal bool CanReturn => Target.Current &&
+        internal bool CanReturn => Fresh && Target.Current &&
             ModeAccess.Open(Profiles.Active, _coop ? GameMode.Coop : GameMode.Classic);
 
         // A reused address may now lead to a lobby, a different match or an
@@ -97,8 +118,9 @@ namespace CityHighways.Presentation
         {
             if (client == null || client.IsClosed || !client.InGame || client.LocalSeat != Seat ||
                 client.MapPath != _map || client.TurnSeconds != _timer || client.Game?.StartInfo == null ||
-                client.Game.Phase == GamePhase.GameOver || client.Game.History.Count < _confirmed.Length ||
-                JsonUtility.ToJson(client.Game.StartInfo) != _opening) return false;
+                client.Game.Phase == GamePhase.GameOver || client.Game.History.Count < ConfirmedCount) return false;
+            if (Restored) return _checkpoint.Matches(client.Game);
+            if (JsonUtility.ToJson(client.Game.StartInfo) != _opening) return false;
             for (int i = 0; i < _confirmed.Length; i++)
                 if (!GameRedo.SameCommand(_confirmed[i], client.Game.History[i])) return false;
             return true;
@@ -108,7 +130,7 @@ namespace CityHighways.Presentation
         // could have come from the temporary bot, not necessarily from our UI.
         internal string[] Journal(Game game)
         {
-            int added = game.History.Count - _confirmed.Length;
+            int added = game.History.Count - ConfirmedCount;
             string warning = Unconfirmed ? T(" · Last move was unconfirmed at disconnect.",
                 " · При разрыве связи последний ход ещё не был подтверждён.") : "";
             if (added <= 0)
@@ -116,7 +138,7 @@ namespace CityHighways.Presentation
                     $"Связь восстановлена · Место {Seat + 1} · Новых действий нет.") + warning };
             var summary = T($"Reconnected · Turns {Turn} → {game.TurnNumber} · New actions {added}",
                 $"Связь восстановлена · Ход {Turn} → {game.TurnNumber} · Новых действий {added}");
-            return new[] { summary + warning, SeatSummary(game, Seat, _confirmed.Length) };
+            return new[] { summary + warning, SeatSummary(game, Seat, ConfirmedCount) };
         }
 
         internal static string SeatSummary(Game game, int seat, int from)
@@ -159,8 +181,15 @@ namespace CityHighways.Presentation
             }
             string mode = _coop ? T("Cooperative", "Кооператив") : T("Competitive", "Соревнование");
             Line(CityMapText.Name(_city) + " · " + mode + " · " + Target.Service, 17, Theme.Gold, true);
-            Line(T($"Your seat · {Seat + 1}   Last confirmed turn · {Turn}",
-                $"Ваше место · {Seat + 1}   Последний подтверждённый ход · {Turn}"), 15, Theme.Text, true);
+            string progress = Turn == 0 ? T("Choosing contracts", "Выбор контрактов") :
+                T($"Confirmed turn {Turn}", $"Подтверждённый ход {Turn}");
+            string details = T($"Seat {Seat + 1}", $"Место {Seat + 1}") + " · " + progress;
+            if (Restored)
+            {
+                var stamp = new DateTime(_checkpoint.saved, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm");
+                details = T($"Previous session at {stamp}", $"Прошлый запуск в {stamp}") + " · " + details;
+            }
+            Line(details, 15, Theme.Text, true);
             if (Unconfirmed)
                 Line(T("Last move unconfirmed. It will not be sent again.",
                     "Последний ход не подтверждён. Повторно его не отправим."), 15, Theme.Gold, true);
@@ -175,7 +204,7 @@ namespace CityHighways.Presentation
             row.Add(resume);
             if (dismiss != null)
             {
-                var hide = MenuSkin.Button(T("Dismiss", "Скрыть"), dismiss, ButtonKind.Ghost, 14);
+                var hide = MenuSkin.Button(Restored ? T("Forget match", "Забыть партию") : T("Dismiss", "Скрыть"), dismiss, ButtonKind.Ghost, 14);
                 hide.name = "gamepad-dismiss-return";
                 hide.style.flexGrow = 1;
                 hide.style.flexBasis = 120;

@@ -12,6 +12,14 @@ namespace CityHighways.Net
         void Write(string target, string key);
     }
 
+    // Separate session-scoped metadata. Never store the seat key in a return card.
+    public interface IReturnCardStore
+    {
+        string ReadCard(string target);
+        void WriteCard(string target, string value);
+        void RemoveCard(string target);
+    }
+
     /// <summary>In-memory reconnect keys scoped to local profile object, platform account and exact destination.</summary>
     public sealed class ReconnectCredentialCache
     {
@@ -39,6 +47,19 @@ namespace CityHighways.Net
             if (target == null) return;
             try { _store.Write(target, key); }
             catch (Exception) { /* Optional OS storage must not interrupt a match. */ }
+        }
+
+        // A restart offer must not invent a new identity for a missing seat.
+        public string SavedSeat(string owner, string account, string destination)
+        {
+            if (_store == null || string.IsNullOrEmpty(owner)) return null;
+            try
+            {
+                string target = Target(owner, account, destination);
+                string key = target == null ? null : _store.Read(target);
+                return IsValid(key) ? key : null;
+            }
+            catch (Exception) { return null; }
         }
 
         public static string NewKey()

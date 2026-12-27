@@ -490,6 +490,7 @@ namespace CityHighways.Net
         // never retransmitted, serialized into a save or transferred to a new session.
         GameCommand[] _submitted;
         int _submittedFrom;
+        public bool HostEndedMatch { get; private set; }
         public bool HasUnconfirmedMove => _submitted != null;
         public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory }
         public DisconnectCause DisconnectedBy { get; private set; }
@@ -652,6 +653,7 @@ namespace CityHighways.Net
                     else RaiseClosed(message.text);
                     break;
                 case NetMessage.Bye:
+                    HostEndedMatch = InGame;
                     if (string.IsNullOrEmpty(message.text) || message.text == "Хост закрыл игру.")
                         DisconnectedBy = DisconnectCause.HostLeft;
                     RaiseClosed(string.IsNullOrEmpty(message.text) ? "Хост закрыл игру." : message.text);
