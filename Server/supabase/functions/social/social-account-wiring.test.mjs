@@ -73,7 +73,7 @@ test("ticket callbacks and HTTP responses from older sessions cannot mutate soci
   assert.match(social, /string owner = _accountScope\.Owner;[\s\S]*?int epoch = _accountScope\.Generation/);
   assert.match(social, /if \(!_accountScope\.Matches\(owner, epoch\) \|\|[\s\S]*?steam\.SteamId != owner/);
   assert.match(social, /if \(expectedSteamId != null\)[\s\S]*?reportFailure\?\.Invoke\("Steam account changed", 0\)/);
-  assert.match(social, /web\.SendWebRequest\(\)\.completed[\s\S]*?EnsureSocialAccount\(\);[\s\S]*?if \(!_accountScope\.Matches\(owner, epoch\)/);
+  assert.match(social, /operation = web\.SendWebRequest\(\);[\s\S]*?operation\.completed[\s\S]*?EnsureSocialAccount\(\);[\s\S]*?if \(!_accountScope\.Matches\(owner, epoch\)/);
 });
 
 test("queued reports stay owner-bound while social UI switches accounts", () => {
@@ -100,6 +100,14 @@ test("club menu resets session-bound invite, search and club results", () => {
 test("lobby club tag and logo never read stale session caches", () => {
   assert.match(social, /public static string ClubTag[\s\S]*?EnsureSocialAccount\(\);[\s\S]*?return Club != null/);
   assert.match(social, /public static string ClubLogoId[\s\S]*?EnsureSocialAccount\(\);[\s\S]*?return Club != null/);
+});
+
+test("ticket timeouts and old report callbacks cannot release the next session's upload", () => {
+  assert.match(social, /Tickets\.CancelAll\(\);\s*_reportInFlight = null;/);
+  assert.match(social, /EnsureSocialAccount\(\);\s*Tickets\.Tick\(\);[\s\S]*?if \(!Available\) return;/);
+  assert.match(delivery, /bool Finish\(\)[\s\S]*?!_accountScope\.Matches\(entry\.ownerSteamId, generation\)[\s\S]*?!ReferenceEquals\(_reportInFlight, entry\)\) return false;\s*_reportInFlight = null;/);
+  assert.match(delivery, /Send<ReportResponse>\(request, response =>\s*\{\s*if \(!Finish\(\)\) return;/);
+  assert.match(delivery, /reportFailure: \(message, status\) =>\s*\{\s*if \(!Finish\(\)\) return;/);
 });
 
 test("signed-out menus cannot show a cached SteamId's pending report count", () => {

@@ -16,7 +16,7 @@ test("social reports enqueue instead of submitting once and forgetting failures"
 });
 
 test("game reports are accepted into the outbox before profile cloud sync", () => {
-  assert.match(delivery, /steam != null \? steam\.SteamId : null/);
+  assert.match(delivery, /static void QueueReport\([^)]*\)\s*\{\s*EnsureSocialAccount\(\);[\s\S]*?string owner = _accountScope\.Owner;[\s\S]*?ReportOutbox\.Enqueue\(owner, key/);
   assert.match(delivery, /SocialReportOutbox\.ValidOwner\(owner\)/);
   assert.doesNotMatch(delivery, /CloudProfiles\.ServerId/);
 });
@@ -25,7 +25,7 @@ test("fresh web API ticket is fetched only by send transport, never persisted", 
   const assign = delivery.indexOf("request.ticket = null");
   const serialize = delivery.indexOf("JsonUtility.ToJson(request)");
   assert.ok(assign >= 0 && serialize > assign);
-  assert.match(client, /steam\.RequestWebApiTicket\(TicketIdentity, ticket =>/);
+  assert.match(client, /Tickets\.Request\(callback => steam\.RequestWebApiTicket\(TicketIdentity, callback\), ticket =>/);
   assert.match(client, /if \(!_accountScope\.Matches\(owner, epoch\)[\s\S]*?expectedSteamId != null && owner != expectedSteamId/);
 });
 
@@ -38,7 +38,8 @@ test("outbox uploads the stored report only when its current owner is online", (
 
 test("outbox is removed only on success and retries with HTTP backoff", () => {
   assert.match(delivery, /Send<ReportResponse>\(request, response =>[\s\S]*?ReportOutbox\.Complete\(entry\)/);
-  assert.match(delivery, /reportFailure: \(message, status\) =>[\s\S]*?ReportOutbox\.Reschedule\(entry, DateTime\.UtcNow\.Ticks, status\)/);
+  assert.match(delivery, /reportFailure: \(message, status\) =>\s*\{\s*if \(!Finish\(\)\) return;\s*Retry\(status\);/);
+  assert.match(delivery, /void Retry\(long status\)[\s\S]*?ReportOutbox\.Reschedule\(entry, DateTime\.UtcNow\.Ticks, status\)/);
 });
 
 test("queue persistence remains bounded and has a backup file", () => {
@@ -49,7 +50,8 @@ test("queue persistence remains bounded and has a backup file", () => {
 
 test("the delayed-upload flag is not a new way to credit the club", () => {
   assert.match(client, /public bool skipClub;/);
-  assert.match(delivery, /request\.skipClub = !SocialReportOutbox\.SameUtcWeek\(/);
+  assert.match(delivery, /createdUtcTicks: entry\.createdUtcTicks/);
+  assert.match(client, /Tickets\.Request\([\s\S]*?if \(action == "report"\)\s*request\.skipClub = !SocialReportOutbox\.SameUtcWeek\(createdUtcTicks, DateTime\.UtcNow\.Ticks\);[\s\S]*?JsonUtility\.ToJson\(request\)/);
   assert.match(server, /if \(member && body\.skipClub !== true\)/);
   assert.match(server, /await upsertPersonalBest\(db, me, row\)/);
 });
@@ -94,7 +96,7 @@ test("failed retry persistence has an in-memory delay instead of a per-frame HTT
 });
 
 test("null report response is not acknowledged as an uploaded game", () => {
-  assert.match(delivery, /if \(response == null\)[\s\S]*?ReportOutbox\.Reschedule\(entry, DateTime\.UtcNow\.Ticks, 0\)/);
+  assert.match(delivery, /if \(response == null\)\s*\{\s*Retry\(0\);[^}]*return;\s*\}/);
 });
 
 
@@ -124,7 +126,7 @@ test("ACK reader rejects duplicate keys, oversized payloads and nested depth bom
 });
 
 test("Steam account switches during HTTP report upload do not show another user's result", () => {
-  assert.match(delivery, /if \(NetPlatforms\.Steam\?\.SteamId == entry\.ownerSteamId\)[\s\S]*?AfterReport\(response\)/);
+  assert.match(delivery, /if \(BelongsToCurrentSession\(entry\.ownerSteamId, generation\)\)\s*AfterReport\(response\)/);
   assert.match(delivery, /if \(!ReportOutbox\.Complete\(entry\)\)/);
 });
 
