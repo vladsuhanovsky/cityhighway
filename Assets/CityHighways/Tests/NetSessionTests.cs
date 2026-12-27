@@ -4,6 +4,8 @@ using System.Linq;
 using CityHighways.Core;
 using CityHighways.Net;
 using GameView = CityHighways.Presentation.GameView;
+using OnlineMatchReturn = CityHighways.Presentation.OnlineMatchReturn;
+using Profile = CityHighways.Presentation.PlayerProfile;
 using PlayerLook = CityHighways.Presentation.PlayerLook;
 using NUnit.Framework;
 using UnityEngine;
@@ -137,6 +139,68 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ReturnRouteRequiresOriginalProfileAndAccountEvenAfterRename()
+        {
+            var profile = new Profile { name = "Player", campaignId = "0123456789abcdef0123456789abcdef" };
+            var route = new OnlineMatchReturn.Route(profile, "local:" + profile.campaignId, "A", "ugs-code:ABCD");
+            Assert.IsFalse(route.Matches(new Profile { name = profile.name, campaignId = profile.campaignId }, "A"));
+            profile.name = "Renamed";
+            Assert.IsTrue(route.Matches(profile, "A"));
+            Assert.IsFalse(route.Matches(profile, "B"));
+            profile.cloudBanned = true;
+            Assert.IsFalse(route.Matches(profile, "A"));
+            profile.cloudBanned = false;
+            profile.needsNickname = true;
+            Assert.IsFalse(route.Matches(profile, "A"));
+            profile.needsNickname = false;
+            profile.campaignId = Guid.NewGuid().ToString("N");
+            Assert.IsFalse(route.Matches(profile, "A"));
+        }
+
+        [TestCase("map")]
+        [TestCase("timer")]
+        [TestCase("seed")]
+        [TestCase("history")]
+        [TestCase("short")]
+        [TestCase("lobby")]
+        [TestCase("same")]
+        public void ReturnChecksStartAndEveryConfirmedAction(string difference)
+        {
+            var route = new OnlineMatchReturn.Route(new Profile(), null, "", "lan:test");
+            ClientSession Table(bool replacement)
+            {
+                var hub = new LoopbackHub();
+                var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+                var client = new ClientSession(hub.Connect(), LoadSmall, "Player");
+                var sessions = new NetSession[] { host, client };
+                Pump(sessions);
+                if (replacement && difference == "lobby") return client;
+                host.StartGame(Start(host, replacement && difference == "seed" ? 11 : 9),
+                    replacement && difference == "map" ? "another" : "small",
+                    replacement && difference == "timer" ? 60 : 0);
+                Pump(sessions);
+                var bots = new[] { new SmartBot(1), new SmartBot(2) };
+                int actions = replacement && difference == "short" ? 1 : 4;
+                for (int i = 0; i < actions; i++)
+                    Assert.IsTrue(host.Perform(g => bots[g.ActingPlayerIndex].Act(g)).Success);
+                Pump(sessions);
+                Assert.IsTrue(client.InGame);
+                return client;
+            }
+            var previous = Table(false);
+            Assert.IsNull(OnlineMatchReturn.Capture(route, previous, 0));
+            previous.Dispose();
+            var offer = OnlineMatchReturn.Capture(route, previous, 22);
+            Assert.NotNull(offer);
+            var candidate = Table(true);
+            if (difference == "history") candidate.Game.History[0].kind = "changed";
+            Assert.AreEqual(difference == "same", offer.Continues(candidate));
+            if (difference == "same") Assert.AreEqual(1, offer.Journal(candidate.Game).Length);
+            candidate.Dispose();
+            Assert.IsFalse(offer.Continues(candidate));
+        }
+
+        [Test]
         public void ClientDisconnect_InGame_SeatBecomesBot_AndCanReturn()
         {
             var hub = new LoopbackHub();
@@ -148,6 +212,8 @@ namespace CityHighways.Tests
             Pump(new NetSession[] { host, client });
 
             client.Transport.Dispose(); // связь оборвалась без «до свидания»
+            client.Dispose();
+            var offer = OnlineMatchReturn.Capture(new OnlineMatchReturn.Route(new Profile(), null, "", "lan:test"), client, 74f);
             Pump(new NetSession[] { host });
             Assert.IsTrue(host.Seats[1].isBot);
             Assert.IsFalse(host.Seats[1].connected);
@@ -163,6 +229,17 @@ namespace CityHighways.Tests
             Assert.IsTrue(back.InGame);
             Assert.AreEqual(1, back.LocalSeat);
             Assert.IsFalse(host.Seats[1].isBot, "Место снова у человека");
+            Assert.IsTrue(offer.Continues(back));
+            var lines = offer.Journal(back.Game);
+            Assert.AreEqual(2, lines.Length);
+            StringAssert.Contains("6", lines[0]);
+            foreach (string line in lines)
+            {
+                StringAssert.DoesNotContain(key, line);
+                StringAssert.DoesNotContain("lan:test", line);
+            }
+            Assert.AreEqual(74f, offer.Played);
+            Assert.AreEqual(1, offer.Seat);
             Assert.AreEqual(Json(host.Game), Json(back.Game));
         }
 

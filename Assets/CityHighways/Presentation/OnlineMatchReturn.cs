@@ -1,0 +1,178 @@
+using System;
+using System.Linq;
+using CityHighways.Core;
+using CityHighways.Net;
+using UnityEngine;
+using UnityEngine.UIElements;
+using static CityHighways.Presentation.CampaignText;
+
+namespace CityHighways.Presentation
+{
+    // One interrupted client match per running application. No transport, UI,
+    // reconnect secret or pending local move is retained here.
+    internal sealed class OnlineMatchReturn
+    {
+        internal sealed class Route
+        {
+            readonly PlayerProfile _profile;
+            internal readonly string Owner, Account, Destination;
+            internal Route(PlayerProfile profile, string owner, string account, string destination)
+            {
+                _profile = profile;
+                Owner = owner;
+                Account = account;
+                Destination = destination;
+            }
+
+            internal bool Matches(PlayerProfile profile, string account) =>
+                profile != null && ReferenceEquals(profile, _profile) && !profile.cloudBanned &&
+                !profile.needsNickname && CampaignStorage.Owner(profile) == Owner && account == Account;
+
+            internal static string CurrentAccount()
+            {
+                var steam = NetPlatforms.Steam;
+                return steam != null && steam.Available ? steam.SteamId : "";
+            }
+
+            internal bool Current => Matches(Profiles.Active, CurrentAccount());
+
+            internal string Service => Destination.StartsWith("lan:", StringComparison.Ordinal) ? "LAN" :
+                Destination.StartsWith("steam:", StringComparison.Ordinal) ? "Steam" : "UGS";
+
+            internal INetTransport Connect(Func<IUgsPlatform> ugs)
+            {
+                if (!Current) return null;
+                if (Destination.StartsWith("lan:", StringComparison.Ordinal))
+                    return TcpTransport.Connect(Destination.Substring("lan:".Length));
+                if (Destination.StartsWith("ugs-code:", StringComparison.Ordinal))
+                    return ugs()?.JoinByCode(Destination.Substring("ugs-code:".Length));
+                if (Destination.StartsWith("ugs-id:", StringComparison.Ordinal))
+                    return ugs()?.JoinById(Destination.Substring("ugs-id:".Length));
+                if (Destination.StartsWith("steam:", StringComparison.Ordinal) &&
+                    ulong.TryParse(Destination.Substring("steam:".Length), out var lobby) &&
+                    NetPlatforms.Steam?.Available == true)
+                    return NetPlatforms.Steam.Join(lobby);
+                return null;
+            }
+        }
+
+        internal readonly Route Target;
+        internal readonly float Played;
+        internal readonly int Seat, Turn;
+        readonly string _map, _city, _opening;
+        readonly int _timer;
+        readonly bool _coop;
+        readonly GameCommand[] _confirmed;
+
+        OnlineMatchReturn(Route target, ClientSession previous, float played)
+        {
+            Target = target;
+            Played = played;
+            Seat = previous.LocalSeat;
+            Turn = previous.Game.TurnNumber;
+            _map = previous.MapPath;
+            _city = previous.Map.Name;
+            _timer = previous.TurnSeconds;
+            _coop = previous.Game.IsCooperative;
+            _opening = JsonUtility.ToJson(previous.Game.StartInfo);
+            _confirmed = previous.Game.History.ToArray();
+        }
+
+        internal static OnlineMatchReturn Capture(Route target, ClientSession previous, float played)
+        {
+            if (target == null || previous == null || !previous.IsClosed || !previous.InGame ||
+                previous.LocalSeat <= 0 || previous.Game?.StartInfo == null ||
+                previous.Game.Phase == GamePhase.GameOver) return null;
+            return new OnlineMatchReturn(target, previous, played);
+        }
+
+        internal bool CanReturn => Target.Current &&
+            ModeAccess.Open(Profiles.Active, _coop ? GameMode.Coop : GameMode.Classic);
+
+        // A reused address may now lead to a lobby, a different match or an
+        // earlier snapshot. The host may have advanced the game with a bot.
+        internal bool Continues(ClientSession client)
+        {
+            if (client == null || client.IsClosed || !client.InGame || client.LocalSeat != Seat ||
+                client.MapPath != _map || client.TurnSeconds != _timer || client.Game?.StartInfo == null ||
+                client.Game.Phase == GamePhase.GameOver || client.Game.History.Count < _confirmed.Length ||
+                JsonUtility.ToJson(client.Game.StartInfo) != _opening) return false;
+            for (int i = 0; i < _confirmed.Length; i++)
+                if (!GameRedo.SameCommand(_confirmed[i], client.Game.History[i])) return false;
+            return true;
+        }
+
+        // Summarize only the suffix accepted by the host. A command at our seat
+        // could have come from the temporary bot, not necessarily from our UI.
+        internal string[] Journal(Game game)
+        {
+            int added = game.History.Count - _confirmed.Length;
+            if (added <= 0)
+                return new[] { T($"Reconnected · Seat {Seat + 1} · No new actions.",
+                    $"Связь восстановлена · Место {Seat + 1} · Новых действий нет.") };
+            int local = 0, builds = 0, upgrades = 0, draws = 0;
+            for (int i = _confirmed.Length; i < game.History.Count; i++)
+            {
+                var command = game.History[i];
+                if (command.player != Seat) continue;
+                local++;
+                switch (command.kind)
+                {
+                    case GameCommand.Build:
+                    case GameCommand.BuildFree: builds++; break;
+                    case GameCommand.Upgrade: upgrades++; break;
+                    case GameCommand.DrawDeck:
+                    case GameCommand.DrawFaceUp: draws++; break;
+                }
+            }
+            var summary = T($"Reconnected · Turns {Turn} → {game.TurnNumber} · New actions {added}",
+                $"Связь восстановлена · Ход {Turn} → {game.TurnNumber} · Новых действий {added}");
+            string details = T($"Seat {Seat + 1} · Actions {local} · Roads built {builds} · Upgrades {upgrades} · Resource draws {draws}",
+                $"Место {Seat + 1} · Действий {local} · Построено дорог {builds} · Улучшений {upgrades} · Взятий ресурсов {draws}");
+            return new[] { summary, details };
+        }
+
+        internal VisualElement Panel(Action retry, Action dismiss = null)
+        {
+            var card = MenuSkin.Card(12);
+            card.name = "online-return";
+            card.style.flexShrink = 0;
+            card.style.backgroundColor = MenuSkin.Inset;
+            card.style.borderLeftWidth = 4;
+            card.style.borderLeftColor = Theme.Gold;
+            card.style.marginBottom = 10;
+            void Line(string message, int size, Color color, bool bold = false)
+            {
+                var label = Ui.Text(message, size, color, bold);
+                label.enableRichText = false;
+                label.style.whiteSpace = WhiteSpace.Normal;
+                label.style.marginBottom = 5;
+                card.Add(label);
+            }
+            string mode = _coop ? T("Cooperative", "Кооператив") : T("Competitive", "Соревнование");
+            Line(CityMapText.Name(_city) + " · " + mode + " · " + Target.Service, 17, Theme.Gold, true);
+            Line(T($"Your seat · {Seat + 1}   Last confirmed turn · {Turn}",
+                $"Ваше место · {Seat + 1}   Последний подтверждённый ход · {Turn}"), 15, Theme.Text, true);
+            Line(T("The host must still be playing. A bot may have moved for you. Check the log before repeating your last action.",
+                "Ведущий должен оставаться в игре. За вас мог сходить бот. Перед повтором действия проверьте журнал."), 14, MenuSkin.Muted);
+            var row = Ui.Row();
+            row.style.flexWrap = Wrap.Wrap;
+            var resume = MenuSkin.Button(T("Rejoin match", "Вернуться в партию"), retry, ButtonKind.Primary, 16);
+            resume.name = "gamepad-return-match";
+            resume.style.flexGrow = 2;
+            resume.style.flexBasis = 205;
+            row.Add(resume);
+            if (dismiss != null)
+            {
+                var hide = MenuSkin.Button(T("Dismiss", "Скрыть"), dismiss, ButtonKind.Ghost, 14);
+                hide.name = "gamepad-dismiss-return";
+                hide.style.flexGrow = 1;
+                hide.style.flexBasis = 120;
+                hide.style.marginLeft = 5;
+                row.Add(hide);
+            }
+            card.Add(row);
+            return card;
+        }
+    }
+}

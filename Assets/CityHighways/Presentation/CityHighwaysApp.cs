@@ -38,6 +38,19 @@ namespace CityHighways.Presentation
 
         /// <summary>Текущая сетевая сессия (лобби или партия); null — сети нет.</summary>
         public NetSession Net { get; private set; }
+        internal OnlineMatchReturn Interrupted { get; private set; }
+
+        internal void ForgetMatch(OnlineMatchReturn offer)
+        {
+            if (ReferenceEquals(offer, Interrupted)) Interrupted = null;
+        }
+
+        internal void ReturnFromTable(OnlineMatchReturn offer)
+        {
+            if (offer == null || Interrupted != offer || !offer.CanReturn || Net == null || !Net.IsClosed) return;
+            ShowMenu();
+            _menu?.ReturnToMatch(offer);
+        }
 #if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
         public ReconnectCredentialCache ReconnectCredentials { get; } = new ReconnectCredentialCache(new WindowsReconnectStore());
 #else
@@ -270,7 +283,9 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Сетевая партия началась: настройки берутся из мест лобби, сессия остаётся открытой.</summary>
-        public void StartOnlineGame()
+        public void StartOnlineGame() => StartOnlineGame(null, null);
+
+        internal void StartOnlineGame(OnlineMatchReturn.Route route, OnlineMatchReturn returning)
         {
             if (Net == null || Net.Game == null) return;
             var mode = Net.Game.Config.Cooperative ? GameMode.Coop : GameMode.Classic;
@@ -285,6 +300,16 @@ namespace CityHighways.Presentation
                     _menu?.ShowRequirements(mode);
                 });
                 return;
+            }
+            float played = returning?.Played ?? 0f;
+            Interrupted = null;
+            if (Net is ClientSession client && route != null)
+            {
+                client.Closed += _ =>
+                {
+                    if (Net == client && route.Current)
+                        Interrupted = OnlineMatchReturn.Capture(route, client, _game?.OnlineSeconds ?? played);
+                };
             }
             var local = GameSetup.Load();
             var setup = new GameSetup
@@ -309,7 +334,7 @@ namespace CityHighways.Presentation
             _magnate?.Release3D();
             _magnate = null;
             var net = Net;
-            LaunchGameView(setup, net, LoadingFor(net.Game.Config.Cooperative), net.Game.Map.Name, view => view.StartOnline());
+            LaunchGameView(setup, net, LoadingFor(net.Game.Config.Cooperative), net.Game.Map.Name, view => view.StartOnline(returning));
         }
 
         /// <summary>Открытый экран загрузки (пока он есть, партия ещё не началась).</summary>

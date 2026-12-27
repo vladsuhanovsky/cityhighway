@@ -300,6 +300,13 @@ namespace CityHighways.Presentation
             _online.JoinSteam(lobby);
         }
 
+        internal void ReturnToMatch(OnlineMatchReturn offer)
+        {
+            if (!offer.CanReturn || _overlay.Q("nickname-dialog") != null) return;
+            ShowPage(Page.Online);
+            _online.ReturnToMatch(offer);
+        }
+
         /// <summary>Имя открытой страницы (чтобы вернуться на неё из повтора).</summary>
         public string CurrentPageName => _page.ToString().ToLowerInvariant();
 
