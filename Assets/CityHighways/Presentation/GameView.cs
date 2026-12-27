@@ -1293,7 +1293,9 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Сетевая партия: Game уже собран сессией (у хоста — новый, у клиента — по данным хоста).</summary>
-        public void StartOnline()
+        public void StartOnline() => StartOnline(null);
+
+        internal void StartOnline(OnlineMatchReturn returning)
         {
             _net.SeatsChanged += () =>
             {
@@ -1316,19 +1318,44 @@ namespace CityHighways.Presentation
                 ShowConnectionLost(text);
             };
             string role = _net.IsHost ? LocalizationService.Get("game.ui.032") : LocalizationService.Get("game.ui.033") + _net.Seats[0].name;
-            Begin(_net.Game, 0f, EnglishUi ? $"Online game ({_net.Transport.Kind}, {role}) on {DisplayPlace(_net.Game.Map.Name)}." : $"Сетевая партия ({_net.Transport.Kind}, {role}) на карте «{_net.Game.Map.Name}».");
+            Begin(_net.Game, returning?.Played ?? 0f, EnglishUi ? $"Online game ({_net.Transport.Kind}, {role}) on {DisplayPlace(_net.Game.Map.Name)}." : $"Сетевая партия ({_net.Transport.Kind}, {role}) на карте «{_net.Game.Map.Name}».");
+            if (returning != null && !_net.IsClosed)
+            {
+                foreach (string line in returning.Journal(_game)) AddLog(line);
+                Toast(CampaignText.T("Reconnected · See journal", "Связь восстановлена · См. журнал"), Theme.Success);
+            }
+            if (_net.IsClosed && _game.Phase != GamePhase.GameOver)
+                ShowConnectionLost(LocalizationService.Get("menu.invite.disconnected"));
         }
+
+        internal float OnlineSeconds => _playSeconds;
 
         void ShowConnectionLost(string text)
         {
-            var box = DialogBox(560f);
-            box.Add(Ui.Text(LocalizationService.Get("game.ui.030"), 22f, Theme.Danger, true));
+            if (_modal != Modal.None) CloseModal();
+            var box = DialogBox(600f);
+            box.name = "online-disconnected";
+            box.Add(Ui.Text(LocalizationService.Get("game.ui.030"), 22f, Theme.Gold, true));
             var label = Ui.Text(text, 15f, Theme.Text);
-            label.style.marginTop = 10f;
-            label.style.marginBottom = 20f;
+            label.enableRichText = false;
+            label.style.whiteSpace = WhiteSpace.Normal;
+            label.style.marginTop = 8f;
+            label.style.marginBottom = 12f;
             box.Add(label);
-            box.Add(Ui.Button(LocalizationService.Get("game.ui.031"), _app.ShowMenu, ButtonKind.Primary, 16f));
+            var offer = _app.Interrupted;
+            bool available = !_net.IsHost && offer != null && offer.CanReturn;
+            if (available)
+                box.Add(offer.Panel(() =>
+                {
+                    if (_overlay.Contains(box) && _app.Net == _net) _app.ReturnFromTable(offer);
+                }));
+            var leave = MenuSkin.Button(LocalizationService.Get("game.ui.031"), _app.ShowMenu,
+                available ? ButtonKind.Secondary : ButtonKind.Primary, 16);
+            leave.name = "gamepad-lost-menu";
+            Ui.MarkBack(leave, _app.ShowMenu);
+            box.Add(leave);
             ShowOverlay(OverlayKind.ConfirmExit, Centered(box), Theme.ShadeOpaque);
+            if (_gamepadFocusActive) UiGamepadFocus.FocusFirst(box);
         }
 
         bool _checkpointFailed;
@@ -1497,7 +1524,7 @@ namespace CityHighways.Presentation
                 (_redoButton != null && _redoButton.enabledSelf != CanRedoAction))
                 RefreshUndoButton();
             Sync3D(deltaTime);
-            if (_game.Phase != GamePhase.GameOver) _playSeconds += deltaTime;
+            if (_game.Phase != GamePhase.GameOver && (!Online || !_net.IsClosed)) _playSeconds += deltaTime;
 
             if (_notifications.ExpireFlash(Time.time)) _dirty = true;
 
@@ -1735,7 +1762,7 @@ namespace CityHighways.Presentation
         PixelCitizen MatchCitizen(int index)
         {
             if (IsRealBot(index)) return PixelCitizen.BotPortrait(index);
-            if (Online) return PixelCitizen.FromNetwork(LookOf(index).Outfit);
+            if (Online) return PixelCitizen.FromNetwork(LookOf(index).Outfit) ?? PixelCitizen.All[0];
             var citizen = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
                 _game.Players[index].Name, false, false)?.Citizen;
             if (citizen == null && (_setup.TrainingMode.HasValue || _setup.IsCampaign)) return PixelCitizen.All[0];

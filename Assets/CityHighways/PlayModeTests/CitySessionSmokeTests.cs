@@ -370,6 +370,69 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator OnlineReturnShowsOnlyMatchDetailsAndKeepsActionsSeparate()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Return to match");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            var hub = new CityHighways.Net.LoopbackHub();
+            var host = new CityHighways.Net.HostSession(hub.CreateHost(), CityHighwaysApp.LoadMap, "Host");
+            var client = new CityHighways.Net.ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Guest");
+            try
+            {
+                owner.SetActive(true);
+                void Pump()
+                {
+                    for (int i = 0; i < 4; i++) { client.Poll(); host.Poll(); }
+                }
+                Pump();
+                host.StartGame(new GameStartInfo
+                {
+                    players = new[] { "Host", "Guest" }, characters = new int[2],
+                    seed = 42, config = new GameConfig()
+                }, CampaignCatalog.All[0].Map, 0);
+                Pump();
+                Assert.IsTrue(client.InGame);
+                client.Dispose();
+                var route = new OnlineMatchReturn.Route(new PlayerProfile(), null, "account-id", "ugs-code:PRIVATE");
+                var offer = OnlineMatchReturn.Capture(route, client, 17);
+                int tries = 0, hidden = 0;
+                var panel = offer.Panel(() => tries++, () => hidden++);
+                panel.style.width = 345;
+                document.rootVisualElement.Add(panel);
+                yield return null;
+                yield return null;
+                panel.Query<Label>().ForEach(label =>
+                {
+                    StringAssert.DoesNotContain("PRIVATE", label.text);
+                    StringAssert.DoesNotContain("account-id", label.text);
+                });
+                var retry = panel.Q<Button>("gamepad-return-match");
+                var dismiss = panel.Q<Button>("gamepad-dismiss-return");
+                Assert.Greater(retry.worldBound.height, 0);
+                Assert.LessOrEqual(dismiss.worldBound.xMax, panel.worldBound.xMax + 1);
+                Assert.LessOrEqual(dismiss.worldBound.yMax, panel.worldBound.yMax + 1);
+                SubmitRuleControl(panel, retry.name);
+                Assert.AreEqual(1, tries);
+                Assert.AreEqual(0, hidden);
+                SubmitRuleControl(panel, dismiss.name);
+                Assert.AreEqual(1, hidden);
+                Assert.AreEqual(1, tries);
+            }
+            finally
+            {
+                host.Dispose();
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator OnlineRoomsIgnoreLateRepliesAndKeepAnInactiveSnapshotAfterFailure()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
