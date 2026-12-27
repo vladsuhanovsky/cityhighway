@@ -35,9 +35,12 @@ namespace CityHighways.Presentation
         // Practice flags are transient: never serialize them into an ordinary checkpoint.
         public static bool AllowsCheckpoint(GameSetup setup) => setup == null || (!setup.practice && !setup.tutorial);
 
-        public static void Save(GameSetup setup, Game game, float playSeconds, CoopAssignment[] assignments = null, string matchId = null)
+        public static void Save(GameSetup setup, Game game, float playSeconds, CoopAssignment[] assignments = null, string matchId = null) =>
+            TrySave(setup, game, playSeconds, assignments, matchId);
+
+        internal static bool TrySave(GameSetup setup, Game game, float playSeconds, CoopAssignment[] assignments, string matchId)
         {
-            if (!AllowsCheckpoint(setup) || game == null || game.Phase == GamePhase.GameOver) return;
+            if (!AllowsCheckpoint(setup) || game == null || game.Phase == GamePhase.GameOver) return false;
             try
             {
                 var file = new SaveFile
@@ -52,10 +55,12 @@ namespace CityHighways.Presentation
 
                 // Пишем во временный файл и подменяем: если игру закроют посреди записи, старое сохранение уцелеет.
                 SaveFileStorage.Write(PathFor(setup), file);
+                return true;
             }
             catch (Exception e)
             {
                 Debug.LogWarning("Не удалось сохранить партию: " + e.Message);
+                return false;
             }
         }
 

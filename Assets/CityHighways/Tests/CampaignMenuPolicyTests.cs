@@ -9,6 +9,92 @@ namespace CityHighways.Tests
     public sealed class CampaignMenuPolicyTests
     {
         const string OwnerA = "local:0123456789abcdef0123456789abcdef";
+        static SaveFile MissionSave(int index)
+        {
+            var mission = CampaignCatalog.All[index];
+            var setup = mission.CreateSetup("Company", OwnerA, false);
+            var game = new CityHighways.Core.Game(CityHighwaysApp.LoadMap(mission.Map), setup.PlayerNames(),
+                setup.CreateConfig(), mission.Seed, setup.ResolveCharacters(new Random(mission.Seed)));
+            return new SaveFile { matchId = "test", setup = setup, game = game.CreateSave(), savedAt = "12.03.2026 10:20" };
+        }
+
+        [TestCase(0)]
+        [TestCase(7)]
+        [TestCase(8)]
+        [TestCase(11)]
+        public void InspectionLoadsWithoutRotatingOrDisclosingOtherOwners(int index)
+        {
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                var file = MissionSave(index);
+                SaveFileStorage.Write(path, file);
+                var before = File.ReadAllText(path);
+                var row = CampaignCheckpointReview.Read(path, OwnerA, index);
+                Assert.IsTrue(row.Available);
+                Assert.AreEqual(file.game.turnNumber, row.Turn);
+                Assert.AreEqual(file.setup.campaignMission, row.Mission.Id);
+                Assert.IsFalse(CampaignCheckpointReview.Read(path, OwnerB, index).Available);
+                Assert.IsNull(CampaignCheckpointReview.Difference(row,
+                    CampaignCheckpointReview.Read(SaveFileStorage.BackupPath(path), OwnerA, index)));
+                Assert.IsFalse(File.Exists(SaveFileStorage.BackupPath(path)));
+                Assert.AreEqual(before, File.ReadAllText(path));
+                file.matchId = "another";
+                SaveFileStorage.Write(path, file);
+                var next = CampaignCheckpointReview.Read(path, OwnerA, index);
+                Assert.AreNotEqual(CampaignCheckpointReview.Difference(row, row),
+                    CampaignCheckpointReview.Difference(row, next));
+            }
+            finally { SaveFileStorage.Delete(path); }
+        }
+
+        [Test]
+        public void ReviewRejectsFutureFormatsWrongSeedsAndFinishedGames()
+        {
+            var file = MissionSave(0);
+            bool Supported() => CampaignCheckpointReview.Supported(file, OwnerA, OwnerA, 0);
+            Assert.IsTrue(Supported());
+            file.savedAt = "<size=900>invalid";
+            file.playSeconds = float.NaN;
+            Assert.IsFalse(CampaignCheckpointReview.TimeLine(file).Contains("<"));
+            file.game.version++;
+            Assert.IsFalse(Supported());
+            file.game.version--;
+            file.game.start.seed++;
+            Assert.IsFalse(Supported());
+            file.game.start = null;
+            Assert.IsTrue(Supported());
+            file.game.phase = (int)CityHighways.Core.GamePhase.GameOver;
+            Assert.IsFalse(Supported());
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DiscardRechecksBothFilesEvenIfSizeAndTimestampAreUnchanged(bool replaceBackup)
+        {
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+            string backup = SaveFileStorage.BackupPath(path);
+            try
+            {
+                File.WriteAllText(path, "old");
+                var first = new SaveFileStorage.CampaignSlot(path, OwnerA);
+                File.WriteAllText(backup, "old");
+                Assert.Throws<InvalidDataException>(() => first.Discard(OwnerA));
+                var pair = new SaveFileStorage.CampaignSlot(path, OwnerA);
+                Assert.Throws<InvalidDataException>(() => pair.Discard(OwnerB));
+                string target = replaceBackup ? backup : path;
+                var timestamp = File.GetLastWriteTimeUtc(target);
+                File.WriteAllText(target, "new");
+                File.SetLastWriteTimeUtc(target, timestamp);
+                Assert.Throws<InvalidDataException>(() => pair.Discard(OwnerA));
+                Assert.AreEqual("new", File.ReadAllText(target));
+                Assert.AreEqual("old", File.ReadAllText(replaceBackup ? path : backup));
+                new SaveFileStorage.CampaignSlot(path, OwnerA).Discard(OwnerA);
+                Assert.IsFalse(CampaignMenuPolicy.SlotExists(path));
+            }
+            finally { SaveFileStorage.Delete(path); }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void MissionBriefingTracksOnlyTheRequiredModesTraining(bool cooperative)

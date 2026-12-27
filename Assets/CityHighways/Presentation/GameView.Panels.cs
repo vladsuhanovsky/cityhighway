@@ -399,6 +399,24 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission == null || _game == null || _game.Phase == GamePhase.GameOver) return;
                 _missionBody.Clear();
+                if (_checkpointFailed)
+                {
+                    var game = _game;
+                    var retry = MenuSkin.Button(CampaignText.T("Retry autosave", "Повторить автосохранение"), null, ButtonKind.Primary, 15);
+                    retry.name = "gamepad-mission-retry-save";
+                    retry.style.flexShrink = 0;
+                    retry.style.marginBottom = 6;
+                    retry.clicked += () =>
+                    {
+                        if (_modal != Modal.Mission || !_missionBody.Contains(retry) || game != _game) return;
+                        SaveLocalSession();
+                        retry.text = _checkpointFailed ? CampaignText.T("Save failed · Retry", "Ошибка сохранения · Повторить") :
+                            CampaignText.T("Mission saved", "Миссия сохранена");
+                        Ui.SetEnabled(retry, _checkpointFailed);
+                        if (!_checkpointFailed && _gamepadFocusActive) UiGamepadFocus.FocusFirst(_missionBody);
+                    };
+                    _missionBody.Add(retry);
+                }
                 _missionBody.Add(CampaignMissionPanel.Live(mission, _game, CloseModal, out _refreshMission));
             }
             var previous = ModalElement(_modal);
