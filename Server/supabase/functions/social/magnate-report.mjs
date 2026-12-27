@@ -21,6 +21,10 @@ export function validateMagnateReport(body) {
   if (!Number.isSafeInteger(body.stats.delivered) ||
       body.stats.delivered < 0 || body.stats.delivered > 10000)
     fail("stats.delivered");
+  for (const key of ["roadPieces", "contracts", "coopOrders"]) {
+    if (body.stats[key] !== undefined && body.stats[key] !== 0)
+      fail("stats." + key);
+  }
   if (typeof body.stats.won !== "boolean" ||
       body.stats.won !== body.won) fail("stats.won");
   return body.runId;

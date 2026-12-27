@@ -21,6 +21,16 @@ namespace CityHighways.Tests
                 Assert.IsTrue(bot.Act(game).Success);
             Assert.AreEqual(CityHighways.Core.GamePhase.GameOver, game.Phase);
             var file = Replays.Capture(game, setup, 12, false, 1);
+            file.humans[1] = true;
+            Assert.IsTrue(MatchReport.Matches(game, file));
+            Assert.IsTrue(Replays.TryPackReport(file, out var packed));
+            Assert.AreEqual(Replays.Pack(file), packed);
+            file.start.players[0] = "Other";
+            Assert.IsFalse(MatchReport.Matches(game, file));
+            file.start.players[0] = file.players[0];
+            file.start.config.Cooperative = !coop;
+            Assert.IsFalse(MatchReport.Matches(game, file));
+            file.start.config.Cooperative = coop;
             ReplayReview Read()
             {
                 var result = new ReplayReview(file, map);
@@ -43,6 +53,7 @@ namespace CityHighways.Tests
             }
             Assert.AreEqual(-1, valid.StartOf(valid.Count + 1));
             file.scores[0]++;
+            Assert.IsFalse(MatchReport.Matches(game, file));
             Assert.IsFalse(valid.CanLaunch(file));
             Assert.AreEqual(ReplayReview.Result.ScoreMismatch, Read().State);
             file.scores[0]--;
@@ -67,6 +78,67 @@ namespace CityHighways.Tests
             Assert.AreEqual(ReplayReview.Result.InvalidCommand, broken.State);
             Assert.AreEqual(file.Actions - 1, broken.Position);
             Assert.IsNull(broken.Timeline());
+        }
+
+        [Test]
+        public void MatchReportTracksOnlyItsOwnUploadAndForgetsItOnSteamSwitch()
+        {
+            var report = new MatchReport("classic:one");
+            var accepted = new SocialCloud.ReportResponse
+            {
+                best = 173, improved = true,
+                club = new SocialCloud.ReportClub { amount = 40, kind = "roads", closed = true }
+            };
+            report.Update("classic:two", MatchReport.Stage.Accepted, accepted);
+            Assert.AreEqual(MatchReport.Stage.Queued, report.State);
+            report.Update("classic:one", MatchReport.Stage.Sending);
+            report.Update("classic:one", MatchReport.Stage.Accepted);
+            Assert.AreEqual(MatchReport.Stage.Sending, report.State);
+            report.Update("classic:one", MatchReport.Stage.Retry);
+            Assert.AreEqual(MatchReport.Stage.Retry, report.State);
+            report.Update("classic:one", MatchReport.Stage.Accepted, accepted);
+            report.Update("classic:one", MatchReport.Stage.Retry);
+            Assert.AreEqual(MatchReport.Stage.Accepted, report.State);
+            StringAssert.Contains("173", report.Caption());
+            StringAssert.Contains("+40", report.Caption());
+            var box = new VisualElement();
+            report.AddTo(box);
+            Assert.AreEqual(report.Caption(), box.Q<Label>("match-report-status").text);
+            report.SwitchAccount();
+            report.Update("classic:one", MatchReport.Stage.Accepted, accepted);
+            Assert.AreEqual(MatchReport.Stage.Switched, report.State);
+            StringAssert.DoesNotContain("173", report.Caption());
+            StringAssert.DoesNotContain("+40", report.Caption());
+        }
+
+        [Test]
+        public void MatchReportDistinguishesPersonalBestsFromWeeklyCredit()
+        {
+            var accepted = new SocialCloud.ReportResponse
+            {
+                best = 187,
+                club = new SocialCloud.ReportClub { kind = "cargo", amount = 37 }
+            };
+            var magnate = new MatchReport("magnate:id", magnate: true);
+            magnate.Update("magnate:id", MatchReport.Stage.Accepted, accepted);
+            StringAssert.Contains("+37", magnate.Caption());
+            StringAssert.DoesNotContain("187", magnate.Caption());
+            var coop = new MatchReport("coop:id", personalOnly: true);
+            coop.Update("coop:id", MatchReport.Stage.Accepted, accepted);
+            StringAssert.DoesNotContain("+37", coop.Caption());
+            StringAssert.Contains("187", coop.Caption());
+        }
+
+        [Test]
+        public void TooLargeReplayDoesNotProduceAnUpload()
+        {
+            var file = new ReplayFile { scenario = new string('x', Replays.MaxCloudReplayJsonBytes + 1) };
+            Assert.IsFalse(Replays.TryPackReport(file, out var encoded));
+            Assert.IsNull(encoded);
+            file.scenario = "";
+            file.history = new CityHighways.Core.GameCommand[Replays.MaxCloudReplayActions + 1];
+            Assert.IsFalse(Replays.TryPackReport(file, out encoded));
+            Assert.IsNull(encoded);
         }
 
         internal static Ghost RaidFixture()

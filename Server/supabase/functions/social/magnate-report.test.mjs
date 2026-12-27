@@ -107,3 +107,15 @@ test("does not confuse reports from separate games played on same generated map"
   assert.equal(a.mapName, b.mapName);
   assert.notEqual(await magnateReportFingerprint(a), await magnateReportFingerprint(b));
 });
+
+test("Magnate reports cannot credit roads, contracts or cooperative orders", async () => {
+  for (const field of ["roadPieces", "contracts", "coopOrders"]) {
+    const body = request();
+    body.stats[field] = 0;
+    assert.equal(validateMagnateReport(body), body.runId);
+    for (const amount of [1, "0", null, -1]) {
+      body.stats[field] = amount;
+      await bad(body, "stats." + field);
+    }
+  }
+});

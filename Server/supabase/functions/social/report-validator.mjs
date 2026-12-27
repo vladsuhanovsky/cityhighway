@@ -26,7 +26,7 @@ export function validateRecordFields(body) {
   if (!reportString(body.mapName, 64)) fail("mapName");
   if (!boundedInt(body.score, -100, 1000)) fail("score");
   if (!boundedInt(body.seed, -2147483648, 2147483647)) fail("seed");
-  if (!boundedInt(body.seats, 1, 8)) fail("seats");
+  if (!boundedInt(body.seats, 2, 5)) fail("seats");
   if (typeof body.won !== "boolean") fail("won");
   if (typeof body.replay !== "string" || body.replay.length === 0 ||
       body.replay.length > MAX_REPLAY_BASE64) fail("replay size");
@@ -35,6 +35,11 @@ export function validateRecordFields(body) {
     if (!boundedInt(body.stats[key], 0, 10000))
       fail("stats." + key);
   }
+  // Unity serializes unused numeric fields as zero. Older builds omit them.
+  if (body.stats.delivered !== undefined && body.stats.delivered !== 0)
+    fail("stats.delivered");
+  if (body.mode === "classic" && body.stats.coopOrders !== 0)
+    fail("stats.coopOrders");
   if (typeof body.stats.won !== "boolean" ||
       body.stats.won !== body.won)
     fail("stats.won");
@@ -90,6 +95,40 @@ export async function unpackReplay(encoded) {
   }
 }
 
+// Mirror ReplayStorageIO.IsSafeId so accepted files can be opened by Unity.
+function validReplayId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(id) &&
+    !/^(?:index|con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id);
+}
+
+function validateTable(body, replay) {
+  const { start, players, authorSeat, scores } = replay;
+  if (!validReplayId(replay.id)) fail("replay id");
+  if (!Array.isArray(start.players) || start.players.length !== body.seats ||
+      !players.every((name, seat) => reportString(name, 128) && name.trim() && start.players[seat] === name))
+    fail("starting players");
+  if (replay.author !== players[authorSeat]) fail("author name");
+  if (!Array.isArray(start.characters) || start.characters.length !== body.seats ||
+      !start.characters.every(value => boundedInt(value, -1, 6)))
+    fail("starting characters");
+
+  const config = start.config;
+  if (!object(config) || config.Cooperative !== (body.mode === "coop") ||
+      config.MinPlayers !== 2 || config.MaxPlayers !== 5 ||
+      !boundedInt(config.Scenario, 0, 5) ||
+      (config.Cooperative && !boundedInt(config.CoopDifficulty, 0, 2)))
+    fail("starting rules");
+
+  // A tie may be broken by completed contracts and network districts.
+  // Co-op uses the team objective, independent of the author's ranking.
+  if (!config.Cooperative) {
+    const best = Math.max(...scores);
+    const soleLeader = scores.filter(score => score === best).length === 1;
+    if (body.won ? body.score < best : soleLeader && body.score === best)
+      fail("classic winner");
+  }
+}
+
 function validateReplayMetadata(body, replay) {
   if (!object(replay) || replay.version !== REPLAY_VERSION)
     fail("replay version");
@@ -121,10 +160,28 @@ function validateReplayMetadata(body, replay) {
       !replay.history.every((command) =>
         object(command) &&
         VALID_COMMAND_KINDS.has(command.kind) &&
-        boundedInt(command.player, -1, body.seats - 1)))
+        boundedInt(command.player, 0, body.seats - 1)))
     fail("action history");
-  if (!boundedInt(replay.turns, 0, 1000000))
-    fail("turn count");
+  if (!boundedInt(replay.turns, 1, 1000000)) fail("turn count");
+  validateTable(body, replay);
+
+  const contracts = new Set(), choices = new Set();
+  let started = false;
+  for (const command of replay.history) {
+    if (command.kind === "keep_initial" || command.kind === "choose_character") {
+      const choosing = command.kind === "choose_character";
+      const seen = choosing ? choices : contracts;
+      if (started || seen.has(command.player)) fail("setup order");
+      if (choosing && (replay.start.characters[command.player] !== -1 ||
+          !boundedInt(command.option, 1, 6))) fail("character choice");
+      seen.add(command.player);
+    } else {
+      started = true;
+    }
+  }
+  if (!started) fail("setup only");
+  if (replay.start.characters.some((role, seat) => role === -1 && !choices.has(seat)))
+    fail("missing character choice");
 }
 
 /**

@@ -86,15 +86,26 @@ test("real compressed report keeps tiers separate and skips non-normal weekly cr
     },
   };
   for (const tier of [1, 2, 1]) {
-    const game = { ...replay(1, tier), version: 1, map: "Moscow", authorSeat: 0,
+    const game = { ...replay(1, tier), version: 1, id: "coop-123", map: "Moscow", author: "A", authorSeat: 0,
       authorScore: 90, won: true, turns: 1, players: ["A", "B"], scores: [90, 30],
       humans: [true, false], history: [{ kind: "pass", player: 0 }] };
     game.start.seed = 7;
-    const result = await report(db, "steam:123456", {
+    game.start.players = game.players;
+    game.start.characters = [0, 0];
+    Object.assign(game.start.config, { Cooperative: true, MinPlayers: 2, MaxPlayers: 5 });
+    const body = {
       mode: "coop", mapPath, mapName: game.map, score: 90, seed: 7, seats: 2, won: true,
       stats: { roadPieces: 0, contracts: 0, coopOrders: 1, won: true },
       replay: gzipSync(JSON.stringify(game)).toString("base64"),
-    });
+    };
+    const inconsistent = structuredClone(game);
+    inconsistent.start.config.Cooperative = false;
+    const forbiddenDb = new Proxy({}, { get() { assert.fail("invalid report reached the database"); } });
+    await assert.rejects(report(forbiddenDb, "steam:123456", { ...body,
+      replay: gzipSync(JSON.stringify(inconsistent)).toString("base64") }), /starting rules/);
+    await assert.rejects(report(forbiddenDb, "steam:123456", { ...body,
+      stats: { ...body.stats, delivered: 1 } }), /stats.delivered/);
+    const result = await report(db, "steam:123456", body);
     assert.equal(result.club, null);
   }
   assert.equal(keys.size, 2);

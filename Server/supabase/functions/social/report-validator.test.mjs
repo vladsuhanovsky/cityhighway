@@ -25,7 +25,8 @@ const baseReplay = () => ({
   players: ["Human", "Bot"],
   scores: [120, 50],
   humans: [true, false],
-  start: { seed: -17 },
+  start: { seed: -17, players: ["Human", "Bot"], characters: [0, 6],
+    config: { Cooperative: false, MinPlayers: 2, MaxPlayers: 5, Scenario: 0, CoopDifficulty: 0 } },
   history: [{ kind: "draw_deck", player: 0 }],
 });
 
@@ -56,6 +57,7 @@ test("accepts valid serialized Classic replay", async () => {
 test("accepts valid cooperative replay with Cyrillic map name", async () => {
   const replay = baseReplay();
   replay.mode = "coop";
+  replay.start.config.Cooperative = true;
   replay.map = "Амстердам";
   replay.won = false;
   replay.authorScore = -15;
@@ -155,12 +157,13 @@ test("rejects unknown command kinds and invalid actor indices", async () => {
 test("accepts all supported serialized game-command kinds", async () => {
   const replay = baseReplay();
   const kinds = [
-    "keep_initial", "draw_face_up", "draw_deck", "build", "build_free",
+    "keep_initial", "choose_character", "draw_face_up", "draw_deck", "build", "build_free",
     "draw_contracts", "keep_contracts", "pass", "draw_luck",
     "choose_luck", "upgrade", "propose_trade", "respond_trade",
-    "influence", "bid", "bribe", "accuse", "choose_character"
+    "influence", "bid", "bribe", "accuse"
   ];
-  replay.history = kinds.map((kind) => ({ kind, player: 0 }));
+  replay.start.characters[0] = -1;
+  replay.history = kinds.map((kind) => ({ kind, player: 0, option: 3 }));
   const result = await validateReplayReport(request(replay));
   assert.equal(result.replay.history.length, kinds.length);
 });
@@ -278,4 +281,85 @@ test("validates request fields without needing decompression", () => {
   assert.equal(validateRecordFields(incoming), incoming);
   incoming.seed = "17";
   assert.throws(() => validateRecordFields(incoming), /seed/);
+});
+
+test("rejects reports Unity cannot reopen by id", async () => {
+  for (const id of ["", "index", "CoM1", "nul", "x/y", "-x", "x".repeat(81), 9, null])
+    await reject(request({ ...baseReplay(), id }), "replay id");
+  await validateReplayReport(request({ ...baseReplay(), id: "A" + "_".repeat(79) }));
+});
+
+test("players, author and roles must describe the same table", async () => {
+  for (const players of [[], null, ["Bot", "Human"], ["Human", "Bot", "C"]]) {
+    const replay = baseReplay();
+    replay.start.players = players;
+    await reject(request(replay), "starting players");
+  }
+  for (const name of [" ", "X\nY"]) {
+    const replay = baseReplay();
+    replay.players[1] = replay.start.players[1] = name;
+    await reject(request(replay), "starting players");
+  }
+  await reject(request({ ...baseReplay(), author: "Bot" }), "author name");
+  for (const characters of [null, [], [1], [1, 2, 3], [0, 7], [0, -2], ["2", 0], [1.5, 6]]) {
+    const replay = baseReplay();
+    replay.start.characters = characters;
+    await reject(request(replay), "starting characters");
+  }
+});
+
+test("mode, seats and scenario must be compatible with official rules", async () => {
+  for (const seats of [1, 6, 8]) await reject({ ...request(), seats }, "seats");
+  for (const patch of [{ Cooperative: 0 }, { Cooperative: true }, { MinPlayers: 1 },
+    { MaxPlayers: 8 }, { Scenario: 6 }, { Scenario: -1 }, { Scenario: "1" }]) {
+    const replay = baseReplay();
+    Object.assign(replay.start.config, patch);
+    await reject(request(replay), "starting rules");
+  }
+  const coop = baseReplay();
+  coop.mode = "coop";
+  Object.assign(coop.start.config, { Cooperative: true, CoopDifficulty: 3 });
+  await reject(request(coop), "starting rules");
+});
+
+test("classic scores constrain only unambiguous outcomes", async () => {
+  const replay = baseReplay();
+  replay.scores[1] = 121;
+  await reject(request(replay), "classic winner");
+  replay.scores[1] = 120;
+  await validateReplayReport(request(replay));
+  replay.won = false;
+  await validateReplayReport(request(replay));
+  replay.scores[1] = 119;
+  await reject(request(replay), "classic winner");
+  replay.mode = "coop";
+  replay.start.config.Cooperative = true;
+  await validateReplayReport(request(replay));
+});
+
+test("a replay cannot report cargo or credit co-op orders in classic", async () => {
+  for (const key of ["delivered", "coopOrders"]) for (const amount of [1, "0", null]) {
+    const body = request();
+    body.stats[key] = amount;
+    await reject(body, "stats." + key);
+  }
+  const body = request();
+  body.stats.delivered = 0;
+  await validateReplayReport(body);
+});
+
+test("setup actions cannot repeat, replace a match or follow normal moves", async () => {
+  const initial = { kind: "keep_initial", player: 0 };
+  const draft = { kind: "choose_character", player: 0, option: 3 };
+  const pass = { kind: "pass", player: 0 };
+  const replay = baseReplay();
+  for (const history of [[pass, initial], [initial, initial, pass]])
+    await reject(request({ ...replay, history }), "setup order");
+  await reject(request({ ...replay, history: [initial] }), "setup only");
+  await reject(request({ ...replay, history: [draft, pass] }), "character choice");
+  await reject(request({ ...replay, history: [{ ...pass, player: -1 }] }), "action history");
+  await reject(request({ ...replay, turns: 0 }), "turn count");
+  replay.start.characters[0] = -1;
+  await reject(request({ ...replay, history: [initial, pass] }), "missing character choice");
+  await validateReplayReport(request({ ...replay, history: [draft, initial, pass] }));
 });
