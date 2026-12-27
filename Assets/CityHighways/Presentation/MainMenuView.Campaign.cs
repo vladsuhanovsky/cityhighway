@@ -657,11 +657,12 @@ namespace CityHighways.Presentation
         {
             var checkpoint = SaveSystem.LoadCampaign(owner);
             var mission = CampaignCatalog.Find(checkpoint?.setup?.campaignMission);
-            bool resumable = CampaignMenuPolicy.CanResume(checkpoint, owner, CampaignStorage.Owner(Profiles.Active), completed);
+            bool resumable = CampaignCheckpointReview.Supported(checkpoint, owner, CampaignStorage.Owner(Profiles.Active), completed);
             var card = MenuSkin.Card(10f);
             card.name = "campaign-checkpoint-card";
             card.style.marginBottom = 8f;
-            card.Add(CampaignLabel(resumable ? CampaignText.T("Saved mission: ", "Сохранённая миссия: ") + CampaignText.MissionTitle(mission)
+            card.Add(CampaignLabel(resumable ? CampaignText.T("Saved mission: ", "Сохранённая миссия: ") + CampaignText.MissionTitle(mission) +
+                "  ·  " + CampaignCheckpointReview.TimeLine(checkpoint)
                 : CampaignText.T("Campaign checkpoint unavailable. Recover or explicitly discard it before starting a mission.",
                     "Сохранение кампании недоступно. Восстановите или явно удалите его перед запуском миссии."), 14, resumable ? Theme.Text : Theme.Danger, true));
             var row = Ui.Row();
@@ -677,7 +678,8 @@ namespace CityHighways.Presentation
                     if (_page != Page.Campaign || _homeDialogOpen || !_campaignBody.Contains(card)) return;
                     if (!CampaignStorage.TryRead(owner, out int current)) { RefreshCampaign(); return; }
                     var fresh = SaveSystem.LoadCampaign(owner);
-                    if (!CampaignMenuPolicy.CanResume(fresh, owner, CampaignStorage.Owner(Profiles.Active), current) ||
+                    if (!CampaignCheckpointReview.Supported(fresh, owner, CampaignStorage.Owner(Profiles.Active), current) ||
+                        fresh.matchId != checkpoint.matchId || fresh.game.turnNumber != checkpoint.game.turnNumber ||
                         fresh.setup.campaignMission != mission.Id || ModeAccess.Open(Profiles.Active, mode) != canPlay)
                     {
                         RefreshCampaign();
@@ -689,14 +691,13 @@ namespace CityHighways.Presentation
                 resume.name = "gamepad-campaign-resume";
                 row.Add(resume);
             }
-            if (File.Exists(SaveFileStorage.BackupPath(path)))
-            {
-                var recover = MenuSkin.Button(CampaignText.T("Recover backup", "Восстановить копию"),
-                    () => ConfirmCampaignSlotAction(owner, true), ButtonKind.Secondary, 13f);
-                recover.name = "gamepad-campaign-recover";
-                recover.style.marginLeft = 6f;
-                row.Add(recover);
-            }
+            var review = MenuSkin.Button(File.Exists(SaveFileStorage.BackupPath(path))
+                ? CampaignText.T("Compare saves", "Сравнить копии")
+                : CampaignText.T("Checkpoint details", "Подробности"),
+                () => ConfirmCampaignSlotAction(owner, true), ButtonKind.Secondary, 14f);
+            review.name = "gamepad-campaign-recover";
+            review.style.marginLeft = 6f;
+            row.Add(review);
             var discard = MenuSkin.Button(CampaignText.T("Discard checkpoint", "Удалить сохранение"),
                 () => ConfirmCampaignSlotAction(owner, false), ButtonKind.Ghost, 13f);
             discard.name = "gamepad-campaign-discard";
@@ -951,55 +952,89 @@ namespace CityHighways.Presentation
         void ConfirmCampaignSlotAction(string owner, bool recover)
         {
             var origin = _campaignBody.Q<Button>(recover ? "gamepad-campaign-recover" : "gamepad-campaign-discard");
-            if (owner != CampaignStorage.Owner(Profiles.Active) || !BeginMenuDialog(origin, Page.Campaign)) return;
-            var card = CampaignModal(recover ? CampaignText.T("Restore previous checkpoint?", "Восстановить предыдущую копию?")
+            if (origin == null || owner != CampaignStorage.Owner(Profiles.Active) ||
+                !BeginMenuDialog(origin, Page.Campaign)) return;
+            var card = CampaignModal(recover ? CampaignText.T("Mission checkpoints", "Сохранения миссии")
                 : CampaignText.T("Delete campaign checkpoint?", "Удалить сохранение кампании?"));
-            card.Add(CampaignLabel(recover
-                ? CampaignText.T("The current file is archived. Recent progress in the active mission may be lost.", "Текущий файл будет архивирован. Последние действия в активной миссии могут быть потеряны.")
-                : CampaignText.T("The active mission and its backup will be deleted. Completed missions are retained.", "Активная миссия и её резервная копия будут удалены. Пройденные миссии сохранятся."), 15, Theme.Text));
+            card.name = "campaign-slot-review";
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.minHeight = 0;
+            scroll.style.flexShrink = 1;
+            Ui.StyleScroller(scroll);
+            card.Add(scroll);
+            SaveFileStorage.CampaignSlot slot = null;
             SaveFileStorage.Recovery preview = null;
-            if (recover)
+            bool hasBackup = false;
+            try
             {
-                try
+                string path = CampaignStorage.CheckpointPath(owner);
+                if (!CampaignStorage.TryRead(owner, out int completed))
+                    throw new InvalidDataException("Progress unavailable.");
+                var captured = new SaveFileStorage.CampaignSlot(path, owner);
+                var current = CampaignCheckpointReview.Read(path, owner, completed);
+                string backupPath = SaveFileStorage.BackupPath(path);
+                hasBackup = File.Exists(backupPath);
+                var backup = CampaignCheckpointReview.Read(backupPath, owner, completed);
+                var copies = Ui.Row();
+                copies.style.flexWrap = Wrap.Wrap;
+                copies.style.alignItems = Align.Stretch;
+                copies.style.flexShrink = 0;
+                copies.Add(current.Card(false));
+                if (hasBackup) copies.Add(backup.Card(true));
+                scroll.Add(copies);
+                string difference = CampaignCheckpointReview.Difference(current, backup);
+                if (recover && difference != null)
+                    scroll.Add(CampaignLabel(difference, 15, Theme.Gold, true));
+                if (!captured.Current(CampaignStorage.Owner(Profiles.Active)))
+                    throw new InvalidDataException("Checkpoint changed.");
+                slot = captured;
+                if (!recover)
+                    scroll.Add(CampaignLabel(CampaignText.T(
+                        "The mission checkpoint and any backup will be deleted. Completed missions and medals are kept.",
+                        "Текущее сохранение и резервная копия будут удалены. Пройденные миссии и медали сохранятся."), 15, Theme.Gold, true));
+                else if (backup.Available)
                 {
-                    if (!CampaignStorage.ValidOwner(owner) || owner != CampaignStorage.Owner(Profiles.Active) ||
-                        !CampaignStorage.TryRead(owner, out int completed))
-                        throw new InvalidDataException("Progress unavailable.");
-                    var request = new SaveFileStorage.Recovery(CampaignStorage.CheckpointPath(owner), owner);
-                    if (!CampaignMenuPolicy.CanResume(request.Preview, owner, owner, completed))
-                        throw new InvalidDataException("Invalid mission.");
-                    var mission = CampaignCatalog.Find(request.Preview.setup.campaignMission);
-                    card.Add(CampaignLabel(CampaignText.MissionTitle(mission) + " · " +
-                        CampaignText.T("Turn ", "Ход ") + request.Preview.game.turnNumber, 16, Theme.Gold, true));
+                    var request = new SaveFileStorage.Recovery(path, owner);
+                    if (!slot.Current(CampaignStorage.Owner(Profiles.Active)))
+                        throw new InvalidDataException("Checkpoint changed.");
+                    scroll.Add(CampaignLabel(CampaignText.T(
+                        "Restore replaces the current checkpoint with the backup. The original file is archived first.",
+                        "Восстановление заменит текущее сохранение резервной копией. Исходный файл останется в архиве."), 14, Theme.TextDim));
                     preview = request;
                 }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning("Campaign backup: " + ex.Message);
-                    card.Add(CampaignLabel(CampaignText.T("Backup unavailable for this profile.", "Копия недоступна для этого профиля."), 15, Theme.Danger));
-                }
             }
-            var confirm = MenuSkin.Button(recover ? CampaignText.T("Restore", "Восстановить") : CampaignText.T("Delete", "Удалить"), () =>
+            catch (Exception ex)
+            {
+                slot = null;
+                Debug.LogWarning("Campaign review: " + ex.Message);
+                scroll.Add(CampaignLabel(CampaignText.T("Cannot verify saves. Reopen this window to try again.",
+                    "Не удалось проверить сохранения. Откройте окно повторно."), 15, Theme.Danger));
+            }
+            var actions = Ui.Row();
+            actions.style.marginTop = 10;
+            actions.style.flexShrink = 0;
+            card.Add(actions);
+            var confirm = MenuSkin.Button(recover ? CampaignText.T("Restore backup", "Восстановить копию") : CampaignText.T("Delete", "Удалить"), () =>
             {
                 try
                 {
                     if (!CampaignDialogActive(card)) return;
                     if (owner != CampaignStorage.Owner(Profiles.Active) || !CampaignStorage.ValidOwner(owner))
                         throw new InvalidOperationException("Campaign profile changed.");
-                    string path = CampaignStorage.CheckpointPath(owner);
+                    if (slot == null || !slot.Current(owner)) throw new InvalidDataException("Checkpoint changed.");
                     if (recover)
                     {
                         if (!CampaignStorage.TryRead(owner, out int completed)) throw new InvalidDataException("Progress unavailable.");
                         preview.ApplyCampaign(CampaignStorage.Owner(Profiles.Active), completed);
                     }
-                    else SaveFileStorage.Delete(path);
-                    ReloadCampaign();
+                    else slot.Discard(CampaignStorage.Owner(Profiles.Active));
+                    ReloadCampaign(recover);
                 }
                 catch (Exception ex)
                 {
                     Debug.LogWarning("Campaign slot: " + ex.Message);
                     var error = CampaignModal(CampaignText.T("Campaign operation failed", "Операция с кампанией не выполнена"));
-                    error.Add(CampaignLabel(CampaignText.T("Check storage and active profile. Do not start a new mission until the slot is resolved.", "Проверьте хранилище и активный профиль. Не запускайте новую миссию, пока не решена проблема сохранения."), 15, Theme.Danger));
+                    error.Add(CampaignLabel(CampaignText.T("The checkpoint may have changed. Check storage and the active profile, then review the files again.", "Сохранение могло измениться. Проверьте доступ к файлам и профиль, затем заново сравните копии."), 15, Theme.Danger));
                     var close = MenuSkin.Button(CampaignText.T("Close", "Закрыть"),
                         () => { if (CampaignDialogActive(error)) ReloadCampaign(); }, ButtonKind.Secondary, 14f);
                     error.Add(close);
@@ -1007,15 +1042,19 @@ namespace CityHighways.Presentation
                 }
             }, ButtonKind.Secondary, 14f);
             confirm.name = "gamepad-campaign-confirm";
-            confirm.SetEnabled(!recover || preview != null);
-            card.Add(confirm);
+            confirm.SetEnabled(slot != null && (!recover || preview != null));
+            confirm.style.flexGrow = 1;
+            if (!recover || hasBackup) actions.Add(confirm);
             void Cancel()
             {
                 if (CampaignDialogActive(card)) CloseHomeDialog(true);
             }
-            var cancel = MenuSkin.Button(CampaignText.T("Cancel", "Отмена"), Cancel, ButtonKind.Ghost, 14f);
+            var cancel = MenuSkin.Button(recover ? CampaignText.T("Back", "Назад") : CampaignText.T("Cancel", "Отмена"),
+                Cancel, ButtonKind.Ghost, 14f);
             Ui.MarkBack(cancel, Cancel);
-            card.Add(cancel);
+            cancel.style.flexGrow = 1;
+            cancel.style.marginLeft = 5;
+            actions.Add(cancel);
             cancel.name = "gamepad-campaign-cancel";
             card.schedule.Execute(() => { if (CampaignDialogActive(card)) cancel.Focus(); });
         }

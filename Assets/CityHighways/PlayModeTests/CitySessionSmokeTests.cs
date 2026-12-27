@@ -1018,6 +1018,61 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CampaignCheckpointCardsShareTopAndWrapAtSmallWidths()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var target = new RenderTexture(800, 520, 24);
+            target.Create();
+            settings.targetTexture = target;
+            var owner = new GameObject("Campaign comparison");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                owner.SetActive(true);
+                var mission = CampaignCatalog.All[10];
+                var setup = mission.CreateSetup("Player", "local:0123456789abcdef0123456789abcdef", false);
+                var game = new Game(CityHighwaysApp.LoadMap(mission.Map), setup.PlayerNames(),
+                    setup.CreateConfig(), mission.Seed, setup.ResolveCharacters(new System.Random(mission.Seed)));
+                SaveFileStorage.Write(path, new SaveFile { setup = setup, game = game.CreateSave() });
+                var state = CampaignCheckpointReview.Read(path, setup.campaignOwner, 10);
+                Assert.IsTrue(state.Available);
+                var pair = Ui.Row();
+                pair.style.flexWrap = Wrap.Wrap;
+                pair.style.width = 700;
+                var first = state.Card(false);
+                var second = state.Card(true);
+                pair.Add(first);
+                pair.Add(second);
+                document.rootVisualElement.Add(pair);
+                yield return null;
+                yield return null;
+                Assert.Greater(first.worldBound.height, 0);
+                Assert.AreEqual(first.worldBound.yMin, second.worldBound.yMin, 1);
+                Assert.GreaterOrEqual(second.worldBound.xMin, first.worldBound.xMax - 1);
+                pair.style.width = 380;
+                yield return null;
+                yield return null;
+                Assert.GreaterOrEqual(second.worldBound.yMin, first.worldBound.yMax - 1);
+                Assert.LessOrEqual(second.worldBound.xMax, pair.worldBound.xMax + 1);
+            }
+            finally
+            {
+                SaveFileStorage.Delete(path);
+                settings.targetTexture = null;
+                target.Release();
+                Object.Destroy(owner);
+                Object.Destroy(target);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CoopDispatchPreservesOpeningRolesAndRejectsStaleCommands()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

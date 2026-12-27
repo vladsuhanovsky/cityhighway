@@ -1331,13 +1331,19 @@ namespace CityHighways.Presentation
             ShowOverlay(OverlayKind.ConfirmExit, Centered(box), Theme.ShadeOpaque);
         }
 
-        /// <summary>Продолжить сохранённую партию.</summary>
+        bool _checkpointFailed;
+
         void SaveLocalSession()
         {
-            if (!Online && _game != null)
-                SaveSystem.Save(_setup, _game, _playSeconds, _setup.IsCoopTraining ? null : _coopPanel.Capture(_game), _matchId);
+            if (Online || _game == null || _game.Phase == GamePhase.GameOver || !SaveSystem.AllowsCheckpoint(_setup)) return;
+            bool saved = (!_setup.IsCampaign || _setup.campaignOwner == CampaignStorage.Owner(Profiles.Active)) &&
+                SaveSystem.TrySave(_setup, _game, _playSeconds, _setup.IsCoopTraining ? null : _coopPanel.Capture(_game), _matchId);
+            if (!_setup.IsCampaign) return;
+            _checkpointFailed = !saved;
+            _dirty = true;
         }
 
+        /// <summary>Продолжить сохранённую партию.</summary>
         public void ContinueGame(SaveFile file)
         {
             Game game;
@@ -1355,11 +1361,12 @@ namespace CityHighways.Presentation
                 return;
             }
             _matchId = file.MatchKey;
-            Begin(game, file.playSeconds, EnglishUi ? $"Game resumed (saved {file.savedAt})." : $"Партия продолжена (сохранена {file.savedAt}).", assignments: file.coopAssignments);
+            Begin(game, file.playSeconds, EnglishUi ? $"Game resumed (saved {file.savedAt})." : $"Партия продолжена (сохранена {file.savedAt}).", assignments: file.coopAssignments, resumed: true);
         }
 
         void Begin(Game game, float playSeconds, string firstLogLine,
-            bool skipTutorialPrompt = false, bool preserveRedoHistory = false, CoopAssignment[] assignments = null)
+            bool skipTutorialPrompt = false, bool preserveRedoHistory = false, CoopAssignment[] assignments = null,
+            bool resumed = false)
         {
             ResetGameEffects();
             ClearUndoConfirmation();
@@ -1425,7 +1432,9 @@ namespace CityHighways.Presentation
             HideOverlay();
             _snapshot = TakeSnapshot();
             _dirty = true;
-            if (!Online && !_setup.tutorial) SaveLocalSession();
+            // Do not rotate identical data into the backup just for opening a mission.
+            _checkpointFailed = false;
+            if (!Online && !_setup.tutorial && !(resumed && _setup.IsCampaign)) SaveLocalSession();
 
             if (_coach != null) _coach.Panel.RemoveFromHierarchy();
             _coach = _setup.tutorial ? new TutorialCoach(_game, _map) : null;
@@ -3147,7 +3156,10 @@ namespace CityHighways.Presentation
                 var mission = CampaignCatalog.Find(_setup.campaignMission);
                 if (mission != null && _campaignGoal != null)
                 {
-                    _campaignGoal.text = CampaignText.T("Mission · ", "Миссия · ") + CampaignText.LiveGoal(mission, _game) + "  ›";
+                    _campaignGoal.style.color = _checkpointFailed ? new Color(1f, .58f, .48f) : Theme.Gold;
+                    _campaignGoal.text = _checkpointFailed
+                        ? CampaignText.T("Autosave failed · Retry  ›", "Не сохранено · Повторить  ›")
+                        : CampaignText.T("Mission · ", "Миссия · ") + CampaignText.LiveGoal(mission, _game) + "  ›";
                     if (_modal == Modal.Mission)
                     {
                         if (_game.Phase == GamePhase.GameOver) CloseModal();
@@ -4115,6 +4127,34 @@ namespace CityHighways.Presentation
 
         void ShowConfirmExit()
         {
+            if (_setup.IsCampaign && _checkpointFailed)
+            {
+                var warning = DialogBox(520f);
+                warning.Add(Ui.Text(CampaignText.T("Mission not saved", "Миссия не сохранена"), 20f, Theme.Gold, true));
+                var note = Ui.Text(CampaignText.T("Leaving now loses changes since the last successful save. Check the active profile and storage.",
+                    "При выходе вы потеряете изменения после последнего сохранения. Проверьте профиль и доступ к файлам."), 15f, Theme.Text);
+                note.style.whiteSpace = WhiteSpace.Normal;
+                note.style.marginBottom = 12;
+                warning.Add(note);
+                var retry = MenuSkin.Button(CampaignText.T("Save and exit", "Сохранить и выйти"), () =>
+                {
+                    if (!_overlay.Contains(warning) || _overlayKind != OverlayKind.ConfirmExit) return;
+                    SaveLocalSession();
+                    if (!_checkpointFailed) _app.ShowMenu();
+                    else note.text = CampaignText.T("Still unsaved. Check your profile and free space, then retry or return to the mission.",
+                        "Сохранить не удалось. Проверьте профиль и свободное место, повторите попытку или вернитесь к миссии.");
+                }, ButtonKind.Primary, 16);
+                retry.name = "gamepad-campaign-save-exit";
+                warning.Add(retry);
+                var back = MenuSkin.Button(CampaignText.T("Return to mission", "Вернуться к миссии"), HideOverlay, ButtonKind.Secondary, 15);
+                Ui.MarkBack(back, HideOverlay);
+                warning.Add(back);
+                warning.Add(MenuSkin.Button(CampaignText.T("Exit without saving", "Выйти без сохранения"),
+                    _app.ShowMenu, ButtonKind.Ghost, 14));
+                ShowOverlay(OverlayKind.ConfirmExit, Centered(warning), Theme.Shade);
+                if (_gamepadFocusActive) back.Focus();
+                return;
+            }
             var box = DialogBox(480f);
             box.Add(Ui.Text(LocalizationService.Get("game.ui.152"), 22f, null, true));
             var text = Ui.Text(!Online ? LocalizationService.Get("game.ui.153")

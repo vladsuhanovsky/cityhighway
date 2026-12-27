@@ -76,7 +76,7 @@ namespace CityHighways.Presentation
             readonly string _path, _backup, _primary, _owner;
             internal readonly SaveFile Preview;
 
-            static string Stamp(string path)
+            internal static string Stamp(string path)
             {
                 if (!File.Exists(path)) return null;
                 using (var stream = File.OpenRead(path))
@@ -139,6 +139,39 @@ namespace CityHighways.Presentation
             }
             ReplayStorageIO.WriteAtomic(path, raw);
             return archive;
+        }
+
+        // Pin both files while the player reads the confirmation. An empty
+        // slot or a newly created backup is also a change of state.
+        internal sealed class CampaignSlot
+        {
+            readonly string _path, _owner, _primary, _backup;
+            internal CampaignSlot(string path, string owner)
+            {
+                if (!CampaignStorage.ValidOwner(owner)) throw new InvalidDataException("Invalid owner.");
+                _path = path;
+                _owner = owner;
+                _primary = Revision(path);
+                _backup = Revision(BackupPath(path));
+            }
+
+            // Oversized files cannot be loaded, but must remain explicitly disposable.
+            static string Revision(string path)
+            {
+                var info = new FileInfo(path);
+                return info.Exists && info.Length > MaxSaveBytes
+                    ? "oversize:" + info.Length + ":" + info.LastWriteTimeUtc.Ticks
+                    : Recovery.Stamp(path);
+            }
+
+            internal bool Current(string activeOwner) => activeOwner == _owner &&
+                _primary == Revision(_path) && _backup == Revision(BackupPath(_path));
+
+            internal void Discard(string activeOwner)
+            {
+                if (!Current(activeOwner)) throw new InvalidDataException("Campaign checkpoint changed.");
+                Delete(_path);
+            }
         }
 
         /// <summary>Explicit discard or normal end-of-game cleanup, never on load failure.</summary>
