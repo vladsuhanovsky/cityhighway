@@ -108,12 +108,12 @@ namespace CityHighways.Presentation
         /// <summary>Загрузить повтор призрака (местный — с диска, облачный — с сервера).</summary>
         public void LoadReplay(Action<ReplayFile> done, Action<string> failed)
         {
-            if ((Source == "friend" || Source == "club") &&
+            if ((RecordId > 0 || Source == "friend" || Source == "club") &&
                 !SocialCloud.BelongsToCurrentSession(SteamOwner, SteamGeneration))
             {
                 failed?.Invoke(LocalizationService.Language == "en"
-                    ? "This friend's replay belongs to a previous Steam session."
-                    : "Повтор друга относится к предыдущему Steam-сеансу.");
+                    ? "This replay belongs to a previous Steam session."
+                    : "Этот повтор относится к предыдущему Steam-сеансу.");
                 return;
             }
 
@@ -218,7 +218,7 @@ namespace CityHighways.Presentation
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             bool Eligible(SocialCloud.RecordInfo record) =>
-                record.mode == mode && record.mapPath == mapPath &&
+                record != null && record.mode == mode && record.mapPath == mapPath &&
                 SocialReplayMatch.SameRules(record, scenario, coopDifficulty);
             foreach (var record in SocialCloud.FriendRecords.Where(Eligible).OrderByDescending(r => r.score))
                 if (seen.Add("f:" + record.playerId)) list.Add(Ghost.FromRecord(record, "friend"));
@@ -226,10 +226,10 @@ namespace CityHighways.Presentation
             var club = SocialCloud.Club;
             if (club != null && club.HasClub && club.records != null)
             {
-                var mine = club.members?.FirstOrDefault(m => m.me)?.name ?? me;
+                string account = SocialCloud.CurrentSteamAccount;
                 foreach (var record in club.records.Where(Eligible).OrderByDescending(r => r.score))
                 {
-                    if (string.Equals(record.name, mine, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (RecordFilters.IsMine(record, account)) continue;
                     if (seen.Add("f:" + record.playerId)) list.Add(Ghost.FromRecord(record, "club"));
                 }
             }

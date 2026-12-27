@@ -10,12 +10,23 @@ namespace CityHighways.Presentation
     public static class SocialReplayMatch
     {
         // Zero is a historical record with unknown rules. Its replay remains accessible.
+        internal static bool TryRules(SocialCloud.RecordInfo record, out int scenario, out int difficulty)
+        {
+            scenario = difficulty = -1;
+            if (record == null || record.ruleCode <= 0 ||
+                record.ruleCode > CityHighways.Core.Scenarios.All.Count * 3 ||
+                (record.mode != "classic" && record.mode != "coop")) return false;
+            int value = record.ruleCode - 1;
+            if (record.mode == "classic" && value % 3 != 0) return false;
+            scenario = value / 3;
+            if (record.mode == "coop") difficulty = value % 3;
+            return true;
+        }
+
         public static bool SameRules(SocialCloud.RecordInfo record, int scenario, int difficulty)
         {
-            if (record == null || scenario < 0 || scenario >= CityHighways.Core.Scenarios.All.Count ||
-                (record.mode != "classic" && record.mode != "coop")) return false;
-            int tier = record.mode == "coop" ? difficulty : 0;
-            return tier >= 0 && tier <= 2 && record.ruleCode == 1 + scenario * 3 + tier;
+            return TryRules(record, out int played, out int tier) && played == scenario &&
+                (record.mode == "classic" || tier == difficulty);
         }
 
         public static bool Matches(SocialCloud.RecordInfo record, ReplayFile replay)

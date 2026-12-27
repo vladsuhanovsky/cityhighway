@@ -8,6 +8,107 @@ namespace CityHighways.Tests
     public sealed class MainMenuStyleTests
     {
         [Test]
+        public void RecordFiltersAgreeWithReplayRulesAcrossOfficialMaps()
+        {
+            var filters = new RecordFilters();
+            var cloud = new SocialCloud.RecordInfo();
+            var local = new Replays.Entry();
+            for (int i = 0; i < GameSetup.Maps.Length; i++)
+            for (int scenario = 0; scenario < CityHighways.Core.Scenarios.All.Count; scenario++)
+            for (int difficulty = -1; difficulty < 3; difficulty++)
+            {
+                cloud.mode = local.mode = difficulty < 0 ? "classic" : "coop";
+                cloud.mapPath = local.mapPath = GameSetup.Maps[i].Path;
+                cloud.ruleCode = 1 + scenario * 3 + Mathf.Max(0, difficulty);
+                local.scenarioCode = scenario + 1;
+                local.coopDifficulty = Mathf.Max(0, difficulty);
+                filters.SelectMode(cloud.mode);
+                filters.Map = i;
+                filters.Scenario = scenario;
+                filters.Difficulty = difficulty;
+                Assert.IsTrue(SocialReplayMatch.SameRules(cloud, scenario, local.coopDifficulty));
+                Assert.IsTrue(filters.Matches(cloud));
+                Assert.IsTrue(filters.Matches(local));
+                filters.Map = (i + 1) % GameSetup.Maps.Length;
+                Assert.IsFalse(filters.Matches(cloud));
+                Assert.IsFalse(filters.Matches(local));
+                filters.Map = i;
+                filters.Scenario++;
+                Assert.IsFalse(filters.Matches(cloud));
+                Assert.IsFalse(filters.Matches(local));
+                if (difficulty < 0) continue;
+                filters.Scenario = scenario;
+                filters.Difficulty = (difficulty + 1) % 3;
+                Assert.IsFalse(filters.Matches(cloud));
+                Assert.IsFalse(filters.Matches(local));
+            }
+        }
+
+        [Test]
+        public void LegacyRecordsDoNotInheritDefaultRulesOrTheReplacementMap()
+        {
+            var record = new SocialCloud.RecordInfo { mode = "classic", mapPath = GameSetup.RetiredBerlin };
+            var filter = new RecordFilters();
+            Assert.IsTrue(filter.Matches(record));
+            filter.Scenario = 0;
+            Assert.IsFalse(filter.Matches(record));
+            filter.Scenario = RecordFilters.Archive;
+            Assert.IsTrue(filter.Matches(record));
+            for (int i = 0; i < GameSetup.Maps.Length; i++)
+            {
+                filter.Map = i;
+                Assert.IsFalse(filter.Matches(record));
+            }
+            filter.Map = RecordFilters.Archive;
+            Assert.IsTrue(filter.Matches(record));
+            record.ruleCode = 1;
+            Assert.IsFalse(filter.Matches(record));
+            filter.Reset();
+            Assert.IsTrue(filter.Matches(record));
+            foreach (int bad in new[] { -1, 2, 3, int.MaxValue })
+            {
+                record.ruleCode = bad;
+                Assert.IsFalse(filter.Matches(record));
+            }
+            filter.SelectMode("coop");
+            filter.Difficulty = 2;
+            filter.SelectMode("classic");
+            Assert.AreEqual(RecordFilters.Any, filter.Difficulty);
+        }
+
+        [Test]
+        public void ClubOwnerUsesTheAccountEvenWhenTwoPlayersShareAName()
+        {
+            var record = new SocialCloud.RecordInfo { name = "Alex", playerId = "22" };
+            Assert.IsFalse(RecordFilters.IsMine(record, "11"));
+            Assert.IsTrue(RecordFilters.IsMine(record, "22"));
+            record.name = "Renamed";
+            Assert.IsTrue(RecordFilters.IsMine(record, "22"));
+            record.playerId = "";
+            Assert.IsFalse(RecordFilters.IsMine(record, ""));
+            Assert.IsFalse(RecordFilters.IsMine(null, "22"));
+        }
+
+        [Test]
+        public void BestVictoryIsSelectedBeforeComparingScoresAndSeparatelyForEachTier()
+        {
+            Replays.Entry Make(int score, bool won, int difficulty) => new Replays.Entry
+            {
+                author = "Sam", mode = "coop", mapPath = "A", scenarioCode = 1, authorScore = score,
+                won = won, coopDifficulty = difficulty
+            };
+            var entries = new[] { Make(90, false, 1), Make(68, true, 1), Make(70, true, 1),
+                Make(50, true, 2), Make(150, true, 3), null };
+            var all = RecordFilters.LocalLeaders(entries, false);
+            var wins = RecordFilters.LocalLeaders(entries, true);
+            Assert.AreEqual(2, all.Count);
+            Assert.AreEqual(2, wins.Count);
+            Assert.AreSame(entries[0], all.Find(e => e.coopDifficulty == 1));
+            Assert.AreSame(entries[2], wins.Find(e => e.coopDifficulty == 1));
+            Assert.AreSame(entries[3], wins.Find(e => e.coopDifficulty == 2));
+        }
+
+        [Test]
         public void LearningRecommendationPrioritizesReadyMatchesAndSkipsUnlockedModes()
         {
             var owner = new PlayerProfile();

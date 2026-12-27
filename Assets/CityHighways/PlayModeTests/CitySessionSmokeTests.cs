@@ -1002,6 +1002,64 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(6, Results().childCount);
                 Assert.AreEqual("", root.Q<TextField>("local-record-search-input").value);
                 Assert.AreEqual(10, entries.Count);
+
+                entries.Clear();
+                for (int i = 0; i < 4; i++)
+                    entries.Add(new Replays.Entry
+                    {
+                        author = "Guest", id = "board" + i, mode = "coop", mapPath = GameSetup.Maps[i == 3 ? 3 : 0].Path,
+                        scenarioCode = i == 2 ? 2 : 1, coopDifficulty = i == 1 ? 2 : 1, authorScore = 41 + i
+                    });
+                view.Rebuild();
+                Submit("gamepad-record-mode-coop");
+                Submit("gamepad-record-map-next");
+                Assert.AreEqual(3, Results().childCount);
+                Submit("gamepad-record-scenario-next");
+                Assert.AreEqual(2, Results().childCount);
+                Submit("gamepad-record-difficulty-next");
+                Assert.AreEqual(1, Results().childCount);
+                StringAssert.Contains("41", First());
+                Submit("gamepad-record-wins");
+                Assert.AreEqual(0, Results().childCount);
+                Submit("gamepad-record-wins");
+                Submit("gamepad-record-difficulty-prev");
+                Submit("gamepad-record-difficulty-prev");
+                StringAssert.Contains("42", First());
+                Submit("gamepad-clubs-tab-Club");
+
+                // Render the club board in isolation without Steam, including records beyond the old cutoff.
+                var body = root.Q<ScrollView>("clubs-scroll").contentContainer[0];
+                body.Clear();
+                var records = new SocialCloud.RecordInfo[19];
+                for (int i = 0; i < records.Length; i++)
+                    records[i] = new SocialCloud.RecordInfo
+                    {
+                        id = i + 1, mode = "classic", ruleCode = 1, name = "Member-" + i,
+                        mapPath = GameSetup.Maps[0].Path, score = 80 + i
+                    };
+                var card = new VisualElement();
+                body.Add(card);
+                view.BuildCloudRecords(card, records, true);
+                yield return null;
+                VisualElement Club() => card.Q("club-record-results");
+                Assert.AreEqual(6, Club().childCount);
+                StringAssert.Contains("Member-18", Club()[0].Q<Label>().text);
+                Submit("gamepad-club-record-more");
+                Submit("gamepad-club-record-more");
+                Submit("gamepad-club-record-more");
+                Assert.AreEqual(19, Club().childCount);
+                var input = card.Q<TextField>("club-record-search-input");
+                input.value = "Member-0";
+                Assert.AreEqual(1, Club().childCount);
+                input.value = "";
+                Assert.AreEqual(6, Club().childCount);
+                Submit("gamepad-clubs-tab-Local");
+                Assert.AreEqual(1, Results().childCount);
+                StringAssert.Contains("42", First());
+                Submit("gamepad-record-mode-classic");
+                Assert.IsNull(root.Q("gamepad-record-difficulty"));
+                Submit("gamepad-record-reset");
+                Assert.AreEqual(4, Results().childCount);
             }
             finally
             {
