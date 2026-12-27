@@ -496,6 +496,86 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RecoveryBannerReflectsOnlyDelayedRepliesAndNeverTakesInput()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Move recovery");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            double now = 0;
+            var hub = new CityHighways.Net.LoopbackHub();
+            using var host = new CityHighways.Net.HostSession(hub.CreateHost(), CityHighwaysApp.LoadMap, "Host");
+            using var client = new CityHighways.Net.ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Guest", () => now);
+            try
+            {
+                owner.SetActive(true);
+                void Pump()
+                {
+                    for (int i = 0; i < 5; i++) { client.Poll(); host.Poll(); }
+                }
+                Pump();
+                host.StartGame(new GameStartInfo
+                {
+                    players = new[] { "Host", "Guest" }, characters = new int[2],
+                    seed = 9, config = new GameConfig()
+                }, GameSetup.Maps[0].Path, 0);
+                Pump();
+                var root = document.rootVisualElement;
+                root.style.width = 380;
+                var hint = new VisualElement();
+                root.Add(hint);
+                var banner = new OnlineRecoveryBanner(8, hint);
+                root.Add(banner);
+                var bot = new SmartBot(41);
+                Assert.IsTrue(host.Perform(g => bot.Act(g)).Success);
+                Pump();
+                Assert.IsTrue(client.Perform(g => bot.Act(g)).Success);
+                banner.Tick(client, 0);
+                Assert.AreEqual(DisplayStyle.None, banner.style.display.value);
+                now = 2;
+                banner.Tick(client, 0);
+                yield return null;
+                yield return null;
+                Assert.AreEqual(Visibility.Hidden, hint.style.visibility.value);
+                Assert.Greater(banner.worldBound.height, 0);
+                var title = banner.Q<Label>("online-recovery-title");
+                string waiting = title.text;
+                banner.Query<VisualElement>().ForEach(child =>
+                {
+                    Assert.AreEqual(PickingMode.Ignore, child.pickingMode);
+                    Assert.LessOrEqual(child.worldBound.xMax, root.worldBound.xMax + 1);
+                });
+                now = 6;
+                client.Poll();
+                banner.Tick(client, 0);
+                Assert.AreNotEqual(waiting, title.text);
+                Assert.AreEqual(1, client.SyncAttempt);
+                int receipts = 0;
+                client.HistoryChecked += check =>
+                {
+                    Assert.IsFalse(check.Unconfirmed);
+                    string summary = banner.Receipt(check);
+                    StringAssert.Contains(title.text, summary);
+                    receipts++;
+                };
+                Pump();
+                Assert.AreEqual(1, receipts);
+                banner.Tick(client, 9);
+                Assert.AreEqual(StyleKeyword.Null, hint.style.visibility.keyword);
+                Assert.AreEqual(DisplayStyle.None, banner.style.display.value);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator OnlineReturnShowsOnlyMatchDetailsAndKeepsActionsSeparate()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

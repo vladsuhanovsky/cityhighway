@@ -6,6 +6,28 @@ namespace CityHighways.Tests
     public class ClientRecoveryTests
     {
         [Test]
+        public void CountdownIsReadOnlyAndTracksEachAttempt()
+        {
+            var recovery = new ClientRecovery();
+            Assert.AreEqual(0, recovery.SecondsLeft(0));
+            recovery.BeginSubmit(10);
+            Assert.AreEqual(6, recovery.SecondsLeft(9));
+            Assert.AreEqual(1, recovery.SecondsLeft(15.99));
+            Assert.AreEqual(0, recovery.SecondsLeft(16));
+            Assert.AreEqual(0, recovery.SyncAttempt);
+            Assert.AreEqual(ClientRecovery.NextAction.RequestSync, recovery.Tick(16));
+            Assert.AreEqual(1, recovery.SyncAttempt);
+            Assert.AreEqual(6, recovery.SecondsLeft(16));
+            Assert.IsFalse(recovery.BeginSync(21));
+            Assert.AreEqual(1, recovery.SecondsLeft(21));
+            recovery.Tick(22);
+            Assert.AreEqual(2, recovery.SyncAttempt);
+            recovery.Complete();
+            Assert.AreEqual(0, recovery.SecondsLeft(22));
+            Assert.AreEqual(0, recovery.SyncAttempt);
+        }
+
+        [Test]
         public void SubmitTimeoutKeepsPendingAndRequestsSyncNotSubmit()
         {
             var recovery = new ClientRecovery();

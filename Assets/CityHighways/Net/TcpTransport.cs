@@ -55,19 +55,26 @@ namespace CityHighways.Net
         TcpTransport(bool isHost) { IsHost = isHost; }
 
         /// <summary>Открыть игру: слушать порт на всех сетевых интерфейсах.</summary>
-        public static TcpTransport Host(int port = DefaultPort)
+        public static TcpTransport Host(int port = DefaultPort) => Listen(IPAddress.Any, port);
+
+        // Exercise the real transport without advertising a room or opening
+        // a listener to the LAN. Let the OS choose an unused port.
+        public static TcpTransport HostLoopback() => Listen(IPAddress.Loopback, 0);
+
+        static TcpTransport Listen(IPAddress address, int port)
         {
             var transport = new TcpTransport(true) { LocalId = HostPeer };
             try
             {
-                transport._listener = new TcpListener(IPAddress.Any, port);
+                transport._listener = new TcpListener(address, port);
                 transport._listener.Start();
-                var addresses = LocalAddresses();
+                var addresses = IPAddress.IsLoopback(address)
+                    ? new List<string> { address.ToString() } : LocalAddresses();
                 int boundPort = ((IPEndPoint)transport._listener.LocalEndpoint).Port;
                 transport.HostAddresses = addresses.Distinct().Select(a => $"{a}:{boundPort}").ToArray();
                 transport.ConnectHint = addresses.Count == 0
-                    ? $"порт {port}"
-                    : $"Адрес для друзей: {string.Join(" или ", addresses)} (порт {port})";
+                    ? $"порт {boundPort}"
+                    : $"Адрес для друзей: {string.Join(" или ", addresses)} (порт {boundPort})";
                 var thread = new Thread(transport.AcceptLoop) { IsBackground = true, Name = "CityHighways TCP accept" };
                 thread.Start();
                 transport._events.Enqueue(() =>

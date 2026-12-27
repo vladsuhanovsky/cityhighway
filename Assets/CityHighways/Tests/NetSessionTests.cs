@@ -422,6 +422,174 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, host.Seats.Count);
         }
 
+        static ActionResult SelectStartingContracts(Game game, int seat) =>
+            game.KeepInitialContracts(seat, game.Players[seat].PendingContracts.Take(2).Select(c => c.Id).ToList());
+
+        [Test]
+        public void TcpLoopback_DelayedReceiptAndNewClientReturnToTheSameHistory()
+        {
+            double now = 0;
+            string key = ReconnectCredentialCache.NewKey();
+            var wire = TcpTransport.HostLoopback();
+            using var host = new HostSession(wire, LoadSmall, "Host");
+            Assert.AreEqual(1, wire.HostAddresses.Count);
+            string address = wire.HostAddresses.Single();
+            StringAssert.StartsWith("127.0.0.1:", address);
+            using var first = new ClientSession(TcpTransport.Connect(address), LoadSmall, "Guest", () => now, key);
+            void Until(Func<bool> ready, ClientSession guest, string step)
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                while (!ready() && timer.Elapsed.TotalSeconds < 5)
+                {
+                    host.Poll();
+                    guest?.Poll();
+                    Assert.IsFalse(host.IsClosed || (guest?.IsClosed ?? false), step);
+                    System.Threading.Thread.Sleep(1);
+                }
+                Assert.IsTrue(ready(), step);
+            }
+            Until(() => first.Joined, first, "Lobby");
+            host.StartGame(Start(host, 9), "small", 0);
+            Until(() => first.InGame, first, "Start");
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Until(() => first.Game.History.Count == 1, first, "Host move");
+
+            var checks = new List<ClientSession.HistoryCheck>();
+            first.HistoryChecked += checks.Add;
+            Assert.IsTrue(first.Perform(g => SelectStartingContracts(g, 1)).Success);
+            // Do not poll the host until both requests have been issued.
+            now = ClientRecovery.TimeoutSeconds;
+            first.Poll();
+            Assert.AreEqual(1, first.SyncAttempt);
+            now += ClientRecovery.TimeoutSeconds;
+            first.Poll();
+            Assert.AreEqual(2, first.SyncAttempt);
+            Until(() => !first.AwaitingHost, first, "Recover pending move");
+            Assert.AreEqual(1, checks.Count);
+            Assert.AreEqual(1, checks[0].Matched);
+            Assert.IsTrue(checks[0].Snapshot);
+            Assert.AreEqual(2, host.Game.History.Count);
+            Assert.AreEqual(Json(host.Game), Json(first.Game));
+
+            first.Transport.Dispose();
+            Until(() => host.Seats[1].isBot, null, "Bot takeover");
+            var bot = new SmartBot(42);
+            Assert.IsTrue(host.Perform(g => bot.Act(g)).Success);
+            using var back = new ClientSession(TcpTransport.Connect(address), LoadSmall, "Returning", () => now, key);
+            Until(() => back.InGame, back, "Rejoin");
+            Assert.AreEqual(1, back.LocalSeat);
+            Assert.IsFalse(host.Seats[1].isBot);
+            Assert.AreEqual(Json(host.Game), Json(back.Game));
+            int before = host.Game.History.Count;
+            var actor = host.Game.ActingPlayerIndex == back.LocalSeat ? (NetSession)back : host;
+            Assert.IsTrue(actor.Perform(g => bot.Act(g)).Success);
+            Until(() => back.Game.History.Count > before && !back.AwaitingHost, back, "After rejoin");
+            Assert.AreEqual(Json(host.Game), Json(back.Game));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SyncChecksExactSubmittedCommandsAndIgnoresDuplicateReplies(bool match)
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now);
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(pair);
+            var checks = new List<ClientSession.HistoryCheck>();
+            guest.HistoryChecked += checks.Add;
+            int repairs = 0;
+            guest.Resynced += () => repairs++;
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            Assert.IsTrue(guest.HasUnconfirmedMove);
+            now = 7;
+            guest.Poll();
+            Assert.IsTrue(guest.Synchronizing);
+            Assert.IsTrue(host.Perform(g => g.KeepInitialContracts(1,
+                g.Players[1].PendingContracts.Take(match ? 2 : 3).Select(c => c.Id).ToList())).Success);
+            void Snapshot() => host.Transport.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+            {
+                type = NetMessage.Sync, start = host.Game.StartInfo, commands = host.Game.History.ToArray(), seats = host.Seats.ToArray()
+            }));
+            Snapshot();
+            guest.Poll();
+            Assert.IsFalse(guest.IsClosed);
+            var repaired = guest.Game;
+            Snapshot();
+            Pump(pair);
+            Assert.AreSame(repaired, guest.Game);
+            Assert.AreEqual(1, repairs);
+            Assert.AreEqual(1, checks.Count);
+            Assert.AreEqual(1, checks[0].Added);
+            Assert.AreEqual(1, checks[0].Submitted);
+            Assert.AreEqual(match ? 1 : 0, checks[0].Matched);
+            Assert.AreEqual(!match, checks[0].Unconfirmed);
+            Assert.IsFalse(guest.HasUnconfirmedMove);
+            Assert.AreEqual(Json(host.Game), Json(guest.Game));
+        }
+
+        [Test]
+        public void UnchangedSnapshotKeepsBoardAndReportsMissingMoveWithoutResubmission()
+        {
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest");
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(pair);
+            var board = guest.Game;
+            var checks = new List<ClientSession.HistoryCheck>();
+            guest.HistoryChecked += checks.Add;
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            host.Transport.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+            {
+                type = NetMessage.Sync, start = host.Game.StartInfo, commands = host.Game.History.ToArray(), seats = host.Seats.ToArray()
+            }));
+            guest.Poll();
+            Assert.IsFalse(guest.IsClosed);
+            Assert.AreSame(board, guest.Game);
+            Assert.IsFalse(guest.AwaitingHost);
+            Assert.AreEqual(0, checks.Single().Added);
+            Assert.IsTrue(checks.Single().Unconfirmed);
+            Assert.AreEqual(1, board.History.Count);
+        }
+
+        [Test]
+        public void DisconnectRetainsWarningWithoutPersistingTheMove()
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now);
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(pair);
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            for (int i = 0; i <= ClientRecovery.MaxSyncAttempts; i++)
+            {
+                now += ClientRecovery.TimeoutSeconds;
+                guest.Poll();
+            }
+            Assert.IsTrue(guest.IsClosed);
+            Assert.AreEqual(0, guest.ReplySeconds);
+            var route = new OnlineMatchReturn.Route(new Profile(), "owner", "", "lan:test");
+            var offer = OnlineMatchReturn.Capture(route, guest, 8);
+            Assert.IsTrue(offer.Unconfirmed);
+            Assert.AreEqual(1, guest.Game.History.Count);
+            StringAssert.DoesNotContain("lan:test", offer.Journal(guest.Game)[0]);
+        }
+
         [Test]
         public void ClientWaitsForFullSyncAndRejectsDuplicateOrGapPackets()
         {
