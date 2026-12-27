@@ -32,6 +32,7 @@ namespace CityHighways.Net
         readonly Dictionary<ulong, Connection> _connections = new Dictionary<ulong, Connection>();
         readonly object _lock = new object();
         TcpListener _listener;
+        TcpClient _connecting;
         volatile bool _closed;
         long _nextId = 2;
 
@@ -135,17 +136,34 @@ namespace CityHighways.Net
                 {
                     return; // слушатель закрыт
                 }
-                client.NoDelay = true;
-                var connection = new Connection
+                Connection connection = null;
+                try
                 {
-                    Id = (ulong)Interlocked.Increment(ref _nextId) - 1,
-                    Client = client,
-                    Stream = client.GetStream()
-                };
-                lock (_lock) _connections[connection.Id] = connection;
-                _events.Enqueue(() => PeerConnected?.Invoke(connection.Id));
-                var reader = new Thread(() => ReadLoop(connection)) { IsBackground = true, Name = "CityHighways TCP read" };
-                reader.Start();
+                    client.NoDelay = true;
+                    connection = new Connection
+                    {
+                        Id = (ulong)Interlocked.Increment(ref _nextId) - 1,
+                        Client = client,
+                        Stream = client.GetStream()
+                    };
+                    lock (_lock)
+                    {
+                        if (_closed) { client.Close(); return; }
+                        _connections[connection.Id] = connection;
+                    }
+                    var reader = new Thread(() =>
+                    {
+                        _events.Enqueue(() => PeerConnected?.Invoke(connection.Id));
+                        ReadLoop(connection);
+                    }) { IsBackground = true, Name = "CityHighways TCP read" };
+                    reader.Start();
+                }
+                catch (Exception)
+                {
+                    if (connection != null) Drop(connection);
+                    else client.Close();
+                    if (_closed) return;
+                }
             }
         }
 
@@ -153,10 +171,23 @@ namespace CityHighways.Net
         {
             try
             {
-                var client = new TcpClient { NoDelay = true };
-                client.Connect(host, port);
+                using var client = new TcpClient { NoDelay = true };
+                lock (_lock)
+                {
+                    if (_closed) return;
+                    _connecting = client;
+                }
+                try { client.Connect(host, port); }
+                finally
+                {
+                    lock (_lock) _connecting = null;
+                }
                 var connection = new Connection { Id = HostPeer, Client = client, Stream = client.GetStream() };
-                lock (_lock) _connections[HostPeer] = connection;
+                lock (_lock)
+                {
+                    if (_closed) return;
+                    _connections[HostPeer] = connection;
+                }
                 _events.Enqueue(() =>
                 {
                     LocalId = 0;
@@ -240,19 +271,24 @@ namespace CityHighways.Net
 
         public void Poll()
         {
-            while (_events.TryDequeue(out var action)) action();
+            while (!_closed && _events.TryDequeue(out var action)) action();
         }
 
         public void Dispose()
         {
-            _closed = true;
-            try { _listener?.Stop(); } catch (Exception) { }
             List<Connection> all;
+            TcpClient connecting;
             lock (_lock)
             {
+                if (_closed) return;
+                _closed = true;
+                connecting = _connecting;
+                _connecting = null;
                 all = _connections.Values.ToList();
                 _connections.Clear();
             }
+            try { _listener?.Stop(); } catch (Exception) { }
+            try { connecting?.Close(); } catch (Exception) { }
             foreach (var c in all)
             {
                 try { c.Client.Close(); } catch (Exception) { }

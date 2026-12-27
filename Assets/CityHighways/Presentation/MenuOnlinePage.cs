@@ -15,9 +15,8 @@ namespace CityHighways.Presentation
     {
         readonly CityHighwaysApp _app;
         readonly Func<IUgsPlatform> _ugs;
-        readonly Label _waiting;
+        OnlineConnectionCard _connection;
         string[] _invitationValues = Array.Empty<string>();
-        IVisualElementScheduledItem _slowConnection;
         SocialDirectory.Order _roomOrder;
         OpenLobby[] _lastRooms;
         IUgsPlatform _lastProvider;
@@ -33,7 +32,7 @@ namespace CityHighways.Presentation
         readonly ScrollView _connectScroll;
         readonly VisualElement _notice, _inviteDetails;
         readonly VisualElement _returnArea = Ui.Column();
-        readonly Button _retry, _cancel;
+        readonly Button _retry;
         Action _retryConnection;
         readonly VisualElement _friends;
         readonly TextField _codeField;
@@ -106,15 +105,8 @@ namespace CityHighways.Presentation
                 if (_session == null) _retryConnection?.Invoke();
             }, ButtonKind.Secondary, 14);
             _retry.name = "gamepad-retry-connection";
-            _cancel = MenuSkin.Button(LocalizationService.Get("menu.invite.cancel"), Leave, ButtonKind.Ghost, 14);
-            _cancel.name = "gamepad-cancel-connection";
             _notice.Add(_retry);
-            _notice.Add(_cancel);
             _connectView.Add(_notice);
-            _waiting = Note(SocialDirectory.Text("slow"));
-            _waiting.name = "online-slow-connection";
-            _waiting.style.marginBottom = 8;
-            _connectView.Add(_waiting);
             var connect = MainMenuView.AddMenuViewport(_connectView, "online-connect-scroll");
             _connectScroll = connect;
             _returnArea.style.flexShrink = 0;
@@ -850,6 +842,7 @@ namespace CityHighways.Presentation
         /// <summary>Подключиться к лобби друга (из списка, по приглашению или с +connect_lobby).</summary>
         public void JoinSteam(ulong lobby)
         {
+            if (_session != null) return;
             var transport = NetPlatforms.Steam?.Join(lobby);
             if (transport == null)
             {
@@ -884,22 +877,28 @@ namespace CityHighways.Presentation
                 client.Frame = look.Frame;
                 client.Outfit = _localCitizen.NetworkLook;
             }
+            var profile = Profiles.Active;
+            string platform = OnlineMatchReturn.Route.CurrentAccount();
+            bool CurrentPlayer() => ReferenceEquals(profile, Profiles.Active) &&
+                platform == OnlineMatchReturn.Route.CurrentAccount() && (route == null || route.Current);
             _app.OpenNet(session);
             _session = session;
             // A return request may never silently join a fresh lobby at a reused address.
-            void RejectReturn()
+            void RejectReturn(bool changedPlayer = false)
             {
                 if (_session != session) return;
                 _session = null;
                 _app.Tweener.After(0.01f, () => { if (_app.Net == session) _app.CloseNet(); });
                 RefreshReturn();
-                ShowConnect(CampaignText.T("Could not verify the previous match or seat. Check with the host.",
-                    "Не удалось подтвердить прежнюю партию или место. Уточните у ведущего, продолжается ли игра."));
+                ShowConnect(changedPlayer ? PlayerChanged() :
+                    CampaignText.T("Could not verify the previous match or seat. Check with the host.",
+                        "Не удалось подтвердить прежнюю партию или место. Уточните у ведущего, продолжается ли игра."));
                 UiGamepadFocus.EnsureFocus(_connectView);
             }
             session.SeatsChanged += () =>
             {
                 if (_session != session) return;
+                if (!CurrentPlayer()) { RejectReturn(true); return; }
                 if (returning != null && !session.InGame) { RejectReturn(); return; }
                 RefreshLobby();
             };
@@ -909,7 +908,13 @@ namespace CityHighways.Presentation
                 _session = null;
                 // Закрываем на следующем кадре: событие пришло изнутри опроса этого же канала.
                 _app.Tweener.After(0.01f, () => { if (_app.Net == session) _app.CloseNet(); });
-                ShowConnect(string.IsNullOrWhiteSpace(text) ? LocalizationService.Get("menu.invite.disconnected") : text);
+                if (!CurrentPlayer())
+                {
+                    RefreshNickname();
+                    ShowConnect(PlayerChanged());
+                    return;
+                }
+                ShowConnect(OnlineConnectionCard.Failure(session, text));
                 if (returning != null)
                 {
                     RefreshReturn();
@@ -917,41 +922,62 @@ namespace CityHighways.Presentation
                     _returnArea.Q<Button>("gamepad-return-match")?.Focus();
                     return;
                 }
-                _retryConnection = retry;
+                _retryConnection = () =>
+                {
+                    if (CurrentPlayer()) retry();
+                    else
+                    {
+                        RefreshNickname();
+                        ShowConnect(PlayerChanged());
+                        UiGamepadFocus.EnsureFocus(_connectView);
+                    }
+                };
                 Ui.Show(_retry, true);
                 _retry.Focus();
             };
             session.Started += () =>
             {
                 if (_session != session) return;
-                if (_app.Net != session || (route != null && !route.Current) ||
+                if (!CurrentPlayer()) { RejectReturn(true); return; }
+                if (_app.Net != session ||
                     (returning != null && (_app.Interrupted != returning || !returning.CanReturn ||
                         !returning.Continues(session as ClientSession))))
                 {
                     RejectReturn();
                     return;
                 }
+                StopConnecting();
                 remember?.Invoke();
                 _session = null; // дальше сессией владеет партия
                 _app.StartOnlineGame(route, returning);
             };
             session.Transport.Ready += () =>
             {
-                if (_session == session && session.IsHost) RefreshLobby();
+                if (_session != session || session.IsClosed || !session.IsHost) return;
+                if (!CurrentPlayer()) { RejectReturn(true); return; }
+                RefreshLobby();
             };
             ShowConnect("");
-            _status.style.color = MenuSkin.Muted;
-            _status.text = status;
+            // The input form is retained so cancellation keeps the typed address or code.
+            Ui.Show(_connectScroll, false);
             _connectScroll.SetEnabled(false);
-            Ui.Show(_returnArea, false);
-            Ui.Show(_notice, true);
-            Ui.Show(_cancel, true);
-            _cancel.Focus();
-            _slowConnection = _notice.schedule.Execute(() =>
+            _connection = new OnlineConnectionCard(session, status, returning != null, () =>
             {
-                if (_session == session && !_connectScroll.enabledSelf) Ui.Show(_waiting, true);
-            }).StartingIn(10000);
+                if (_session == session && _app.Net == session) Leave();
+            });
+            _connectView.Add(_connection);
+            _connection.Cancel.Focus();
             if (session.IsHost && session.Transport.IsReady) RefreshLobby();
+        }
+
+        static string PlayerChanged() => CampaignText.T(
+            "The active player changed. Check the profile before connecting again.",
+            "Активный игрок изменился. Проверьте профиль перед повторным подключением.");
+
+        void StopConnecting()
+        {
+            _connection?.RemoveFromHierarchy();
+            _connection = null;
         }
 
         void Leave()
@@ -970,17 +996,16 @@ namespace CityHighways.Presentation
 
         void ShowConnect(string error)
         {
-            _slowConnection?.Pause();
-            Ui.Show(_waiting, false);
+            StopConnecting();
             Ui.Show(_connectView, true);
             Ui.Show(_lobbyView, false);
             _retryConnection = null;
             _inviteDetails.Clear();
             _invitationValues = Array.Empty<string>();
+            Ui.Show(_connectScroll, true);
             _connectScroll.SetEnabled(true);
             Ui.Show(_returnArea, true);
             Ui.Show(_notice, !string.IsNullOrEmpty(error));
-            Ui.Show(_cancel, false);
             Ui.Show(_retry, false);
             _status.style.color = new Color(1f, .62f, .5f);
             _status.text = error ?? "";
@@ -1175,8 +1200,7 @@ namespace CityHighways.Presentation
             bool host = session.IsHost;
             if (!host && session.Seats.Count == 0) return; // ещё ждём ответа хоста
             bool entered = _connectView.style.display.value != DisplayStyle.None;
-            _slowConnection?.Pause();
-            Ui.Show(_waiting, false);
+            StopConnecting();
             Ui.Show(_connectView, false);
             Ui.Show(_lobbyView, true);
             if (entered) _lobbyView.schedule.Execute(() =>

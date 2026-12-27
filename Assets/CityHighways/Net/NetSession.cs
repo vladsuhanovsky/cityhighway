@@ -16,8 +16,38 @@ namespace CityHighways.Net
 
         protected readonly Func<string, CityMap> LoadMap;
 
-        protected NetSession(INetTransport transport, Func<string, CityMap> loadMap)
+        public enum JoinStep { Connecting, AssigningSeat, Ready, Closed }
+        public const int ConnectTimeoutSeconds = 30;
+        protected readonly Func<double> Clock;
+        double _joinDeadline;
+        JoinStep _joinStep = JoinStep.Connecting;
+        public JoinStep ConnectionStep => IsClosed ? JoinStep.Closed : _joinStep;
+        public JoinStep? TimedOutAt { get; private set; }
+
+        public int ConnectionSeconds
         {
+            get
+            {
+                if (IsClosed || _joinStep == JoinStep.Ready) return 0;
+                double limit = _joinStep == JoinStep.Connecting ? ConnectTimeoutSeconds : ClientSession.HelloTimeoutSeconds;
+                return (int)Math.Ceiling(Math.Min(limit, Math.Max(0, _joinDeadline - Clock())));
+            }
+        }
+
+        protected void AwaitSeat()
+        {
+            if (_joinStep != JoinStep.Connecting || IsClosed) return;
+            _joinStep = JoinStep.AssigningSeat;
+            _joinDeadline = Clock() + ClientSession.HelloTimeoutSeconds;
+        }
+
+        protected void Connected() => _joinStep = JoinStep.Ready;
+
+        protected NetSession(INetTransport transport, Func<string, CityMap> loadMap, Func<double> now = null)
+        {
+            Clock = now ?? (() => (double)System.Diagnostics.Stopwatch.GetTimestamp() /
+                System.Diagnostics.Stopwatch.Frequency);
+            _joinDeadline = Clock() + ConnectTimeoutSeconds;
             Transport = transport;
             LoadMap = loadMap;
             Transport.Received += (peer, data) =>
@@ -71,7 +101,19 @@ namespace CityHighways.Net
 
         public virtual void Poll()
         {
-            if (!IsClosed) Transport.Poll();
+            if (IsClosed) return;
+            // Deliver an already queued Ready, lobby or Start before testing
+            // the deadline. UI updates never own or extend these deadlines.
+            Transport.Poll();
+            if (IsClosed || _joinStep == JoinStep.Ready) return;
+            if (IsHost && Transport.IsReady) Connected();
+            else if (!IsHost && Transport.IsReady && _joinStep == JoinStep.Connecting)
+                OnPeerConnected(Transport.HostId);
+            if (IsClosed || _joinStep == JoinStep.Ready || Clock() < _joinDeadline) return;
+            TimedOutAt = _joinStep;
+            RaiseClosed(_joinStep == JoinStep.AssigningSeat
+                ? "Хост не подтвердил подключение. Подключитесь повторно."
+                : "Истекло время подключения к лобби.");
         }
 
         /// <summary>
@@ -121,11 +163,20 @@ namespace CityHighways.Net
             return game;
         }
 
-        public virtual void Dispose()
+        bool _disposed;
+        public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
+            bool notify = !IsClosed;
+            // Polling the final Bye can also deliver a queued Ready or Start.
+            // Fence all callbacks before draining the transport.
             IsClosed = true;
-            Transport.Dispose();
+            try { if (notify) SendGoodbye(); }
+            finally { Transport.Dispose(); }
         }
+
+        protected virtual void SendGoodbye() { }
     }
 
     // ====================================================================== Хост
@@ -136,8 +187,11 @@ namespace CityHighways.Net
         // Host-only credentials keyed by the seat object, unaffected by lobby reindexing.
         readonly Dictionary<NetSeat, string> _reconnectKeys = new Dictionary<NetSeat, string>();
 
-        public HostSession(INetTransport transport, Func<string, CityMap> loadMap, string hostName) : base(transport, loadMap)
+        public HostSession(INetTransport transport, Func<string, CityMap> loadMap, string hostName,
+            Func<double> now = null) : base(transport, loadMap, now)
         {
+            if (transport.IsReady) Connected();
+            transport.Ready += () => { if (!IsClosed) Connected(); };
             Seats.Add(new NetSeat { name = Clean(hostName, "Хост") });
             LocalSeat = 0;
         }
@@ -415,13 +469,12 @@ namespace CityHighways.Net
             Flush();
         }
 
-        public override void Dispose()
+        protected override void SendGoodbye()
         {
             foreach (var s in Seats)
                 if (!s.isBot && s.PeerId != 0 && s.connected)
                     Send(s.PeerId, new NetMessage { type = NetMessage.Bye, text = "Хост закрыл игру." });
             Transport.Poll();
-            base.Dispose();
         }
     }
 
@@ -432,7 +485,6 @@ namespace CityHighways.Net
         readonly string _name;
         readonly string _reconnectKey;
         bool _helloSent;
-        readonly Func<double> _now;
         readonly ClientRecovery _recovery = new ClientRecovery();
         // Keep only the outstanding batch until an authoritative answer. It is
         // never retransmitted, serialized into a save or transferred to a new session.
@@ -442,7 +494,7 @@ namespace CityHighways.Net
         public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory }
         public DisconnectCause DisconnectedBy { get; private set; }
         public int SyncAttempt => IsClosed ? 0 : _recovery.SyncAttempt;
-        public int ReplySeconds => AwaitingHost ? _recovery.SecondsLeft(_now()) : 0;
+        public int ReplySeconds => AwaitingHost ? _recovery.SecondsLeft(Clock()) : 0;
         public const double HelloTimeoutSeconds = 15;
 
         public readonly struct HistoryCheck
@@ -478,15 +530,12 @@ namespace CityHighways.Net
             if (snapshot) RaiseResynced();
             if (snapshot || delayed || result.Unconfirmed) HistoryChecked?.Invoke(result);
         }
-        double _helloDeadline;
 
         public ClientSession(INetTransport transport, Func<string, CityMap> loadMap, string name,
-            Func<double> now = null, string reconnectKey = null) : base(transport, loadMap)
+            Func<double> now = null, string reconnectKey = null) : base(transport, loadMap, now)
         {
             _name = name;
             _reconnectKey = ReconnectCredentialCache.IsValid(reconnectKey) ? reconnectKey : ReconnectCredentialCache.NewKey();
-            _now = now ?? (() => (double)System.Diagnostics.Stopwatch.GetTimestamp() /
-                System.Diagnostics.Stopwatch.Frequency);
             Transport.Ready += SendHello;
         }
 
@@ -503,7 +552,7 @@ namespace CityHighways.Net
         {
             if (IsClosed || _helloSent) return;
             _helloSent = true;
-            _helloDeadline = _now() + HelloTimeoutSeconds;
+            AwaitSeat();
             Send(Transport.HostId, new NetMessage
             {
                 type = NetMessage.Hello, version = NetCodec.ProtocolVersion, name = _name,
@@ -528,14 +577,7 @@ namespace CityHighways.Net
         {
             base.Poll();
             if (IsClosed) return;
-            // Drain messages before checking the deadline. A reply already queued wins.
-            if (!_helloSent && Transport.IsReady) SendHello();
-            double now = _now();
-            if (_helloSent && !Joined && !InGame && now >= _helloDeadline)
-            {
-                RaiseClosed("Хост не подтвердил подключение. Подключитесь повторно.");
-                return;
-            }
+            double now = Clock();
             switch (_recovery.Tick(now))
             {
                 case ClientRecovery.NextAction.RequestSync:
@@ -552,7 +594,7 @@ namespace CityHighways.Net
 
         void RequestSync()
         {
-            if (IsClosed || !_recovery.BeginSync(_now())) return;
+            if (IsClosed || !_recovery.BeginSync(Clock())) return;
             SendSyncRequest();
         }
 
@@ -576,7 +618,7 @@ namespace CityHighways.Net
             {
                 _submitted = copy.History.Skip(before).ToArray();
                 _submittedFrom = Game.History.Count;
-                _recovery.BeginSubmit(_now());
+                _recovery.BeginSubmit(Clock());
                 Send(Transport.HostId, new NetMessage
                 {
                     type = NetMessage.Submit,
@@ -601,6 +643,7 @@ namespace CityHighways.Net
                     }
                     Seats = message.seats.ToList();
                     LocalSeat = message.seat;
+                    Connected();
                     MapPath = message.map ?? MapPath;
                     RaiseSeatsChanged();
                     break;
@@ -626,6 +669,7 @@ namespace CityHighways.Net
                         LocalSeat = message.seat;
                         TurnSeconds = message.turnSeconds;
                         InGame = true;
+                        Connected();
                         _recovery.Complete();
                     }
                     catch (Exception e)
@@ -739,14 +783,13 @@ namespace CityHighways.Net
             FinishUpdate(have, false);
         }
 
-        public override void Dispose()
+        protected override void SendGoodbye()
         {
-            if (!IsClosed && Transport.IsReady)
+            if (Transport.IsReady)
             {
                 Send(Transport.HostId, new NetMessage { type = NetMessage.Bye });
                 Transport.Poll();
             }
-            base.Dispose();
         }
     }
 }
