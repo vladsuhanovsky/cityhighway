@@ -1205,10 +1205,13 @@ namespace CityHighways.Presentation
             row.style.flexWrap = Wrap.Wrap;
             texts.style.flexBasis = 230;
             var watch = MenuSkin.Button(LocalizationService.Get("menu.clubs.059"), null, ButtonKind.Secondary, 14);
+            string recordKey = ghost.RecordId > 0 ? "cloud-" + ghost.RecordId : "local-" + ghost.ReplayId;
+            watch.name = "gamepad-record-watch-" + recordKey;
             watch.style.marginLeft = 8f;
             row.Add(watch);
             var raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") :
                 LocalizationService.Get("menu.clubs.062"), null, ButtonKind.Primary, 14);
+            raid.name = "gamepad-record-raid-" + recordKey;
             var mode = ghost.IsCoop ? GameMode.Coop : GameMode.Classic;
             bool locked = !ModeAccess.Open(Profiles.Active, mode);
             if (locked) raid.text = ModeTour.UnlockCaption;
@@ -1246,8 +1249,13 @@ namespace CityHighways.Presentation
                 {
                     if (!Complete()) return;
                     SetStatus("", MenuSkin.Muted);
-                    if (challenge) _app.StartRaid(ghost);
-                    else Replays.Play?.Invoke(replay);
+                    if (challenge)
+                    {
+                        var issue = RecordRaid.Check(ghost);
+                        if (issue != RecordRaid.Issue.None) { Fail(RecordRaid.Message(issue)); return; }
+                        _app.StartRaid(ghost);
+                    }
+                    else _app.ShowRecordReplay(ghost, watch);
                 }, error =>
                 {
                     if (!Complete()) return;

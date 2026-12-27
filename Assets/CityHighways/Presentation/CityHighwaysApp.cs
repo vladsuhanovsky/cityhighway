@@ -275,7 +275,7 @@ namespace CityHighways.Presentation
         /// </summary>
         public void ShowReplay(ReplayFile replay)
         {
-            if (_root == null || replay == null || _game != null || _magnate != null || _loading != null) return;
+            if (_root == null || replay == null || _replay != null || _game != null || _magnate != null || _loading != null) return;
             string page = _menu?.CurrentPageName ?? "home";
             Tweener.Clear();
             _root.Clear();
@@ -286,6 +286,74 @@ namespace CityHighways.Presentation
                 _menu?.OpenPage(page);
             });
             _root.Add(_replay.Root);
+        }
+
+        // Keep this menu alive and subscribed while the recording is on top. Recreating it
+        // loses record filters, unsaved game options, the selected opponent and scroll state.
+        internal void ShowRecordReplay(Ghost ghost, Button origin)
+        {
+            var menu = _menu;
+            if (menu == null || _replay != null || _game != null || _magnate != null || _loading != null ||
+                ghost?.Replay == null || !ghost.SessionCurrent || !menu.Root.Contains(origin)) return;
+            var profile = Profiles.Active;
+            int generation = SocialCloud.CurrentAccountGeneration;
+            string initialPage = menu.CurrentPageName;
+            string id = origin.name;
+            var scroll = origin.GetFirstAncestorOfType<ScrollView>();
+            Vector2 offset = scroll?.scrollOffset ?? Vector2.zero;
+            ReplayView view = null;
+            bool SameOwner() => ReferenceEquals(profile, Profiles.Active) &&
+                generation == SocialCloud.CurrentAccountGeneration && ghost.SessionCurrent;
+            bool Active() => _replay == view && view != null && view.Root.panel != null;
+            void Return(bool learn)
+            {
+                if (!Active()) return;
+                if (!SameOwner() || menu.Root.parent != _root)
+                {
+                    ShowMenu();
+                    return;
+                }
+                _replay = null;
+                view.Root.RemoveFromHierarchy();
+                _menu = menu;
+                Ui.Show(menu.Root, true);
+                menu.Root.SetEnabled(true);
+                if (learn)
+                {
+                    menu.LearnRecordMode(ghost.IsCoop ? GameMode.Coop : GameMode.Classic);
+                    return;
+                }
+                menu.Root.schedule.Execute(() =>
+                {
+                    if (_menu != menu || menu.CurrentPageName != initialPage || !SameOwner()) return;
+                    if (scroll != null && menu.Root.Contains(scroll)) scroll.scrollOffset = offset;
+                    // Club polling may have replaced the old button while the replay was open.
+                    var target = menu.Root.Contains(origin) ? origin : menu.Root.Q<Button>(id);
+                    if (UiGamepadFocus.IsEligible(target, menu.Root))
+                    {
+                        target.Focus();
+                        target.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(target);
+                    }
+                    else UiGamepadFocus.EnsureFocus(menu.Root);
+                });
+            }
+            void Launch()
+            {
+                if (!Active()) return;
+                if (!SameOwner()) { ShowMenu(); return; }
+                if (!ModeAccess.Open(profile, ghost.IsCoop ? GameMode.Coop : GameMode.Classic))
+                {
+                    Return(true);
+                    return;
+                }
+                StartRaid(ghost);
+            }
+            view = new ReplayView(this, ghost.Replay, () => Return(false), ghost, Launch, () => Return(true), SameOwner);
+            menu.Root.SetEnabled(false);
+            Ui.Show(menu.Root, false);
+            _menu = null;
+            _replay = view;
+            _root.Add(view.Root);
         }
 
         /// <summary>Начать сетевую сессию (лобби); прежняя закрывается.</summary>
@@ -381,24 +449,10 @@ namespace CityHighways.Presentation
         public void StartRaid(Ghost ghost)
         {
             var replay = ghost?.Replay;
-            if (replay?.start?.players == null || _game != null || _magnate != null || _loading != null) return;
+            if (_game != null || _magnate != null || _loading != null ||
+                RecordRaid.Check(ghost) != RecordRaid.Issue.None) return;
             if (!RequireMode(replay.IsCoop ? GameMode.Coop : GameMode.Classic)) return;
-            var setup = GameSetup.Load();
-            setup.magnate = false;
-            setup.cooperative = replay.IsCoop;
-            setup.coopDifficulty = replay.start.config?.CoopDifficulty ?? 0;
-            setup.mapResourcePath = replay.mapPath;
-            setup.tutorial = false;
-            setup.players = new List<PlayerSlot>();
-            int seat = replay.authorSeat >= 0 && replay.authorSeat < replay.start.players.Length ? replay.authorSeat : 0;
-            string me = Profiles.Active?.name ?? "Игрок";
-            for (int i = 0; i < replay.start.players.Length; i++)
-            {
-                string name = replay.start.players[i];
-                // Имя соперника совпало с вашим — чтобы не путаться, боту другое имя.
-                if (i != seat && string.Equals(name, me, StringComparison.OrdinalIgnoreCase)) name += " (бот)";
-                setup.players.Add(i == seat ? new PlayerSlot(me, false) : new PlayerSlot(name, true, BotLevel.Smart));
-            }
+            var setup = RecordRaid.Setup(replay, Profiles.Active?.name ?? "Игрок", GameSetup.Load());
             Tweener.Clear();
             _game?.Release3D();
             _game = null;

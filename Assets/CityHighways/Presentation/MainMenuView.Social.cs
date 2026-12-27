@@ -96,6 +96,8 @@ namespace CityHighways.Presentation
             return _ghostBanner;
         }
 
+        internal void LearnRecordMode(GameMode mode) => OpenModeTour(mode);
+
         void CancelGhostRequest()
         {
             _ghostRequest.Cancel();
@@ -137,8 +139,13 @@ namespace CityHighways.Presentation
             ghost.LoadReplay(replay =>
             {
                 if (!Complete()) return;
-                if (raid) _app.StartRaid(ghost);
-                else Replays.Play?.Invoke(replay);
+                if (raid)
+                {
+                    var issue = RecordRaid.Check(ghost);
+                    if (issue != RecordRaid.Issue.None) { _ghostOthers.text = RecordRaid.Message(issue); return; }
+                    _app.StartRaid(ghost);
+                }
+                else _app.ShowRecordReplay(ghost, _ghostWatch);
             }, error =>
             {
                 if (Complete()) _ghostOthers.text = error;
