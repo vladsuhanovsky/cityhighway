@@ -10,6 +10,141 @@ namespace CityHighways.Tests
 {
     public class CloudProfileSyncScheduleTests
     {
+        static CloudProfiles.Review MakeReview()
+        {
+            var local = new PlayerProfile
+            {
+                steamId = "123456", name = "Device", wallet = 22, games = 8, wins = 3,
+                cityTeamMigrated = true, campaignId = Guid.NewGuid().ToString("N"),
+                pendingCloudRevision = Guid.NewGuid().ToString("N"), modeLessons = 3, modeTraining = 1,
+                customNickname = true, cloudBanned = true, cloudBanReason = "local",
+                owned = new List<string> { "citizen/mechanic", "gear/camera" }
+            };
+            var cloud = new PlayerProfile
+            {
+                steamId = local.steamId, name = "Remote", wallet = 60, games = 11, wins = 2,
+                cloudRevision = Guid.NewGuid().ToString("N"), cityTeamMigrated = true,
+                modeLessons = 12, modeTraining = 2, pixelCitizen = "dispatcher",
+                owned = new List<string> { "citizen/dispatcher", "gear/satchel" }
+            };
+            return new CloudProfiles.Review(local, cloud);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SelectionPersistsExactlyOneReviewedVersionAfterBackup(bool useCloud)
+        {
+            var review = MakeReview();
+            var book = new ProfileBook();
+            book.profiles.Add(review.Local);
+            string backup = null;
+            bool saved = false;
+            var expected = useCloud ? review.CloudPreview : review.DevicePreview;
+            var result = CloudProfiles.ApplyReviewed(review, useCloud, () => true,
+                json => backup = json, chosen => CloudProfiles.CommitChoice(book, review.Local, chosen, () =>
+                {
+                    saved = backup != null && book.profiles[0] == chosen;
+                    return true;
+                }));
+            Assert.IsTrue(saved);
+            Assert.AreEqual(CloudProfiles.ChoiceResult.Saved, result);
+            StringAssert.Contains(JsonUtility.ToJson(review.Local), backup);
+            StringAssert.Contains(JsonUtility.ToJson(review.Cloud), backup);
+            var active = book.profiles.Single();
+            Assert.AreEqual(JsonUtility.ToJson(expected), JsonUtility.ToJson(active));
+            Assert.AreEqual(useCloud ? 60 : 22, active.wallet);
+            Assert.AreEqual(useCloud ? 15 : 3, active.modeLessons);
+            Assert.AreEqual(useCloud ? 3 : 1, active.modeTraining);
+            Assert.AreEqual(review.Local.campaignId, active.campaignId);
+            Assert.AreEqual("Device", active.name);
+            Assert.IsTrue(active.customNickname && active.cloudBanned);
+            Assert.AreEqual("local", active.cloudBanReason);
+            Assert.AreEqual(review.Cloud.cloudRevision, active.cloudRevision);
+            Assert.IsEmpty(active.pendingCloudRevision);
+            CollectionAssert.AreEquivalent(useCloud ? review.Cloud.owned : review.Local.owned, active.owned);
+            Assert.IsTrue(review.Matches());
+        }
+
+        [TestCase("local")]
+        [TestCase("remote")]
+        [TestCase("revision")]
+        [TestCase("account")]
+        public void ChangedReviewCannotBeCommitted(string changed)
+        {
+            var review = MakeReview();
+            bool owner = true;
+            if (changed == "local") review.Local.owned[0] = "citizen/artist";
+            if (changed == "remote") review.Cloud.owned[0] = "citizen/artist";
+            if (changed == "revision") review.Cloud.cloudRevision = Guid.NewGuid().ToString("N");
+            int backups = 0, writes = 0;
+            var result = CloudProfiles.ApplyReviewed(review, true, () => owner,
+                json => { backups++; owner = false; }, chosen => { writes++; return true; });
+            Assert.AreEqual(CloudProfiles.ChoiceResult.Changed, result);
+            Assert.AreEqual(changed == "account" ? 1 : 0, backups);
+            Assert.AreEqual(0, writes);
+        }
+
+        [Test]
+        public void BackupFailureAndWriteFailureRemainDistinctAndRetryable()
+        {
+            var review = MakeReview();
+            var book = new ProfileBook();
+            book.profiles.Add(review.Local);
+            int writes = 0;
+            bool Commit(PlayerProfile chosen)
+            {
+                writes++;
+                return CloudProfiles.CommitChoice(book, review.Local, chosen, () => writes > 1);
+            }
+            Assert.AreEqual(CloudProfiles.ChoiceResult.BackupFailed,
+                CloudProfiles.ApplyReviewed(review, true, () => true, json => throw new IOException(), Commit));
+            Assert.AreEqual(0, writes);
+            Assert.AreEqual(CloudProfiles.ChoiceResult.SaveFailed,
+                CloudProfiles.ApplyReviewed(review, true, () => true, json => { }, Commit));
+            Assert.AreSame(review.Local, book.profiles[0]);
+            Assert.AreEqual(CloudProfiles.ChoiceResult.Saved,
+                CloudProfiles.ApplyReviewed(review, true, () => true, json => { }, Commit));
+            Assert.AreEqual(60, book.profiles[0].wallet);
+        }
+
+        [Test]
+        public void EqualInventorySizesStillRevealDifferentUnlocksWithoutRawIdentifiers()
+        {
+            var review = MakeReview();
+            var device = review.DevicePreview;
+            var cloud = review.CloudPreview;
+            Assert.AreEqual(1, CloudProfileReview.Exclusive(device, cloud, 1).Count);
+            Assert.AreEqual(1, CloudProfileReview.Exclusive(cloud, device, 1).Count);
+            Assert.AreEqual(1, CloudProfileReview.Exclusive(cloud, device, 2).Count);
+            device.owned.Add("gear/camera");
+            device.owned.Add("<size=300>PRIVATE");
+            var items = CloudProfileReview.Exclusive(device, cloud, 2);
+            Assert.AreEqual(2, items.Count);
+            StringAssert.DoesNotContain("PRIVATE", string.Join(" ", items));
+            Assert.IsTrue(review.Matches());
+            Assert.AreEqual(2, review.Prepare(false).owned.Count);
+        }
+
+        [Test]
+        public void StatusRemainsPendingUntilLastQueuedChangeIsSent()
+        {
+            var schedule = new CloudProfileSyncSchedule();
+            schedule.Reset(0);
+            Assert.IsTrue(schedule.TryBegin(1, out int first));
+            Assert.IsTrue(schedule.BeginHttp(first));
+            schedule.MarkDirty(2);
+            Assert.IsTrue(schedule.Complete(first, 3));
+            Assert.IsTrue(schedule.Pending);
+            Assert.IsTrue(schedule.TryBegin(10, out int second));
+            Assert.IsTrue(schedule.Fail(second, 11));
+            Assert.AreEqual(1, schedule.RetrySeconds(25.5f));
+            Assert.AreEqual(0, schedule.RetrySeconds(26));
+            Assert.IsTrue(schedule.TryBegin(26, out int retry));
+            Assert.IsTrue(schedule.BeginHttp(retry));
+            Assert.IsTrue(schedule.Complete(retry, 27));
+            Assert.IsFalse(schedule.Pending);
+        }
+
         [Test]
         public void FailedConflictSaveRestoresOriginalProfileAndLeavesOtherSlotsAlone()
         {

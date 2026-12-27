@@ -84,7 +84,7 @@ namespace CityHighways.Presentation
 
         internal static PlayerProfile ConflictFor(PlayerProfile local) =>
             _conflict && ReferenceEquals(local, _conflictedLocal) && local != null &&
-            local.steamId == CurrentSteamId() ? _remote : null;
+            local.IsSteam && local.steamId == CurrentSteamId() ? _remote : null;
 
         internal static bool CommitChoice(ProfileBook book, PlayerProfile local, PlayerProfile chosen, Func<bool> save)
         {
@@ -99,42 +99,81 @@ namespace CityHighways.Presentation
         [Serializable]
         class Backup { public PlayerProfile local, cloud; }
 
-        internal static bool Resolve(PlayerProfile local, PlayerProfile cloud, bool useCloud, string reviewed)
+        internal enum ChoiceResult { Saved, Changed, Busy, BackupFailed, SaveFailed }
+
+        // Snapshot both versions, including inventory changes with unchanged counters.
+        internal sealed class Review
+        {
+            readonly string _localJson, _cloudJson;
+            internal readonly PlayerProfile Local, Cloud;
+            internal readonly PlayerProfile DevicePreview, CloudPreview;
+
+            internal Review(PlayerProfile local, PlayerProfile cloud)
+            {
+                Local = local;
+                Cloud = cloud;
+                _localJson = JsonUtility.ToJson(local);
+                _cloudJson = JsonUtility.ToJson(cloud);
+                DevicePreview = Prepare(false);
+                CloudPreview = Prepare(true);
+            }
+
+            internal bool Matches() => ValidSnapshot(Cloud, Local.steamId) &&
+                JsonUtility.ToJson(Local) == _localJson && JsonUtility.ToJson(Cloud) == _cloudJson;
+
+            internal PlayerProfile Prepare(bool useCloud)
+            {
+                var chosen = JsonUtility.FromJson<PlayerProfile>(useCloud ? _cloudJson : _localJson);
+                Profiles.MigrateCityTeam(chosen);
+                chosen.name = Local.name;
+                chosen.avatar = Local.avatar;
+                chosen.campaignId = Local.campaignId;
+                chosen.playerBookVersion = Local.playerBookVersion;
+                chosen.needsNickname = Local.needsNickname;
+                chosen.customNickname = Local.customNickname;
+                chosen.menuNewsSeen |= Local.menuNewsSeen;
+                chosen.modeLessons |= Local.modeLessons;
+                chosen.modeTraining |= Local.modeTraining;
+                chosen.coopTrainingCompleted |= Local.coopTrainingCompleted;
+                chosen.cloudBanned = Local.cloudBanned;
+                chosen.cloudBanReason = Local.cloudBanReason;
+                chosen.cloudRevision = Cloud.cloudRevision;
+                chosen.pendingCloudRevision = "";
+                return chosen;
+            }
+        }
+
+        internal static ChoiceResult ApplyReviewed(Review review, bool useCloud, Func<bool> current,
+            Action<string> backup, Func<PlayerProfile, bool> commit)
+        {
+            if (!current() || !review.Matches()) return ChoiceResult.Changed;
+            try
+            {
+                backup(JsonUtility.ToJson(new Backup { local = review.Local, cloud = review.Cloud }));
+            }
+            catch (Exception) { return ChoiceResult.BackupFailed; }
+            if (!current() || !review.Matches()) return ChoiceResult.Changed;
+            try
+            {
+                return commit(review.Prepare(useCloud)) ? ChoiceResult.Saved : ChoiceResult.SaveFailed;
+            }
+            catch (Exception) { return ChoiceResult.SaveFailed; }
+        }
+
+        internal static ChoiceResult Resolve(Review review, bool useCloud)
         {
             EnsureSteamAccount();
-            if (Schedule.Busy || cloud == null || !ReferenceEquals(ConflictFor(local), cloud) ||
-                !ReferenceEquals(Target, local) || !ReferenceEquals(Profiles.Active, local) ||
-                !ValidSnapshot(cloud, local.steamId) || JsonUtility.ToJson(local) != reviewed) return false;
-            int index = Profiles.Book.profiles.IndexOf(local);
-            if (index < 0) return false;
-            try
+            if (Schedule.Busy) return ChoiceResult.Busy;
+            var local = review.Local;
+            bool CurrentChoice() => !Schedule.Busy && ReferenceEquals(ConflictFor(local), review.Cloud) &&
+                ReferenceEquals(Target, local) && ReferenceEquals(Profiles.Active, local);
+            var result = ApplyReviewed(review, useCloud, CurrentChoice, json =>
             {
                 string path = System.IO.Path.Combine(Application.persistentDataPath, "profile-backups",
                     Guid.NewGuid().ToString("N") + ".json");
-                ReplayStorageIO.WriteAtomic(path, JsonUtility.ToJson(new Backup { local = local, cloud = cloud }));
-                var chosen = JsonUtility.FromJson<PlayerProfile>(useCloud ? JsonUtility.ToJson(cloud) : reviewed);
-                Profiles.MigrateCityTeam(chosen);
-                chosen.name = local.name;
-                chosen.avatar = local.avatar;
-                chosen.campaignId = local.campaignId;
-                chosen.playerBookVersion = local.playerBookVersion;
-                chosen.needsNickname = local.needsNickname;
-                chosen.customNickname = local.customNickname;
-                chosen.menuNewsSeen |= local.menuNewsSeen;
-                chosen.modeLessons |= local.modeLessons;
-                chosen.modeTraining |= local.modeTraining;
-                chosen.coopTrainingCompleted |= local.coopTrainingCompleted;
-                chosen.cloudBanned = local.cloudBanned;
-                chosen.cloudBanReason = local.cloudBanReason;
-                chosen.cloudRevision = cloud.cloudRevision;
-                chosen.pendingCloudRevision = "";
-                if (!CommitChoice(Profiles.Book, local, chosen, Profiles.TrySaveLocal)) return false;
-            }
-            catch (Exception)
-            {
-                Profiles.Book.profiles[index] = local;
-                return false;
-            }
+                ReplayStorageIO.WriteAtomic(path, json);
+            }, chosen => CommitChoice(Profiles.Book, local, chosen, Profiles.TrySaveLocal));
+            if (result != ChoiceResult.Saved) return result;
             _conflict = false;
             _remote = null;
             _conflictedLocal = null;
@@ -142,8 +181,29 @@ namespace CityHighways.Presentation
             Problem = "";
             Schedule.Reset(Now);
             Changed?.Invoke();
-            return true;
+            return ChoiceResult.Saved;
         }
+
+        internal enum SyncState { Offline, Conflict, Connecting, Sending, Retry, Pending, Current }
+
+        internal static (SyncState state, int seconds) Status(PlayerProfile profile)
+        {
+            if (profile == null || !profile.IsSteam || CurrentSteamId() != profile.steamId ||
+                _observedSteamId != profile.steamId || !ReferenceEquals(Target, profile))
+                return (SyncState.Offline, 0);
+            if (_conflict) return (SyncState.Conflict, 0);
+            if (Schedule.Busy) return (Schedule.WaitingForTicket ? SyncState.Connecting : SyncState.Sending, 0);
+            if (Problem.Length > 0) return (SyncState.Retry, Schedule.RetrySeconds(Now));
+            return (Schedule.Pending || ServerId.Length == 0 || !string.IsNullOrEmpty(profile.pendingCloudRevision)
+                ? SyncState.Pending : SyncState.Current, 0);
+        }
+
+        internal static void SendPending(PlayerProfile profile)
+        {
+            if (Status(profile).state == SyncState.Pending && ReferenceEquals(Profiles.Active, profile))
+                SyncNow();
+        }
+
         static int _accountEpoch;
         static float Now => Time.realtimeSinceStartup;
 
@@ -162,6 +222,7 @@ namespace CityHighways.Presentation
             _observedSteamId = owner;
             _conflict = false;
             _remote = null;
+            _conflictedLocal = null;
             unchecked { _accountEpoch++; }
             // A stale in-flight Steam request must not keep a new account
             // busy or apply another person's admin actions and sync receipt.
@@ -224,6 +285,7 @@ namespace CityHighways.Presentation
         public static void SyncNow()
         {
             EnsureSteamAccount();
+            if (_conflict) return;
             var profile = Target;
             var steam = NetPlatforms.Steam;
             if (profile == null || steam == null || _observedSteamId == null)
@@ -324,6 +386,12 @@ namespace CityHighways.Presentation
                             response.platformUserId == steamId && ValidSnapshot(response.remote, steamId)
                             ? response.remote : null;
                         _conflict = _remote != null;
+                        if (!_conflict)
+                        {
+                            _conflictedLocal = null;
+                            Fail(token, "Cloud profile could not be verified.");
+                            return;
+                        }
                         if (Problem != message) Messages.Add(message);
                         Fail(token, message);
                         return;

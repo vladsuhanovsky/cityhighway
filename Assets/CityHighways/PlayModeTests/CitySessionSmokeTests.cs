@@ -370,6 +370,65 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CloudReviewCancelsWithoutWritingAndRejectsDetachedConfirmation()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Cloud comparison");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var local = new PlayerProfile { steamId = "123456", wallet = 8 };
+                var cloud = new PlayerProfile { steamId = local.steamId, wallet = 12,
+                    cloudRevision = System.Guid.NewGuid().ToString("N") };
+                for (int i = 0; i < 9; i++) cloud.owned.Add("unknown-" + i);
+                int calls = 0;
+                bool selected = true;
+                var panel = new CloudProfileReview(new CloudProfiles.Review(local, cloud),
+                    remote => { calls++; selected = remote; });
+                panel.style.width = 800;
+                document.rootVisualElement.Add(panel);
+                yield return null;
+                yield return null;
+                var first = panel.Q("device-copy");
+                var second = panel.Q("cloud-copy");
+                Assert.AreEqual(first.worldBound.yMin, second.worldBound.yMin, 1);
+                Assert.GreaterOrEqual(second.worldBound.xMin, first.worldBound.xMax - 1);
+                panel.style.width = 420;
+                yield return null;
+                yield return null;
+                Assert.GreaterOrEqual(second.worldBound.yMin, first.worldBound.yMax - 1);
+                SubmitRuleControl(panel, "gamepad-cloud-tab-2");
+                SubmitRuleControl(panel, "gamepad-cloud-next");
+                Assert.IsTrue(panel.Q<Button>("gamepad-cloud-prev").enabledSelf);
+                SubmitRuleControl(panel, "gamepad-cloud-remote");
+                yield return null;
+                Assert.IsNotNull(panel.Q("cloud-confirmation"));
+                var old = panel.Q<Button>("gamepad-cloud-apply");
+                SubmitRuleControl(panel, "gamepad-cloud-cancel");
+                Assert.AreEqual(0, calls);
+                Assert.IsTrue(panel.Q<Button>("gamepad-cloud-prev").enabledSelf);
+                SubmitRuleControl(panel, "gamepad-cloud-device");
+                Assert.IsFalse(panel.Contains(old));
+                SubmitRuleControl(panel, "gamepad-cloud-apply");
+                SubmitRuleControl(panel, "gamepad-cloud-apply");
+                Assert.AreEqual(1, calls);
+                Assert.IsFalse(selected);
+                Assert.AreEqual(8, local.wallet);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator OnlineReturnShowsOnlyMatchDetailsAndKeepsActionsSeparate()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
