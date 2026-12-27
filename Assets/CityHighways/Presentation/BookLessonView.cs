@@ -11,6 +11,7 @@ namespace CityHighways.Presentation
         BookLesson _lesson;
         readonly BookPractice _practice;
         readonly Action _progress;
+        readonly ModeTour.BookGuide _tour;
         readonly Label[] _markers = new Label[BookLesson.RoadCount];
         readonly Button _undo, _hint, _pause, _finish;
         readonly Label _advice, _round, _summary;
@@ -36,12 +37,13 @@ namespace CityHighways.Presentation
 
         public static VisualElement Build(GameMode mode) => new BookLessonView(mode)._root;
 
-        internal static VisualElement Build(GameMode mode, BookPractice practice, Action progress) =>
-            new BookLessonView(mode, practice, progress)._root;
+        internal static VisualElement Build(GameMode mode, BookPractice practice, Action progress, ModeTour.BookGuide tour = null) =>
+            new BookLessonView(mode, practice, progress, tour)._root;
 
-        BookLessonView(GameMode mode, BookPractice practice = null, Action progress = null)
+        BookLessonView(GameMode mode, BookPractice practice = null, Action progress = null, ModeTour.BookGuide tour = null)
         {
             _practice = practice;
+            _tour = tour;
             _progress = progress;
             _lesson = practice?.Current(mode) ?? new BookLesson(mode);
             _root = MenuSkin.Card(14f);
@@ -491,6 +493,7 @@ namespace CityHighways.Presentation
                     _lesson.ReadyToDispatch ? LocalizationService.Get("game.book_lesson.magnate_ready") : LocalizationService.Get("game.book_lesson.magnate_build");
                 _takeaway.text = LocalizationService.Get("game.book_lesson.magnate_takeaway");
             }
+            _tour?.Update(_root, _lesson, _practice);
             RestoreActionFocus(origin);
             _status.style.color = _lesson.Failed ? GameColors.Danger : _lesson.Complete ? GameColors.Success : Theme.Text;
             _board.MarkDirtyRepaint();
