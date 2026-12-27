@@ -104,8 +104,8 @@ namespace CityHighways.Presentation
             switch (_stage)
             {
                 case Stage.Sending: return T("Sending report…", "Отправляем отчёт…");
-                case Stage.Retry: return T("Saved to queue · Automatic retry pending", "Отчёт в очереди · Повторим отправку автоматически");
-                case Stage.Check: return T("Report needs review · See Clubs & friends", "Отчёт требует проверки · См. «Клубы и друзья»");
+                case Stage.Retry: return T("Automatic retry · Clubs & friends → Uploads", "Повторим автоматически · «Клубы и друзья» → «Отправка»");
+                case Stage.Check: return T("Check report · Clubs & friends → Uploads", "Проверьте отчёт · «Клубы и друзья» → «Отправка»");
                 case Stage.Offline: return T("Report not queued · Steam unavailable", "Отчёт не отправлен · Steam недоступен");
                 case Stage.Storage: return T("Could not save report to queue", "Не удалось записать отчёт в очередь");
                 case Stage.Invalid: return T("Report not sent · Check the replay", "Отчёт не отправлен · Проверьте повтор");

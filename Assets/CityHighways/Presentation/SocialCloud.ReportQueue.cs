@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Collections.Generic;
 using CityHighways.Net;
 using UnityEngine;
 
@@ -11,17 +10,12 @@ namespace CityHighways.Presentation
         static SocialReportOutbox _reportOutbox;
         static MatchReport _matchReport;
         static SocialReportOutbox.Entry _reportInFlight;
-        // Only a coarse reason lives in memory. Do not persist server messages,
-        // Steam IDs or credentials in a second store.
-        static readonly Dictionary<SocialReportOutbox.Entry, long> _lastFailure =
-            new Dictionary<SocialReportOutbox.Entry, long>();
-
         internal static ReportQueueView.Snapshot CurrentReports()
         {
             string owner = CurrentSteamAccount;
             if (owner == null) return new ReportQueueView.Snapshot();
             return ReportQueueView.Capture(ReportOutbox, owner, Available, _reportInFlight,
-                _acknowledgedPending, _diskRetryAfterUtcTicks, _lastFailure);
+                _acknowledgedPending, _diskRetryAfterUtcTicks);
         }
         // The server accepted this report but the local removal failed.
         // Retry the disk operation, never the already-acknowledged HTTP POST.
@@ -124,17 +118,32 @@ namespace CityHighways.Presentation
                     DeferAfterDiskError();
                     return;
                 }
-                _lastFailure.Remove(_acknowledgedPending);
                 _acknowledgedPending = null;
                 Changed?.Invoke();
             }
 
-            if (!Available || ReportOutbox.Count == 0) return;
+            if (_reportInFlight != null || !Available || ReportOutbox.Count == 0) return;
             var steam = NetPlatforms.Steam;
             if (steam == null || !SocialReportOutbox.ValidOwner(steam.SteamId)) return;
             var entry = ReportOutbox.Next(steam.SteamId, nowTicks);
-            if (entry == null) return;
+            if (entry != null) SendQueuedReport(entry);
+        }
 
+        internal static bool RetryReport(ReportQueueView.Item row, int generation)
+        {
+            EnsureSocialAccount();
+            long now = DateTime.UtcNow.Ticks;
+            if (generation != _accountScope.Generation || !Available || _reportInFlight != null ||
+                _acknowledgedPending != null || now < _diskRetryAfterUtcTicks) return false;
+            var entry = ReportDelivery.Resolve(ReportOutbox, _accountScope.Owner, row, now);
+            if (entry == null) return false;
+            // Use the ordinary delivery path. Preserve the key, original week and retry history.
+            SendQueuedReport(entry);
+            return true;
+        }
+
+        static void SendQueuedReport(SocialReportOutbox.Entry entry)
+        {
             Request request;
             try
             {
@@ -151,7 +160,6 @@ namespace CityHighways.Presentation
                 // A later game patch or manual queue repair may recover it.
                 Debug.LogWarning("Unreadable social report retained for later repair: " + error.Message);
                 _matchReport?.Update(entry.key, MatchReport.Stage.Check);
-                _lastFailure[entry] = 422;
                 if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, 422))
                     DeferAfterDiskError();
                 News.Add(LocalizationService.Language == "en"
@@ -174,9 +182,8 @@ namespace CityHighways.Presentation
 
             void Retry(long status)
             {
-                _matchReport?.Update(entry.key, status == 400 || status == 413 || status == 422
+                _matchReport?.Update(entry.key, ReportDelivery.NeedsAttention(ReportDelivery.Classify(status))
                     ? MatchReport.Stage.Check : MatchReport.Stage.Retry);
-                _lastFailure[entry] = status;
                 if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, status))
                     DeferAfterDiskError();
                 Changed?.Invoke();
@@ -197,7 +204,6 @@ namespace CityHighways.Presentation
                 // that ACK from disk fails, retry the write without resending
                 // the same HTTP report every frame.
                 _matchReport?.Update(entry.key, MatchReport.Stage.Accepted, response);
-                _lastFailure.Remove(entry);
                 if (!ReportOutbox.Complete(entry))
                 {
                     _acknowledgedPending = entry;

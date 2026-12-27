@@ -28,6 +28,9 @@ namespace CityHighways.Presentation
             public long createdUtcTicks;
             public long nextAttemptUtcTicks;
             public int attempts;
+            [NonSerialized] internal ReportIssue Issue;
+            [NonSerialized] string _token;
+            internal string Token => _token ??= Guid.NewGuid().ToString("N");
         }
 
         // The format written by old builds contained only entries.
@@ -43,6 +46,9 @@ namespace CityHighways.Presentation
         {
             public int formatVersion;
             public string checksum;
+            // Optional diagnostics. Older clients still read the same entries and checksum.
+            public int[] reasons;
+            public string reasonsChecksum;
             public List<Entry> entries = new List<Entry>();
         }
 
@@ -52,11 +58,32 @@ namespace CityHighways.Presentation
         // signature and must never be used to trust a gameplay report.
         static string Checksum(List<Entry> entries)
         {
-            string canonical = JsonUtility.ToJson(new LegacyState { entries = entries });
+            return Digest(JsonUtility.ToJson(new LegacyState { entries = entries }));
+        }
+
+        static string Digest(string canonical)
+        {
             using (var sha = SHA256.Create())
             {
                 byte[] digest = sha.ComputeHash(Encoding.UTF8.GetBytes(canonical));
                 return BitConverter.ToString(digest).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        // Bind the parallel reason list to this exact ordered set of entries.
+        // An absent or damaged hint never makes a valid pending result unreadable.
+        static string ReasonsChecksum(State state) =>
+            Digest(state.checksum + "|" + string.Join(",", state.reasons));
+
+        static void RestoreReasons(State state)
+        {
+            if (state.reasons == null || state.reasons.Length != state.entries.Count ||
+                !string.Equals(state.reasonsChecksum, ReasonsChecksum(state), StringComparison.Ordinal)) return;
+            for (int i = 0; i < state.entries.Count; i++)
+            {
+                var entry = state.entries[i];
+                if (entry.attempts > 0 && Enum.IsDefined(typeof(ReportIssue), state.reasons[i]))
+                    entry.Issue = (ReportIssue)state.reasons[i];
             }
         }
 
@@ -139,6 +166,8 @@ namespace CityHighways.Presentation
             if (entry == null || !_entries.Contains(entry)) return false;
             if (nowTicks < DateTime.MinValue.Ticks || nowTicks > DateTime.MaxValue.Ticks)
                 return false;
+            var previousIssue = entry.Issue;
+            entry.Issue = ReportDelivery.Classify(httpStatus);
             int previousAttempts = entry.attempts;
             long previousNextAttempt = entry.nextAttemptUtcTicks;
             entry.attempts = Math.Min(1000, Math.Max(0, entry.attempts) + 1);
@@ -147,6 +176,7 @@ namespace CityHighways.Presentation
                 ? DateTime.MaxValue.Ticks
                 : nowTicks + delay * TimeSpan.TicksPerSecond;
             if (Save()) return true;
+            entry.Issue = previousIssue;
             entry.attempts = previousAttempts;
             entry.nextAttemptUtcTicks = previousNextAttempt;
             return false;
@@ -236,7 +266,10 @@ namespace CityHighways.Presentation
                     {
                         if (ValidEntries(state.entries) &&
                             string.Equals(state.checksum, Checksum(state.entries), StringComparison.Ordinal))
+                        {
+                            RestoreReasons(state);
                             validEntries = state.entries;
+                        }
                     }
                     else if (state != null && state.formatVersion == 0)
                     {
@@ -285,12 +318,15 @@ namespace CityHighways.Presentation
             {
                 string folder = Path.GetDirectoryName(_path);
                 if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-                string json = JsonUtility.ToJson(new State
+                var state = new State
                 {
                     formatVersion = CurrentFormatVersion,
                     checksum = Checksum(_entries),
-                    entries = _entries
-                });
+                    entries = _entries,
+                    reasons = _entries.Select(e => (int)e.Issue).ToArray()
+                };
+                state.reasonsChecksum = ReasonsChecksum(state);
+                string json = JsonUtility.ToJson(state);
                 if (Encoding.UTF8.GetByteCount(json) > MaxFileBytes)
                 {
                     Debug.LogWarning("Social report queue exceeds its serialized disk limit.");
