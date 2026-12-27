@@ -7,6 +7,106 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        internal static Ghost RaidFixture()
+        {
+            var entry = new Replays.Entry { id = "board-001", mode = "coop", mapPath = GameSetup.Maps[0].Path,
+                map = "Москва", author = "Alex", authorScore = 48, won = true, scenarioCode = 2, coopDifficulty = 2 };
+            var ghost = Ghost.FromEntry(entry, false);
+            ghost.Replay = new ReplayFile
+            {
+                id = entry.id, mode = entry.mode, mapPath = entry.mapPath, map = entry.map, author = entry.author,
+                authorScore = entry.authorScore, won = true, authorSeat = 1,
+                players = new[] { "Sam", "Alex" }, humans = new[] { false, true }, scores = new[] { 22, 48 },
+                start = new CityHighways.Core.GameStartInfo
+                {
+                    players = new[] { "Sam", "Alex" }, characters = new[] { 0, (int)CityHighways.Core.Characters.Draft },
+                    config = new CityHighways.Core.GameConfig { Cooperative = true, Scenario = 1, CoopDifficulty = 2 }
+                },
+                history = new[] { new CityHighways.Core.GameCommand { kind = CityHighways.Core.GameCommand.PassKind, player = 0 } }
+            };
+            return ghost;
+        }
+
+        [Test]
+        public void RaidUsesOriginalSeatAndRulesWithoutChangingPreferences()
+        {
+            var ghost = RaidFixture();
+            Assert.AreEqual(RecordRaid.Issue.None, RecordRaid.Check(ghost));
+            var original = new GameSetup { scenario = 5, turnSeconds = 90, sound = false, campaignMission = "old" };
+            var setup = RecordRaid.Setup(ghost.Replay, "Sam", original);
+            Assert.AreEqual(GameMode.Coop, setup.Mode);
+            Assert.AreEqual(1, setup.scenario);
+            Assert.AreEqual(2, setup.coopDifficulty);
+            Assert.AreEqual(90, setup.turnSeconds);
+            Assert.IsFalse(setup.sound);
+            Assert.IsTrue(string.IsNullOrEmpty(setup.campaignMission));
+            Assert.IsTrue(setup.players[0].isBot);
+            Assert.AreNotEqual("Sam", setup.players[0].name);
+            Assert.IsFalse(setup.players[1].isBot);
+            Assert.AreEqual("Sam", setup.players[1].name);
+            Assert.AreEqual("Alex", ghost.Replay.start.players[1]);
+            Assert.AreEqual(5, original.scenario);
+            Assert.AreEqual("old", original.campaignMission);
+        }
+
+        [Test]
+        public void RaidRequiresTheRecordedHumanSeatAndScoreEvenWhenReplayIsReadable()
+        {
+            var ghost = RaidFixture();
+            var file = ghost.Replay;
+            file.authorSeat = -1;
+            Assert.IsTrue(ReplayLocalSanity.IsReadable(file));
+            Assert.AreEqual(RecordRaid.Issue.Seat, RecordRaid.Check(ghost));
+            file.authorSeat = 0;
+            Assert.AreEqual(RecordRaid.Issue.Seat, RecordRaid.Check(ghost));
+            file.authorSeat = 1;
+            file.humans = null;
+            Assert.AreEqual(RecordRaid.Issue.Seat, RecordRaid.Check(ghost));
+            file.humans = new[] { false, true };
+            file.scores[1] = 50;
+            Assert.AreEqual(RecordRaid.Issue.Score, RecordRaid.Check(ghost));
+            file.scores[1] = 48;
+            file.history = new CityHighways.Core.GameCommand[0];
+            Assert.AreEqual(RecordRaid.Issue.Missing, RecordRaid.Check(ghost));
+        }
+
+        [Test]
+        public void RaidRejectsStaleMapDifficultyScenarioAndRetiredBoards()
+        {
+            var ghost = RaidFixture();
+            var file = ghost.Replay;
+            file.start.config.CoopDifficulty = 0;
+            Assert.AreEqual(RecordRaid.Issue.Record, RecordRaid.Check(ghost));
+            file.start.config.CoopDifficulty = 2;
+            file.start.config.Scenario = 0;
+            Assert.AreEqual(RecordRaid.Issue.Record, RecordRaid.Check(ghost));
+            file.start.config.Scenario = 1;
+            file.start.config.Cooperative = false;
+            Assert.AreEqual(RecordRaid.Issue.Rules, RecordRaid.Check(ghost));
+            file.start.config.Cooperative = true;
+            file.mapPath = GameSetup.Maps[1].Path;
+            Assert.AreEqual(RecordRaid.Issue.Record, RecordRaid.Check(ghost));
+            file.mapPath = GameSetup.RetiredBerlin;
+            Assert.AreEqual(RecordRaid.Issue.Map, RecordRaid.Check(ghost));
+            file.mapPath = ghost.MapPath;
+            file.start.characters[1] = 100;
+            Assert.AreEqual(RecordRaid.Issue.Rules, RecordRaid.Check(ghost));
+        }
+
+        [Test]
+        public void CachedReplayCannotSwitchToAnotherAuthorOrSteamSession()
+        {
+            var ghost = RaidFixture();
+            ghost.Replay.author = "Someone else";
+            string failure = null;
+            ghost.LoadReplay(_ => Assert.Fail("wrong recording"), error => failure = error);
+            Assert.IsNotEmpty(failure);
+            ghost.Source = "self";
+            ghost.RecordId = 19;
+            ghost.SteamOwner = null;
+            Assert.AreEqual(RecordRaid.Issue.Session, RecordRaid.Check(ghost));
+        }
+
         [TestCase(GameMode.Magnate, 0)]
         [TestCase(GameMode.Magnate, 1)]
         [TestCase(GameMode.Classic, 0)]

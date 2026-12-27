@@ -936,6 +936,94 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RecordChallengeRequiresConfirmationAndKeepsLockedModesInTheTour()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Record confirmation");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var profile = new PlayerProfile();
+                var setup = new GameSetup { magnate = false, mapResourcePath = GameSetup.Maps[0].Path };
+                var game = new Game(CityHighwaysApp.LoadMap(setup.mapResourcePath), new[] { "Sam", "Alex" }, new GameConfig(), 42);
+                var file = Replays.Capture(game, setup, 12, false, 1);
+                file.humans[1] = true;
+                file.history = new[] { new GameCommand { kind = GameCommand.PassKind, player = 0 } };
+                var ghost = Ghost.FromEntry(new Replays.Entry { id = file.id, author = file.author, authorScore = file.authorScore,
+                    scenarioCode = 1, mode = file.mode, mapPath = file.mapPath }, false);
+                ghost.Replay = file;
+                // The map has only absolute drawing layers. A centred row collapses it to zero.
+                var viewer = new ReplayView(null, file, () => { });
+                root.Add(viewer.Root);
+                foreach (float width in new[] { 800f, 1440f })
+                {
+                    viewer.Root.style.width = width;
+                    viewer.Root.style.height = 520;
+                    yield return null;
+                    yield return null;
+                    var board = viewer.Root.Q("replay-map");
+                    Assert.Greater(board.layout.height, 200f);
+                    Assert.Greater(board.layout.width, 360f);
+                    Assert.AreEqual(board.layout.height, viewer.Root.Q("replay-sidebar").layout.height, 1f);
+                }
+                int starts = 0, tours = 0, pauses = 0;
+                ReplayChallenge Add()
+                {
+                    root.Clear();
+                    var card = new ReplayChallenge(ghost, profile, () => pauses++, () => starts++, () => tours++);
+                    root.Add(card.Root);
+                    return card;
+                }
+                var challenge = Add();
+                yield return null;
+                void Click() => SubmitRuleControl(root, "gamepad-replay-raid");
+                Assert.AreEqual(ModeTour.UnlockCaption, root.Q<Button>("gamepad-replay-raid").text);
+                Click();
+                Click();
+                Assert.AreEqual(1, tours);
+                Assert.AreEqual(0, starts);
+                Assert.AreEqual(0, ModeAccess.Progress(profile, GameMode.Classic));
+                ModeAccess.Solve(profile, GameMode.Classic, 0);
+                ModeAccess.Solve(profile, GameMode.Classic, 1);
+                ModeAccess.Finish(profile, GameMode.Classic, true);
+                challenge = Add();
+                yield return null;
+                Click();
+                Assert.AreEqual(0, starts);
+                Assert.IsTrue(challenge.Cancel());
+                Assert.IsFalse(challenge.Cancel());
+                Click();
+                SubmitRuleControl(root, "gamepad-replay-cancel-raid");
+                Assert.AreEqual(0, starts);
+                Click();
+                Click();
+                Click();
+                Assert.AreEqual(1, starts);
+                Assert.AreEqual(1, tours);
+                Assert.GreaterOrEqual(pauses, 2);
+                challenge = Add();
+                Click();
+                file.authorSeat = -1;
+                Click();
+                Assert.AreEqual(1, starts);
+                Assert.AreEqual(DisplayStyle.None, challenge.Root.style.display.value);
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator LocalRecordsRememberPageAndFilterTheBestReplayPerPlayer()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

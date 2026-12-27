@@ -24,14 +24,18 @@ namespace CityHighways.Presentation
             if (_ghostChip == null)
             {
                 _ghostChip = Ui.Text("", 13f, new Color(0.78f, 0.86f, 1f), true);
-                _ghostChip.style.backgroundColor = new Color(0.36f, 0.45f, 0.75f, 0.28f);
-                Ui.Radius(_ghostChip, 14f);
+                _ghostChip.enableRichText = false;
+                _ghostChip.style.backgroundColor = MenuSkin.Inset;
+                _ghostChip.style.flexShrink = 1;
+                _ghostChip.style.minWidth = 0;
+                _ghostChip.style.whiteSpace = WhiteSpace.NoWrap;
+                _ghostChip.style.overflow = Overflow.Hidden;
+                _ghostChip.style.textOverflow = TextOverflow.Ellipsis;
+                Ui.Radius(_ghostChip, 3f);
                 Ui.Padding(_ghostChip, 6f, 12f);
                 _ghostChip.style.marginRight = 10f;
                 _ghostChip.style.borderLeftWidth = 3f;
-                _ghostChip.style.borderLeftColor = new Color(0.62f, 0.74f, 1f);
-                _ghostChip.tooltip = LocalizationService.Language == "en" ? "Record Raid: play on the same map, with the same deck and opponents as the record holder. Compare roads, goals and luck at each round; contracts count at the end." : "Рейд: те же карта, колода и соперники, что в партии рекордсмена. Сравнение — дороги, цели и удача к началу круга; " +
-                                     "контракты считаются в конце.";
+                _ghostChip.style.borderLeftColor = Theme.Gold;
                 int index = _topBar.IndexOf(_logTab);
                 if (index >= 0) _topBar.Insert(index, _ghostChip);
                 else _topBar.Add(_ghostChip);
@@ -64,35 +68,36 @@ namespace CityHighways.Presentation
         {
             if (_game == null) return -1;
             int seat = _ghost?.Replay?.authorSeat ?? -1;
-            if (seat >= 0 && seat < _game.Players.Count) return seat;
-            for (int i = 0; i < _setup.players.Count && i < _game.Players.Count; i++)
-                if (!_setup.players[i].isBot) return i;
-            return -1;
+            return seat >= 0 && seat < _game.Players.Count ? seat : -1;
         }
 
         void RefreshGhost()
         {
             if (_ghostChip == null || _ghost == null || _game == null) return;
             bool english = LocalizationService.Language == "en";
-            _ghostChip.tooltip = english ? "Record Raid: same map, deck and opponents as the record holder." : "Рейд на рекорд: та же карта, колода и соперники.";
+            string hint = english ? "Only roads, goals and luck count during the match. Contracts count at the end."
+                : "По ходу партии сравниваются дороги, цели и удача. Контракты учитываются в конце.";
             string name = english ? (_ghost.Source == "self" ? "Your record" : $"Ghost {_ghost.Name}") : (_ghost.Source == "self" ? "Ваш рекорд" : $"Призрак {_ghost.Name}");
             string text = $"{name}: {_ghost.Score}";
             int seat = RaidSeat();
             var timeline = _ghost.ScoreByRound;
-            if (timeline != null && seat >= 0 && _game.Phase != GamePhase.SetupContracts && _game.Phase != GamePhase.GameOver)
+            if (timeline != null && timeline.Length > 0 && seat >= 0 && _game.Phase != GamePhase.SetupContracts && _game.Phase != GamePhase.GameOver)
             {
                 int round = (_game.TurnNumber - 1) / Math.Max(1, _game.Players.Count) + 1;
                 int theirs = timeline[Mathf.Clamp(round, 0, timeline.Length - 1)];
                 var me = _game.Players[seat];
                 int mine = me.RoadPoints + me.GoalPoints + me.LuckPoints;
-                text += english ? $" · round {round}: record {theirs}, yours {mine}" : $" · к {round}-му кругу: {theirs}, у вас {mine}";
+                string delta = (mine - theirs).ToString("+0;-0;0");
+                text += english ? $" · R{round}  {delta}" : $" · Круг {round}  {delta}";
+                hint = (english ? $"Record {theirs}, yours {mine}. " : $"У рекордсмена {theirs}, у вас {mine}. ") + hint;
                 _ghostChip.style.color = mine >= theirs ? new Color(0.62f, 0.95f, 0.66f) : new Color(1f, 0.78f, 0.62f);
             }
             if (timeline == null)
             {
                 _ghostChip.style.color = new Color(0.78f, 0.86f, 1f);
-                _ghostChip.tooltip += english ? " Round-by-round comparison unavailable." : " Сравнение по кругам недоступно.";
+                hint = english ? " Round-by-round comparison unavailable." : " Сравнение по кругам недоступно.";
             }
+            _ghostChip.tooltip = text + "\n" + hint;
             _ghostChip.text = text;
         }
 

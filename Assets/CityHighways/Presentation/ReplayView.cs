@@ -23,6 +23,8 @@ namespace CityHighways.Presentation
         readonly CityHighwaysApp _app;
         readonly ReplayFile _file;
         readonly Action _back;
+        readonly ReplayChallenge _challenge;
+        readonly Func<bool> _sameOwner;
         readonly CityMap _cityMap;
         Game _game;
         int _position;
@@ -50,7 +52,12 @@ namespace CityHighways.Presentation
         public VisualElement Root { get; }
 
         public ReplayView(CityHighwaysApp app, ReplayFile file, Action back)
+            : this(app, file, back, null, null, null, null) { }
+
+        internal ReplayView(CityHighwaysApp app, ReplayFile file, Action back, Ghost record,
+            Action launch, Action learn, Func<bool> sameOwner)
         {
+            _sameOwner = sameOwner;
             _app = app;
             _file = file;
             _back = back;
@@ -75,7 +82,7 @@ namespace CityHighways.Presentation
             top.style.backgroundColor = Theme.PanelGlass;
             top.style.borderBottomWidth = 1f;
             top.style.borderBottomColor = Theme.Line;
-            _backButton = Ui.Button("← Назад", () => _back?.Invoke(), ButtonKind.Ghost, 15f);
+            _backButton = MenuSkin.Button("← Назад", Back, ButtonKind.Ghost, 15f);
             _backButton.name = "gamepad-replay-back";
             _backButton.style.marginRight = 14f;
             top.Add(_backButton);
@@ -96,7 +103,8 @@ namespace CityHighways.Presentation
             titles.Add(_titleLabel);
             titles.Add(_factsLabel);
             top.Add(titles);
-            _handsButton = Ui.Button("Показать руки", ToggleHands, ButtonKind.Secondary, 13f);
+            _titleLabel.enableRichText = _factsLabel.enableRichText = false;
+            _handsButton = MenuSkin.Button("Показать руки", ToggleHands, ButtonKind.Secondary, 13f);
             _handsButton.name = "gamepad-replay-hands";
             _handsButton.style.width = 150f;
             top.Add(_handsButton);
@@ -104,15 +112,18 @@ namespace CityHighways.Presentation
 
             // Середина: поле и панель справа.
             var middle = Ui.Row();
+            // Map layers are positioned absolutely and do not supply an intrinsic height.
+            middle.style.alignItems = Align.Stretch;
             middle.style.flexGrow = 1f;
             middle.style.minHeight = 0f;
-            _map = new MapView { Interactive = false };
-            _map.TiltEnabled = app.Display != null && app.Display.tiltedBoard;
+            _map = new MapView { name = "replay-map", Interactive = false };
+            _map.TiltEnabled = app?.Display != null && app.Display.tiltedBoard;
             _map.style.flexGrow = 1f;
             middle.Add(_map);
 
             _side = Ui.Column();
             var side = _side;
+            side.name = "replay-sidebar";
             side.style.width = 360f;
             side.style.flexShrink = 0f;
             side.style.backgroundColor = Theme.Panel;
@@ -123,7 +134,17 @@ namespace CityHighways.Presentation
             scroll.style.flexGrow = 1f;
             scroll.style.minHeight = 0f;
             Ui.StyleScroller(scroll);
+            if (record != null)
+            {
+                _challenge = new ReplayChallenge(record, Profiles.Active, () =>
+                {
+                    _playing = false;
+                    RefreshPanel();
+                }, launch, learn);
+                scroll.Add(_challenge.Root);
+            }
             _turnLabel = Ui.Text("", 16f, Theme.Text, true);
+            _turnLabel.enableRichText = false;
             _turnLabel.style.whiteSpace = WhiteSpace.Normal;
             _turnLabel.style.marginBottom = 8f;
             scroll.Add(_turnLabel);
@@ -158,7 +179,7 @@ namespace CityHighways.Presentation
             bottom.Add(_timelineRow);
             Button Control(string text, Action action, float width)
             {
-                var button = Ui.Button(text, action, ButtonKind.Secondary, 15f);
+                var button = MenuSkin.Button(text, action, ButtonKind.Secondary, 15f);
                 button.style.width = width;
                 button.style.marginRight = 6f;
                 button.style.flexShrink = 0f;
@@ -282,7 +303,7 @@ namespace CityHighways.Presentation
             if (Apply(true))
             {
                 if (_comments.Count > 80) _comments.RemoveRange(0, _comments.Count - 80);
-                if (userStep) _app.Sound.Play(Sfx.Tick, 0.4f);
+                if (userStep) _app?.Sound?.Play(Sfx.Tick, 0.4f);
             }
             _map.RefreshVisibility();
             _map.Repaint();
@@ -329,8 +350,15 @@ namespace CityHighways.Presentation
             RefreshPanel();
         }
 
+        void Back()
+        {
+            if (_challenge?.Cancel() == true) return;
+            _back?.Invoke();
+        }
+
         void TogglePlay()
         {
+            _challenge?.Cancel();
             if (_game == null || _error != null || _file.Actions <= 0) return;
             if (_position >= _file.Actions) SeekTo(0);
             if (_game == null || _error != null) return;
@@ -353,6 +381,11 @@ namespace CityHighways.Presentation
 
         public void Tick(float deltaTime)
         {
+            if (_sameOwner != null && !_sameOwner())
+            {
+                _back?.Invoke();
+                return;
+            }
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
@@ -393,6 +426,8 @@ namespace CityHighways.Presentation
         {
             _errorLabel.text = _error == null ? "" : ReplayText.Error(_errorKey, _errorDetail, _errorAction);
             Ui.Show(_errorLabel, !string.IsNullOrEmpty(_error));
+            if (_error != null || _game == null) _challenge?.Invalidate();
+            else if (_renderedLanguage != LocalizationService.Language) _challenge?.Refresh();
             _renderedLanguage = LocalizationService.Language;
             bool english = _renderedLanguage == "en";
             _titleLabel.text = ReplayText.Title(_file);
@@ -428,7 +463,7 @@ namespace CityHighways.Presentation
                 var row = Ui.Column();
                 row.style.marginBottom = 6f;
                 row.style.backgroundColor = Theme.PanelLight;
-                Ui.Radius(row, 8f);
+                Ui.Radius(row, 3f);
                 Ui.Padding(row, 6f, 10f);
                 row.style.borderLeftWidth = 5f;
                 row.style.borderLeftColor = Palette.PlayerColor(player.Index);
@@ -441,7 +476,12 @@ namespace CityHighways.Presentation
                 var head = Ui.Row();
                 head.style.alignItems = Align.Center;
                 var name = Ui.Text(PlayerIdentity.Label(player.Index, player.Name) + (player.Index == _file.authorSeat ? " ★" : ""), 14f, Theme.Text, true);
+                name.enableRichText = false;
                 name.style.flexGrow = 1f;
+                name.style.flexShrink = 1;
+                name.style.minWidth = 0;
+                name.style.overflow = Overflow.Hidden;
+                name.style.textOverflow = TextOverflow.Ellipsis;
                 head.Add(name);
                 int score = _game.Result != null
                     ? _game.Result.Ranking.FirstOrDefault(s => s.PlayerIndex == player.Index)?.Total ?? 0
@@ -453,7 +493,7 @@ namespace CityHighways.Presentation
                 var info = Ui.Text(details, 11f, Theme.TextDim);
                 info.style.whiteSpace = WhiteSpace.Normal;
                 row.Add(info);
-                if (_showHands && player.HandSize > 0)
+                if (_showHands)
                 {
                     var hand = new List<string>();
                     for (int r = 0; r < ResourceInfo.Count; r++)
@@ -463,11 +503,11 @@ namespace CityHighways.Presentation
                     }
                     var handLabel = Ui.Text((english ? "Hand: " : "Рука: ") + string.Join(", ", hand), 11f, new Color(0.62f, 0.85f, 1f));
                     handLabel.style.whiteSpace = WhiteSpace.Normal;
-                    row.Add(handLabel);
+                    if (hand.Count > 0) row.Add(handLabel);
                     if (player.Contracts.Count > 0)
                     {
                         var contracts = Ui.Text((english ? "Contracts: " : "Контракты: ") + string.Join(", ", player.Contracts.Select(c =>
-                            $"{MagnateLocationText.Name(_game.Map.DistrictName(c.DistrictA))} — {MagnateLocationText.Name(_game.Map.DistrictName(c.DistrictB))} ({c.Points})")), 11f, Theme.TextDim);
+                            $"{GameTooltipText.ContractTitle(_game.Map, c)} ({c.Points})")), 11f, Theme.TextDim);
                         contracts.style.whiteSpace = WhiteSpace.Normal;
                         row.Add(contracts);
                     }
@@ -487,7 +527,10 @@ namespace CityHighways.Presentation
             for (int i = _comments.Count - 1; i >= 0 && i >= _comments.Count - 40; i--)
             {
                 var (render, important) = _comments[i];
-                var line = Ui.Text(render(), 12f, important ? Theme.Text : Theme.TextDim);
+                string message = render();
+                if (!important && i + 1 < _comments.Count && _comments[i + 1].important && message == _comments[i + 1].render()) continue;
+                var line = Ui.Text(message, 13f, important ? Theme.Text : Theme.TextDim);
+                line.enableRichText = false;
                 line.style.whiteSpace = WhiteSpace.Normal;
                 line.style.marginBottom = 4f;
                 if (important)

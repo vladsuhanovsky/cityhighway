@@ -102,8 +102,25 @@ namespace CityHighways.Presentation
             MapName = entry.map,
             Source = self ? "self" : "local",
             Date = entry.date,
+            RuleCode = entry.ScenarioId < 0 ? 0 : 1 + entry.ScenarioId * 3 +
+                (entry.mode == "coop" ? entry.coopDifficulty : 0),
             ReplayId = entry.id
         };
+
+        internal bool SessionCurrent =>
+            (RecordId == 0 && Source != "friend" && Source != "club") ||
+            SocialCloud.BelongsToCurrentSession(SteamOwner, SteamGeneration);
+
+        internal bool MatchesRecord(ReplayFile file)
+        {
+            if (file == null || Mode != file.mode || MapPath != file.mapPath || Score != file.authorScore ||
+                Won != file.won || (Seats > 0 && file.players?.Length != Seats)) return false;
+            if (RecordId == 0 && (ReplayId != file.id || Name != file.author)) return false;
+            if (RuleCode == 0) return true;
+            var config = file.start?.config;
+            return config != null && SocialReplayMatch.SameRules(
+                new SocialCloud.RecordInfo { mode = Mode, ruleCode = RuleCode }, config.Scenario, config.CoopDifficulty);
+        }
 
         /// <summary>Загрузить повтор призрака (местный — с диска, облачный — с сервера).</summary>
         public void LoadReplay(Action<ReplayFile> done, Action<string> failed)
@@ -119,13 +136,20 @@ namespace CityHighways.Presentation
 
             if (Replay != null)
             {
-                done?.Invoke(Replay);
+                if (!MatchesRecord(Replay)) failed?.Invoke(RecordRaid.Message(RecordRaid.Issue.Record));
+                else done?.Invoke(Replay);
                 return;
             }
             if (!string.IsNullOrEmpty(ReplayId))
             {
-                Replay = Replays.Read(ReplayId);
-                if (Replay != null) done?.Invoke(Replay);
+                var file = Replays.Read(ReplayId);
+                if (file != null && !MatchesRecord(file))
+                    failed?.Invoke(RecordRaid.Message(RecordRaid.Issue.Record));
+                else if (file != null)
+                {
+                    Replay = file;
+                    done?.Invoke(file);
+                }
                 else failed?.Invoke(LocalizationService.Language == "en" ? "This match replay was not saved." : "Повтор этой партии не сохранился.");
                 return;
             }
@@ -156,7 +180,7 @@ namespace CityHighways.Presentation
                             : "Steam-аккаунт изменился, рейд отменён.");
                         return;
                     }
-                    replay.source = Source == "club" ? "club" : "friend";
+                    replay.source = Source == "friend" ? "friend" : "club";
                     Replay = replay;
                     done?.Invoke(replay);
                 }, error =>
