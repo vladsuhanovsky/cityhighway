@@ -368,7 +368,25 @@ namespace CityHighways.Presentation
         public static string Pack(ReplayFile replay)
         {
             if (replay == null) return "";
-            var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(replay));
+            return Compress(Encoding.UTF8.GetBytes(JsonUtility.ToJson(replay)));
+        }
+
+        // Local archives allow larger files than the social endpoint. Do not
+        // put a permanently oversized payload into the persistent retry queue.
+        internal static bool TryPackReport(ReplayFile replay, out string encoded)
+        {
+            encoded = null;
+            if (replay == null || replay.Actions > MaxCloudReplayActions) return false;
+            string json = JsonUtility.ToJson(replay);
+            if (Encoding.UTF8.GetByteCount(json) > MaxCloudReplayJsonBytes) return false;
+            string packed = Compress(Encoding.UTF8.GetBytes(json));
+            if (packed.Length > MaxCloudReplayBase64) return false;
+            encoded = packed;
+            return true;
+        }
+
+        static string Compress(byte[] bytes)
+        {
             using (var output = new MemoryStream())
             {
                 using (var gzip = new GZipStream(output, System.IO.Compression.CompressionLevel.Optimal, true))

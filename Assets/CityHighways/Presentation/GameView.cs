@@ -100,6 +100,7 @@ namespace CityHighways.Presentation
         List<Profiles.Credit> _profileCredits;
         string _matchId = Guid.NewGuid().ToString("N");
         bool _rewardsSaved = true;
+        MatchReport _matchReport;
         bool _campaignPassed, _campaignSaved;
         int? _dailyBest, _dailyPrevious;
         int _dailyScore;
@@ -1426,6 +1427,7 @@ namespace CityHighways.Presentation
                 _gamepadFocusReturn.Reset();
             }
             _game = game;
+            _matchReport = null;
             bool planEnabled = !Online && game.IsCooperative && !_setup.IsCoopTraining && SaveSystem.AllowsCheckpoint(_setup);
             _coopPanel.Bind(game, planEnabled ? assignments : null, planEnabled ? (Action)SaveLocalSession : null);
             _playSeconds = playSeconds;
@@ -2123,7 +2125,7 @@ namespace CityHighways.Presentation
                     string replayId = replay != null && Replays.Store(replay) ? replay.id : null;
                     StatsLog.Append(_game, _setup, _playSeconds, Online, achievements, replayId, _ghost?.Name, _ghost?.Score ?? 0, localSeat,
                         Online ? _net.Seats : null);
-                    SocialCloud.ReportGame(_game, _setup, replay, _ghost);
+                    _matchReport = SocialCloud.ReportGame(_game, _setup, replay, _ghost);
                     RaidFinished(replay);
                 }
                 else TutorialCoach.MarkDone();
@@ -3983,6 +3985,7 @@ namespace CityHighways.Presentation
                 box.Add(audit);
             }
 
+            _matchReport?.AddTo(box);
             if (!_rewardsSaved)
             {
                 Button retry = null;

@@ -9,6 +9,7 @@ namespace CityHighways.Presentation
     public static partial class SocialCloud
     {
         static SocialReportOutbox _reportOutbox;
+        static MatchReport _matchReport;
         static SocialReportOutbox.Entry _reportInFlight;
         // Only a coarse reason lives in memory. Do not persist server messages,
         // Steam IDs or credentials in a second store.
@@ -77,6 +78,7 @@ namespace CityHighways.Presentation
             string owner = _accountScope.Owner;
             if (!SocialReportOutbox.ValidOwner(owner))
             {
+                _matchReport?.Update(key, MatchReport.Stage.Offline);
                 News.Add(LocalizationService.Language == "en"
                     ? "Game report not saved: Steam identity is unavailable."
                     : "Отчёт партии не сохранён: Steam-аккаунт недоступен.");
@@ -91,6 +93,7 @@ namespace CityHighways.Presentation
                 JsonUtility.ToJson(request), DateTime.UtcNow.Ticks);
             if (!queued)
             {
+                _matchReport?.Update(key, MatchReport.Stage.Storage);
                 bool recoveryBlocked = ReportOutbox.LoadBlocked;
                 News.Add(LocalizationService.Language == "en"
                     ? (recoveryBlocked
@@ -147,6 +150,7 @@ namespace CityHighways.Presentation
                 // this entry for an hour and allow other valid games to upload.
                 // A later game patch or manual queue repair may recover it.
                 Debug.LogWarning("Unreadable social report retained for later repair: " + error.Message);
+                _matchReport?.Update(entry.key, MatchReport.Stage.Check);
                 _lastFailure[entry] = 422;
                 if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, 422))
                     DeferAfterDiskError();
@@ -159,6 +163,7 @@ namespace CityHighways.Presentation
 
             int generation = _accountScope.Generation;
             _reportInFlight = entry;
+            _matchReport?.Update(entry.key, MatchReport.Stage.Sending);
             bool Finish()
             {
                 if (!_accountScope.Matches(entry.ownerSteamId, generation) ||
@@ -169,6 +174,8 @@ namespace CityHighways.Presentation
 
             void Retry(long status)
             {
+                _matchReport?.Update(entry.key, status == 400 || status == 413 || status == 422
+                    ? MatchReport.Stage.Check : MatchReport.Stage.Retry);
                 _lastFailure[entry] = status;
                 if (!ReportOutbox.Reschedule(entry, DateTime.UtcNow.Ticks, status))
                     DeferAfterDiskError();
@@ -189,6 +196,7 @@ namespace CityHighways.Presentation
                 // Acknowledge only a successful server response. If removing
                 // that ACK from disk fails, retry the write without resending
                 // the same HTTP report every frame.
+                _matchReport?.Update(entry.key, MatchReport.Stage.Accepted, response);
                 _lastFailure.Remove(entry);
                 if (!ReportOutbox.Complete(entry))
                 {

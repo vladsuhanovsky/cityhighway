@@ -1418,10 +1418,11 @@ namespace CityHighways.Presentation
                 .GroupBy(c => _game.Players[c.Seat].Name).ToDictionary(g => g.Key, g => g.SelectMany(c => c.Unlocked).Select(a => a.Title).ToList());
             if (_recordResults) StatsLog.AppendMagnate(_game, _setup, _time, unlocked);
             // Доставки и победа идут в цель недели клуба (если облако доступно). Игрок — первый человек за столом.
-            if (_recordResults && !_setup.practice)
+            MatchReport report = null;
+            if (_recordResults && !_setup.practice && _setup.TrainingMode == null)
             {
                 int human = _setup.players.FindIndex(p => !p.isBot);
-                SocialCloud.ReportMagnate(_game, human);
+                report = SocialCloud.ReportMagnate(_game, human);
             }
             _results.Clear();
             var frame = MenuSkin.MatchDialog("magnate-results", 886, out var card);
@@ -1454,6 +1455,7 @@ namespace CityHighways.Presentation
             var board = ResultsBoard(ranking);
             card.Add(board);
             AddResultsReports(card, board);
+            report?.AddTo(card);
             foreach (var credit in credits)
                 MatchReceipt.AddTo(card, credit, En);
             var buttons = Ui.Row();

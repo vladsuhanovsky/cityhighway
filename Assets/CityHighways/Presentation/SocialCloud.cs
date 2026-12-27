@@ -241,6 +241,8 @@ namespace CityHighways.Presentation
             // the old account. They must not survive a Steam account switch.
             Tickets.CancelAll();
             _reportInFlight = null;
+            _matchReport?.SwitchAccount();
+            _matchReport = null;
             FriendRecords.Clear();
             Club = null;
             News.Clear();
@@ -630,13 +632,29 @@ namespace CityHighways.Presentation
         /// Итог партии на сервер: рекорд карты (с повтором — если он лучше прежнего) и вклад в цель недели клуба.
         /// Обучение, партии без человека и партии без облака не отправляются.
         /// </summary>
-        public static void ReportGame(Game game, GameSetup setup, ReplayFile replay, Ghost ghost)
+        public static MatchReport ReportGame(Game game, GameSetup setup, ReplayFile replay, Ghost ghost)
         {
             if (game?.Result == null || setup == null || setup.tutorial || setup.practice ||
-                replay == null || string.IsNullOrEmpty(replay.id)) return;
-            if (!GameSetup.Maps.Any(map => map.Path == replay.mapPath)) return;
+                replay == null || string.IsNullOrEmpty(replay.id)) return null;
+            if (!GameSetup.Maps.Any(map => map.Path == replay.mapPath)) return null;
             int seat = replay.authorSeat;
-            if (seat < 0 || seat >= game.Players.Count || replay.humans == null || !replay.humans[seat]) return;
+            if (seat < 0 || seat >= game.Players.Count || replay.humans == null ||
+                seat >= replay.humans.Length || !replay.humans[seat]) return null;
+            EnsureSocialAccount();
+            string key = replay.mode + ":" + replay.id;
+            var report = _matchReport = new MatchReport(key, personalOnly: replay.IsCoop && game.Config.CoopDifficulty != 0);
+            if (replay.Actions > Replays.MaxCloudReplayActions || !MatchReport.Matches(game, replay) ||
+                replay.mapPath != setup.mapResourcePath || replay.map != game.Map.Name)
+            {
+                report.Update(key, replay.Actions > Replays.MaxCloudReplayActions ?
+                    MatchReport.Stage.TooLarge : MatchReport.Stage.Invalid);
+                return report;
+            }
+            if (!Replays.TryPackReport(replay, out var packed))
+            {
+                report.Update(key, MatchReport.Stage.TooLarge);
+                return report;
+            }
             var player = game.Players[seat];
             var score = game.Result.Ranking.FirstOrDefault(s => s.PlayerIndex == seat);
             var stats = new ReportStats
@@ -656,14 +674,15 @@ namespace CityHighways.Presentation
                 won = replay.won,
                 seats = replay.players?.Length ?? 0,
                 seed = replay.start?.seed ?? 0,
-                replay = Replays.Pack(replay),
+                replay = packed,
                 stats = stats
             };
             QueueReport(request, replay.mode + ":" + replay.id);
+            return report;
         }
 
         /// <summary>Магнат: рекордов и повторов нет, но доставки и победы идут в цель клуба.</summary>
-        public static void ReportMagnate(LogisticsGame game, int humanIndex)
+        public static MatchReport ReportMagnate(LogisticsGame game, int humanIndex)
         {
             // Never send a provisional score or a bot-owned result.
             // The run ID belongs to the finished game object and survives
@@ -671,7 +690,9 @@ namespace CityHighways.Presentation
             if (game == null || game.Phase != MagnatePhase.GameOver ||
                 humanIndex < 0 || humanIndex >= game.Players.Count ||
                 game.Players[humanIndex].IsBot ||
-                !MagnateRunIdentity.IsValid(game.ReportRunId)) return;
+                !MagnateRunIdentity.IsValid(game.ReportRunId)) return null;
+            EnsureSocialAccount();
+            var report = _matchReport = new MatchReport("magnate:" + game.ReportRunId, magnate: true);
             var player = game.Players[humanIndex];
             int best = game.Players.Max(p => p.Score);
             QueueReport(new Request
@@ -684,6 +705,7 @@ namespace CityHighways.Presentation
                 won = player.Score == best,
                 stats = new ReportStats { delivered = player.Delivered, won = player.Score == best }
             }, "magnate:" + game.ReportRunId);
+            return report;
         }
 
         static void AfterReport(ReportResponse response)
