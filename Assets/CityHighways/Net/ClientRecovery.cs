@@ -14,6 +14,14 @@ namespace CityHighways.Net
         public bool Pending => _state != State.Idle;
         public bool Synchronizing => _state == State.Sync;
 
+        public int SyncAttempt => Synchronizing ? _syncAttempts : 0;
+
+        public int SecondsLeft(double now)
+        {
+            if (!Pending || double.IsNaN(now)) return 0;
+            return (int)System.Math.Ceiling(System.Math.Min(TimeoutSeconds, System.Math.Max(0, _deadline - now)));
+        }
+
         public void BeginSubmit(double now)
         {
             _state = State.Submit;

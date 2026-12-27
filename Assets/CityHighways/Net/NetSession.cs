@@ -434,7 +434,50 @@ namespace CityHighways.Net
         bool _helloSent;
         readonly Func<double> _now;
         readonly ClientRecovery _recovery = new ClientRecovery();
+        // Keep only the outstanding batch until an authoritative answer. It is
+        // never retransmitted, serialized into a save or transferred to a new session.
+        GameCommand[] _submitted;
+        int _submittedFrom;
+        public bool HasUnconfirmedMove => _submitted != null;
+        public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory }
+        public DisconnectCause DisconnectedBy { get; private set; }
+        public int SyncAttempt => IsClosed ? 0 : _recovery.SyncAttempt;
+        public int ReplySeconds => AwaitingHost ? _recovery.SecondsLeft(_now()) : 0;
         public const double HelloTimeoutSeconds = 15;
+
+        public readonly struct HistoryCheck
+        {
+            public readonly int Submitted, Matched, Added;
+            public readonly bool Snapshot;
+            public bool Unconfirmed => Matched < Submitted;
+
+            internal HistoryCheck(int submitted, int matched, int added, bool snapshot)
+            {
+                Submitted = submitted;
+                Matched = matched;
+                Added = added;
+                Snapshot = snapshot;
+            }
+        }
+
+        // Raised after the authoritative game is visible to the HUD. A match
+        // describes the exact commands at that history offset, not who sent them.
+        public event Action<HistoryCheck> HistoryChecked;
+
+        void FinishUpdate(int before, bool snapshot)
+        {
+            int submitted = _submitted?.Length ?? 0;
+            int matched = 0;
+            while (matched < submitted && _submittedFrom + matched < Game.History.Count &&
+                   GameRedo.SameCommand(_submitted[matched], Game.History[_submittedFrom + matched]))
+                matched++;
+            var result = new HistoryCheck(submitted, matched, Game.History.Count - before, snapshot);
+            bool delayed = submitted > 0 && ReplySeconds < ClientRecovery.TimeoutSeconds;
+            _submitted = null;
+            _recovery.Complete();
+            if (snapshot) RaiseResynced();
+            if (snapshot || delayed || result.Unconfirmed) HistoryChecked?.Invoke(result);
+        }
         double _helloDeadline;
 
         public ClientSession(INetTransport transport, Func<string, CityMap> loadMap, string name,
@@ -476,7 +519,9 @@ namespace CityHighways.Net
 
         protected override void OnPeerDisconnected(ulong peer)
         {
-            if (peer == Transport.HostId) RaiseClosed("Хост вышел из игры.");
+            if (peer != Transport.HostId) return;
+            DisconnectedBy = DisconnectCause.HostLeft;
+            RaiseClosed("Хост вышел из игры.");
         }
 
         public override void Poll()
@@ -497,6 +542,7 @@ namespace CityHighways.Net
                     SendSyncRequest();
                     break;
                 case ClientRecovery.NextAction.Close:
+                    DisconnectedBy = DisconnectCause.HistoryTimeout;
                     RaiseClosed("Хост не ответил на запрос синхронизации.");
                     break;
             }
@@ -528,12 +574,14 @@ namespace CityHighways.Net
             var result = action(copy);
             if (copy.History.Count > before)
             {
+                _submitted = copy.History.Skip(before).ToArray();
+                _submittedFrom = Game.History.Count;
                 _recovery.BeginSubmit(_now());
                 Send(Transport.HostId, new NetMessage
                 {
                     type = NetMessage.Submit,
-                    from = Game.History.Count,
-                    commands = copy.History.Skip(before).ToArray()
+                    from = _submittedFrom,
+                    commands = _submitted
                 });
             }
             return result;
@@ -561,6 +609,8 @@ namespace CityHighways.Net
                     else RaiseClosed(message.text);
                     break;
                 case NetMessage.Bye:
+                    if (string.IsNullOrEmpty(message.text) || message.text == "Хост закрыл игру.")
+                        DisconnectedBy = DisconnectCause.HostLeft;
                     RaiseClosed(string.IsNullOrEmpty(message.text) ? "Хост закрыл игру." : message.text);
                     break;
                 case NetMessage.Start:
@@ -597,7 +647,13 @@ namespace CityHighways.Net
                 case NetMessage.Sync:
                     if (!InGame || Game == null) break;
                     // A delayed snapshot must never roll back commands already accepted locally.
-                    if ((message.commands?.Length ?? 0) < Game.History.Count) break;
+                    int beforeSync = Game.History.Count;
+                    if (message.commands == null)
+                    {
+                        RequestSync();
+                        break;
+                    }
+                    if (message.commands.Length < beforeSync) break;
                     if (message.start == null || message.start.seed != Game.Seed ||
                         message.start.players == null || !message.start.players.SequenceEqual(Game.StartInfo.players) ||
                         !MatchesOverlap(0, message.commands, Game.History.Count))
@@ -612,16 +668,20 @@ namespace CityHighways.Net
                              message.seats.Any(seat => seat == null))))
                             throw new InvalidOperationException("Некорректный состав партии.");
                         // A sync repairs history, never renegotiates the opening rules or characters.
-                        Game = BuildGame(Game.StartInfo, message.commands);
+                        // A second reply to a retry must not reset the board, clear
+                        // the journal or show a second confirmation.
+                        bool advanced = message.commands.Length > beforeSync;
+                        if (!advanced && !AwaitingHost) break;
+                        if (advanced) Game = BuildGame(Game.StartInfo, message.commands);
                         if (message.seats != null) Seats = message.seats.ToList();
                     }
                     catch (Exception e)
                     {
+                        DisconnectedBy = DisconnectCause.InvalidHistory;
                         RaiseClosed("Не удалось восстановить партию: " + e.Message);
                         return;
                     }
-                    _recovery.Complete();
-                    RaiseResynced();
+                    FinishUpdate(beforeSync, true);
                     break;
             }
         }
@@ -676,7 +736,7 @@ namespace CityHighways.Net
                 RequestSync();
                 return;
             }
-            _recovery.Complete();
+            FinishUpdate(have, false);
         }
 
         public override void Dispose()

@@ -428,6 +428,7 @@ namespace CityHighways.Presentation
 
         /// <summary>Сетевая сессия; null — игра за одним компьютером.</summary>
         readonly NetSession _net;
+        readonly OnlineRecoveryBanner _recoveryBanner;
         bool Online => _net != null;
 
         public GameView(CityHighwaysApp app, GameSetup setup, NetSession net = null)
@@ -1252,6 +1253,11 @@ namespace CityHighways.Presentation
             // Bottom-right help is purely informative and cannot intercept
             // UI clicks. Hide it while the map cursor or a modal is active.
             Root.Add(_gamepadGuide);
+            if (_net is ClientSession)
+            {
+                _recoveryBanner = new OnlineRecoveryBanner(TopBarHeight + 8, _statusBanner);
+                Root.Add(_recoveryBanner);
+            }
             Root.RegisterCallback<GeometryChangedEvent>(_ => AdaptLayout());
         }
 
@@ -1303,14 +1309,25 @@ namespace CityHighways.Presentation
                 _dirty = true;
             };
             _net.Notice += text => Toast(text, Theme.Gold);
+            if (_net is ClientSession client)
+                client.HistoryChecked += check =>
+                {
+                    if (!client.IsClosed && ReferenceEquals(_game, client.Game))
+                        AddLog(_recoveryBanner.Receipt(check));
+                };
             _net.Resynced += () =>
             {
+                _dirty = _seatLooksDirty = true;
+                if (ReferenceEquals(_game, _net.Game)) return;
                 if (_game != null)
                 {
                     _game.Log -= AddLog;
                     _game.StateChanged -= OnStateChanged;
                 }
-                Begin(_net.Game, _playSeconds, EnglishUi ? "Game synchronized with the host." : "Партия синхронизирована с хостом.");
+                int before = _game?.History.Count ?? 0;
+                Begin(_net.Game, _playSeconds, null, networkRepair: true);
+                if (_game.History.Count > before)
+                    AddLog(OnlineMatchReturn.SeatSummary(_game, _net.LocalSeat, before));
             };
             _net.Closed += text =>
             {
@@ -1318,7 +1335,9 @@ namespace CityHighways.Presentation
                 ShowConnectionLost(text);
             };
             string role = _net.IsHost ? LocalizationService.Get("game.ui.032") : LocalizationService.Get("game.ui.033") + _net.Seats[0].name;
-            Begin(_net.Game, returning?.Played ?? 0f, EnglishUi ? $"Online game ({_net.Transport.Kind}, {role}) on {DisplayPlace(_net.Game.Map.Name)}." : $"Сетевая партия ({_net.Transport.Kind}, {role}) на карте «{_net.Game.Map.Name}».");
+            string network = _net.Transport is TcpTransport ? "LAN" :
+                _net.Transport is LoopbackTransport ? "Loopback" : _net.Transport.Kind;
+            Begin(_net.Game, returning?.Played ?? 0f, EnglishUi ? $"Online game ({network}, {role}) on {DisplayPlace(_net.Game.Map.Name)}." : $"Сетевая партия ({_net.Transport.Kind}, {role}) на карте «{_net.Game.Map.Name}».");
             if (returning != null && !_net.IsClosed)
             {
                 foreach (string line in returning.Journal(_game)) AddLog(line);
@@ -1332,6 +1351,10 @@ namespace CityHighways.Presentation
 
         void ShowConnectionLost(string text)
         {
+            _recoveryBanner?.Hide();
+            ResetGameEffects();
+            if (_net is ClientSession client)
+                text = OnlineRecoveryBanner.DisconnectMessage(client.DisconnectedBy, text);
             if (_modal != Modal.None) CloseModal();
             var box = DialogBox(600f);
             box.name = "online-disconnected";
@@ -1393,7 +1416,7 @@ namespace CityHighways.Presentation
 
         void Begin(Game game, float playSeconds, string firstLogLine,
             bool skipTutorialPrompt = false, bool preserveRedoHistory = false, CoopAssignment[] assignments = null,
-            bool resumed = false)
+            bool resumed = false, bool networkRepair = false)
         {
             ResetGameEffects();
             ClearUndoConfirmation();
@@ -1443,19 +1466,24 @@ namespace CityHighways.Presentation
             ClosePlayers();
             _autoSheetKey = null;
             _autoChoiceOpen = false;
-            _logSeenTotal = 0;
             _seenGoalOwners = 0;
 
-            _log.Clear();
+            // Keep the journal and pinned contract during a repair.
+            // Always discard transient selections.
+            if (!networkRepair)
+            {
+                _logSeenTotal = 0;
+                _log.Clear();
+                _pinnedContracts.Clear();
+                _contractFilter = 0;
+                _filterViewer = -1;
+            }
             _logShownTotal = -1;
             _logStick = true;
-            AddLog(firstLogLine);
+            if (!string.IsNullOrEmpty(firstLogLine)) AddLog(firstLogLine);
             _revealedFor = -1;
             _selectionKey = null;
             _selectedContracts.Clear();
-            _pinnedContracts.Clear();
-            _contractFilter = 0;
-            _filterViewer = -1;
             HideOverlay();
             _snapshot = TakeSnapshot();
             _dirty = true;
@@ -1507,6 +1535,14 @@ namespace CityHighways.Presentation
         public void Tick(float deltaTime)
         {
             if (_game == null) return;
+
+            if (_net is ClientSession client)
+            {
+                // The normal turn hint also owns the only Pass button.
+                if (!client.AwaitingHost && (_sheet == SheetKind.Log || _passButton.style.display.value == DisplayStyle.Flex))
+                    _recoveryBanner.Hide();
+                else _recoveryBanner.Tick(client, deltaTime);
+            }
 
             // Rebuild localized text on a live language change, including the journal.
             if (_renderedLanguage != LocalizationService.Language)

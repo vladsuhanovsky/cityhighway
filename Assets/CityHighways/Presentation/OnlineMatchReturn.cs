@@ -62,6 +62,7 @@ namespace CityHighways.Presentation
         readonly string _map, _city, _opening;
         readonly int _timer;
         readonly bool _coop;
+        internal readonly bool Unconfirmed;
         readonly GameCommand[] _confirmed;
 
         OnlineMatchReturn(Route target, ClientSession previous, float played)
@@ -70,6 +71,7 @@ namespace CityHighways.Presentation
             Played = played;
             Seat = previous.LocalSeat;
             Turn = previous.Game.TurnNumber;
+            Unconfirmed = previous.HasUnconfirmedMove;
             _map = previous.MapPath;
             _city = previous.Map.Name;
             _timer = previous.TurnSeconds;
@@ -107,14 +109,23 @@ namespace CityHighways.Presentation
         internal string[] Journal(Game game)
         {
             int added = game.History.Count - _confirmed.Length;
+            string warning = Unconfirmed ? T(" · Last move was unconfirmed at disconnect.",
+                " · При разрыве связи последний ход ещё не был подтверждён.") : "";
             if (added <= 0)
                 return new[] { T($"Reconnected · Seat {Seat + 1} · No new actions.",
-                    $"Связь восстановлена · Место {Seat + 1} · Новых действий нет.") };
+                    $"Связь восстановлена · Место {Seat + 1} · Новых действий нет.") + warning };
+            var summary = T($"Reconnected · Turns {Turn} → {game.TurnNumber} · New actions {added}",
+                $"Связь восстановлена · Ход {Turn} → {game.TurnNumber} · Новых действий {added}");
+            return new[] { summary + warning, SeatSummary(game, Seat, _confirmed.Length) };
+        }
+
+        internal static string SeatSummary(Game game, int seat, int from)
+        {
             int local = 0, builds = 0, upgrades = 0, draws = 0;
-            for (int i = _confirmed.Length; i < game.History.Count; i++)
+            for (int i = from; i < game.History.Count; i++)
             {
                 var command = game.History[i];
-                if (command.player != Seat) continue;
+                if (command.player != seat) continue;
                 local++;
                 switch (command.kind)
                 {
@@ -125,11 +136,8 @@ namespace CityHighways.Presentation
                     case GameCommand.DrawFaceUp: draws++; break;
                 }
             }
-            var summary = T($"Reconnected · Turns {Turn} → {game.TurnNumber} · New actions {added}",
-                $"Связь восстановлена · Ход {Turn} → {game.TurnNumber} · Новых действий {added}");
-            string details = T($"Seat {Seat + 1} · Actions {local} · Roads built {builds} · Upgrades {upgrades} · Resource draws {draws}",
-                $"Место {Seat + 1} · Действий {local} · Построено дорог {builds} · Улучшений {upgrades} · Взятий ресурсов {draws}");
-            return new[] { summary, details };
+            return T($"Seat {seat + 1} · Actions {local} · Roads built {builds} · Upgrades {upgrades} · Resource draws {draws}",
+                $"Место {seat + 1} · Действий {local} · Построено дорог {builds} · Улучшений {upgrades} · Взятий ресурсов {draws}");
         }
 
         internal VisualElement Panel(Action retry, Action dismiss = null)
@@ -153,6 +161,9 @@ namespace CityHighways.Presentation
             Line(CityMapText.Name(_city) + " · " + mode + " · " + Target.Service, 17, Theme.Gold, true);
             Line(T($"Your seat · {Seat + 1}   Last confirmed turn · {Turn}",
                 $"Ваше место · {Seat + 1}   Последний подтверждённый ход · {Turn}"), 15, Theme.Text, true);
+            if (Unconfirmed)
+                Line(T("Last move unconfirmed. It will not be sent again.",
+                    "Последний ход не подтверждён. Повторно его не отправим."), 15, Theme.Gold, true);
             Line(T("The host must still be playing. A bot may have moved for you. Check the log before repeating your last action.",
                 "Ведущий должен оставаться в игре. За вас мог сходить бот. Перед повтором действия проверьте журнал."), 14, MenuSkin.Muted);
             var row = Ui.Row();
