@@ -58,7 +58,8 @@ namespace CityHighways.Presentation
                 string.IsNullOrEmpty(owner) || profile.steamId != owner || response.platformUserId != owner ||
                 response.id != "steam:" + owner || !Guid.TryParseExact(revision, "N", out _) ||
                 revision != profile.pendingCloudRevision || response.revision != revision ||
-                (response.unchanged && (response.repeated || string.IsNullOrEmpty(profile.cloudRevision))) ||
+                revision == profile.cloudRevision ||
+                (response.unchanged && (response.repeated || !Guid.TryParseExact(profile.cloudRevision, "N", out _))) ||
                 !ValidActions(response.actions)) return Result.Invalid;
 
             var before = new PlayerProfile();

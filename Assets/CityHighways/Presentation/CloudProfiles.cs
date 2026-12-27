@@ -409,38 +409,41 @@ namespace CityHighways.Presentation
                         Fail(token, "Profile request timed out.", Issue.Timeout);
                         return;
                     }
-                    var text = web.downloadHandler?.text ?? "";
-                    var response = string.IsNullOrEmpty(text) ? null : JsonUtility.FromJson<SyncResponse>(text);
-                    if (web.responseCode == 409 && response?.error == "profile_conflict" && ReferenceEquals(Target, profile))
+                    if (!ReferenceEquals(Target, profile))
                     {
+                        Fail(token, "Steam profile changed during sync.", Issue.Account);
+                        return;
+                    }
+                    var text = web.downloadHandler?.text ?? "";
+                    if (web.responseCode == 409)
+                    {
+                        var conflict = JsonUtility.FromJson<SyncResponse>(text);
+                        if (conflict?.error != "profile_conflict" || !conflict.verified ||
+                            conflict.id != "steam:" + steamId || conflict.platformUserId != steamId ||
+                            !ValidSnapshot(conflict.remote, steamId))
+                        {
+                            Fail(token, "Cloud profile could not be verified.", Issue.Invalid);
+                            return;
+                        }
                         string message = LocalizationService.Language == "en"
                             ? "Cloud profile differs. Progress is saved on this device. Cloud upload paused."
                             : "Облачный профиль отличается. Прогресс сохранён на этом устройстве. Загрузка в облако приостановлена.";
                         _conflictedLocal = profile;
-                        _remote = response.verified && response.id == "steam:" + steamId &&
-                            response.platformUserId == steamId && ValidSnapshot(response.remote, steamId)
-                            ? response.remote : null;
-                        _conflict = _remote != null;
-                        if (!_conflict)
-                        {
-                            _conflictedLocal = null;
-                            Fail(token, "Cloud profile could not be verified.", Issue.Invalid);
-                            return;
-                        }
+                        _remote = conflict.remote;
+                        _conflict = true;
                         if (Problem != message) Messages.Add(message);
                         Fail(token, message);
                         return;
                     }
-                    if (web.result != UnityWebRequest.Result.Success || response == null || !string.IsNullOrEmpty(response.error))
+                    if (web.result != UnityWebRequest.Result.Success)
                     {
-                        Fail(token, response?.error ?? web.error ?? "No profile sync response.",
-                            web.responseCode == 426 ? Issue.Update : web.responseCode == 401 ? Issue.Account :
-                            web.result == UnityWebRequest.Result.Success ? Issue.Invalid : Issue.Network);
+                        Fail(token, web.error ?? "No profile sync response.",
+                            web.responseCode == 426 ? Issue.Update : web.responseCode == 401 ? Issue.Account : Issue.Network);
                         return;
                     }
-                    if (!ReferenceEquals(Target, profile))
+                    if (!CloudProfileResponse.TryRead(text, out var response))
                     {
-                        Fail(token, "Steam profile changed during sync.", Issue.Account);
+                        Fail(token, "Invalid profile sync response.", Issue.Invalid);
                         return;
                     }
                     var delivery = CloudProfileDelivery.Commit(profile, response, steamId, revision,

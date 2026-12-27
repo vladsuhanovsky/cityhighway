@@ -17,6 +17,96 @@ namespace CityHighways.Tests
                 revision = profile.pendingCloudRevision, actions = actions
             };
 
+        static string SuccessBody(PlayerProfile profile, string actions, string receipts = "")
+        {
+            return "{\"id\":\"steam:" + profile.steamId + "\",\"platformUserId\":\"" + profile.steamId +
+                "\",\"verified\":true,\"banned\":false,\"banReason\":\"\",\"revision\":\"" +
+                profile.pendingCloudRevision + "\",\"repeated\":false,\"unchanged\":false,\"actions\":" +
+                actions + receipts + "}";
+        }
+
+        [TestCase("\"banned\":false,", "")]
+        [TestCase("\"banned\":false", "\"banned\":0")]
+        [TestCase("\"verified\":true", "\"verified\":\"true\"")]
+        [TestCase("\"repeated\":false", "\"repeated\":null")]
+        [TestCase("\"unchanged\":false", "\"unchanged\":1")]
+        [TestCase("\"verified\":true", "\"verified\":true,\"error\":\"partial\"")]
+        [TestCase("\"actions\":[", "\"actions\":[],\"actions\":[")]
+        [TestCase("\"id\":16", "\"id\":9007199254740992")]
+        [TestCase("\"id\":16", "\"id\":\"16\"")]
+        [TestCase("\"amount\":0", "\"amount\":false")]
+        [TestCase("\"amount\":0", "\"amount\":null")]
+        [TestCase("\"amount\":0", "\"amount\":0.5")]
+        [TestCase("\"amount\":0", "\"amount\":2147483648")]
+        [TestCase("\"amount\":0", "\"amount\":\"0\"")]
+        [TestCase("\"amount\":0", "\"amount\":1,\"amount\":0")]
+        [TestCase(",\"amount\":0", "")]
+        [TestCase("\"acknowledged\":[9]", "\"acknowledged\":[9,9]")]
+        [TestCase("\"acknowledged\":[9]", "\"acknowledged\":[0]")]
+        [TestCase("\"acknowledged\":[9]", "\"acknowledged\":[\"9\"]")]
+        public void InvalidWireFieldsCannotBecomeImplicitWalletOrAccountDefaults(string field, string invalid)
+        {
+            var profile = MakeReview().Local;
+            string body = SuccessBody(profile,
+                "[{\"id\":15,\"kind\":\"grant_influence\",\"amount\":4},{\"id\":16,\"kind\":\"set_wallet\",\"amount\":0}]",
+                ",\"acknowledged\":[9]");
+            Assert.IsTrue(CloudProfileResponse.TryRead(body, out _));
+            StringAssert.Contains(field, body);
+            Assert.IsFalse(CloudProfileResponse.TryRead(body.Replace(field, invalid), out var response));
+            Assert.IsNull(response);
+        }
+
+        [Test]
+        public void ExplicitZeroCommitsOnceAndPreservesNullableItemAndMessageFields()
+        {
+            var profile = MakeReview().Local;
+            profile.appliedActions.Add(9);
+            string body = SuccessBody(profile,
+                "[{\"id\":10,\"kind\":\"set_wallet\",\"amount\":0,\"item\":null,\"note\":null}," +
+                "{\"id\":11,\"kind\":\"grant_item\",\"amount\":null,\"item\":\"gear/satchel\",\"note\":null}," +
+                "{\"id\":12,\"kind\":\"message\",\"amount\":null,\"item\":null,\"note\":\"A \\\"gift\\\"\"}]",
+                ",\"acknowledged\":[9]");
+            Assert.IsTrue(CloudProfileResponse.TryRead(body, out var response));
+            int writes = 0;
+            var messages = new List<string>();
+            CloudProfileDelivery.Result Deliver() => CloudProfileDelivery.Commit(profile, response, profile.steamId,
+                response.revision, new long[] { 9 }, () => { writes++; return true; }, messages);
+            Assert.AreEqual(CloudProfileDelivery.Result.FollowUp, Deliver());
+            Assert.AreEqual(CloudProfileDelivery.Result.Invalid, Deliver());
+            Assert.AreEqual(1, writes);
+            Assert.AreEqual(0, profile.wallet);
+            Assert.AreEqual(-22, profile.history.Single().amount);
+            Assert.IsFalse(profile.cloudBanned);
+            CollectionAssert.Contains(profile.owned, "gear/satchel");
+            CollectionAssert.AreEqual(new long[] { 10, 11, 12 }, profile.appliedActions);
+            Assert.AreEqual("A \"gift\"", messages.Last());
+        }
+
+        [TestCase("")]
+        [TestCase(",\"acknowledged\":null")]
+        [TestCase(",\"acknowledged\":[]")]
+        public void LegacyWireRepliesNeverInferReceiptDelivery(string acknowledgement)
+        {
+            var profile = MakeReview().Local;
+            profile.appliedActions.Add(7);
+            Assert.IsTrue(CloudProfileResponse.TryRead(SuccessBody(profile, "[]", acknowledgement), out var response));
+            Assert.AreEqual(CloudProfileDelivery.Result.Saved, CloudProfileDelivery.Commit(
+                profile, response, profile.steamId, response.revision, new long[] { 7 }, () => true, new List<string>()));
+            CollectionAssert.AreEqual(new long[] { 7 }, profile.appliedActions);
+        }
+
+        [Test]
+        public void ResponseLimitsMatchTheReceiptBatchAndRejectOversizedBodies()
+        {
+            var profile = MakeReview().Local;
+            string Body(int count) => SuccessBody(profile, "[]",
+                ",\"acknowledged\":[" + string.Join(",", Enumerable.Range(1, count)) + "]");
+            Assert.IsTrue(CloudProfileResponse.TryRead(Body(CloudActionReceipts.BatchSize), out var response));
+            Assert.AreEqual(CloudActionReceipts.BatchSize, response.acknowledged.Length);
+            Assert.IsFalse(CloudProfileResponse.TryRead(Body(CloudActionReceipts.BatchSize + 1), out _));
+            Assert.IsFalse(CloudProfileResponse.TryRead(Body(1).PadRight(CloudProfileResponse.MaxCharacters + 1), out _));
+        }
+
         [TestCase("invalid-id")]
         [TestCase("duplicate")]
         [TestCase("null-entry")]
@@ -26,6 +116,9 @@ namespace CityHighways.Tests
         [TestCase("wrong-player")]
         [TestCase("wrong-record")]
         [TestCase("wrong-revision")]
+        [TestCase("same-base")]
+        [TestCase("missing-base")]
+        [TestCase("conflicting-flags")]
         [TestCase("stale")]
         [TestCase("error")]
         [TestCase("overflow")]
@@ -49,6 +142,12 @@ namespace CityHighways.Tests
                 case "empty-item": last.item = " "; break;
                 case "wrong-player": reply.platformUserId = "456"; break;
                 case "wrong-record": reply.id = "steam:456"; break;
+                case "same-base": profile.cloudRevision = revision; break;
+                case "missing-base": reply.unchanged = true; break;
+                case "conflicting-flags":
+                    profile.cloudRevision = Guid.NewGuid().ToString("N");
+                    reply.unchanged = reply.repeated = true;
+                    break;
                 case "wrong-revision": reply.revision = Guid.NewGuid().ToString("N"); break;
                 case "stale": profile.pendingCloudRevision = Guid.NewGuid().ToString("N"); break;
                 case "error": reply.error = "rejected"; break;
