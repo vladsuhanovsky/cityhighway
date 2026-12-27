@@ -952,11 +952,14 @@ namespace CityHighways.PlayModeTests
                 var profile = new PlayerProfile();
                 var setup = new GameSetup { magnate = false, mapResourcePath = GameSetup.Maps[0].Path };
                 var game = new Game(CityHighwaysApp.LoadMap(setup.mapResourcePath), new[] { "Sam", "Alex" }, new GameConfig(), 42);
+                var bot = new SmartBot(42);
+                for (int i = 0; game.Phase != GamePhase.GameOver && i < 3000; i++)
+                    Assert.IsTrue(bot.Act(game).Success);
+                Assert.AreEqual(GamePhase.GameOver, game.Phase);
                 var file = Replays.Capture(game, setup, 12, false, 1);
                 file.humans[1] = true;
-                file.history = new[] { new GameCommand { kind = GameCommand.PassKind, player = 0 } };
                 var ghost = Ghost.FromEntry(new Replays.Entry { id = file.id, author = file.author, authorScore = file.authorScore,
-                    scenarioCode = 1, mode = file.mode, mapPath = file.mapPath }, false);
+                    scenarioCode = 1, mode = file.mode, mapPath = file.mapPath, won = file.won }, false);
                 ghost.Replay = file;
                 // The map has only absolute drawing layers. A centred row collapses it to zero.
                 var viewer = new ReplayView(null, file, () => { });
@@ -972,11 +975,44 @@ namespace CityHighways.PlayModeTests
                     Assert.Greater(board.layout.width, 360f);
                     Assert.AreEqual(board.layout.height, viewer.Root.Q("replay-sidebar").layout.height, 1f);
                 }
+                for (int frame = 0; frame < 300 && !viewer.Review.Done; frame++) yield return null;
+                Assert.IsTrue(viewer.Review.CanLaunch(file), viewer.Review.Status);
+                var slider = root.Q<Slider>("gamepad-replay-seek");
+                var track = slider.Q("replay-track");
+                Assert.Greater(track.layout.width, 80f);
+                Assert.AreEqual(PickingMode.Ignore, track.pickingMode);
+                Assert.AreEqual(PickingMode.Ignore, track.Q("replay-cursor").pickingMode);
+                var scrub = slider.Q("replay-scrub");
+                var midpoint = track.worldBound.center;
+                using (var down = PointerDownEvent.GetPooled(new Event { type = EventType.MouseDown, mousePosition = midpoint, button = 0 }))
+                {
+                    down.target = scrub;
+                    scrub.SendEvent(down);
+                }
+                using (var up = PointerUpEvent.GetPooled(new Event { type = EventType.MouseUp, mousePosition = midpoint, button = 0 }))
+                {
+                    up.target = scrub;
+                    scrub.SendEvent(up);
+                }
+                Assert.AreEqual(file.Actions / 2f, slider.value, 1f);
+                slider.value = 0;
+                SubmitRuleControl(root, "gamepad-replay-round-next");
+                Assert.AreEqual(viewer.Review.StartOf(1), slider.value);
+                SubmitRuleControl(root, "gamepad-replay-round-next");
+                Assert.AreEqual(viewer.Review.StartOf(2), slider.value);
+                SubmitRuleControl(root, "gamepad-replay-round-prev");
+                Assert.AreEqual(viewer.Review.StartOf(1), slider.value);
+
+                slider.value = viewer.Review.StartOf(2) + 1;
+                SubmitRuleControl(root, "gamepad-replay-round-start");
+                Assert.AreEqual(viewer.Review.StartOf(2), slider.value);
+
+                var review = new ReplayReview(file, CityHighwaysApp.LoadMap(file.mapPath));
                 int starts = 0, tours = 0, pauses = 0;
                 ReplayChallenge Add()
                 {
                     root.Clear();
-                    var card = new ReplayChallenge(ghost, profile, () => pauses++, () => starts++, () => tours++);
+                    var card = new ReplayChallenge(ghost, profile, review, () => pauses++, () => starts++, () => tours++);
                     root.Add(card.Root);
                     return card;
                 }
@@ -993,6 +1029,10 @@ namespace CityHighways.PlayModeTests
                 ModeAccess.Solve(profile, GameMode.Classic, 1);
                 ModeAccess.Finish(profile, GameMode.Classic, true);
                 challenge = Add();
+                yield return null;
+                Assert.AreEqual(DisplayStyle.None, root.Q<Button>("gamepad-replay-raid").style.display.value);
+                while (!review.Done) review.Advance();
+                challenge.Refresh();
                 yield return null;
                 Click();
                 Assert.AreEqual(0, starts);

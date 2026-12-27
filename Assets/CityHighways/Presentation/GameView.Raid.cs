@@ -52,7 +52,6 @@ namespace CityHighways.Presentation
                 var map = CityHighwaysApp.LoadMap(_setup.mapResourcePath);
                 var characters = (start.characters ?? new int[start.players.Length]).Select(c => (CharacterKind)c).ToList();
                 game = new Game(map, _setup.PlayerNames(), start.config, start.seed, characters);
-                _ghost?.BuildTimeline(map);
             }
             catch (Exception e)
             {
@@ -81,20 +80,20 @@ namespace CityHighways.Presentation
             string text = $"{name}: {_ghost.Score}";
             int seat = RaidSeat();
             var timeline = _ghost.ScoreByRound;
-            if (timeline != null && timeline.Length > 0 && seat >= 0 && _game.Phase != GamePhase.SetupContracts && _game.Phase != GamePhase.GameOver)
+            int round = (_game.TurnNumber - 1) / Math.Max(1, _game.Players.Count) + 1;
+            _ghostChip.style.color = new Color(0.78f, 0.86f, 1f);
+            if (timeline != null && round < timeline.Length && seat >= 0 && _game.Phase != GamePhase.SetupContracts && _game.Phase != GamePhase.GameOver)
             {
-                int round = (_game.TurnNumber - 1) / Math.Max(1, _game.Players.Count) + 1;
-                int theirs = timeline[Mathf.Clamp(round, 0, timeline.Length - 1)];
+                int theirs = timeline[round];
                 var me = _game.Players[seat];
                 int mine = me.RoadPoints + me.GoalPoints + me.LuckPoints;
                 string delta = (mine - theirs).ToString("+0;-0;0");
                 text += english ? $" · R{round}  {delta}" : $" · Круг {round}  {delta}";
-                hint = (english ? $"Record {theirs}, yours {mine}. " : $"У рекордсмена {theirs}, у вас {mine}. ") + hint;
+                hint = (english ? $"Record at round start {theirs}, yours now {mine}. " : $"В начале круга у рекордсмена {theirs}, у вас сейчас {mine}. ") + hint;
                 _ghostChip.style.color = mine >= theirs ? new Color(0.62f, 0.95f, 0.66f) : new Color(1f, 0.78f, 0.62f);
             }
-            if (timeline == null)
+            if (timeline == null || round >= timeline.Length)
             {
-                _ghostChip.style.color = new Color(0.78f, 0.86f, 1f);
                 hint = english ? " Round-by-round comparison unavailable." : " Сравнение по кругам недоступно.";
             }
             _ghostChip.tooltip = text + "\n" + hint;

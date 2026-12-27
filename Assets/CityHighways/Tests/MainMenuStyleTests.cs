@@ -7,6 +7,68 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReplayReviewNeedsTheActualFinalResultAndIndexesEachRound(bool coop)
+        {
+            var setup = new GameSetup { magnate = false, cooperative = coop, mapResourcePath = GameSetup.Maps[0].Path };
+            var map = CityHighwaysApp.LoadMap(setup.mapResourcePath);
+            var config = new CityHighways.Core.GameConfig();
+            if (coop) config.MakeCooperative();
+            var game = new CityHighways.Core.Game(map, new[] { "Sam", "Alex" }, config, 42);
+            var bot = new CityHighways.Core.SmartBot(42);
+            for (int i = 0; game.Phase != CityHighways.Core.GamePhase.GameOver && i < 3000; i++)
+                Assert.IsTrue(bot.Act(game).Success);
+            Assert.AreEqual(CityHighways.Core.GamePhase.GameOver, game.Phase);
+            var file = Replays.Capture(game, setup, 12, false, 1);
+            ReplayReview Read()
+            {
+                var result = new ReplayReview(file, map);
+                result.Advance(1);
+                Assert.AreEqual(1, result.Position);
+                Assert.IsFalse(result.CanLaunch(file));
+                while (!result.Done) result.Advance();
+                return result;
+            }
+
+            var valid = Read();
+            Assert.IsTrue(valid.CanLaunch(file), valid.Status);
+            Assert.Greater(valid.Count, 1);
+            Assert.AreEqual(valid.Count + 1, valid.Timeline().Length);
+            for (int round = 1; round <= valid.Count; round++)
+            {
+                int position = valid.StartOf(round);
+                Assert.AreEqual(round, valid.RoundAt(position));
+                Assert.AreEqual(round - 1, valid.RoundAt(position - 1));
+            }
+            Assert.AreEqual(-1, valid.StartOf(valid.Count + 1));
+            file.scores[0]++;
+            Assert.IsFalse(valid.CanLaunch(file));
+            Assert.AreEqual(ReplayReview.Result.ScoreMismatch, Read().State);
+            file.scores[0]--;
+            file.won = !file.won;
+            Assert.AreEqual(ReplayReview.Result.ScoreMismatch, Read().State);
+            file.won = !file.won;
+            file.turns++;
+            Assert.AreEqual(ReplayReview.Result.ScoreMismatch, Read().State);
+            file.turns--;
+            file.authorSeat = -1;
+            var anonymous = Read();
+            Assert.AreEqual(ReplayReview.Result.UnknownAuthor, anonymous.State);
+            Assert.AreEqual(valid.Count, anonymous.Count);
+            Assert.IsFalse(anonymous.CanLaunch(file));
+            file.authorSeat = 1;
+            System.Array.Resize(ref file.history, file.Actions - 1);
+            var shortFile = Read();
+            Assert.AreEqual(ReplayReview.Result.Unfinished, shortFile.State);
+            Assert.IsFalse(shortFile.CanLaunch(file));
+            file.history[file.Actions - 1] = new CityHighways.Core.GameCommand { kind = "broken" };
+            var broken = Read();
+            Assert.AreEqual(ReplayReview.Result.InvalidCommand, broken.State);
+            Assert.AreEqual(file.Actions - 1, broken.Position);
+            Assert.IsNull(broken.Timeline());
+        }
+
         internal static Ghost RaidFixture()
         {
             var entry = new Replays.Entry { id = "board-001", mode = "coop", mapPath = GameSetup.Maps[0].Path,

@@ -24,6 +24,8 @@ namespace CityHighways.Presentation
         readonly ReplayFile _file;
         readonly Action _back;
         readonly ReplayChallenge _challenge;
+        readonly ReplayChapters _chapters;
+        internal ReplayReview Review { get; }
         readonly Func<bool> _sameOwner;
         readonly CityMap _cityMap;
         Game _game;
@@ -134,15 +136,22 @@ namespace CityHighways.Presentation
             scroll.style.flexGrow = 1f;
             scroll.style.minHeight = 0f;
             Ui.StyleScroller(scroll);
+            Review = new ReplayReview(file, _cityMap);
+            _chapters = new ReplayChapters(Review, target =>
+            {
+                _challenge?.Cancel();
+                SeekTo(target);
+            });
             if (record != null)
             {
-                _challenge = new ReplayChallenge(record, Profiles.Active, () =>
+                _challenge = new ReplayChallenge(record, Profiles.Active, Review, () =>
                 {
                     _playing = false;
                     RefreshPanel();
                 }, launch, learn);
                 scroll.Add(_challenge.Root);
             }
+            scroll.Add(_chapters.Root);
             _turnLabel = Ui.Text("", 16f, Theme.Text, true);
             _turnLabel.enableRichText = false;
             _turnLabel.style.whiteSpace = WhiteSpace.Normal;
@@ -210,6 +219,7 @@ namespace CityHighways.Presentation
                 SeekTo(Mathf.RoundToInt(e.newValue));
             });
             _slider.style.minWidth = 0f;
+            _chapters.AttachTrack(_slider);
             _timelineRow.Add(_slider);
             _progressLabel = Ui.Number("", 13f, Theme.TextDim);
             _progressLabel.style.width = 150f;
@@ -240,6 +250,18 @@ namespace CityHighways.Presentation
             if (_error == null) Rebuild(0);
             if (_game != null) _map.SetGame(_game);
             RefreshPanel();
+            if (!Review.Done)
+            {
+                IVisualElementScheduledItem job = null;
+                job = Root.schedule.Execute(() =>
+                {
+                    Review.Advance();
+                    _chapters.Refresh(_position);
+                    if (!Review.Done) return;
+                    job.Pause();
+                    _challenge?.Refresh();
+                }).Every(16);
+            }
         }
 
         // ================================================================== Воспроизведение
@@ -278,6 +300,17 @@ namespace CityHighways.Presentation
 
         /// <summary>Выполнить следующее действие; false — повтор разошёлся с правилами этой версии.</summary>
         bool Apply(bool comment)
+        {
+            try { return ApplyCommand(comment); }
+            catch (Exception e)
+            {
+                SetError("command", e.Message, _position + 1);
+                _playing = false;
+                return false;
+            }
+        }
+
+        bool ApplyCommand(bool comment)
         {
             var command = _file.history[_position];
             Func<string> text = comment ? ReplayText.Describe(_game, command) : null;
@@ -424,6 +457,7 @@ namespace CityHighways.Presentation
 
         void RefreshPanel()
         {
+            _chapters.Refresh(_position);
             _errorLabel.text = _error == null ? "" : ReplayText.Error(_errorKey, _errorDetail, _errorAction);
             Ui.Show(_errorLabel, !string.IsNullOrEmpty(_error));
             if (_error != null || _game == null) _challenge?.Invalidate();
