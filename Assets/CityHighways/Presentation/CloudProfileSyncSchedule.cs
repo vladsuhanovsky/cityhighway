@@ -37,6 +37,8 @@ namespace CityHighways.Presentation
         int _token, _failures;
 
         public int Token => _token;
+        public bool Pending { get; private set; }
+        internal int RetrySeconds(float now) => (int)Math.Ceiling(Math.Max(0f, _retryAt - now));
         public bool Busy => _phase != Phase.Idle;
         public bool WaitingForTicket => _phase == Phase.Ticket;
 
@@ -52,11 +54,15 @@ namespace CityHighways.Presentation
             _phase = Phase.Idle;
             _failures = 0;
             _retryAt = 0;
+            Pending = true;
             _due = now + 1f;
         }
 
-        public void MarkDirty(float now, float delay = SaveDelay) =>
+        public void MarkDirty(float now, float delay = SaveDelay)
+        {
+            Pending = true;
             _due = Math.Min(_due, now + delay);
+        }
 
         public bool Due(float now) => !Busy && now >= _due && now >= _retryAt;
         public bool IsCurrent(int token) => Busy && token != 0 && token == _token;
@@ -97,6 +103,8 @@ namespace CityHighways.Presentation
             _phase = Phase.Idle;
             _failures = 0;
             _retryAt = 0;
+            // Changes queued while the request was in flight still need a round trip.
+            Pending = !float.IsPositiveInfinity(_due);
             _due = Math.Min(_due, now + Period);
             return true;
         }
