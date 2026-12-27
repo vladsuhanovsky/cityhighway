@@ -76,6 +76,7 @@ namespace CityHighways.Presentation
     internal sealed class ReplayChallenge
     {
         readonly Ghost _ghost;
+        readonly ReplayReview _review;
         readonly PlayerProfile _owner;
         readonly Action _pause, _launch, _learn;
         readonly Label _title, _details, _message;
@@ -84,9 +85,10 @@ namespace CityHighways.Presentation
         bool _confirming, _closed;
         internal readonly VisualElement Root = MenuSkin.Card(10);
 
-        internal ReplayChallenge(Ghost ghost, PlayerProfile owner, Action pause, Action launch, Action learn)
+        internal ReplayChallenge(Ghost ghost, PlayerProfile owner, ReplayReview review, Action pause, Action launch, Action learn)
         {
             _ghost = ghost;
+            _review = review;
             _owner = owner;
             _pause = pause;
             _launch = launch;
@@ -150,7 +152,7 @@ namespace CityHighways.Presentation
             _action.text = !open ? ModeTour.UnlockCaption :
                 _confirming ? T("Start raid", "Начать рейд") : GhostBannerText.Raid(_ghost.Source == "self", english);
             _cancel.text = T("Keep watching", "К просмотру");
-            Ui.Show(_action, _issue == RecordRaid.Issue.None);
+            Ui.Show(_action, _issue == RecordRaid.Issue.None && (!open || _review.CanLaunch(file)));
             Ui.Show(_cancel, _confirming);
         }
 
@@ -158,6 +160,7 @@ namespace CityHighways.Presentation
         {
             if (_closed || Root.panel == null || !Root.enabledInHierarchy || _issue != RecordRaid.Issue.None) return;
             if (RecordRaid.Check(_ghost) != RecordRaid.Issue.None) { Invalidate(); return; }
+            if (ModeAccess.Open(_owner, Mode) && !_review.CanLaunch(_ghost.Replay)) return;
             _pause();
             if (!ModeAccess.Open(_owner, Mode))
             {

@@ -196,34 +196,9 @@ namespace CityHighways.Presentation
         /// <summary>Посчитать счёт призрака по кругам, проиграв его партию (быстро: только действия, без интерфейса).</summary>
         public void BuildTimeline(CityMap map)
         {
-            ScoreByRound = null;
-            var replay = Replay;
-            if (replay?.start?.players == null || replay.start.config == null || map == null ||
-                replay.authorSeat < 0 || replay.authorSeat >= replay.start.players.Length ||
-                replay.history == null || replay.history.Length == 0) return;
-            try
-            {
-                var start = replay.start;
-                var characters = (start.characters ?? new int[start.players.Length]).Select(c => (CharacterKind)c).ToList();
-                var game = new Game(map, start.players, start.config, start.seed, characters);
-                int players = game.Players.Count;
-                var scores = new List<int> { 0 };
-                int AuthorScore() => game.Players[replay.authorSeat].RoadPoints + game.Players[replay.authorSeat].GoalPoints + game.Players[replay.authorSeat].LuckPoints;
-                foreach (var command in replay.history ?? new GameCommand[0])
-                {
-                    // Never publish a plausible-looking partial timeline from an incompatible replay.
-                    if (!game.Execute(command).Success) return;
-                    if (game.Phase == GamePhase.SetupContracts) continue;
-                    int round = (game.TurnNumber - 1) / Math.Max(1, players) + 1;
-                    while (scores.Count <= round) scores.Add(AuthorScore());
-                    scores[round] = AuthorScore();
-                }
-                if (scores.Count > 1) ScoreByRound = scores.ToArray();
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning("Не удалось посчитать ход партии призрака: " + e.Message);
-            }
+            var review = new ReplayReview(Replay, map);
+            while (!review.Done) review.Advance();
+            ScoreByRound = review.Timeline();
         }
     }
 

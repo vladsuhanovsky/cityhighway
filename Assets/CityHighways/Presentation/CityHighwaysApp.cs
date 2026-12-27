@@ -145,7 +145,7 @@ namespace CityHighways.Presentation
         void OnSteamJoinRequested(ulong lobby)
         {
             if (_game != null || _magnate != null || _loading != null) return; // посреди партии и загрузки приглашения не принимаем
-            if (_menu == null) ShowMenu();
+            if (_menu == null || _tickRaid != null) ShowMenu();
             _menu?.JoinSteamLobby(lobby);
         }
 
@@ -171,7 +171,8 @@ namespace CityHighways.Presentation
             _magnate?.Tick(Time.deltaTime);
             // A replay Back action can synchronously construct the menu. Do not
             // deliver the same B/Escape press to that newly opened page.
-            if (_replay != null) _replay.Tick(Time.deltaTime);
+            if (_tickRaid != null) _tickRaid();
+            else if (_replay != null) _replay.Tick(Time.deltaTime);
             else _menu?.Tick(Time.unscaledDeltaTime);
             SocialCloud.Tick();
         }
@@ -258,6 +259,7 @@ namespace CityHighways.Presentation
             _game = null;
             _loading = null;
             _replay = null;
+            _tickRaid = null;
             _root.Clear();
             var setup = GameSetup.Load();
             Sound.Enabled = setup.sound;
@@ -268,6 +270,7 @@ namespace CityHighways.Presentation
         }
 
         ReplayView _replay;
+        Action _tickRaid;
 
         /// <summary>
         /// Открыть повтор партии (из «Счётчика партий», рекордов друзей или клуба). «Назад» возвращает на страницу
@@ -275,7 +278,7 @@ namespace CityHighways.Presentation
         /// </summary>
         public void ShowReplay(ReplayFile replay)
         {
-            if (_root == null || replay == null || _replay != null || _game != null || _magnate != null || _loading != null) return;
+            if (_root == null || replay == null || _tickRaid != null || _replay != null || _game != null || _magnate != null || _loading != null) return;
             string page = _menu?.CurrentPageName ?? "home";
             Tweener.Clear();
             _root.Clear();
@@ -293,7 +296,7 @@ namespace CityHighways.Presentation
         internal void ShowRecordReplay(Ghost ghost, Button origin)
         {
             var menu = _menu;
-            if (menu == null || _replay != null || _game != null || _magnate != null || _loading != null ||
+            if (menu == null || _tickRaid != null || _replay != null || _game != null || _magnate != null || _loading != null ||
                 ghost?.Replay == null || !ghost.SessionCurrent || !menu.Root.Contains(origin)) return;
             var profile = Profiles.Active;
             int generation = SocialCloud.CurrentAccountGeneration;
@@ -346,7 +349,7 @@ namespace CityHighways.Presentation
                     Return(true);
                     return;
                 }
-                StartRaid(ghost);
+                LaunchVerifiedRaid(ghost, view.Review);
             }
             view = new ReplayView(this, ghost.Replay, () => Return(false), ghost, Launch, () => Return(true), SameOwner);
             menu.Root.SetEnabled(false);
@@ -448,10 +451,87 @@ namespace CityHighways.Presentation
         /// </summary>
         public void StartRaid(Ghost ghost)
         {
-            var replay = ghost?.Replay;
-            if (_game != null || _magnate != null || _loading != null ||
+            var menu = _menu;
+            if (menu == null || _tickRaid != null || _replay != null || _game != null || _magnate != null ||
+                _loading != null || RecordRaid.Check(ghost) != RecordRaid.Issue.None) return;
+            if (!RequireMode(ghost.IsCoop ? GameMode.Coop : GameMode.Classic)) return;
+            var owner = Profiles.Active;
+            int generation = SocialCloud.CurrentAccountGeneration;
+            var origin = menu.Root.panel?.focusController?.focusedElement as Button;
+            CityMap map;
+            try { map = LoadMap(ghost.Replay.mapPath); }
+            catch (Exception) { map = null; }
+            var review = new ReplayReview(ghost.Replay, map);
+            var shade = Ui.Column();
+            shade.name = "raid-preparation";
+            Ui.Fill(shade);
+            shade.style.alignItems = Align.Center;
+            shade.style.justifyContent = Justify.Center;
+            shade.style.backgroundColor = Theme.Shade;
+            var card = MenuSkin.Card(20);
+            card.style.width = 380;
+            card.style.maxWidth = Length.Percent(95);
+            bool english = LocalizationService.Language == "en";
+            card.Add(Ui.Text(english ? "Record raid" : "Рейд на рекорд", 20, Theme.Gold, true));
+            var status = Ui.Text(review.Status, 16, Theme.Text, false);
+            status.style.whiteSpace = WhiteSpace.Normal;
+            status.style.marginTop = status.style.marginBottom = 12;
+            card.Add(status);
+            var back = MenuSkin.Button(english ? "Cancel" : "Отмена", Cancel, ButtonKind.Ghost, 16);
+            back.name = "gamepad-raid-cancel";
+            back.style.minHeight = 38;
+            card.Add(back);
+            shade.Add(card);
+            menu.Root.SetEnabled(false);
+            _root.Add(shade);
+            back.Focus();
+            bool rejected = false;
+            _tickRaid = CheckMoves;
+
+            void Cancel()
+            {
+                if (shade.parent != _root || _menu != menu) return;
+                _tickRaid = null;
+                shade.RemoveFromHierarchy();
+                menu.Root.SetEnabled(true);
+                if (origin != null && UiGamepadFocus.IsEligible(origin, menu.Root)) origin.Focus();
+                else UiGamepadFocus.EnsureFocus(menu.Root);
+            }
+
+            void CheckMoves()
+            {
+                if (shade.parent != _root || _menu != menu) { _tickRaid = null; return; }
+                if (!ReferenceEquals(owner, Profiles.Active) || generation != SocialCloud.CurrentAccountGeneration ||
+                    !ghost.SessionCurrent) { ShowMenu(); return; }
+                if (UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
+                    UnityEngine.InputSystem.Gamepad.current?.buttonEast.wasPressedThisFrame == true)
+                {
+                    Cancel();
+                    return;
+                }
+                if (rejected) return;
+                review.Advance();
+                status.text = review.Status;
+                if (!review.Done) return;
+                if (review.CanLaunch(ghost.Replay) && RecordRaid.Check(ghost) == RecordRaid.Issue.None)
+                {
+                    Cancel();
+                    LaunchVerifiedRaid(ghost, review);
+                    return;
+                }
+                rejected = true;
+                if (review.State == ReplayReview.Result.Complete) status.text = RecordRaid.Message(RecordRaid.Issue.Record);
+                back.text = english ? "Back" : "Назад";
+            }
+        }
+
+        void LaunchVerifiedRaid(Ghost ghost, ReplayReview review)
+        {
+            var replay = ghost.Replay;
+            if (_game != null || _magnate != null || _loading != null || !review.CanLaunch(replay) ||
                 RecordRaid.Check(ghost) != RecordRaid.Issue.None) return;
             if (!RequireMode(replay.IsCoop ? GameMode.Coop : GameMode.Classic)) return;
+            ghost.ScoreByRound = review.Timeline();
             var setup = RecordRaid.Setup(replay, Profiles.Active?.name ?? "Игрок", GameSetup.Load());
             Tweener.Clear();
             _game?.Release3D();
