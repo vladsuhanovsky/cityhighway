@@ -7,6 +7,76 @@ namespace CityHighways.Tests
 {
     public sealed class MainMenuStyleTests
     {
+        [TestCase(GameMode.Magnate, 0)]
+        [TestCase(GameMode.Magnate, 1)]
+        [TestCase(GameMode.Classic, 0)]
+        [TestCase(GameMode.Classic, 1)]
+        [TestCase(GameMode.Coop, 0)]
+        [TestCase(GameMode.Coop, 1)]
+        public void TourPointsToLegalControlsForEveryExercise(GameMode mode, int task)
+        {
+            var player = new PlayerProfile();
+            var practice = new BookPractice(player);
+            var lesson = practice.Select(mode, task);
+            for (int step = 0; step < 8 && !lesson.Complete; step++)
+            {
+                string key = ModeTour.NextAction(lesson);
+                switch (key)
+                {
+                    case "road-3": Assert.IsTrue(lesson.EditRoad(3)); break;
+                    case "road-4": Assert.IsTrue(lesson.EditRoad(4)); break;
+                    case "ally": Assert.IsTrue(lesson.AllyTurn()); break;
+                    case "dispatch": Assert.IsTrue(lesson.Dispatch()); break;
+                    case "finish": lesson.AdvanceTravel(1); break;
+                    default: Assert.Fail(key); break;
+                }
+            }
+            Assert.IsTrue(lesson.Complete);
+            Assert.AreEqual("next", ModeTour.NextAction(lesson));
+            Assert.AreEqual(0, ModeAccess.Progress(player, mode));
+            Assert.IsTrue(practice.Record(lesson));
+            Assert.AreEqual(1, practice.Score(mode));
+        }
+
+        [Test]
+        public void TourCanRecoverAfterAnExpiredOrderOrAnUndo()
+        {
+            var lesson = new BookLesson(GameMode.Coop);
+            lesson.Reset(1);
+            Assert.IsTrue(lesson.WaitRound());
+            Assert.IsTrue(lesson.WaitRound());
+            Assert.IsTrue(lesson.Failed);
+            Assert.AreEqual("undo", ModeTour.NextAction(lesson));
+            Assert.IsTrue(lesson.Undo());
+            Assert.AreEqual("road-3", ModeTour.NextAction(lesson));
+            Assert.IsTrue(lesson.EditRoad(3));
+            Assert.AreEqual("ally", ModeTour.NextAction(lesson));
+            Assert.IsTrue(lesson.Undo());
+            Assert.AreEqual("road-3", ModeTour.NextAction(lesson));
+        }
+
+        [Test]
+        public void RecordPickerWrapsAndPreservesOnlyTheSameRulesAndSession()
+        {
+            var a = new Ghost { RecordId = 12, RuleCode = 4, Source = "friend", SteamGeneration = 3 };
+            var b = new Ghost { RecordId = 18, Source = "club" };
+            var self = new Ghost { Source = "self", ReplayId = "saved" };
+            var board = new[] { b, self, a };
+            var refreshed = new Ghost { RecordId = 12, RuleCode = 4, Source = "friend", SteamGeneration = 3 };
+            Assert.AreEqual(-1, GhostBannerRequest.Selection(new Ghost[0], a, 1));
+            Assert.AreEqual(0, GhostBannerRequest.Selection(board, null, 0));
+            Assert.AreEqual(2, GhostBannerRequest.Selection(board, refreshed, 0));
+            Assert.AreEqual(0, GhostBannerRequest.Selection(board, a, 1));
+            Assert.AreEqual(2, GhostBannerRequest.Selection(board, b, -1));
+            Assert.AreEqual(1, GhostBannerRequest.Selection(board, b, 1));
+            refreshed.RuleCode++;
+            Assert.AreEqual(0, GhostBannerRequest.Selection(board, refreshed, 0));
+            refreshed.RuleCode--;
+            refreshed.SteamGeneration++;
+            Assert.AreEqual(0, GhostBannerRequest.Selection(board, refreshed, 0));
+            Assert.AreEqual(0, GhostBannerRequest.Selection(new[] { self }, self, -1));
+        }
+
         [Test]
         public void RecordFiltersAgreeWithReplayRulesAcrossOfficialMaps()
         {

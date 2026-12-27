@@ -158,7 +158,7 @@ namespace CityHighways.Presentation
             header.Add(_tutorialProgress);
             page.Add(header);
             var content = AddMenuViewport(page, "tutorial-scroll");
-            var guide = MenuSkin.Card(12);
+            var guide = _tutorialIntro = MenuSkin.Card(12);
             guide.style.marginBottom = 12;
             content.Add(guide);
             var intro = _tutorialGuide = Ui.Text("", 16f, MenuSkin.Muted);
@@ -174,6 +174,16 @@ namespace CityHighways.Presentation
             book.style.flexGrow = 1;
             book.style.marginRight = 8;
             shortcuts.Add(book);
+            var tour = MenuSkin.Button(ModeTour.Caption, () =>
+            {
+                if (_page == Page.Tutorial && !_homeDialogOpen)
+                    OpenModeTour(ModeAccess.Recommended(Profiles.Active) ?? _lessons.Selected);
+            }, ButtonKind.Secondary, 15);
+            tour.name = "gamepad-tutorial-tour";
+            tour.style.marginRight = 8;
+            tour.style.marginBottom = 12;
+            tour.style.flexGrow = 1;
+            shortcuts.Add(tour);
             _nextLesson = MenuSkin.Button("", null, ButtonKind.Primary, 15);
             _nextLesson.name = "gamepad-tutorial-next";
             _nextLesson.style.marginBottom = 12;
@@ -202,12 +212,21 @@ namespace CityHighways.Presentation
             };
             shortcuts.Add(_nextLesson);
             guide.Add(shortcuts);
+            _tourPanel = MenuSkin.Card(14);
+            _tourPanel.name = "mode-tour";
+            _tourPanel.style.marginBottom = 12;
+            _tourPanel.style.borderLeftWidth = 4;
+            _tourPanel.style.borderLeftColor = Theme.Gold;
+            content.Add(_tourPanel);
             _tutorialCards = Ui.Row();
             _tutorialCards.style.alignItems = Align.Stretch;
             _tutorialCards.style.flexWrap = Wrap.Wrap;
             _tutorialCards.style.flexShrink = 0f;
             _lessons = new TutorialDeck(_tutorialCards);
-            content.Add(_lessons.Tabs);
+            _tourTabsHost = Ui.Column();
+            _tourTabsHost.style.flexShrink = 0;
+            _tourTabsHost.Add(_lessons.Tabs);
+            content.Add(_tourTabsHost);
             content.Add(_tutorialCards);
             RefreshTutorial();
             return page;
@@ -257,6 +276,7 @@ namespace CityHighways.Presentation
                     string.Format(LocalizationService.Get("menu.tutorial.resume_step"), _coopStep + 1), OpenCoopBriefing));
             _lessons.Update(magnate, classic, coop, reset);
             if (reset && next.HasValue) _lessons.Select(next.Value);
+            RefreshModeTour();
         }
 
         void ShowTrainingGoal(GameMode mode, Button origin)
@@ -300,7 +320,9 @@ namespace CityHighways.Presentation
                 load = string.Format(load, GameSetup.TutorialMagnateRounds, GameSetup.TutorialMagnateTrucks);
             else load = string.Format(load, GameSetup.TutorialPieces);
             Line(load, 15, MenuSkin.Muted);
-            Line(goal, 17, Theme.Text);
+            if (_tourMode == mode)
+                body.Add(ModeTour.Speech(owner, Ui.Text(goal, 16, Theme.Text, true), true));
+            else Line(goal, 17, Theme.Text);
             var actions = Ui.Row();
             actions.style.flexWrap = Wrap.Wrap;
             actions.style.flexShrink = 0;
@@ -316,6 +338,7 @@ namespace CityHighways.Presentation
                 else RefreshTutorial();
             }, ButtonKind.Primary, 16);
             launch.name = "gamepad-training-goal-start";
+            if (_tourMode == mode) ModeTour.Mark(launch);
             launch.style.flexGrow = 1;
             launch.style.whiteSpace = WhiteSpace.Normal;
             actions.Add(launch);

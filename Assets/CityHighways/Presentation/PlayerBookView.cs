@@ -193,7 +193,8 @@ namespace CityHighways.Presentation
             => Build(index, navigate, dismiss, start, null);
 
         internal static VisualElement Build(int index, Action<int> navigate, Action dismiss, Action<GameMode> start,
-            Action<GameMode> openRules, BookPractice practice = null, Action<int> startExercise = null)
+            Action<GameMode> openRules, BookPractice practice = null, Action<int> startExercise = null,
+            Action stopTour = null)
         {
             index = ClampPage(index);
             var pageText = PageText(index);
@@ -311,7 +312,13 @@ namespace CityHighways.Presentation
                     if (tab != null) tab.text = ChapterCaption(index);
                     Ui.Show(train, practice != null && practice.Score(mode.Value) == BookPractice.Exercises);
                 }
-                var lesson = BookLessonView.Build(mode.Value, practice, RefreshProgress);
+                ModeTour.BookGuide guide = null;
+                if (practice != null && stopTour != null)
+                {
+                    guide = new ModeTour.BookGuide(train, stopTour);
+                    card.Add(guide.Row);
+                }
+                var lesson = BookLessonView.Build(mode.Value, practice, RefreshProgress, guide);
                 var jump = MenuSkin.Button(LocalizationService.Get("menu.player_book.example"), () =>
                 {
                     if (!scroll.Contains(lesson) || scroll.panel == null) return;
@@ -399,6 +406,8 @@ namespace CityHighways.Presentation
         VisualElement _chapter;
         Vector2 _beforeRules;
         BookPractice _practice;
+        GameMode? _guidedMode;
+        internal Action TourStopped;
 
         public PlayerBookPage(VisualElement root, Action dismiss, Action<GameMode> start,
             Func<VisualElement, bool> isScenery = null)
@@ -416,10 +425,11 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        public void Open(PlayerProfile profile, int page = 0, bool jumpToExercise = false)
+        public void Open(PlayerProfile profile, int page = 0, bool jumpToExercise = false, bool guided = false)
         {
             if (IsOpen || profile == null) return;
             Profile = profile;
+            _guidedMode = guided ? PlayerBookView.ChapterMode(page) : null;
             _practice = new BookPractice(profile, (mode, exercise) =>
             {
                 if (ReferenceEquals(Profile, profile) && ReferenceEquals(profile, Profiles.Active) &&
@@ -469,7 +479,14 @@ namespace CityHighways.Presentation
                 () => { if (Current()) _dismiss(); },
                 mode => { if (Current()) _start(mode); },
                 mode => { if (Current()) OpenReference(mode); }, _practice,
-                target => { if (Current()) ShowPage(target, true); });
+                target => { if (Current()) ShowPage(target, true); },
+                _guidedMode.HasValue && PlayerBookView.ChapterMode(CurrentPage) == _guidedMode
+                    ? (Action)(() =>
+                    {
+                        if (!Current()) return;
+                        _guidedMode = null;
+                        TourStopped?.Invoke();
+                    }) : null);
             _chapter = card;
             overlay.Add(card);
             overlay.schedule.Execute(() =>
@@ -583,13 +600,14 @@ namespace CityHighways.Presentation
             }
         }
 
-        void ShowPlayerBook(int page)
+        void ShowPlayerBook(int page, bool guided = false)
         {
             // The tutorial can open a specific lesson. Settings opens the introduction.
             if (_playerBookScreen != null) return;
             _bookReturn = _page;
             _bookOrigin = Root.panel?.focusController?.focusedElement as VisualElement;
-            BookPage.Open(Profiles.Active, page, (_page == Page.Tutorial || _page == Page.NewGame || _page == Page.Campaign) && PlayerBookView.ChapterMode(page).HasValue);
+            BookPage.TourStopped = () => _tourMode = null;
+            BookPage.Open(Profiles.Active, page, (_page == Page.Tutorial || _page == Page.NewGame || _page == Page.Campaign) && PlayerBookView.ChapterMode(page).HasValue, guided);
             if (BookPage.IsOpen) _page = Page.Book;
         }
 
@@ -607,7 +625,7 @@ namespace CityHighways.Presentation
             if (_page == Page.Campaign && _campaignDaily)
                 origin = _campaignBody.Q<Button>("gamepad-daily-play");
             if (_page == Page.Tutorial && !string.IsNullOrEmpty(origin?.name))
-                origin = _tutorialCards.Q(origin.name) ?? origin;
+                origin = _tourPanel.Q(origin.name) ?? _tutorialCards.Q(origin.name) ?? origin;
             _bookOrigin = null;
             if (acknowledge && (_gamepadActive || _keyboardNavigation))
             {

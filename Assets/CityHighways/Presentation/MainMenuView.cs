@@ -177,6 +177,7 @@ namespace CityHighways.Presentation
             _settings = new MenuSettingsPage(app, _setup, _display, () => ShowPage(Page.Home), ApplyBackgroundSettings, () => ShowPlayerBook(0), ShowSceneryPreview);
             _pages[Page.Settings] = _settings.Root;
             _club = new MenuClubPage(app, () => ShowPage(Page.Home), () => OpenStats(Page.Club));
+            _club.ShowModeTour = OpenModeTour;
             _pages[Page.Club] = _club.Root;
             foreach (var page in _pages.Values) _pageHost.Add(page);
 
@@ -335,6 +336,7 @@ namespace CityHighways.Presentation
             // External navigation (including Steam invites) must not be blocked or acknowledge the book.
             if (_playerBookScreen != null) ClosePlayerBook(false);
             if (page != Page.NewGame) CancelGhostRequest();
+            if (page != Page.Tutorial) _tourMode = null;
             if (_homeDialogOpen) CloseHomeDialog(false);
             var previous = _page;
             if (previous == Page.Settings && page != previous) _settings.RememberPosition();
@@ -2564,6 +2566,13 @@ namespace CityHighways.Presentation
             var modeRules = MenuSkin.Button(LocalizationService.Get("menu.tutorial.025"),
                 () => OpenRules(_modePicker.Selected, Page.NewGame), ButtonKind.Secondary, 15f);
             modeRules.name = "new-game-rules";
+            var tour = MenuSkin.Button(ModeTour.Caption, () =>
+            {
+                if (_page == Page.NewGame && !_homeDialogOpen) OpenModeTour(_modePicker.Selected);
+            }, ButtonKind.Secondary, 15);
+            tour.name = "gamepad-new-game-tour";
+            tour.style.marginRight = 6;
+            header.Add(tour);
             header.Add(modeRules);
             page.Add(header);
             var content = AddMenuViewport(page, "new-game-scroll");

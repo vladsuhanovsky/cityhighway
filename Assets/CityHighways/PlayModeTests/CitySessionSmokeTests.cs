@@ -2199,6 +2199,76 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator GuidedBookFollowsBothExercisesWithoutStartingTrainingOrSolvingOnSkip()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Mode tour");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var profile = new PlayerProfile();
+                var practice = new BookPractice(profile, (mode, task) => ModeAccess.Solve(profile, mode, task));
+                int launches = 0, exits = 0;
+                VisualElement Page() => PlayerBookView.Build(PlayerBookView.LessonPage(GameMode.Coop),
+                    _ => { }, () => { }, mode => { Assert.AreEqual(GameMode.Coop, mode); launches++; },
+                    null, practice, null, () => exits++);
+                void Submit(string name) => SubmitRuleControl(root, "gamepad-" + name);
+                string Target() => root.Q<Button>(className: "mode-tour-frame").name;
+                root.Add(Page());
+                yield return null;
+                Assert.AreEqual("gamepad-book-lesson-road-3", Target());
+                var mentor = root.Q("mode-tour-citizen");
+                Assert.IsNotNull(mentor);
+                Assert.AreEqual(PixelCitizen.Selected(Profiles.Active), mentor.userData);
+                string before = root.Q<Label>("mode-tour-prompt").text;
+                Submit("tour-reveal");
+                Assert.AreEqual(0, practice.Total);
+                Submit("tour-stop");
+                Assert.AreEqual(1, exits);
+                Assert.IsNull(root.Q<Button>(className: "mode-tour-frame"));
+                Assert.AreEqual(0, ModeAccess.Progress(profile, GameMode.Coop));
+                root.Clear();
+                root.Add(Page());
+                yield return null;
+                Submit("book-lesson-road-3");
+                yield return null;
+                Assert.AreEqual("gamepad-book-lesson-ally", Target());
+                Assert.Greater(root.Q<Button>(Target()).layout.width, 60f);
+                Assert.AreNotEqual(before, root.Q<Label>("mode-tour-prompt").text);
+                Submit("book-lesson-ally");
+                Assert.AreEqual("gamepad-book-lesson-next", Target());
+                Submit("book-lesson-next");
+                Assert.AreEqual("gamepad-book-lesson-road-3", Target());
+                Submit("book-lesson-road-3");
+                Submit("book-lesson-ally");
+                yield return null;
+                Assert.AreEqual("gamepad-book-training-coop", Target());
+                Assert.Greater(root.Q<Button>(Target()).layout.width, 60f);
+                Assert.AreEqual(0, launches);
+                Submit("tour-reveal");
+                Assert.AreEqual(0, launches);
+                Submit("book-training-coop");
+                Assert.AreEqual(1, launches);
+                Assert.IsTrue(ModeAccess.Ready(profile, GameMode.Coop));
+                Assert.IsFalse(ModeAccess.Open(profile, GameMode.Coop));
+                Assert.AreEqual(0, ModeAccess.Progress(profile, GameMode.Classic));
+            }
+            finally
+            {
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator BookExercisesKeepDecisionsUntilClosedAndStartCleanForNextReader()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

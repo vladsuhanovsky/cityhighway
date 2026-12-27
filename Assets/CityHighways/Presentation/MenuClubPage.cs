@@ -21,6 +21,7 @@ namespace CityHighways.Presentation
         enum Tab { Club, Friends, Local, Reports }
         enum RecordOrder { Map, Points, Recent }
 
+        internal Action<GameMode> ShowModeTour;
         readonly Action _openStats;
         readonly Button _refresh;
         readonly Func<IReadOnlyList<Replays.Entry>> _localEntries;
@@ -1208,11 +1209,21 @@ namespace CityHighways.Presentation
             row.Add(watch);
             var raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") :
                 LocalizationService.Get("menu.clubs.062"), null, ButtonKind.Primary, 14);
+            var mode = ghost.IsCoop ? GameMode.Coop : GameMode.Classic;
+            bool locked = !ModeAccess.Open(Profiles.Active, mode);
+            if (locked) raid.text = ModeTour.UnlockCaption;
             bool loading = false;
             void Load(bool challenge)
             {
                 bool local = ghost.RecordId == 0 && LocalRecord(ghost.Source);
                 if (loading || !_body.Contains(row) || (!local && !Current(row))) return;
+                if (challenge && !ModeAccess.Open(Profiles.Active, mode))
+                {
+                    CancelPendingRecord();
+                    ShowModeTour?.Invoke(mode);
+                    return;
+                }
+                var owner = Profiles.Active;
                 int ticket = ++_recordRequest;
                 int generation = _viewSteamGeneration;
                 string account = _viewSteamAccount;
@@ -1227,6 +1238,7 @@ namespace CityHighways.Presentation
                     Ui.SetEnabled(watch, true);
                     Ui.SetEnabled(raid, true);
                     return ticket == _recordRequest && _tab == tab && Root.panel != null &&
+                        ReferenceEquals(owner, Profiles.Active) &&
                         Root.resolvedStyle.display != DisplayStyle.None &&
                         (local || SocialCloud.BelongsToCurrentSession(account, generation));
                 }
@@ -1247,7 +1259,7 @@ namespace CityHighways.Presentation
             raid.clicked += () => Load(true);
             raid.style.marginLeft = 8f;
             raid.style.minWidth = 175;
-            raid.tooltip = En ? "Raid: play the same map, deck and opponents as the record holder, taking their seat." : "Рейд: та же карта, та же колода и те же соперники, что в партии рекордсмена. Вы садитесь на его место.";
+            raid.tooltip = locked ? ModeAccess.Step(Profiles.Active, mode) : En ? "Raid: play the same map, deck and opponents as the record holder, taking their seat." : "Рейд: та же карта, та же колода и те же соперники, что в партии рекордсмена. Вы садитесь на его место.";
             row.Add(raid);
             return row;
         }
