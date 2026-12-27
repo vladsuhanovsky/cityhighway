@@ -4,6 +4,8 @@ using System.Linq;
 using CityHighways.Core;
 using CityHighways.Net;
 using GameView = CityHighways.Presentation.GameView;
+using OnlineReturnCheckpoint = CityHighways.Presentation.OnlineReturnCheckpoint;
+using OnlineReturnShelf = CityHighways.Presentation.OnlineReturnShelf;
 using OnlineMatchReturn = CityHighways.Presentation.OnlineMatchReturn;
 using Profile = CityHighways.Presentation.PlayerProfile;
 using PlayerLook = CityHighways.Presentation.PlayerLook;
@@ -136,6 +138,190 @@ namespace CityHighways.Tests
             Pump(all);
             Assert.AreEqual(before, host.Game.History.Count);
             Assert.IsNotNull(notice, "Клиент узнал, что ход отклонён");
+        }
+
+        sealed class SessionStore : IReconnectStore, IReturnCardStore
+        {
+            public string Card, Scope, Key, KeyTarget;
+            public int Writes;
+            public bool Unavailable;
+            public string Read(string target) => KeyTarget == target ? Key : null;
+            public void Write(string target, string key) { KeyTarget = target; Key = key; }
+            public string ReadCard(string target)
+            {
+                if (Unavailable) throw new InvalidOperationException();
+                return Scope == target ? Card : null;
+            }
+            public void WriteCard(string target, string value)
+            {
+                if (Unavailable) throw new InvalidOperationException();
+                Scope = target;
+                Card = value;
+                Writes++;
+            }
+            public void RemoveCard(string target)
+            {
+                if (Unavailable) throw new InvalidOperationException();
+                if (target == Scope) Card = null;
+            }
+        }
+
+        [TestCase("lan:127.0.0.1:27777")]
+        [TestCase("steam:123456")]
+        [TestCase("ugs-id:abc-123")]
+        [TestCase("ugs-code:ABCD")]
+        public void RestartReclaimsOnlyTheOriginalSeatAndChecksConfirmedHistory(string destination)
+        {
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            string owner = "local:" + profile.campaignId;
+            var route = new OnlineMatchReturn.Route(profile, owner, "A", destination);
+            var store = new SessionStore();
+            var keys = new ReconnectCredentialCache(store);
+            string key = keys.For(profile, "A", destination, owner);
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "OriginalHost");
+            using var client = new ClientSession(hub.Connect(), LoadSmall, "OriginalGuest", reconnectKey: key);
+            var both = new NetSession[] { host, client };
+            Pump(both);
+            host.StartGame(Start(host, 9), "small", 60);
+            Pump(both);
+            keys.Remember(owner, "A", destination, key);
+            var shelf = new OnlineReturnShelf(store, keys);
+            shelf.Begin(route, client, 5, 0);
+            Assert.AreEqual(1, store.Writes);
+            var bots = new[] { new SmartBot(1), new SmartBot(2) };
+            void Move() => Assert.IsTrue(host.Perform(g => bots[g.ActingPlayerIndex].Act(g)).Success);
+            Move();
+            Pump(both);
+            shelf.Update(client, 12, 10);
+            Assert.AreEqual(1, store.Writes);
+            shelf.Update(client, 37, 32);
+            Assert.AreEqual(2, store.Writes);
+            shelf.Update(client, 67, 62);
+            Assert.AreEqual(2, store.Writes);
+            client.Dispose();
+            shelf.Update(client, 70, 65, true);
+            shelf.End(true);
+            Assert.AreEqual(3, store.Writes);
+            StringAssert.DoesNotContain(key, store.Card);
+            StringAssert.DoesNotContain("OriginalGuest", store.Card);
+            StringAssert.DoesNotContain("OriginalHost", store.Card);
+            StringAssert.DoesNotContain(destination, store.Scope);
+            StringAssert.DoesNotContain(owner, store.Card);
+
+            // New app objects, same OS session. The host kept playing.
+            Pump(new NetSession[] { host });
+            Move();
+            Move();
+            var next = new Profile { campaignId = profile.campaignId, name = "Renamed" };
+            var fresh = new ReconnectCredentialCache(store);
+            var restarted = new OnlineReturnShelf(store, fresh);
+            Assert.IsNull(restarted.Load(next, "B"));
+            Assert.IsNull(restarted.Load(new Profile { campaignId = Guid.NewGuid().ToString("N") }, "A"));
+            var offer = restarted.Load(next, "A");
+            Assert.NotNull(offer);
+            Assert.IsTrue(offer.Restored);
+            Assert.AreEqual(70, offer.Played);
+            Assert.AreEqual(destination, offer.Target.Destination);
+            Assert.IsNull(restarted.ResumeSeat(profile, "A", offer));
+            Assert.IsNull(restarted.ResumeSeat(next, "B", offer));
+            store.Key = null;
+            Assert.IsNull(restarted.ResumeSeat(next, "A", offer));
+            store.Key = key;
+            string original = store.Card;
+            var changed = JsonUtility.FromJson<OnlineReturnCheckpoint>(original);
+            changed.saved--;
+            store.Card = JsonUtility.ToJson(changed);
+            Assert.IsNull(restarted.ResumeSeat(next, "A", offer));
+            store.Card = original;
+            Assert.AreEqual(key, restarted.ResumeSeat(next, "A", offer));
+            using var back = new ClientSession(hub.Connect(), LoadSmall, "Renamed",
+                reconnectKey: restarted.ResumeSeat(next, "A", offer));
+            Pump(new NetSession[] { host, back });
+            Assert.IsTrue(offer.Continues(back));
+            StringAssert.Contains("2", offer.Journal(back.Game)[0]);
+            string kind = back.Game.History[0].kind;
+            back.Game.History[0].kind = "changed";
+            Assert.IsFalse(offer.Continues(back));
+            back.Game.History[0].kind = kind;
+            back.Game.StartInfo.seed++;
+            Assert.IsFalse(offer.Continues(back));
+            restarted.Remove(owner, "A");
+            Assert.IsNull(restarted.Load(next, "A"));
+            Assert.AreEqual(key, store.Key);
+        }
+
+        [TestCase("expired")]
+        [TestCase("future")]
+        [TestCase("version")]
+        [TestCase("protocol")]
+        [TestCase("scope")]
+        [TestCase("key")]
+        [TestCase("storage")]
+        [TestCase("bad-route")]
+        [TestCase("seat")]
+        [TestCase("banned")]
+        [TestCase("nickname")]
+        [TestCase("damaged")]
+        [TestCase("explicit-leave")]
+        [TestCase("host-ended")]
+        public void InvalidOrRetiredCardsCannotBeReopened(string reason)
+        {
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            string owner = "local:" + profile.campaignId;
+            var route = new OnlineMatchReturn.Route(profile, owner, "", "lan:test");
+            var store = new SessionStore();
+            var keys = new ReconnectCredentialCache(store);
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var client = new ClientSession(hub.Connect(), LoadSmall, "Guest");
+            var both = new NetSession[] { host, client };
+            Pump(both);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(both);
+            long now = DateTime.UtcNow.Ticks;
+            var shelf = new OnlineReturnShelf(store, keys, () => now);
+            shelf.Begin(route, client, 2, 0);
+            Assert.IsNull(store.Card);
+            keys.Remember(owner, "", route.Destination, ReconnectCredentialCache.NewKey());
+            shelf.Begin(route, client, 2, 0);
+            Assert.NotNull(shelf.Load(profile, ""));
+            var card = JsonUtility.FromJson<OnlineReturnCheckpoint>(store.Card);
+            switch (reason)
+            {
+                case "expired": now += 8 * TimeSpan.TicksPerHour; break;
+                case "future": now--; break;
+                case "key": store.Key = null; break;
+                case "storage":
+                    store.Unavailable = true;
+                    shelf.Update(client, 5, 5, true);
+                    shelf.End(false);
+                    break;
+                case "banned": profile.cloudBanned = true; break;
+                case "nickname": profile.needsNickname = true; break;
+                case "damaged": store.Card = "{"; break;
+                case "explicit-leave": shelf.End(false); break;
+                case "host-ended":
+                    host.Dispose();
+                    client.Poll();
+                    Assert.IsTrue(client.HostEndedMatch);
+                    Assert.IsNull(OnlineMatchReturn.Capture(route, client, 3));
+                    shelf.Update(client, 3, 3, true);
+                    break;
+                default:
+                    if (reason == "version") card.version++;
+                    if (reason == "protocol") card.protocol++;
+                    if (reason == "scope") card.scope = "other";
+                    if (reason == "seat") card.seat = 0;
+                    if (reason == "bad-route")
+                    {
+                        card.destination = "lan:addr:99999";
+                        keys.Remember(owner, "", card.destination, ReconnectCredentialCache.NewKey());
+                    }
+                    store.Card = JsonUtility.ToJson(card);
+                    break;
+            }
+            Assert.IsNull(shelf.Load(profile, ""));
         }
 
         [Test]
@@ -471,12 +657,27 @@ namespace CityHighways.Tests
             Assert.AreEqual(2, host.Game.History.Count);
             Assert.AreEqual(Json(host.Game), Json(first.Game));
 
+            var db = new SessionStore();
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            var target = new OnlineMatchReturn.Route(profile, "local:" + profile.campaignId, "", "lan:" + address);
+            var keys = new ReconnectCredentialCache(db);
+            keys.Remember(target.Owner, "", target.Destination, key);
+            var shelf = new OnlineReturnShelf(db, keys);
+            shelf.Begin(target, first, 24, now);
+            shelf.End(true);
             first.Transport.Dispose();
             Until(() => host.Seats[1].isBot, null, "Bot takeover");
             var bot = new SmartBot(42);
             Assert.IsTrue(host.Perform(g => bot.Act(g)).Success);
-            using var back = new ClientSession(TcpTransport.Connect(address), LoadSmall, "Returning", () => now, key);
+            var next = new Profile { campaignId = profile.campaignId };
+            var resumed = new OnlineReturnShelf(db, new ReconnectCredentialCache(db));
+            var offer = resumed.Load(next, "");
+            Assert.NotNull(offer);
+            Assert.AreEqual("lan:" + address, offer.Target.Destination);
+            using var back = new ClientSession(TcpTransport.Connect(address), LoadSmall, "Returning", () => now,
+                resumed.ResumeSeat(next, "", offer));
             Until(() => back.InGame, back, "Rejoin");
+            Assert.IsTrue(offer.Continues(back));
             Assert.AreEqual(1, back.LocalSeat);
             Assert.IsFalse(host.Seats[1].isBot);
             Assert.AreEqual(Json(host.Game), Json(back.Game));

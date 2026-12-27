@@ -40,9 +40,27 @@ namespace CityHighways.Presentation
         public NetSession Net { get; private set; }
         internal OnlineMatchReturn Interrupted { get; private set; }
 
+        OnlineReturnShelf _returnShelf;
+        internal OnlineReturnShelf ReturnShelf => _returnShelf ??= new OnlineReturnShelf(
+#if UNITY_EDITOR_WIN || (UNITY_STANDALONE_WIN && !UNITY_EDITOR)
+            new WindowsReconnectStore(),
+#else
+            null,
+#endif
+            ReconnectCredentials);
+
+        internal OnlineMatchReturn FindReturn()
+        {
+            if (Interrupted != null && !Interrupted.Restored && Interrupted.Target.Current) return Interrupted;
+            Interrupted = ReturnShelf.Load(Profiles.Active, OnlineMatchReturn.Route.CurrentAccount());
+            return Interrupted;
+        }
+
         internal void ForgetMatch(OnlineMatchReturn offer)
         {
-            if (ReferenceEquals(offer, Interrupted)) Interrupted = null;
+            if (offer == null || !ReferenceEquals(offer, Interrupted)) return;
+            ReturnShelf.Remove(offer.Target.Owner, offer.Target.Account);
+            Interrupted = null;
         }
 
         internal void ReturnFromTable(OnlineMatchReturn offer)
@@ -142,6 +160,8 @@ namespace CityHighways.Presentation
             // including past local/cloud unlocks after login or reconnect.
             SteamAchievementSync.Tick();
             Net?.Poll();
+            if (Net is ClientSession client && !client.IsClosed && client.InGame)
+                _returnShelf?.Update(client, _game?.OnlineSeconds ?? 0, Time.realtimeSinceStartupAsDouble);
             Tweener.Tick(Time.deltaTime);
             if (_loading != null &&
                 (UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
@@ -156,7 +176,15 @@ namespace CityHighways.Presentation
             SocialCloud.Tick();
         }
 
-        void OnApplicationQuit() => _magnate?.SavePreviewOnSuspend();
+        void OnApplicationQuit()
+        {
+            _magnate?.SavePreviewOnSuspend();
+            if (Net is ClientSession client && client.InGame && !client.IsClosed)
+            {
+                _returnShelf?.Update(client, _game?.OnlineSeconds ?? 0, Time.realtimeSinceStartupAsDouble, true);
+                _returnShelf?.End(true);
+            }
+        }
         void OnApplicationPause(bool paused)
         {
             if (paused) _magnate?.SavePreviewOnSuspend();
@@ -271,6 +299,7 @@ namespace CityHighways.Presentation
         {
             if (Net == null) return;
             var session = Net;
+            _returnShelf?.End(false); // explicit exit from a live table
             Net = null;
             try
             {
@@ -305,12 +334,17 @@ namespace CityHighways.Presentation
             Interrupted = null;
             if (Net is ClientSession client && route != null)
             {
+                ReturnShelf.Begin(route, client, played, Time.realtimeSinceStartupAsDouble);
                 client.Closed += _ =>
                 {
-                    if (Net == client && route.Current)
-                        Interrupted = OnlineMatchReturn.Capture(route, client, _game?.OnlineSeconds ?? played);
+                    if (Net != client) return;
+                    float seconds = _game?.OnlineSeconds ?? played;
+                    if (route.Current) Interrupted = OnlineMatchReturn.Capture(route, client, seconds);
+                    ReturnShelf.Update(client, seconds, Time.realtimeSinceStartupAsDouble, true);
+                    ReturnShelf.End(Interrupted != null);
                 };
             }
+            else ReturnShelf.Remove(CampaignStorage.Owner(Profiles.Active), OnlineMatchReturn.Route.CurrentAccount());
             var local = GameSetup.Load();
             var setup = new GameSetup
             {

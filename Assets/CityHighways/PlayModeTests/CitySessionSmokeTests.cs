@@ -673,6 +673,11 @@ namespace CityHighways.PlayModeTests
                 }, CampaignCatalog.All[0].Map, 0);
                 Pump();
                 Assert.IsTrue(client.InGame);
+                var local = new PlayerProfile { campaignId = System.Guid.NewGuid().ToString("N") };
+                var savedRoute = new OnlineMatchReturn.Route(local, "local:" + local.campaignId,
+                    "account-id", "ugs-code:PRIVATE");
+                var checkpoint = OnlineReturnCheckpoint.Create(savedRoute, client, 17, System.DateTime.UtcNow.Ticks);
+                Assert.IsNotNull(checkpoint);
                 client.Dispose();
                 var route = new OnlineMatchReturn.Route(new PlayerProfile(), null, "account-id", "ugs-code:PRIVATE");
                 var offer = OnlineMatchReturn.Capture(route, client, 17);
@@ -697,6 +702,27 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(0, hidden);
                 SubmitRuleControl(panel, dismiss.name);
                 Assert.AreEqual(1, hidden);
+                Assert.AreEqual(1, tries);
+
+                panel.RemoveFromHierarchy();
+                checkpoint.unconfirmed = true;
+                var restored = new OnlineMatchReturn(savedRoute, checkpoint);
+                panel = restored.Panel(() => tries++, () => hidden++);
+                panel.style.width = 345;
+                document.rootVisualElement.Add(panel);
+                yield return null;
+                panel.Query<Label>().ForEach(label =>
+                {
+                    StringAssert.DoesNotContain("PRIVATE", label.text);
+                    StringAssert.DoesNotContain("account-id", label.text);
+                    StringAssert.DoesNotContain(checkpoint.fingerprint, label.text);
+                });
+                retry = panel.Q<Button>("gamepad-return-match");
+                dismiss = panel.Q<Button>("gamepad-dismiss-return");
+                Assert.IsFalse(retry.worldBound.Overlaps(dismiss.worldBound));
+                Assert.LessOrEqual(dismiss.worldBound.yMax, panel.worldBound.yMax + 1);
+                SubmitRuleControl(panel, dismiss.name);
+                Assert.AreEqual(2, hidden);
                 Assert.AreEqual(1, tries);
             }
             finally

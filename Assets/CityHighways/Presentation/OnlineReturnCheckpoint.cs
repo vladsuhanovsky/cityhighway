@@ -1,0 +1,189 @@
+using System;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using CityHighways.Core;
+using CityHighways.Net;
+using UnityEngine;
+
+namespace CityHighways.Presentation
+{
+    // A compact receipt, never a playable save. Only the host supplies a live
+    // game. Do not copy hands, commands, names or the seat credential here.
+    [Serializable]
+    internal sealed class OnlineReturnCheckpoint
+    {
+        public int version, protocol, seat, turn, timer, count;
+        public long saved;
+        public string scope, destination, map, city, fingerprint;
+        public float played;
+        public bool coop, unconfirmed;
+        const long Lifetime = 8 * TimeSpan.TicksPerHour;
+
+        [Serializable]
+        sealed class Prefix
+        {
+            public GameStartInfo start;
+            public GameCommand[] commands;
+        }
+
+        static string Hash(string value)
+        {
+            using var hash = SHA256.Create();
+            return Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(value)));
+        }
+
+        internal static string Scope(string owner, string account) =>
+            Hash(Application.productName + "\n" + owner + "\n" + account);
+
+        static string Fingerprint(Game game, int length) => Hash(JsonUtility.ToJson(new Prefix
+        {
+            start = game.StartInfo,
+            commands = game.History.Take(length).ToArray()
+        }));
+
+        internal bool Matches(Game game) => game.IsCooperative == coop &&
+            game.History.Count >= count && Fingerprint(game, count) == fingerprint;
+
+        internal bool Fresh(long now) => saved > 0 && saved <= now && now - saved < Lifetime;
+
+        static bool ValidRoute(string route)
+        {
+            if (string.IsNullOrEmpty(route) || route.Length > 140 || route.Trim() != route) return false;
+            int split = route.IndexOf(':');
+            if (split < 1) return false;
+            string value = route.Substring(split + 1);
+            if (value != value.Trim()) return false;
+            switch (route.Substring(0, split))
+            {
+                case "lan": return MenuInvitation.TryValue(value, MenuInvitation.LanLimit, true, out _);
+                case "ugs-id": return MenuInvitation.TryValue(value, 128, false, out _);
+                case "ugs-code": return MenuInvitation.TryValue(value, MenuInvitation.RoomLimit, false, out _);
+                case "steam": return ulong.TryParse(value, out var id) && id != 0 && value == id.ToString();
+                default: return false;
+            }
+        }
+
+        internal bool Valid(string expected, long now) =>
+            version == 1 && protocol == NetCodec.ProtocolVersion && scope == expected && Fresh(now) &&
+            seat > 0 && seat < NetSession.MaxSeats && turn >= 0 && timer >= 0 && count >= 0 &&
+            played >= 0 && !float.IsInfinity(played) && !string.IsNullOrWhiteSpace(map) && map.Length <= 256 &&
+            !string.IsNullOrWhiteSpace(city) && city.Length <= 128 && !city.Any(char.IsControl) &&
+            fingerprint?.Length == 44 && ValidRoute(destination);
+
+        internal static OnlineReturnCheckpoint Create(OnlineMatchReturn.Route route, ClientSession client,
+            float seconds, long now)
+        {
+            if (route == null || !CampaignStorage.ValidOwner(route.Owner) || client == null ||
+                !client.InGame || client.HostEndedMatch || client.Game?.StartInfo == null ||
+                client.Game.Phase == GamePhase.GameOver) return null;
+            var game = client.Game;
+            return new OnlineReturnCheckpoint
+            {
+                version = 1, protocol = NetCodec.ProtocolVersion, saved = now,
+                scope = Scope(route.Owner, route.Account), destination = route.Destination,
+                seat = client.LocalSeat, turn = game.TurnNumber, timer = client.TurnSeconds,
+                map = client.MapPath, city = client.Map.Name, coop = game.IsCooperative,
+                count = game.History.Count, fingerprint = Fingerprint(game, game.History.Count),
+                played = seconds, unconfirmed = client.HasUnconfirmedMove
+            };
+        }
+    }
+
+    // Optional OS session storage. An unavailable store never interrupts play.
+    internal sealed class OnlineReturnShelf
+    {
+        readonly IReturnCardStore _store;
+        readonly ReconnectCredentialCache _keys;
+        readonly Func<long> _now;
+        OnlineMatchReturn.Route _active;
+        int _savedCount;
+        bool _pending;
+        double _next;
+
+        internal OnlineReturnShelf(IReturnCardStore store, ReconnectCredentialCache keys, Func<long> now = null)
+        {
+            _store = store;
+            _keys = keys;
+            _now = now ?? (() => DateTime.UtcNow.Ticks);
+        }
+
+        internal OnlineMatchReturn Load(PlayerProfile profile, string account) =>
+            Read(profile, account, null, out _);
+
+        internal string ResumeSeat(PlayerProfile profile, string account, OnlineMatchReturn offer)
+        {
+            if (offer == null || !offer.Target.Matches(profile, account)) return null;
+            Read(profile, account, offer, out string key);
+            return key;
+        }
+
+        OnlineMatchReturn Read(PlayerProfile profile, string account, OnlineMatchReturn expected, out string key)
+        {
+            key = null;
+            if (_store == null || profile == null || profile.needsNickname || profile.cloudBanned) return null;
+            try
+            {
+                string owner = CampaignStorage.Owner(profile);
+                if (!CampaignStorage.ValidOwner(owner)) return null;
+                string scope = OnlineReturnCheckpoint.Scope(owner, account);
+                string json = _store.ReadCard(scope);
+                if (string.IsNullOrEmpty(json) || json.Length > 2400) return null;
+                var card = JsonUtility.FromJson<OnlineReturnCheckpoint>(json);
+                if (card == null || !card.Valid(scope, _now()) ||
+                    (expected != null && !expected.SameCard(card))) return null;
+                key = _keys.SavedSeat(owner, account, card.destination);
+                if (key == null) return null;
+                var route = new OnlineMatchReturn.Route(profile, owner, account, card.destination);
+                return new OnlineMatchReturn(route, card);
+            }
+            catch (Exception) { return null; }
+        }
+
+        internal void Remove(string owner, string account)
+        {
+            if (_store == null || !CampaignStorage.ValidOwner(owner)) return;
+            try { _store.RemoveCard(OnlineReturnCheckpoint.Scope(owner, account)); }
+            catch (Exception) { }
+        }
+
+        internal void Begin(OnlineMatchReturn.Route route, ClientSession client, float seconds, double realtime)
+        {
+            if (_store == null || route == null || client == null) return;
+            Remove(route.Owner, route.Account);
+            if (_keys.SavedSeat(route.Owner, route.Account, route.Destination) == null) return;
+            _active = route;
+            Update(client, seconds, realtime, true);
+        }
+
+        internal void Update(ClientSession client, float seconds, double realtime, bool force = false)
+        {
+            if (_active == null || client?.Game == null) return;
+            if (client.Game.Phase == GamePhase.GameOver || client.HostEndedMatch)
+            {
+                End(false);
+                return;
+            }
+            // Only serialize on changes, at most once per 30 s during play.
+            // A disconnect or application quit flushes the latest confirmed prefix immediately.
+            if (!force && (realtime < _next || (client.Game.History.Count == _savedCount &&
+                client.HasUnconfirmedMove == _pending))) return;
+            _next = realtime + 30;
+            try
+            {
+                var card = OnlineReturnCheckpoint.Create(_active, client, seconds, _now());
+                if (card == null || !card.Valid(card.scope, card.saved)) return;
+                _store.WriteCard(card.scope, JsonUtility.ToJson(card));
+                _savedCount = card.count;
+                _pending = card.unconfirmed;
+            }
+            catch (Exception) { }
+        }
+
+        internal void End(bool keep)
+        {
+            if (!keep && _active != null) Remove(_active.Owner, _active.Account);
+            _active = null;
+        }
+    }
+}

@@ -475,7 +475,7 @@ namespace CityHighways.Presentation
         void RefreshReturn()
         {
             _returnArea.Clear();
-            var offer = _app?.Interrupted;
+            var offer = _app?.FindReturn();
             if (offer == null || !offer.CanReturn) return;
             _returnArea.Add(offer.Panel(() => ReturnToMatch(offer), () =>
             {
@@ -498,6 +498,15 @@ namespace CityHighways.Presentation
                     "Проверьте активный профиль и доступ к режиму."));
                 return;
             }
+            string savedSeat = offer.Restored ? _app.ReturnShelf.ResumeSeat(Profiles.Active,
+                OnlineMatchReturn.Route.CurrentAccount(), offer) : null;
+            if (offer.Restored && savedSeat == null)
+            {
+                RefreshReturn();
+                ShowConnect(CampaignText.T("Seat unavailable. Ask the host for a new invitation.",
+                    "Данные места недоступны. Попросите новое приглашение у ведущего."));
+                return;
+            }
             INetTransport transport;
             try { transport = offer.Target.Connect(_ugs); }
             catch (Exception) { transport = null; }
@@ -508,11 +517,11 @@ namespace CityHighways.Presentation
                 return;
             }
             OpenClient(transport, offer.Target.Destination, CampaignText.T("Checking your seat and match history…",
-                "Проверяем место и историю партии…"), () => ReturnToMatch(offer), offer);
+                "Проверяем место и историю партии…"), () => ReturnToMatch(offer), offer, savedSeat);
         }
 
         void OpenClient(INetTransport transport, string destination, string status, Action retry,
-            OnlineMatchReturn returning = null)
+            OnlineMatchReturn returning = null, string savedSeat = null)
         {
             if (_session != null) { transport.Dispose(); return; }
             var profile = Profiles.Active;
@@ -521,7 +530,7 @@ namespace CityHighways.Presentation
             var route = returning?.Target ?? new OnlineMatchReturn.Route(profile, owner, account, destination);
             if (!route.Current) { transport.Dispose(); RefreshReturn(); return; }
             var cache = _app.ReconnectCredentials;
-            string key = cache.For(profile, account, destination, owner);
+            string key = savedSeat ?? cache.For(profile, account, destination, owner);
             var client = new ClientSession(transport, CityHighwaysApp.LoadMap, PlayerName, reconnectKey: key);
             Open(client, status, retry, route, returning, () => cache.Remember(owner, account, destination, key));
         }
