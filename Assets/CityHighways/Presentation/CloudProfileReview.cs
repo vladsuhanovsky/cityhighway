@@ -287,38 +287,118 @@ namespace CityHighways.Presentation
             }
         }
 
+        internal static string RetryHint(CloudProfiles.Issue issue)
+        {
+            switch (issue)
+            {
+                case CloudProfiles.Issue.Storage:
+                    return T("Could not save the profile. Check free space and write permissions.",
+                        "Не удалось записать профиль. Проверьте свободное место и доступ к файлам.");
+                case CloudProfiles.Issue.Account:
+                    return T("Check that Steam is running with the correct account.",
+                        "Проверьте, что Steam запущен и выбран нужный аккаунт.");
+                case CloudProfiles.Issue.Invalid:
+                    return T("Unexpected server response. Your profile was not replaced.",
+                        "Ошибка в ответе сервера. Ваш профиль остался без изменений.");
+                case CloudProfiles.Issue.Update:
+                    return T("Update the game to continue syncing.", "Для синхронизации обновите игру.");
+                case CloudProfiles.Issue.Timeout:
+                    return T("Response timed out. The game will retry automatically.",
+                        "Время ожидания истекло. Игра повторит запрос автоматически.");
+                default:
+                    return T("Service unavailable. Check your internet connection.",
+                        "Сервис недоступен. Проверьте подключение к интернету.");
+            }
+        }
+
         internal static VisualElement StatusBar(PlayerProfile profile)
         {
-            var bar = MenuSkin.Card(8);
-            bar.name = "profile-cloud-status";
-            bar.style.flexDirection = FlexDirection.Row;
-            bar.style.alignItems = Align.Center;
-            bar.style.marginBottom = 8;
-            var caption = Line("", Theme.Text, 14, true);
-            caption.style.flexGrow = 1;
-            caption.style.flexShrink = 1;
-            caption.style.marginBottom = 0;
-            bar.Add(caption);
-            var send = MenuSkin.Button(T("Sync now", "Синхронизировать"), () =>
-            {
-                if (bar.panel != null) CloudProfiles.SendPending(profile);
-            }, ButtonKind.Secondary, 14);
-            send.name = "gamepad-cloud-sync";
-            bar.Add(send);
-            (SyncState state, int seconds)? previous = null;
+            var bar = new SyncBar(() => CloudProfiles.SendPending(profile));
             void Update()
             {
                 var status = CloudProfiles.Status(profile);
-                if (previous.HasValue && previous.Value.Equals(status)) return;
-                previous = status;
-                caption.text = "Steam · " + StatusText(status.state, status.seconds);
-                caption.style.color = status.state == SyncState.Current ? GameColors.Success :
-                    status.state == SyncState.Offline || status.state == SyncState.Retry ? Theme.Gold : Theme.Text;
-                Ui.Show(send, status.state == SyncState.Pending);
+                bar.ShowStatus(status.state, status.seconds, CloudProfiles.LastIssue,
+                    CloudProfiles.LastSuccess, profile.appliedActions?.Count ?? 0);
             }
             Update();
             bar.schedule.Execute(Update).Every(500);
             return bar;
+        }
+
+        internal sealed class SyncBar : VisualElement
+        {
+            readonly Label _caption, _detail;
+            readonly Button _send;
+            (SyncState, int, CloudProfiles.Issue, string, int)? _previous;
+
+            internal SyncBar(Action send)
+            {
+                name = "profile-cloud-status";
+                style.flexDirection = FlexDirection.Row;
+                style.alignItems = Align.Center;
+                style.flexWrap = Wrap.Wrap;
+                style.flexShrink = 0;
+                style.marginBottom = 8;
+                style.backgroundColor = MenuSkin.Inset;
+                style.borderLeftWidth = 4;
+                style.paddingLeft = style.paddingRight = 10;
+                style.paddingTop = style.paddingBottom = 7;
+
+                var lines = Ui.Column();
+                lines.style.flexGrow = 1;
+                lines.style.flexShrink = 1;
+                lines.style.flexBasis = 258;
+                lines.style.minWidth = 0;
+                _caption = Line("", Theme.Text, 15, true);
+                _caption.name = "cloud-sync-caption";
+                _caption.style.marginBottom = 0;
+                lines.Add(_caption);
+                _detail = Line("", MenuSkin.Muted, 14);
+                _detail.name = "cloud-sync-detail";
+                _detail.style.marginTop = 3;
+                _detail.style.marginBottom = 0;
+                lines.Add(_detail);
+                Add(lines);
+
+                _send = MenuSkin.Button(T("Sync now", "Синхронизировать"), () =>
+                {
+                    if (panel != null && _previous?.Item1 == SyncState.Pending) send();
+                }, ButtonKind.Secondary, 14);
+                _send.name = "gamepad-cloud-sync";
+                _send.style.marginTop = 3;
+                Add(_send);
+            }
+
+            internal void ShowStatus(SyncState state, int seconds, CloudProfiles.Issue issue, string success, int pending)
+            {
+                var current = (state, seconds, issue, success, pending);
+                if (_previous.HasValue && _previous.Value.Equals(current)) return;
+                _previous = current;
+                bool busy = state == SyncState.Connecting || state == SyncState.Sending;
+                string detail = "";
+                if (state == SyncState.Retry) detail = RetryHint(issue);
+                else if (state == SyncState.Pending)
+                    detail = T("Local changes will sync automatically.", "Локальные изменения отправятся автоматически.");
+                else if (busy)
+                    detail = state == SyncState.Connecting
+                        ? T("Step 1 of 2 · Steam sign-in", "Этап 1 из 2 · Вход через Steam")
+                        : T("Step 2 of 2 · Waiting for the server", "Этап 2 из 2 · Ждём ответ сервера");
+                else if (state == SyncState.Current && !string.IsNullOrEmpty(success))
+                    detail = T($"Last sync at {success}", $"Последняя синхронизация в {success}");
+                if (pending > 0 && state != SyncState.Offline && state != SyncState.Conflict)
+                    detail = (detail.Length > 0 ? detail.TrimEnd('.') + " · " : "") +
+                        T($"Actions awaiting confirmation · {pending}", $"Действий без подтверждения · {pending}");
+
+                _caption.text = "Steam · " + StatusText(state, seconds) +
+                    (busy && seconds > 0 ? T($" · up to {seconds} s", $" · до {seconds} с") : "");
+                _caption.style.color = state == SyncState.Current ? GameColors.Success :
+                    state == SyncState.Offline || state == SyncState.Retry ? Theme.Gold : Theme.Text;
+                style.borderLeftColor = busy || state == SyncState.Pending ? new Color(.26f, .68f, 1f) :
+                    _caption.style.color.value;
+                _detail.text = detail;
+                Ui.Show(_detail, detail.Length > 0);
+                Ui.Show(_send, state == SyncState.Pending);
+            }
         }
     }
 }

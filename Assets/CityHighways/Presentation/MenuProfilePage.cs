@@ -25,6 +25,8 @@ namespace CityHighways.Presentation
         internal Action<GameMode> OpenPersonalHistory;
         bool _showExperience;
         readonly Button _walletButton;
+        int _shownBalance;
+        bool _refreshPrices;
         PlayerProfile _shownProfile;
         readonly Label _title;
         readonly Dictionary<Tab, (VisualElement button, MenuIcon icon, Label label)> _tabButtons = new Dictionary<Tab, (VisualElement, MenuIcon, Label)>();
@@ -319,7 +321,6 @@ namespace CityHighways.Presentation
                 _spinCrate = null;
             }
             if (_tab != Tab.Collection) FinishSpin(false);
-            _walletButton.text = string.Format(LocalizationService.Get("profile.containers.wallet"), profile.wallet);
             _title.text = LocalizationService.Get("menu.profile.012") + profile.name;
             _title.tooltip = _title.text;
             _title.enableRichText = false;
@@ -349,14 +350,35 @@ namespace CityHighways.Presentation
                 case Tab.Mastery: MasteryTab(profile); break;
                 default: OverviewTab(profile); break;
             }
-            _walletButton.text = string.Format(LocalizationService.Get("profile.containers.wallet"), profile.wallet);
+            UpdateBalance(profile);
+            _refreshPrices = false;
             // В прокрутке блоки не должны сжиматься: иначе заголовки наезжают на содержимое.
             NoShrink(_content);
+        }
+
+        void UpdateBalance(PlayerProfile profile)
+        {
+            _shownBalance = profile.wallet;
+            _walletButton.text = string.Format(LocalizationService.Get("profile.containers.wallet"), _shownBalance);
         }
 
         /// <summary>Анимации вкладки: прогулка персонажа, рамки, «пульс» новых достижений.</summary>
         public void Tick(float dt)
         {
+            // A cloud credit can arrive while a name or search field is being edited.
+            if (_shownProfile != null && _shownBalance != _shownProfile.wallet)
+            {
+                UpdateBalance(_shownProfile);
+                _refreshPrices = _tab == Tab.Wallet || _tab == Tab.Collection ||
+                    _tab == Tab.Wardrobe || _tab == Tab.Style;
+            }
+            if (_refreshPrices && !_spinActive)
+            {
+                var focus = Root.panel?.focusController?.focusedElement as VisualElement;
+                if (focus == null || !Root.Contains(focus) ||
+                    (!(focus is TextField) && focus.GetFirstAncestorOfType<TextField>() == null))
+                    Rebuild();
+            }
             if (_tab == Tab.Overview && !ReferenceEquals(_visibleConflict, CloudProfiles.ConflictFor(_shownProfile)))
             {
                 Rebuild();

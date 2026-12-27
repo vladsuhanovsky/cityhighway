@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const source = (path) => readFileSync(new URL("../../../../" + path, import.meta.url), "utf8");
 const sync = source("Assets/CityHighways/Presentation/CloudProfiles.cs");
+const cloudDelivery = source("Assets/CityHighways/Presentation/CloudProfileDelivery.cs");
+const cloudResponse = source("Assets/CityHighways/Presentation/CloudProfileResponse.cs");
 const schedule = source("Assets/CityHighways/Presentation/CloudProfileSyncSchedule.cs");
 const profiles = source("Assets/CityHighways/Presentation/Profiles.cs");
 const social = source("Assets/CityHighways/Presentation/SocialCloud.cs");
@@ -19,40 +21,84 @@ test("Steam account epoch never treats A-B-A as the previous A network session",
   assert.match(scope, /string\.Equals\(_owner, owner, StringComparison\.Ordinal\)/);
 });
 
-test("cloud profile sync clears stale state and ignores old ticket or HTTP callbacks", () => {
-  const reset = sync.slice(sync.indexOf("static void EnsureSteamAccount()"), sync.indexOf("public static string ServerId"));
-  const begin = sync.slice(sync.indexOf("public static void SyncNow()"), sync.indexOf("static void Send(PlayerProfile"));
-  const send = sync.slice(sync.indexOf("static void Send(PlayerProfile"), sync.indexOf("static bool Apply("));
+// Check order at the actual call sites. A missing section must not quietly
+// turn into slice(-1), and a failure should identify the missing guard.
+function section(text, start, end) {
+  const first = text.indexOf(start);
+  assert.notEqual(first, -1, "Missing " + start);
+  const last = end ? text.indexOf(end, first + start.length) : text.length;
+  assert.ok(last > first, "Missing end of " + start);
+  return text.slice(first, last).replace(/\s+/g, " ");
+}
 
-  assert.match(reset, /unchecked \{ _accountEpoch\+\+; \}[\s\S]*?Schedule\.Reset\(Now\);[\s\S]*?ServerId = "";[\s\S]*?Messages\.Clear\(\);/);
-  assert.match(begin, /EnsureSteamAccount\(\);[\s\S]*?if \(!Schedule\.TryBegin\(Now, out int token\)\) return;[\s\S]*?int epoch = _accountEpoch;/);
+function inOrder(text, ...checks) {
+  let offset = 0;
+  for (const check of checks) {
+    const found = text.indexOf(check, offset);
+    assert.ok(found >= offset, "Missing or out of order: " + check);
+    offset = found + check.length;
+  }
+}
+
+const begin = section(sync, "public static void SyncNow()", "static void Send(PlayerProfile");
+const send = section(sync, "static void Send(PlayerProfile");
+const commit = section(cloudDelivery, "internal static Result Commit(", "static void ApplyAction(");
+
+test("cloud profile sync clears stale state and ignores old ticket or HTTP callbacks", () => {
+  const reset = section(sync, "static void EnsureSteamAccount()", "public static string ServerId");
+  inOrder(reset, "unchecked { _accountEpoch++; }", "Schedule.Reset(Now);", "AbortRequest();",
+    'ServerId = "";', 'LastSuccess = "";', "Messages.Clear();");
   assert.match(sync, /static bool Current\(int epoch, string owner, int token\) =>\s*_accountEpoch == epoch && CurrentSteamId\(\) == owner && Schedule\.IsCurrent\(token\);/);
-  assert.match(begin, /steam\.RequestWebApiTicket\(TicketIdentity, ticket =>\s*\{\s*EnsureSteamAccount\(\);\s*if \(!Current\(epoch, owner, token\) \|\| !Schedule\.WaitingForTicket\) return;/);
-  assert.match(begin, /if \(!Schedule\.BeginHttp\(token\)\) return;\s*try \{ Send\(profile, owner, ticket, epoch, token\); \}/);
-  assert.match(send, /operation\.completed \+= _ =>\s*\{\s*EnsureSteamAccount\(\);\s*if \(!Current\(epoch, steamId, token\)\)\s*\{\s*web\.Dispose\(\);\s*return;\s*\}/);
+  inOrder(begin, "EnsureSteamAccount();", "if (!Schedule.TryBegin(Now, out int token)) return;",
+    "int epoch = _accountEpoch;", "steam.RequestWebApiTicket(TicketIdentity, ticket =>",
+    "EnsureSteamAccount();", "if (!Current(epoch, owner, token) || !Schedule.WaitingForTicket) return;",
+    "if (Schedule.TicketExpired(Now))", "Issue.Timeout); return;",
+    "if (!Schedule.BeginHttp(token, Now))", "Issue.Timeout); return;",
+    "Send(profile, owner, ticket, epoch, token);");
+  inOrder(send, "operation.completed += _ =>", "if (ReferenceEquals(_inFlight, web)) _inFlight = null;",
+    "EnsureSteamAccount();", "if (!Current(epoch, steamId, token)) { web.Dispose(); return; }",
+    "if (Schedule.HttpExpired(Now))", "Issue.Timeout); return;", "web.downloadHandler");
   assert.match(schedule, /public void Reset\(float now\)\s*\{\s*Advance\(\);/);
   assert.match(schedule, /public bool TryBegin\(float now, out int token\)[\s\S]*?if \(Busy \|\| now < _retryAt\) return false;\s*Advance\(\);/);
   assert.match(schedule, /public bool IsCurrent\(int token\) => Busy && token != 0 && token == _token;/);
 });
 
 test("profile sync response must match the authenticated Steam identity before applying actions", () => {
-  const send = sync.slice(sync.indexOf("static void Send(PlayerProfile"), sync.indexOf("static bool Apply("));
-  assert.match(send, /if \(!string\.Equals\(response\.id, "steam:" \+ steamId, StringComparison\.Ordinal\) \|\|\s*!string\.Equals\(response\.platformUserId, steamId, StringComparison\.Ordinal\)\)\s*\{\s*Fail\(token, "Steam profile sync identity mismatch"\);\s*return;\s*\}/);
-  assert.match(send, /if \(!ReferenceEquals\(Target, profile\)\)\s*\{[\s\S]*?return;\s*\}\s*if \(response\.revision != revision \|\| profile\.pendingCloudRevision != revision\)[\s\S]*?if \(!Apply\(profile, response, request\.applied\)\)\s*\{\s*Fail\(token, "Local profile could not be saved\."\);\s*return;\s*\}[\s\S]*?ServerId = response\.id;\s*Schedule\.Complete\(token, Now\);/);
-  assert.ok(send.indexOf("Steam profile sync identity mismatch") < send.indexOf("Apply(profile, response, request.applied)"));
-  assert.ok(send.indexOf("Apply(profile, response, request.applied)") < send.indexOf("ServerId = response.id"));
+  inOrder(send, "if (!ReferenceEquals(Target, profile))", "Issue.Account); return;",
+    "if (!CloudProfileResponse.TryRead(text, out var response))", "Issue.Invalid); return;",
+    "CloudProfileDelivery.Commit(profile, response, steamId, revision, request.applied, Profiles.TrySaveLocal, Messages)",
+    "if (delivery == CloudProfileDelivery.Result.Invalid)", "Issue.Invalid); return;",
+    "if (delivery == CloudProfileDelivery.Result.StorageFailed)", "Issue.Storage); return;",
+    "ServerId = response.id;", "Schedule.Complete(token, Now);");
+  inOrder(commit, "profile.steamId != owner || response.platformUserId != owner ||",
+    'response.id != "steam:" + owner ||', "revision != profile.pendingCloudRevision || response.revision != revision ||",
+    "!ValidActions(response.actions)) return Result.Invalid;", "ApplyAction(staged, action, messages);",
+    "CopyFields(staged, profile);", "saved = persist();");
+});
+
+test("profile success and conflict responses use separate validation before changing state", () => {
+  inOrder(send, "if (web.responseCode == 409)", "!conflict.verified", 'conflict.id != "steam:" + steamId',
+    "conflict.platformUserId != steamId", "!ValidSnapshot(conflict.remote, steamId)",
+    "Issue.Invalid); return;", "_remote = conflict.remote;", "_conflict = true;", "Fail(token, message); return;",
+    "if (web.result != UnityWebRequest.Result.Success)", "CloudProfileResponse.TryRead(");
+  inOrder(section(cloudResponse, "internal static bool TryRead("), "SocialReportAck.TryReadRoot(",
+    'root.TryGetValue("banned"', 'root.TryGetValue("actions"', "ReadReceipts(",
+    "SocialReportAck.ReadLong(", 'kind == "grant_influence" || kind == "set_wallet"',
+    "SocialReportAck.ReadInt(", "response = new CloudProfiles.SyncResponse");
 });
 
 test("cloud profile upload and receipt acknowledgement require successful local persistence", () => {
-  const begin = sync.slice(sync.indexOf("public static void SyncNow()"), sync.indexOf("static void Send(PlayerProfile"));
-  const apply = sync.slice(sync.indexOf("static bool Apply("), sync.indexOf("static void ApplyAction("));
-  assert.match(begin, /if \(!Profiles\.TrySaveLocal\(\)\)\s*\{\s*Fail\(token, "Local profile could not be saved\."\);\s*return;\s*\}\s*if \(!Schedule\.BeginHttp\(token\)\) return;/);
-  assert.match(apply, /if \(response\.actions == null \|\| response\.actions\.Any\(a => a == null \|\| a\.id <= 0\)\)\s*throw new InvalidOperationException/);
-  const send = sync.slice(sync.indexOf("static void Send(PlayerProfile"), sync.indexOf("static bool Apply("));
-  assert.match(send, /applied = CloudActionReceipts\.Batch\(profile\.appliedActions\)/);
-  assert.match(apply, /bool receiptsChanged = CloudActionReceipts\.Confirm\(profile\.appliedActions, sent,\s*response\.acknowledged, response\.actions\.Select\(a => a\.id\)\)/);
+  inOrder(begin, "if (!Profiles.TrySaveLocal())", "Issue.Storage); return;", "if (!Schedule.BeginHttp(token, Now))");
+  inOrder(send, "applied = CloudActionReceipts.Batch(profile.appliedActions)", "web.SendWebRequest();",
+    "request.applied, Profiles.TrySaveLocal, Messages");
+  inOrder(section(cloudDelivery, "static bool ValidActions(", "internal static Result Commit("),
+    "if (actions == null) return false;", "if (action == null || action.id <= 0 || !ids.Add(action.id)) return false;");
+  inOrder(commit, "CopyFields(profile, before);", "staged.appliedActions = new List<long>",
+    "CloudActionReceipts.Confirm(staged.appliedActions, sent ?? Array.Empty<long>(), response.acknowledged, response.actions.Select(a => a.id))",
+    "if (!applied.Add(action.id)) continue;", "ApplyAction(staged, action, messages);", "staged.appliedActions.Add(action.id);",
+    "CopyFields(staged, profile);", "saved = persist();", "finally { if (!saved) CopyFields(before, profile); }",
+    "if (!saved) return Result.StorageFailed;", "notifications.AddRange(messages);");
   assert.match(schedule, /new HashSet<long>\(sent\);[\s\S]*?confirmed\.IntersectWith\(acknowledged\);[\s\S]*?confirmed\.ExceptWith\(outstanding\);[\s\S]*?pending\.RemoveAll\(confirmed\.Contains\)/);
-  assert.match(apply, /if \(changed \|\| appliedNew \|\| receiptsChanged \|\| !string\.IsNullOrEmpty\(profile\.cloudRevision\)\)[\s\S]*?if \(!Profiles\.TrySaveLocal\(\)\) return false;/);
   assert.match(profiles, /public static bool TrySaveLocal\(\) => WriteBook\(false\);/);
   assert.match(profiles, /static bool WriteBook\(bool match\)[\s\S]*?if \(_readFailed\) return false;[\s\S]*?string json = JsonUtility\.ToJson\(book, true\);[\s\S]*?ReplayStorageIO\.WriteAtomic\(FilePath, json\);\s*MatchJournal\.Clear\(FilePath\);[\s\S]*?ProfileBackups\.Capture\(FilePath, json\);[\s\S]*?return true;[\s\S]*?catch \(Exception e\)[\s\S]*?return false;/);
 });

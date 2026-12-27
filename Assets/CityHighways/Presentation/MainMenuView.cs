@@ -113,12 +113,14 @@ namespace CityHighways.Presentation
                 if (human != null) human.name = Profiles.Active.name;
             }
             // С сервера пришли изменения (начисление, вещь, бан) — обновить уголок профиля и уведомления.
-            CloudProfiles.Changed += () =>
+            void RefreshCloud()
             {
                 if (Root.panel == null) return;
                 RefreshProfileCorner();
                 RefreshNotifications();
-            };
+            }
+            Root.RegisterCallback<AttachToPanelEvent>(_ => CloudProfiles.Changed += RefreshCloud);
+            Root.RegisterCallback<DetachFromPanelEvent>(_ => CloudProfiles.Changed -= RefreshCloud);
 
             _pageHost = Ui.Column();
             _pageHost.name = "menu-page-host";
