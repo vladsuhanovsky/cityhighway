@@ -212,6 +212,102 @@ namespace CityHighways.Tests
             Assert.AreEqual(1, reloaded.Entries[0].attempts);
         }
 
+        [TestCase(0, "Unconfirmed")]
+        [TestCase(400, "Rejected")]
+        [TestCase(401, "Access")]
+        [TestCase(403, "Access")]
+        [TestCase(404, "Service")]
+        [TestCase(405, "Rejected")]
+        [TestCase(413, "TooLarge")]
+        [TestCase(422, "Rejected")]
+        [TestCase(429, "RateLimit")]
+        [TestCase(503, "Server")]
+        [TestCase(999, "Unknown")]
+        public void RetryReasonSurvivesRestartWithoutChangingPayload(int code, string issue)
+        {
+            var queue = new SocialReportOutbox(_path);
+            Assert.IsTrue(queue.Enqueue(SteamA, "first", "{}", Now));
+            Assert.IsTrue(queue.Enqueue(SteamB, "second", "{}", Now));
+            var first = queue.Next(SteamA, Now);
+            var token = first.Token;
+            Assert.IsTrue(queue.Reschedule(first, Now, code));
+            StringAssert.DoesNotContain(token, File.ReadAllText(_path));
+            var reload = new SocialReportOutbox(_path);
+            var current = ReportQueueView.Capture(reload, SteamA, true).Items[0];
+            Assert.AreEqual(issue, current.Issue.ToString());
+            Assert.AreEqual(ReportIssue.Unknown, ReportQueueView.Capture(reload, SteamB, true).Items[0].Issue);
+            Assert.AreNotEqual(token, current.Token);
+            Assert.AreEqual("{}", reload.Entries[0].requestJson);
+            Assert.AreEqual(first.nextAttemptUtcTicks, current.Due);
+        }
+
+        [Test]
+        public void LegacyV1AndDamagedHintsKeepAllReportsWithoutOfferingEarlyRetry()
+        {
+            var queue = new SocialReportOutbox(_path);
+            Assert.IsTrue(queue.Enqueue(SteamA, "a", "{}", Now));
+            var entry = queue.Next(SteamA, Now);
+            Assert.IsTrue(queue.Reschedule(entry, Now, 429));
+            string json = File.ReadAllText(_path);
+            int begin = json.IndexOf("\"reasons\":", StringComparison.Ordinal);
+            int end = json.IndexOf("\"entries\":", StringComparison.Ordinal);
+            Assert.Greater(end, begin);
+            string legacy = json.Remove(begin, end - begin);
+            string damaged = json.Replace("\"reasons\":[3]", "\"reasons\":[1]");
+            Assert.AreNotEqual(json, damaged);
+            foreach (string snapshot in new[] { legacy, damaged })
+            {
+                File.WriteAllText(_path, snapshot);
+                var restored = new SocialReportOutbox(_path);
+                Assert.IsFalse(restored.LoadBlocked);
+                Assert.AreEqual(1, restored.Count);
+                Assert.AreEqual(ReportIssue.Unknown, restored.Entries[0].Issue);
+                Assert.AreEqual(entry.nextAttemptUtcTicks, restored.Entries[0].nextAttemptUtcTicks);
+                Assert.IsNull(restored.Next(SteamA, Now));
+            }
+        }
+
+        [Test]
+        public void ManualRetryTargetsTheOriginalRowWithoutChangingScheduleOrWeek()
+        {
+            var queue = new SocialReportOutbox(_path);
+            foreach (var owner in new[] { SteamA, SteamB })
+            {
+                Assert.IsTrue(queue.Enqueue(owner, "same", "{}", Now));
+                var entry = queue.Next(owner, Now);
+                Assert.IsTrue(queue.Reschedule(entry, Now, 0));
+                var first = ReportQueueView.Capture(queue, owner, true).Items[0];
+                Assert.IsNull(ReportDelivery.Resolve(queue, owner, first, Now));
+                Assert.IsTrue(queue.Reschedule(entry, Now + 15 * TimeSpan.TicksPerSecond, 503));
+            }
+            var row = ReportQueueView.Capture(queue, SteamA, true).Items[0];
+            long ready = Now + 30 * TimeSpan.TicksPerSecond;
+            string before = File.ReadAllText(_path);
+            Assert.IsNull(ReportDelivery.Resolve(queue, SteamA, row, ready - 1));
+            Assert.IsNull(ReportDelivery.Resolve(queue, SteamB, row, ready));
+            Assert.IsNull(ReportDelivery.Resolve(queue, null, row, ready));
+            Assert.IsNull(ReportDelivery.Resolve(queue, SteamA, row, row.Due));
+            Assert.IsNull(ReportDelivery.Resolve(new SocialReportOutbox(_path), SteamA, row, ready));
+            var match = ReportDelivery.Resolve(queue, SteamA, row, ready);
+            Assert.AreSame(queue.Entries[0], match);
+            Assert.AreEqual(Now, match.createdUtcTicks);
+            Assert.AreEqual(before, File.ReadAllText(_path));
+            Assert.IsTrue(queue.Reschedule(match, ready, 0));
+            Assert.IsNull(ReportDelivery.Resolve(queue, SteamA, row, ready));
+            Assert.IsTrue(queue.Complete(match));
+            Assert.IsNull(ReportDelivery.Resolve(queue, SteamA, row, ready));
+        }
+
+        [Test]
+        public void RateLimitsAccessDeniedAndInvalidReportsKeepTheirFullBackoff()
+        {
+            foreach (long status in new long[] { 400, 401, 403, 404, 405, 413, 422, 429, 499 })
+            {
+                var reason = ReportDelivery.Classify(status);
+                Assert.IsFalse(ReportDelivery.CanExpedite(reason, 10, Now + 1, Now));
+            }
+        }
+
         [Test]
         public void RetryScheduleExponentialButCapped()
         {
@@ -356,6 +452,7 @@ namespace CityHighways.Tests
             // the atomic write on Windows, macOS and Linux.
             Directory.CreateDirectory(_path + ".tmp");
             Assert.IsFalse(outbox.Reschedule(entry, Now, 503));
+            Assert.AreEqual(ReportIssue.Unknown, entry.Issue);
             Assert.AreEqual(0, entry.attempts);
             Assert.AreEqual(Now, entry.nextAttemptUtcTicks);
             Assert.AreEqual(entry, outbox.Next(SteamA, Now));

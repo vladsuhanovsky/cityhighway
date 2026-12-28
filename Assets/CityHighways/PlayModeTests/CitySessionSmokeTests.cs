@@ -392,7 +392,13 @@ namespace CityHighways.PlayModeTests
                         Mode = "classic", Score = i, Created = now, Due = now + System.TimeSpan.TicksPerMinute,
                         Attempts = i % 2, Accepted = i == 5
                     });
-                var view = new ReportQueueView(snapshot, nav, () => Assert.Fail(), () => now);
+                var transient = snapshot.Items[1];
+                transient.Attempts = 4;
+                transient.Issue = ReportIssue.Server;
+                snapshot.Items[3].Issue = ReportIssue.Rejected;
+                int sent = 0;
+                var view = new ReportQueueView(snapshot, nav, () => Assert.Fail(), () => now,
+                    retryNow: row => { Assert.AreSame(transient, row); sent++; return true; });
                 view.style.width = 480;
                 root.Add(view);
                 yield return null;
@@ -411,7 +417,31 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(0, nav.Page);
                 Assert.IsNull(view.Q("gamepad-reports-next"));
                 Assert.IsTrue(nav.Retries);
+                SubmitRuleControl(view, "gamepad-reports-review");
+                Assert.IsTrue(nav.Review);
+                Assert.AreEqual(1, Count());
+                var rejected = snapshot.Items[3];
+                SubmitRuleControl(view, "gamepad-reports-details-" + rejected.Token);
+                Assert.IsNotNull(view.Q("report-details"));
+                Assert.AreEqual(DisplayStyle.None, view.Q("gamepad-reports-send-" + rejected.Token).style.display.value);
+                SubmitRuleControl(view, "gamepad-reports-retry");
+                Assert.IsNull(view.Q("report-details"));
+                SubmitRuleControl(view, "gamepad-reports-details-" + transient.Token);
+                yield return null;
+                var send = view.Q<Button>("gamepad-reports-send-" + transient.Token);
+                Assert.IsNotNull(send);
+                Assert.Greater(send.layout.height, 0);
+                Assert.LessOrEqual(send.worldBound.xMax, view.worldBound.xMax + 1);
+                SubmitRuleControl(view, send.name);
+                Assert.AreEqual(1, sent);
+                Assert.IsFalse(send.enabledSelf);
                 SubmitRuleControl(view, "gamepad-reports-all");
+                using (var stale = NavigationSubmitEvent.GetPooled())
+                {
+                    stale.target = send;
+                    send.SendEvent(stale);
+                }
+                Assert.AreEqual(1, sent);
                 Assert.AreEqual(4, Count());
                 view.RemoveFromHierarchy();
                 using (var submit = NavigationSubmitEvent.GetPooled())

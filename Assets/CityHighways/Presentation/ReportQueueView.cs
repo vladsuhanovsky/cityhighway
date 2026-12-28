@@ -14,7 +14,7 @@ namespace CityHighways.Presentation
     {
         internal sealed class Snapshot
         {
-            internal bool SignedIn, Available, Blocked;
+            internal bool SignedIn, Available, Blocked, Busy;
             internal long DiskRetry;
             internal readonly List<Item> Items = new List<Item>();
         }
@@ -40,30 +40,32 @@ namespace CityHighways.Presentation
 
         internal sealed class Item
         {
-            internal long Created, Due, Failure;
+            internal long Created, Due;
+            internal ReportIssue Issue;
+            internal string Token = Guid.NewGuid().ToString("N");
             internal int Attempts, Score;
             internal bool Sending, Accepted;
             internal string Mode, Map;
             internal bool Retry => !Accepted && Attempts > 0;
+            internal bool Review => Retry && !Sending && ReportDelivery.NeedsAttention(Issue);
         }
 
         internal static Snapshot Capture(SocialReportOutbox queue, string owner, bool available,
-            Entry flight = null, Entry accepted = null, long diskRetry = 0,
-            IReadOnlyDictionary<Entry, long> failures = null)
+            Entry flight = null, Entry accepted = null, long diskRetry = 0)
         {
             if (!SocialReportOutbox.ValidOwner(owner)) return new Snapshot();
             var view = new Snapshot
             {
-                SignedIn = true, Available = available, Blocked = queue.LoadBlocked, DiskRetry = diskRetry
+                SignedIn = true, Available = available, Blocked = queue.LoadBlocked, DiskRetry = diskRetry,
+                Busy = flight != null || accepted != null
             };
             foreach (var e in queue.Entries.Where(x => x.ownerSteamId == owner).OrderBy(x => x.createdUtcTicks))
             {
                 var item = new Item
                 {
                     Created = e.createdUtcTicks, Due = e.nextAttemptUtcTicks, Attempts = e.attempts,
-                    Accepted = e == accepted, Sending = e == flight, Failure = -1
+                    Accepted = e == accepted, Sending = e == flight, Issue = e.Issue, Token = e.Token
                 };
-                if (failures != null && failures.TryGetValue(e, out long status)) item.Failure = status;
                 var header = Headers.GetValue(e, ReadHeader);
                 if (header.action == "report" &&
                     (header.mode == "classic" || header.mode == "coop" || header.mode == "magnate"))
@@ -93,22 +95,15 @@ namespace CityHighways.Presentation
             if (view.DiskRetry > now) return T("Waiting for disk access", "Ждём доступа к диску");
             if (!view.Available) return T("Waiting for connection", "Ожидает подключения");
             if (item.Due <= now) return T("Queued", "В очереди");
-            string reason;
-            switch (item.Failure)
-            {
-                case 429: reason = T("Request limit", "Лимит запросов"); break;
-                case 401: case 403: reason = T("Access denied", "Нет доступа"); break;
-                case 400: case 405: case 413: case 422: reason = T("Check report", "Нужна проверка отчёта"); break;
-                case 0: reason = T("Unconfirmed", "Нет подтверждения"); break;
-                default: reason = item.Failure >= 500 ? T("Server error", "Ошибка сервера") : ""; break;
-            }
+            string reason = ReportDelivery.Title(item.Issue);
             return (reason.Length == 0 ? "" : reason + " · ") +
                 T("Retry in ", "Повтор через ") + Delay(item.Due - now);
         }
 
         internal sealed class Navigation
         {
-            internal bool Retries;
+            internal bool Retries, Review;
+            internal string Expanded;
             internal int Page;
         }
 
@@ -119,17 +114,23 @@ namespace CityHighways.Presentation
         readonly VisualElement _list = Ui.Column();
         readonly VisualElement _pages = Ui.Row();
         readonly List<Action<long>> _timers = new List<Action<long>>();
-        readonly Button _all, _retry;
+        readonly Button _all, _retry, _review;
+        readonly Func<Item, bool> _retryNow;
 
-        internal ReportQueueView(Snapshot view, Navigation nav, Action openLocal, Func<long> clock = null)
+        internal ReportQueueView(Snapshot view, Navigation nav, Action openLocal, Func<long> clock = null,
+            Func<Item, bool> retryNow = null)
         {
             _view = view;
             _nav = nav;
+            _retryNow = retryNow;
             _clock = clock ?? (() => DateTime.UtcNow.Ticks);
             name = "report-queue";
             style.flexShrink = 0;
             if (!view.SignedIn || view.Blocked || view.Items.Count == 0)
             {
+                nav.Expanded = null;
+                nav.Page = 0;
+                nav.Retries = nav.Review = false;
                 string title = !view.SignedIn ? T("Steam is offline", "Нет подключения к Steam")
                     : view.Blocked ? T("Queue unavailable", "Очередь недоступна")
                     : T("Queue empty", "Очередь пуста");
@@ -159,11 +160,16 @@ namespace CityHighways.Presentation
             filters.style.marginBottom = 8;
             int retries = view.Items.Count(x => x.Retry);
             _all = Control("all", T("All", "Все") + " · " + view.Items.Count, () => Filter(false));
-            _retry = Control("retry", T("Retries", "Повторные попытки") + " · " + retries, () => Filter(true));
+            _retry = Control("retry", T("Retries", "Повторная отправка") + " · " + retries, () => Filter(true));
+            int checks = view.Items.Count(x => x.Review);
+            _review = Control("review", T("Needs attention", "Проверить") + " · " + checks, () => Filter(false, true));
+            if (checks == 0) nav.Review = false;
+            Ui.SetEnabled(_review, checks > 0);
             if (retries == 0) nav.Retries = false;
             Ui.SetEnabled(_retry, retries > 0);
             filters.Add(_all);
             filters.Add(_retry);
+            filters.Add(_review);
             Add(filters);
             Add(_list);
             Add(_pages);
@@ -198,8 +204,10 @@ namespace CityHighways.Presentation
             return button;
         }
 
-        void Filter(bool retry)
+        void Filter(bool retry, bool review = false)
         {
+            _nav.Expanded = null;
+            _nav.Review = review;
             _nav.Retries = retry;
             _nav.Page = 0;
             Render();
@@ -207,18 +215,23 @@ namespace CityHighways.Presentation
 
         void Render()
         {
-            MenuSkin.SelectTab(_all, !_nav.Retries);
+            MenuSkin.SelectTab(_all, !_nav.Retries && !_nav.Review);
+            MenuSkin.SelectTab(_review, _nav.Review);
             MenuSkin.SelectTab(_retry, _nav.Retries);
             _timers.Clear();
             _list.Clear();
             _pages.Clear();
-            var items = _view.Items.Where(x => !_nav.Retries || x.Retry).ToList();
+            var items = _view.Items.Where(x => _nav.Review ? x.Review : !_nav.Retries || x.Retry).ToList();
+            int selected = items.FindIndex(x => x.Token == _nav.Expanded);
+            if (selected < 0) _nav.Expanded = null;
+            else _nav.Page = selected / PerPage;
             int last = (items.Count - 1) / PerPage;
             _nav.Page = Mathf.Clamp(_nav.Page, 0, last);
             foreach (var item in items.Skip(_nav.Page * PerPage).Take(PerPage)) AddItem(item);
             if (last == 0) return;
             void Move(int step)
             {
+                _nav.Expanded = null;
                 _nav.Page += step;
                 Render();
                 bool forward = _nav.Page == 0 || (step > 0 && _nav.Page < last);
@@ -241,15 +254,17 @@ namespace CityHighways.Presentation
         {
             var card = MenuSkin.Card(10);
             card.name = "report-entry";
-            card.style.flexDirection = FlexDirection.Row;
-            card.style.alignItems = Align.Center;
+            card.style.flexShrink = 0;
             card.style.marginBottom = 6;
+            var row = Ui.Row();
+            row.style.alignItems = Align.Center;
+            card.Add(row);
             var accent = item.Accepted ? GameColors.Success : item.Retry && !item.Sending ? Theme.Gold : Theme.Text;
             var glyph = item.Mode == "classic" ? MenuIcon.Glyph.Trophy : item.Mode == "coop"
                 ? MenuIcon.Glyph.Flag : item.Mode == "magnate" ? MenuIcon.Glyph.Road : MenuIcon.Glyph.Document;
             var icon = new MenuIcon(glyph, 26, accent);
             icon.style.marginRight = 12;
-            card.Add(icon);
+            row.Add(icon);
             var summary = Ui.Column();
             summary.style.flexGrow = 1;
             summary.style.flexBasis = 0;
@@ -262,21 +277,100 @@ namespace CityHighways.Presentation
             string score = item.Mode == null ? "" : " · " + T("Score ", "Очки ") + item.Score;
             var details = Line("", MenuSkin.Muted, 14);
             summary.Add(details);
-            card.Add(summary);
+            row.Add(summary);
             var status = Line("", accent, 15, true);
-            status.style.flexBasis = Length.Percent(42);
+            status.style.flexBasis = Length.Percent(34);
             status.style.unityTextAlign = TextAnchor.MiddleRight;
-            card.Add(status);
+            row.Add(status);
+            bool expanded = _nav.Expanded == item.Token;
+            var toggle = Control("details-" + item.Token,
+                expanded ? T("Close", "Свернуть") : T("Details", "Детали"), () =>
+                {
+                    _nav.Expanded = expanded ? null : item.Token;
+                    Render();
+                    var selected = _list.Q<Button>("gamepad-reports-details-" + item.Token);
+                    if (selected == null) return;
+                    selected.Focus();
+                    selected.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(selected.parent.parent);
+                });
+            toggle.style.flexBasis = 98;
+            toggle.style.flexGrow = toggle.style.flexShrink = 0;
+            toggle.style.marginLeft = 10;
+            toggle.style.marginRight = 0;
+            row.Add(toggle);
+            Action<long> updateDetails = expanded ? Details(card, item) : null;
             void Update(long now)
             {
                 string earlier = SocialReportOutbox.SameUtcWeek(item.Created, now)
                     ? "" : T(" · Earlier week", " · До начала недели");
                 details.text = date + score + earlier;
                 status.text = State(_view, item, now);
+                updateDetails?.Invoke(now);
             }
             Update(_clock());
             _timers.Add(Update);
             _list.Add(card);
+        }
+
+        Action<long> Details(VisualElement card, Item item)
+        {
+            card.style.borderLeftWidth = 4;
+            card.style.borderLeftColor = Theme.Gold;
+            var panel = MenuSkin.Card(10);
+            panel.name = "report-details";
+            panel.style.marginTop = 8;
+            panel.style.backgroundColor = MenuSkin.Inset;
+            var history = Line("", Theme.Text, 14, true);
+            var advice = Line("", Theme.Text, 15);
+            advice.name = "report-advice";
+            advice.style.marginTop = 5;
+            var credit = Line("", MenuSkin.Muted, 14);
+            credit.style.marginTop = 5;
+            panel.Add(history);
+            panel.Add(advice);
+            panel.Add(credit);
+            card.Add(panel);
+
+            bool submitted = false;
+            bool Offer(long now) => !submitted && _retryNow != null && !_view.Busy && _view.Available &&
+                _view.DiskRetry <= now && !item.Sending && !item.Accepted &&
+                ReportDelivery.CanExpedite(item.Issue, item.Attempts, item.Due, now);
+            Button send = null;
+            send = Control("send-" + item.Token, T("Send now", "Отправить сейчас"), () =>
+            {
+                if (_nav.Expanded != item.Token || !Offer(_clock())) return;
+                submitted = true;
+                Ui.SetEnabled(send, false);
+                // A successful submission can synchronously replace this view.
+                if (!_retryNow(item))
+                    advice.text = T("The queue changed. Reopen Uploads.", "Очередь изменилась. Откройте «Отправку» заново.");
+            });
+            send.style.flexGrow = 0;
+            send.style.flexBasis = 38;
+            send.style.marginTop = 8;
+            send.style.marginRight = 0;
+            panel.Add(send);
+
+            string scheduled = new DateTime(item.Due, DateTimeKind.Utc)
+                .ToString("dd.MM HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
+            return now =>
+            {
+                string reason = ReportDelivery.Title(item.Issue);
+                string next = !_view.Available || _view.DiskRetry > now || item.Sending || now >= item.Due
+                    ? reason : T("Next attempt · ", "Следующая попытка · ") + scheduled;
+                history.text = item.Accepted ? T("Server confirmation received", "Сервер подтвердил приём") :
+                    T($"Failed attempts · {item.Attempts}", $"Неудачных попыток · {item.Attempts}") +
+                    (next.Length == 0 ? "" : "     " + next);
+                if (!submitted) advice.text = ReportDelivery.Advice(_view, item, now);
+                bool earlier = !SocialReportOutbox.SameUtcWeek(item.Created, now);
+                credit.text = item.Mode == "magnate"
+                    ? T("This match will not count toward the current club goal.",
+                        "Партия не учитывается в текущей цели клуба.")
+                    : T("This result can still improve your personal best, but will not count toward this week’s club goal.",
+                        "Результат может улучшить личный рекорд. В текущую цель клуба он не войдёт.");
+                Ui.Show(credit, earlier && !item.Accepted && item.Mode != null);
+                Ui.Show(send, Offer(now));
+            };
         }
     }
 }

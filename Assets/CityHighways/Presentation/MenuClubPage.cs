@@ -152,7 +152,9 @@ namespace CityHighways.Presentation
                     account == _viewSteamAccount && _tab == Tab.Reports)
                 {
                     var button = _body.Q<Button>(uploadControl);
-                    if (button == null || !button.enabledInHierarchy)
+                    if (!UiGamepadFocus.IsEligible(button, _body) && _reportNav.Expanded != null)
+                        button = _body.Q<Button>("gamepad-reports-details-" + _reportNav.Expanded);
+                    if (!UiGamepadFocus.IsEligible(button, _body))
                         button = _body.Q<Button>("gamepad-reports-all") ?? _tabButtons[(int)Tab.Reports];
                     button.Focus();
                 }
@@ -257,7 +259,9 @@ namespace CityHighways.Presentation
             _body.Clear();
             if (_tab == Tab.Reports)
             {
-                _body.Add(new ReportQueueView(SocialCloud.CurrentReports(), _reportNav, () => SwitchTab(Tab.Local)));
+                _body.Add(new ReportQueueView(SocialCloud.CurrentReports(), _reportNav, () => SwitchTab(Tab.Local),
+                    retryNow: item => _tab == Tab.Reports && Root.panel != null &&
+                        SocialCloud.RetryReport(item, generation)));
                 return;
             }
             if (_tab == Tab.Local)
