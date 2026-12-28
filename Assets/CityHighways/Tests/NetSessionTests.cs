@@ -1875,6 +1875,167 @@ namespace CityHighways.Tests
             Assert.AreEqual(0, guest.LinkWarningSeconds);
         }
 
+        // Hold only roster packets. Hello, Start, pulses and normal game traffic
+        // still run through the production client and host sessions.
+        sealed class RosterWire : INetTransport
+        {
+            readonly LoopbackTransport _wire;
+            public int Drop;
+            public readonly List<NetMessage> Packets = new List<NetMessage>();
+
+            public RosterWire(LoopbackTransport wire)
+            {
+                _wire = wire;
+                wire.Received += (peer, data) =>
+                {
+                    var packet = NetCodec.Decode(data);
+                    Packets.Add(packet);
+                    if (packet.type == NetMessage.Seats && Drop > 0) { Drop--; return; }
+                    Received?.Invoke(peer, data);
+                };
+            }
+
+            public event Action<ulong, byte[]> Received;
+            public event Action Ready { add => _wire.Ready += value; remove => _wire.Ready -= value; }
+            public event Action<ulong> PeerConnected { add => _wire.PeerConnected += value; remove => _wire.PeerConnected -= value; }
+            public event Action<ulong> PeerDisconnected { add => _wire.PeerDisconnected += value; remove => _wire.PeerDisconnected -= value; }
+            public event Action<string> Failed { add => _wire.Failed += value; remove => _wire.Failed -= value; }
+            public bool IsHost => false;
+            public ulong LocalId => _wire.LocalId;
+            public ulong HostId => _wire.HostId;
+            public bool IsReady => _wire.IsReady;
+            public string Kind => _wire.Kind;
+            public string ConnectHint => "";
+            public bool CanInvite => false;
+            public void Invite() { }
+            public void SetJoinable(bool joinable) { }
+            public void Send(ulong peer, byte[] data) => _wire.Send(peer, data);
+            public void Poll() => _wire.Poll();
+            public void Dispose() => _wire.Dispose();
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void IdleRosterRepairsLostTakeoverAndReturnWithoutHistoryOrDuplicateEvents(int losses)
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            string key = ReconnectCredentialCache.NewKey();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var player = new ClientSession(hub.Connect(), LoadSmall, "Player", () => now, key);
+            var wire = new RosterWire(hub.Connect());
+            using var observer = new ClientSession(wire, LoadSmall, "Observer", () => now);
+            var all = new NetSession[] { host, player, observer };
+            Pump(all);
+            host.AddBot(1);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            int updates = 0;
+            observer.SeatsChanged += () => updates++;
+            var initial = observer.Game;
+            wire.Drop = losses;
+            player.Transport.Dispose();
+            var active = new NetSession[] { host, observer };
+            Pump(active);
+            Assert.IsFalse(observer.Seats[1].isBot);
+            for (int i = 0; i < losses; i++)
+            {
+                now += NetSession.PulseInterval;
+                Pump(active);
+            }
+            Assert.IsTrue(observer.Seats[1].isBot);
+            Assert.IsFalse(observer.Seats[1].connected);
+            Assert.AreEqual(1, updates);
+            var old = wire.Packets.Last(p => p.type == NetMessage.Seats);
+            Assert.AreEqual(0, old.commands?.Length ?? 0);
+            StringAssert.DoesNotContain(key, JsonUtility.ToJson(old));
+            Assert.IsTrue(string.IsNullOrEmpty(old.moveId));
+
+            wire.Drop = 1;
+            using var back = new ClientSession(hub.Connect(), LoadSmall, "Back", () => now, key,
+                host.MatchId, 1) { Outfit = "hat=new" };
+            active = new NetSession[] { host, observer, back };
+            Pump(active, 5);
+            Assert.IsTrue(observer.Seats[1].isBot);
+            now += NetSession.PulseInterval;
+            Pump(active);
+            Assert.AreEqual("hat=new", observer.Seats[1].outfit);
+            Assert.IsFalse(observer.Seats[1].isBot);
+            Assert.AreEqual(2, updates);
+            int packets = wire.Packets.Count(p => p.type == NetMessage.Seats);
+            now += NetSession.PulseInterval;
+            Pump(active);
+            Assert.AreEqual(packets, wire.Packets.Count(p => p.type == NetMessage.Seats));
+            Assert.IsFalse(wire.Packets.Any(p => p.type == NetMessage.Sync));
+            Assert.AreSame(initial, observer.Game);
+            Assert.IsEmpty(observer.Game.History);
+
+            // Replay old and duplicate packets, then advance history with an older roster.
+            host.Transport.Send(wire.LocalId, NetCodec.Encode(old));
+            host.Transport.Send(wire.LocalId, NetCodec.Encode(wire.Packets.Last(p => p.type == NetMessage.Seats)));
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            old.type = NetMessage.Sync;
+            old.start = host.Game.StartInfo;
+            old.commands = host.Game.History.ToArray();
+            host.Transport.Send(wire.LocalId, NetCodec.Encode(old));
+            observer.Poll();
+            Assert.AreEqual(1, observer.Game.History.Count);
+            Assert.IsFalse(observer.Seats[1].isBot);
+            Assert.IsTrue(observer.Seats[3].isBot);
+            Assert.AreEqual(2, updates);
+        }
+
+        [TestCase("legacy")]
+        [TestCase("wrong-match")]
+        [TestCase("invalid-seat")]
+        [TestCase("missing-revision")]
+        public void RosterUpdatesRespectStartCapabilitiesAndOwnSeat(string mode)
+        {
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var first = new ClientSession(hub.Connect(), LoadSmall, "First");
+            using var second = new ClientSession(hub.Connect(), LoadSmall, "Second");
+            var all = new NetSession[] { host, first, second };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            var old = new LoopbackHub();
+            using var raw = old.CreateHost();
+            using var guest = new ClientSession(old.Connect(), LoadSmall, "Guest");
+            guest.Poll();
+            void Reply(NetMessage message)
+            {
+                raw.Send(guest.Transport.LocalId, NetCodec.Encode(message));
+                guest.Poll();
+            }
+            bool legacy = mode == "legacy";
+            Reply(new NetMessage
+            {
+                type = NetMessage.Start, matchId = host.MatchId, seat = 1, start = host.Game.StartInfo,
+                map = "small", seats = host.Seats.ToArray(), rosterRevision = legacy ? 0 : 1
+            });
+            Assert.IsTrue(guest.InGame);
+            int updates = 0;
+            guest.SeatsChanged += () => updates++;
+            var seats = guest.Seats.ToArray();
+            seats[2] = new NetSeat { isBot = true, connected = false };
+            if (mode == "invalid-seat") seats[1] = seats[2];
+            Reply(new NetMessage
+            {
+                type = NetMessage.Seats, seats = seats,
+                matchId = legacy ? null : mode == "wrong-match" ? Guid.NewGuid().ToString("N") : host.MatchId,
+                rosterRevision = legacy || mode == "missing-revision" ? 0 : 2
+            });
+            Assert.AreEqual(legacy ? 1 : 0, updates);
+            Assert.AreEqual(legacy, guest.Seats[2].isBot);
+            Assert.IsFalse(guest.Seats[1].isBot);
+            if (legacy) return;
+            seats[1] = host.Seats[1];
+            Reply(new NetMessage { type = NetMessage.Seats, seats = seats, matchId = host.MatchId, rosterRevision = 2 });
+            Assert.AreEqual(1, updates);
+            Assert.IsTrue(guest.Seats[2].isBot);
+        }
+
         [Test]
         public void HeartbeatDoesNotAcknowledgeOrResubmitPendingMove()
         {

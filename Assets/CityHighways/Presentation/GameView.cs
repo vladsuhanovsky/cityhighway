@@ -92,6 +92,7 @@ namespace CityHighways.Presentation
             public VisualElement Root;
             public VisualElement Dot;
             public Label Score;
+            public OnlineSeatIndicator Connection;
         }
 
         /// <summary>Оформление игроков из профилей (эмблема, титул, рамка): за одним компьютером — только у владельца, в сети — от хоста.</summary>
@@ -1306,6 +1307,8 @@ namespace CityHighways.Presentation
         {
             _net.SeatsChanged += () =>
             {
+                // Capture takeover and return even when both arrive in one Poll.
+                RefreshSeatConnections();
                 _seatLooksDirty = true;
                 _dirty = true;
             };
@@ -1536,9 +1539,25 @@ namespace CityHighways.Presentation
             start?.Invoke();
         }
 
+        void RefreshSeatConnections()
+        {
+            if (_game == null) return;
+            float now = Time.unscaledTime;
+            bool finished = _game.Phase == GamePhase.GameOver;
+            foreach (var chip in _playerChips)
+            {
+                var indicator = chip?.Connection;
+                string message = indicator?.Refresh(_net, now, finished);
+                if (message == null) continue;
+                AddLog(message);
+                Toast(message, indicator.Accent);
+            }
+        }
+
         public void Tick(float deltaTime)
         {
             if (_game == null) return;
+            if (Online) RefreshSeatConnections();
 
             if (_net is ClientSession client)
             {
@@ -1894,6 +1913,8 @@ namespace CityHighways.Presentation
 
         string BotTag(int index)
         {
+            if (Online && index >= 0 && index < _net.Seats.Count && OnlineSeatIndicator.Covered(_net.Seats[index]))
+                return CampaignText.T(" · Stand-in bot", " · Бот на замене");
             if (Online && !IsRealBot(index)) return index == _net.LocalSeat ? LocalizationService.Get("game.ui.035") : LocalizationService.Get("game.ui.036");
             if (!IsRealBot(index)) return "";
             return index < _setup.players.Count && _setup.players[index].botLevel == BotLevel.Random ? LocalizationService.Get("game.ui.037") : LocalizationService.Get("game.ui.038");
@@ -3155,7 +3176,13 @@ namespace CityHighways.Presentation
                 int index = player.Index;
                 AttachTooltip(chip, () => PlayerTooltip(index));
                 _playerChipsRow.Add(chip);
-                _playerChips[player.Index] = new PlayerChip { Portrait = face, Root = chip, Dot = dot, Score = chipScore };
+                var item = new PlayerChip { Portrait = face, Root = chip, Dot = dot, Score = chipScore };
+                _playerChips[index] = item;
+                if (Online && index > 0 && index != _net.LocalSeat)
+                {
+                    item.Connection = new OnlineSeatIndicator(index, dot, row);
+                    item.Connection.Refresh(_net, Time.unscaledTime, _game.Phase == GamePhase.GameOver);
+                }
             }
         }
 

@@ -24,6 +24,12 @@ A return card with a pending move stores the request ID and action count alongsi
 
 The client never resends the move on return. This is a protocol 11 extension. Older guests can still submit untagged moves. Receipts live only in the running host session.
 
+## In-game roster recovery
+
+A new host starts the roster at revision 1. Each takeover or return changes the revision, even if the command history stays empty. Guests report the revision they have applied in the regular heartbeat. If a guest is behind, the host sends that guest the current roster. The repair contains no commands, private move receipt or seat credential. It uses no extra timer and cannot confirm a move. A late history snapshot can advance the game without rolling back a more recent roster. Revision 0 at Start keeps the original unversioned behavior for older hosts.
+
+During a silent interruption the host sees the remaining seconds on the guest portrait and a warning in the player list. An explicit disconnect immediately hands the seat to the bot. Everyone sees an AI marker for a temporary replacement. Permanent bots have no such marker. A returning player gets a four-second OK indicator. The journal records transitions without a line for every second or repeated packet.
+
 ## Two-device acceptance checklist
 
 Run each applicable case on LAN, Steam and UGS with the same game build. Record the transport, build, operating systems, observed outcome and any service error with private details removed. Local loopback tests do not establish service availability.
@@ -38,6 +44,8 @@ Run each applicable case on LAN, Steam and UGS with the same game build. Record 
 | Let the host accept a guest move, then interrupt the connection before the reply | Rejoin reports acceptance once, including after a guest restart with a saved pending card. The board contains only one copy. |
 | Interrupt delivery before the host accepts the request and let the bot perform the same action | The returning guest sees an unconfirmed move. No command is resent. Other guests see no private receipt. |
 | Return with an older pending card | The journal says the status is unknown. The existing seat and history checks still apply. |
+| Let a guest stop sending pulses for 15–29 seconds, then restore the link | The host sees a countdown and then OK. The guest keeps control. No duplicate journal entries or shifted portraits. |
+| Keep a third player connected while a guest drops out and returns before the first move | The observer sees the temporary AI and then the original player, including the latest outfit. A permanent bot remains unmarked. |
 | Try a full or unavailable platform lobby | The player can retry after access returns. No old key is committed to a new game on failure. |
 
 ## Historical baseline · Stage 3
