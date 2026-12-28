@@ -383,6 +383,19 @@ namespace CityHighways.Presentation
             _rosterSummary = Note("");
             _rosterSummary.name = "online-roster-summary";
             seatsCard.Add(_rosterSummary);
+            var connectionWarning = Note("");
+            connectionWarning.name = "online-link-warning";
+            connectionWarning.style.color = Theme.Gold;
+            connectionWarning.enableRichText = false;
+            Ui.Show(connectionWarning, false);
+            seatsCard.Add(connectionWarning);
+            connectionWarning.schedule.Execute(() =>
+            {
+                string warning = LinkWarning(_session);
+                if (warning == connectionWarning.text) return;
+                connectionWarning.text = warning;
+                Ui.Show(connectionWarning, warning.Length > 0);
+            }).Every(250);
             _seatStrip = Ui.Row();
             _seatStrip.name = "online-seat-strip";
             _seatStrip.style.marginTop = 8;
@@ -1200,6 +1213,37 @@ namespace CityHighways.Presentation
                     });
                 _inviteDetails.Add(row);
             }
+        }
+
+        // Show the earliest expiring seat without rebuilding the lobby or
+        // changing keyboard focus. Never include a transport address or key.
+        internal static string LinkWarning(NetSession session)
+        {
+            if (session == null || session.IsClosed || session.InGame) return "";
+            if (session is ClientSession guest && guest.LinkWarningSeconds > 0)
+            {
+                int left = guest.LinkWarningSeconds;
+                return CampaignText.T($"No signal from the host · Disconnect in {left} s",
+                    $"Нет связи с ведущим · До отключения {left} с");
+            }
+            if (session is HostSession host)
+            {
+                int earliest = int.MaxValue, seat = -1;
+                for (int i = 1; i < host.Seats.Count; i++)
+                {
+                    int left = host.SeatWarningSeconds(i);
+                    if (left <= 0 || left >= earliest) continue;
+                    earliest = left;
+                    seat = i;
+                }
+                if (seat >= 0)
+                {
+                    string player = host.Seats[seat].name;
+                    return CampaignText.T($"No signal from {player} · Seat opens in {earliest} s",
+                        $"Нет связи с игроком {player} · Место освободится через {earliest} с");
+                }
+            }
+            return "";
         }
 
         void RefreshLobby()

@@ -51,6 +51,13 @@ namespace CityHighways.Net
         public const string Seats = "seats";        // хост → все: места изменились во время партии
         public const string Bye = "bye";            // кто угодно: ухожу / вас отключили
 
+        // Optional capability negotiated per seat. Older protocol-11 peers
+        // ignore the flag and never receive these messages.
+        public const string Pulse = "pulse";
+        public const string LinkExpired = "link_expired";
+        public bool heartbeat;
+        public int sequence;
+
         public string type;
         public int version;
         public string name;

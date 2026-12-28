@@ -13,6 +13,7 @@ namespace CityHighways.Presentation
         readonly VisualElement _turnHint;
         readonly VisualElement[] _segments = new VisualElement[(int)ClientRecovery.TimeoutSeconds];
         readonly VisualElement _meter;
+        const int LinkWarning = ClientRecovery.MaxSyncAttempts + 1;
         int _attempt = -1, _seconds = -1;
         string _language;
         bool _pendingMove;
@@ -89,6 +90,9 @@ namespace CityHighways.Presentation
         {
             switch (cause)
             {
+                case ClientSession.DisconnectCause.LinkTimeout:
+                    return T("Connection timed out. Reconnect to the host.",
+                        "Связь с ведущим прервалась. Подключитесь повторно.");
                 case ClientSession.DisconnectCause.HistoryTimeout:
                     return T("The host did not respond to either history request.",
                         "Ведущий не ответил на оба запроса истории партии.");
@@ -106,6 +110,25 @@ namespace CityHighways.Presentation
             if (client.IsClosed) { Hide(); return; }
             if (!client.AwaitingHost)
             {
+                int remaining = client.LinkWarningSeconds;
+                if (remaining > 0)
+                {
+                    if (_attempt == LinkWarning && _seconds == remaining && _language == LocalizationService.Language)
+                        return;
+                    _attempt = LinkWarning;
+                    _seconds = remaining;
+                    _language = LocalizationService.Language;
+                    _receiptTime = 0;
+                    Color linkColor = remaining <= NetSession.PulseInterval ? Theme.Danger : Theme.Gold;
+                    Show(T("No signal from the host", "Нет связи с ведущим"),
+                        T($"Checking connection · Disconnect in {remaining} s",
+                          $"Проверяем связь · До отключения {remaining} с"), linkColor, true);
+                    int duration = NetSession.LinkTimeout - NetSession.LinkWarningAfter;
+                    for (int i = 0; i < _segments.Length; i++)
+                        _segments[i].style.backgroundColor = i * duration < remaining * _segments.Length
+                            ? linkColor : MenuSkin.Blue;
+                    return;
+                }
                 if (_receiptTime > delta) _receiptTime -= delta;
                 else Hide();
                 return;
