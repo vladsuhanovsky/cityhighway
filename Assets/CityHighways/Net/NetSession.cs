@@ -14,6 +14,59 @@ namespace CityHighways.Net
     {
         public const int MaxSeats = 5;
 
+        // Both directions send independent pulses so even one-way loss can
+        // release a seat. Poll drains queued packets before checking the clock.
+        public const int PulseInterval = 5;
+        public const int LinkWarningAfter = 15;
+        public const int LinkTimeout = 30;
+
+        protected sealed class Link
+        {
+            double _deadline, _nextSend, _lastPoll;
+            bool _resumeGrace;
+            int _sent, _received;
+
+            public Link(double now)
+            {
+                _lastPoll = now;
+                _deadline = now + LinkTimeout;
+                _nextSend = now + PulseInterval;
+            }
+
+            public bool Accept(int sequence, double now)
+            {
+                if (sequence <= _received) return false;
+                _received = sequence;
+                _resumeGrace = false;
+                _deadline = now + LinkTimeout;
+                return true;
+            }
+
+            public bool Expired(double now)
+            {
+                // A suspended local process never polled its transport. Allow
+                // one round trip after resuming, without extending it on each
+                // subsequent stall or counting it as a received pulse.
+                if (!_resumeGrace && now - _lastPoll >= LinkWarningAfter && _deadline < now + 2 * PulseInterval)
+                {
+                    _resumeGrace = true;
+                    _deadline = now + 2 * PulseInterval;
+                }
+                _lastPoll = now;
+                return now >= _deadline;
+            }
+
+            public int Warning(double now) => _deadline - now > LinkTimeout - LinkWarningAfter
+                ? 0 : Math.Max(1, (int)Math.Ceiling(_deadline - now));
+
+            public NetMessage Next(double now, int history)
+            {
+                if (now < _nextSend) return null;
+                _nextSend = now + PulseInterval;
+                return new NetMessage { type = NetMessage.Pulse, sequence = ++_sent, from = history };
+            }
+        }
+
         protected readonly Func<string, CityMap> LoadMap;
 
         public enum JoinStep { Connecting, AssigningSeat, Ready, Closed }
@@ -184,6 +237,18 @@ namespace CityHighways.Net
     public sealed class HostSession : NetSession
     {
         int _sent;
+        readonly Dictionary<ulong, Link> _links = new Dictionary<ulong, Link>();
+        readonly List<ulong> _expired = new List<ulong>(MaxSeats);
+
+        public int SeatWarningSeconds(int seat) =>
+            !IsClosed && seat > 0 && seat < Seats.Count && _links.TryGetValue(Seats[seat].PeerId, out var link)
+                ? link.Warning(Clock()) : 0;
+
+        void Monitor(ulong peer, bool supported)
+        {
+            if (supported) _links[peer] = new Link(Clock());
+        }
+
         // Host-only credentials keyed by the seat object, unaffected by lobby reindexing.
         readonly Dictionary<NetSeat, string> _reconnectKeys = new Dictionary<NetSeat, string>();
 
@@ -232,6 +297,7 @@ namespace CityHighways.Net
             var removed = Seats[seat];
             Seats.RemoveAt(seat);
             _reconnectKeys.Remove(removed);
+            _links.Remove(removed.PeerId);
             if (!removed.isBot && removed.PeerId != 0)
                 Send(removed.PeerId, new NetMessage { type = NetMessage.Bye, text = "Хост убрал вас из лобби." });
             BroadcastLobby();
@@ -250,7 +316,8 @@ namespace CityHighways.Net
             {
                 var s = Seats[i];
                 if (s.isBot || s.PeerId == 0) continue;
-                Send(s.PeerId, new NetMessage { type = NetMessage.Lobby, seats = Seats.ToArray(), seat = i, map = MapPath });
+                Send(s.PeerId, new NetMessage { type = NetMessage.Lobby, seats = Seats.ToArray(), seat = i,
+                    map = MapPath, heartbeat = _links.ContainsKey(s.PeerId) });
             }
             RaiseSeatsChanged();
         }
@@ -292,6 +359,7 @@ namespace CityHighways.Net
         NetMessage StartMessage(int seat) => new NetMessage
         {
             type = NetMessage.Start,
+            heartbeat = _links.ContainsKey(Seats[seat].PeerId),
             seat = seat,
             start = Game.StartInfo,
             commands = Game.History.ToArray(),
@@ -312,7 +380,35 @@ namespace CityHighways.Net
         public override void Poll()
         {
             base.Poll();
+            if (IsClosed) return;
+            CheckLinks();
             Flush();
+        }
+
+        void CheckLinks()
+        {
+            if (_links.Count == 0) return;
+            double now = Clock();
+            _expired.Clear();
+            foreach (var pair in _links)
+            {
+                if (pair.Value.Expired(now))
+                {
+                    _expired.Add(pair.Key);
+                    continue;
+                }
+                var pulse = pair.Value.Next(now, _sent);
+                if (pulse != null) Send(pair.Key, pulse);
+            }
+            // Disconnect callbacks may change the roster. Resolve by peer,
+            // never by a lobby index captured before another removal.
+            foreach (ulong peer in _expired)
+            {
+                if (IsClosed) break;
+                if (!_links.ContainsKey(peer)) continue;
+                Send(peer, new NetMessage { type = NetMessage.LinkExpired });
+                OnPeerDisconnected(peer);
+            }
         }
 
         /// <summary>Разослать команды, появившиеся с прошлого раза (ходы хоста, ботов и принятые ходы клиентов).</summary>
@@ -338,6 +434,7 @@ namespace CityHighways.Net
 
         protected override void OnPeerDisconnected(ulong peer)
         {
+            _links.Remove(peer);
             int seat = SeatOf(peer);
             if (seat < 0) return;
             if (!InGame)
@@ -358,6 +455,9 @@ namespace CityHighways.Net
         {
             switch (message.type)
             {
+                case NetMessage.Pulse:
+                    if (_links.TryGetValue(peer, out var link)) link.Accept(message.sequence, Clock());
+                    break;
                 case NetMessage.Hello:
                     OnHello(peer, message);
                     break;
@@ -411,6 +511,7 @@ namespace CityHighways.Net
                 Seats[back].clubTag = message.clubTag ?? Seats[back].clubTag;
                 Seats[back].clubLogo = message.clubLogo ?? Seats[back].clubLogo;
                 Seats[back].isBot = false;
+                Monitor(peer, message.heartbeat);
                 Send(peer, StartMessage(back));
                 RaiseNotice($"{Seats[back].name} вернулся в партию.");
                 BroadcastSeats();
@@ -436,6 +537,7 @@ namespace CityHighways.Net
             };
             _reconnectKeys.Add(joined, message.reconnectKey);
             Seats.Add(joined);
+            Monitor(peer, message.heartbeat);
             BroadcastLobby();
         }
 
@@ -485,6 +587,14 @@ namespace CityHighways.Net
         readonly string _name;
         readonly string _reconnectKey;
         bool _helloSent;
+        Link _link;
+        public int LinkWarningSeconds => IsClosed || _link == null ? 0 : _link.Warning(Clock());
+
+        void LinkLost()
+        {
+            DisconnectedBy = DisconnectCause.LinkTimeout;
+            RaiseClosed("Связь с ведущим прервалась. Подключитесь повторно.");
+        }
         readonly ClientRecovery _recovery = new ClientRecovery();
         // Keep only the outstanding batch until an authoritative answer. It is
         // never retransmitted, serialized into a save or transferred to a new session.
@@ -492,7 +602,7 @@ namespace CityHighways.Net
         int _submittedFrom;
         public bool HostEndedMatch { get; private set; }
         public bool HasUnconfirmedMove => _submitted != null;
-        public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory }
+        public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory, LinkTimeout }
         public DisconnectCause DisconnectedBy { get; private set; }
         public int SyncAttempt => IsClosed ? 0 : _recovery.SyncAttempt;
         public int ReplySeconds => AwaitingHost ? _recovery.SecondsLeft(Clock()) : 0;
@@ -557,7 +667,7 @@ namespace CityHighways.Net
             Send(Transport.HostId, new NetMessage
             {
                 type = NetMessage.Hello, version = NetCodec.ProtocolVersion, name = _name,
-                reconnectKey = _reconnectKey,
+                reconnectKey = _reconnectKey, heartbeat = true,
                 emblem = Emblem, title = Title, frame = Frame, outfit = Outfit, clubTag = ClubTag, clubLogo = ClubLogo
             });
         }
@@ -579,6 +689,16 @@ namespace CityHighways.Net
             base.Poll();
             if (IsClosed) return;
             double now = Clock();
+            if (_link != null)
+            {
+                if (_link.Expired(now))
+                {
+                    LinkLost();
+                    return;
+                }
+                var pulse = _link.Next(now, 0);
+                if (pulse != null) Send(Transport.HostId, pulse);
+            }
             switch (_recovery.Tick(now))
             {
                 case ClientRecovery.NextAction.RequestSync:
@@ -635,6 +755,16 @@ namespace CityHighways.Net
             if (peer != Transport.HostId) return;
             switch (message.type)
             {
+                case NetMessage.LinkExpired:
+                    if (_link != null) LinkLost();
+                    break;
+                case NetMessage.Pulse:
+                    // Liveness is not a move receipt. Only authoritative
+                    // commands or a checked snapshot can confirm a submission.
+                    if (_link != null && _link.Accept(message.sequence, Clock()) &&
+                        InGame && !AwaitingHost && message.from > Game.History.Count)
+                        RequestSync();
+                    break;
                 case NetMessage.Lobby:
                     if (InGame) break;
                     if (!ValidClientSeats(message.seats, message.seat))
@@ -644,6 +774,7 @@ namespace CityHighways.Net
                     }
                     Seats = message.seats.ToList();
                     LocalSeat = message.seat;
+                    if (message.heartbeat) _link ??= new Link(Clock());
                     Connected();
                     MapPath = message.map ?? MapPath;
                     RaiseSeatsChanged();
@@ -671,6 +802,7 @@ namespace CityHighways.Net
                         LocalSeat = message.seat;
                         TurnSeconds = message.turnSeconds;
                         InGame = true;
+                        if (message.heartbeat) _link ??= new Link(Clock());
                         Connected();
                         _recovery.Complete();
                     }

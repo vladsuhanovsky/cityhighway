@@ -1229,6 +1229,301 @@ namespace CityHighways.Tests
             Assert.AreEqual(before, Json(client.Game));
         }
 
+        static string Warning(NetSession session) =>
+            CityHighways.Presentation.MenuOnlinePage.LinkWarning(session);
+
+        [Test]
+        public void TcpLoopback_HeartbeatKeepsIdleSeatThenReleasesItWithSocketStillOpen()
+        {
+            double now = 0;
+            var wire = TcpTransport.HostLoopback();
+            using var host = new HostSession(wire, LoadSmall, "Host", () => now);
+            using var guest = new ClientSession(TcpTransport.Connect(wire.HostAddresses.Single()),
+                LoadSmall, "Guest", () => now);
+            void Until(Func<bool> ready)
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                while (!ready() && timer.Elapsed.TotalSeconds < 5)
+                {
+                    host.Poll();
+                    guest.Poll();
+                    System.Threading.Thread.Sleep(1);
+                }
+                Assert.IsTrue(ready());
+            }
+            Until(() => guest.Joined);
+            int sent = 0, received = 0;
+            host.Transport.Received += (_, data) => { if (NetCodec.Decode(data).type == NetMessage.Pulse) sent++; };
+            guest.Transport.Received += (_, data) => { if (NetCodec.Decode(data).type == NetMessage.Pulse) received++; };
+            for (int i = 1; i <= 8; i++)
+            {
+                now += NetSession.PulseInterval;
+                Until(() => sent >= i && received >= i);
+            }
+            Assert.IsFalse(guest.IsClosed);
+            Assert.AreEqual(2, host.Seats.Count);
+            for (int i = 0; i < NetSession.LinkTimeout / NetSession.PulseInterval; i++)
+            {
+                now += NetSession.PulseInterval;
+                host.Poll();
+            }
+            Assert.AreEqual(1, host.Seats.Count);
+            Until(() => guest.IsClosed);
+            Assert.AreEqual(ClientSession.DisconnectCause.LinkTimeout, guest.DisconnectedBy);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void QuietTableStaysConnectedWithoutAddingCommands(bool started)
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now);
+            var all = new NetSession[] { host, guest };
+            Pump(all);
+            if (started) host.StartGame(Start(host, 1), "small", 0);
+            Pump(all);
+            int pulses = 0, changes = 0;
+            guest.Transport.Received += (_, data) =>
+            {
+                var message = NetCodec.Decode(data);
+                if (message.type != NetMessage.Pulse) return;
+                Assert.AreEqual(++pulses, message.sequence);
+                Assert.IsTrue(string.IsNullOrEmpty(message.reconnectKey));
+            };
+            guest.SeatsChanged += () => changes++;
+            for (int i = 0; i < 36; i++)
+            {
+                now += NetSession.PulseInterval;
+                Pump(all);
+                Assert.AreEqual("", Warning(host));
+                Assert.AreEqual("", Warning(guest));
+                Assert.AreEqual(0, guest.LinkWarningSeconds);
+                Assert.IsFalse(guest.IsClosed || guest.AwaitingHost || host.Seats[1].isBot);
+            }
+            Assert.AreEqual(36, pulses);
+            Assert.AreEqual(0, changes);
+            if (started) Assert.AreEqual(0, guest.Game.History.Count);
+        }
+
+        [Test]
+        public void LobbyShowsCountdownAndQueuedSignalWinsAtDeadline()
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now);
+            Pump(new NetSession[] { host, guest });
+            now = NetSession.LinkWarningAfter - .01;
+            Assert.AreEqual("", Warning(guest));
+            now = NetSession.LinkWarningAfter;
+            StringAssert.Contains("Guest", Warning(host));
+            StringAssert.Contains("15", Warning(guest));
+            now = NetSession.LinkTimeout - .05;
+            Assert.AreEqual(1, guest.LinkWarningSeconds);
+            host.Poll();
+            now = NetSession.LinkTimeout;
+            guest.Poll();
+            host.Poll();
+            Assert.IsFalse(guest.IsClosed);
+            Assert.AreEqual(2, host.Seats.Count);
+            Assert.AreEqual("", Warning(host));
+            Assert.AreEqual("", Warning(guest));
+        }
+
+        [Test]
+        public void LobbyExpiresOnlySilentPeersAndReindexesSurvivingSeat()
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var a = new ClientSession(hub.Connect(), LoadSmall, "A", () => now);
+            using var b = new ClientSession(hub.Connect(), LoadSmall, "B", () => now);
+            using var active = new ClientSession(hub.Connect(), LoadSmall, "C", () => now);
+            Pump(new NetSession[] { host, a, b, active });
+            Assert.AreEqual(3, active.LocalSeat);
+            for (int i = 0; i < 6; i++)
+            {
+                now += NetSession.PulseInterval;
+                Pump(new NetSession[] { host, active });
+            }
+            Pump(new NetSession[] { a, b, host, active });
+            Assert.AreEqual(2, host.Seats.Count);
+            Assert.AreEqual("C", host.Seats[1].name);
+            Assert.AreEqual(1, active.LocalSeat);
+            Assert.AreEqual(ClientSession.DisconnectCause.LinkTimeout, a.DisconnectedBy);
+            Assert.IsTrue(b.IsClosed);
+            Assert.IsFalse(active.IsClosed);
+            Assert.AreEqual("", Warning(host));
+        }
+
+        [Test]
+        public void SilentGuestBecomesBotAndCanReturnWithoutWaitingForSocketClose()
+        {
+            double now = 0;
+            string key = ReconnectCredentialCache.NewKey();
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var first = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now, key);
+            var all = new NetSession[] { host, first };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            for (now = NetSession.PulseInterval; now <= NetSession.LinkTimeout; now += NetSession.PulseInterval)
+                host.Poll();
+            Assert.IsTrue(host.Seats[1].isBot);
+            Assert.IsFalse(host.Seats[1].connected);
+            using var back = new ClientSession(hub.Connect(), LoadSmall, "Return", () => now, key);
+            Pump(new NetSession[] { host, back, first });
+            Assert.IsFalse(first.HostEndedMatch);
+            Assert.IsTrue(first.IsClosed);
+            Assert.AreEqual(1, back.LocalSeat);
+            Assert.IsFalse(host.Seats[1].isBot);
+            Assert.AreEqual(Json(host.Game), Json(back.Game));
+            first.Dispose();
+            now += NetSession.PulseInterval;
+            Pump(new NetSession[] { host, back });
+            Assert.IsTrue(host.Seats[1].connected);
+            Assert.IsFalse(back.IsClosed);
+        }
+
+        [Test]
+        public void DuplicateOrForeignPulsesCannotHideLostHost()
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now);
+            Pump(new NetSession[] { host, guest });
+            using var other = hub.Connect();
+            int closed = 0;
+            guest.Closed += _ => closed++;
+            void Signal(INetTransport sender, int number) => sender.Send(guest.Transport.LocalId,
+                NetCodec.Encode(new NetMessage { type = NetMessage.Pulse, sequence = number }));
+            Signal(host.Transport, 2);
+            guest.Poll();
+            for (now = NetSession.PulseInterval; now < NetSession.LinkTimeout; now += NetSession.PulseInterval)
+                guest.Poll();
+            Signal(host.Transport, 1);
+            Signal(host.Transport, 2);
+            Signal(other, 3);
+            guest.Poll();
+            Signal(host.Transport, 4);
+            guest.Poll();
+            Assert.AreEqual(1, closed);
+            Assert.IsTrue(guest.IsClosed);
+            Assert.AreEqual(ClientSession.DisconnectCause.LinkTimeout, guest.DisconnectedBy);
+            Assert.AreEqual(0, guest.LinkWarningSeconds);
+        }
+
+        [Test]
+        public void HeartbeatDoesNotAcknowledgeOrResubmitPendingMove()
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now);
+            var all = new NetSession[] { host, guest };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(all);
+            int submits = 0;
+            host.Transport.Received += (_, data) => { if (NetCodec.Decode(data).type == NetMessage.Submit) submits++; };
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            for (int i = 1; i <= 3; i++)
+            {
+                now += ClientRecovery.TimeoutSeconds;
+                host.Transport.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+                    { type = NetMessage.Pulse, sequence = i, from = 2 }));
+                guest.Poll();
+                Assert.IsTrue(guest.HasUnconfirmedMove);
+            }
+            Assert.AreEqual(ClientSession.DisconnectCause.HistoryTimeout, guest.DisconnectedBy);
+            host.Poll();
+            Assert.AreEqual(1, submits);
+        }
+
+        [Test]
+        public void HistoryHintRequestsOneSnapshotWithoutApplyingAnyMove()
+        {
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest");
+            var all = new NetSession[] { host, guest };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            int requests = 0;
+            host.Transport.Received += (_, data) => { if (NetCodec.Decode(data).type == NetMessage.SyncRequest) requests++; };
+            for (int i = 1; i <= 3; i++)
+                host.Transport.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+                    { type = NetMessage.Pulse, sequence = i, from = 1 }));
+            guest.Poll();
+            Assert.IsTrue(guest.Synchronizing);
+            Assert.AreEqual(0, guest.Game.History.Count);
+            Pump(all);
+            Assert.AreEqual(1, requests);
+            Assert.IsFalse(guest.AwaitingHost);
+            Assert.AreEqual(Json(host.Game), Json(guest.Game));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void LocalSuspendAllowsOneRoundTripWithoutUnboundedExtensions(bool resumes)
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now);
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            now = 90;
+            guest.Poll();
+            Assert.IsFalse(guest.IsClosed);
+            Assert.AreEqual(2 * NetSession.PulseInterval, guest.LinkWarningSeconds);
+            if (resumes)
+            {
+                Pump(pair);
+                Assert.AreEqual(0, guest.LinkWarningSeconds);
+                Assert.IsFalse(guest.IsClosed);
+                Assert.AreEqual(2, host.Seats.Count);
+            }
+            else
+            {
+                now += 90;
+                guest.Poll();
+                Assert.IsTrue(guest.IsClosed);
+            }
+        }
+
+        [Test]
+        public void LegacyGuestDoesNotReceiveSignalsOrExpire()
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            using var wire = hub.Connect();
+            wire.Send(host.Transport.LocalId, NetCodec.Encode(new NetMessage
+            {
+                type = NetMessage.Hello, name = "Old", version = NetCodec.ProtocolVersion,
+                reconnectKey = ReconnectCredentialCache.NewKey()
+            }));
+            var replies = new List<NetMessage>();
+            wire.Received += (_, data) => replies.Add(NetCodec.Decode(data));
+            host.Poll();
+            host.StartGame(Start(host, 7), "small", 0);
+            now = 3600;
+            host.Poll();
+            wire.Poll();
+            Assert.AreEqual(2, replies.Count);
+            Assert.IsTrue(replies.All(m => !m.heartbeat));
+            Assert.AreEqual(0, host.SeatWarningSeconds(1));
+            Assert.IsFalse(host.Seats[1].isBot);
+        }
+
         [Test]
         public void ClosedHostCannotPerformOrChangeLobby()
         {
