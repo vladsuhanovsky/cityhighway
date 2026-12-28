@@ -182,6 +182,58 @@ namespace CityHighways.Presentation
 
         bool HasLayer(MapLayer layer) => (_layers & (int)layer) != 0;
 
+        // Per-table overrides. Do not write a camera choice to a save or a network message.
+        bool? _parisTilt, _paris3D;
+        readonly Button[] _parisViews = new Button[3];
+
+        void AddParisViews()
+        {
+            var row = Ui.Row();
+            row.style.marginBottom = 6;
+            for (int i = 0; i < _parisViews.Length; i++)
+            {
+                int index = i;
+                var text = i == 1 ? CampaignText.T("2.5D", "2,5D") : i == 0 ? "2D" : "3D";
+                var button = MenuSkin.Button(text, () =>
+                {
+                    if (_game == null || !_layersList.Contains(row)) return;
+                    _parisTilt = _map.TiltEnabled = index != 0;
+                    _paris3D = index == 2;
+                    if (_map.Use3D != _paris3D.Value)
+                    {
+                        Setup3D();
+                        ApplyLayers();
+                    }
+                    if (index == 2 && !_map.Use3D)
+                        Toast(CampaignText.T("3D unavailable · Tilted board active",
+                            "3D недоступно · Включён наклон поля"), Theme.Gold);
+                    RefreshParisViews();
+                }, ButtonKind.Secondary, 14f);
+                button.name = "gamepad-paris-view-" + i;
+                button.style.flexBasis = 0;
+                button.style.flexGrow = 1;
+                button.style.minWidth = 0;
+                if (i > 0) button.style.marginLeft = 4;
+                _parisViews[i] = button;
+                row.Add(button);
+            }
+            _layersList.Add(row);
+            RefreshParisViews();
+        }
+
+        void RefreshParisViews()
+        {
+            int active = _map.Use3D ? 2 : _map.TiltEnabled ? 1 : 0;
+            for (int i = 0; i < _parisViews.Length; i++)
+            {
+                var button = _parisViews[i];
+                if (button == null) continue;
+                button.style.color = active == i ? Theme.Gold : Theme.Text;
+                button.style.borderBottomColor = active == i ? Theme.Gold : Theme.Line;
+                button.style.borderBottomWidth = 2;
+            }
+        }
+
         void BuildLayersList()
         {
             _layersList.Clear();
@@ -204,6 +256,7 @@ namespace CityHighways.Presentation
                     style.text = Caption();
                 };
                 _layersList.Add(style);
+                AddParisViews();
             }
             foreach (var item in LayerItems)
             {
@@ -1469,7 +1522,7 @@ namespace CityHighways.Presentation
             for (int i = 0; i < _bots.Length; i++)
                 if (IsRealBot(i)) _bots[i] = _setup.CreateBotForSeat(i, _setup.daily?.BotSeed(i) ?? (_setup.IsCoopTraining ? GameSetup.CoopTrainingSeed + i : UnityEngine.Random.Range(0, int.MaxValue)), Online);
 
-            _map.TiltEnabled = _app.Display == null || _app.Display.tiltedBoard;
+            _map.TiltEnabled = _parisTilt ?? (_app.Display == null || _app.Display.tiltedBoard);
             _map.SetGame(_game);
             // The player legend must use the current game, not names from the last party.
             BuildLayersList();
@@ -1660,11 +1713,16 @@ namespace CityHighways.Presentation
         /// </summary>
         void Setup3D()
         {
-            Release3D();
             var display = _app.Display;
+            bool requested = _paris3D ?? (display == null || display.city3D);
+            // Keep camera yaw when changing the art of an existing 3D table.
+            if (requested && _city3D != null && ParisPixelBoard.Supports(_setup.mapResourcePath))
+                DisposeCity();
+            else Release3D();
             _map.CameraTiltDegrees = display != null ? display.tiltDegrees : 38f;
-            if (!_map.PixelParis && (display == null || display.city3D))
-                _city3D = City3DScene.TryCreate(_game.Map, display != null ? Mathf.Clamp(display.city3DQuality, 0, 2) : 2);
+            if (requested)
+                _city3D = City3DScene.TryCreate(_game.Map, display != null ? Mathf.Clamp(display.city3DQuality, 0, 2) : 2,
+                    pixelParis: _map.PixelParis);
             bool on = _city3D != null;
             _map.Use3D = on;
             var city = _city3D;
@@ -1683,19 +1741,27 @@ namespace CityHighways.Presentation
             if (on) _map.RoadHidden = id => city.IsUnderConstruction(id);
             Root.style.backgroundColor = on ? Color.clear : Theme.Background;
             _app.SetSceneBehind(on);
+            RefreshParisViews();
         }
 
         /// <summary>Убрать 3D-город (выход в меню, новая партия, выключили в настройках).</summary>
         CharacterObservationControl _characterObservationControl;
 
-        public void Release3D()
+        void DisposeCity()
         {
             _characterObservationControl?.Sync(null);
-            if (_city3D == null) return;
+            _map.EndCharacterObservation(true);
             _city3D.Dispose();
             _city3D = null;
             _map.RoadHidden = null;
+        }
+
+        public void Release3D()
+        {
+            if (_city3D == null) return;
+            DisposeCity();
             _map.Use3D = false;
+            RefreshParisViews();
             Root.style.backgroundColor = Theme.Background;
             _app.SetSceneBehind(false);
         }

@@ -44,6 +44,87 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void ParisSitesHaveRealDepthAndKeepThePlannedCityClear()
+        {
+            var map = CityHighwaysApp.LoadMap(ParisPixelBoard.Path);
+            var zones = new System.Collections.Generic.List<CityPlanner.ExclusionZone>();
+            ParisPixelCity.Reserve(zones);
+            var plan = CityPlanner.Build(map, exclusionZones: zones, useActiveRelief: false);
+            var builder = new MeshBuilder();
+            Assert.AreEqual(9, zones.Count);
+            foreach (var site in ParisPixelCity.Sites)
+            {
+                Assert.NotNull(map.GetDistrict(site.District), site.Name);
+                builder.Clear();
+                ParisPixelCity.BuildSite(builder, site, out var center);
+                var mesh = builder.ToMesh(site.Name);
+                try
+                {
+                    Assert.Greater(mesh.bounds.size.y, .06f, site.Name);
+                    Assert.AreEqual(site.Width, mesh.bounds.size.x, .002f, site.Name);
+                    Assert.AreEqual(site.Depth, mesh.bounds.size.z, .002f, site.Name);
+                    Assert.AreEqual(site.Center.x / CityPlanner.FieldW, BoardLayout.MapOf(center).x, .0001f);
+                    Assert.AreEqual(site.Center.y / CityPlanner.FieldH, BoardLayout.MapOf(center).y, .0001f);
+                    Assert.IsTrue(mesh.uv.All(uv => uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1));
+                    Assert.IsFalse(plan.Buildings.Any(b => Vector2.Distance(b.Center, site.Center) < site.Radius));
+                    Assert.IsFalse(plan.Trees.Any(t => Vector2.Distance(t.At, site.Center) < site.Radius));
+                }
+                finally { UnityEngine.Object.DestroyImmediate(mesh); }
+            }
+        }
+
+        [Test]
+        public void TiltedAndThreeDimensionalTexturesAreIndependentOfTheFlatPreview()
+        {
+            var map = CityHighwaysApp.LoadMap(ParisPixelBoard.Path);
+            var flat = ParisPixelBoard.Background(map);
+            var streets = ParisPixelBoard.StreetsOnly(map);
+            var ground = ParisPixelBoard.Paving(map);
+            var paint = ParisPixelCity.Atlas(false);
+            var lamps = ParisPixelCity.Atlas(true);
+            try
+            {
+                Assert.AreNotSame(flat, streets);
+                Assert.AreSame(streets, ParisPixelBoard.StreetsOnly(map));
+                Assert.AreNotSame(streets, ground);
+                Assert.AreEqual(flat.width, ground.width);
+                Assert.AreEqual(flat.height, streets.height);
+                Assert.AreEqual(lamps.width, paint.width);
+                Assert.AreEqual(lamps.height, paint.height);
+                foreach (var texture in new[] { streets, ground, paint, lamps })
+                {
+                    Assert.AreEqual(FilterMode.Point, texture.filterMode);
+                    Assert.AreEqual(TextureWrapMode.Clamp, texture.wrapMode);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(ground);
+                UnityEngine.Object.DestroyImmediate(paint);
+                UnityEngine.Object.DestroyImmediate(lamps);
+            }
+            Assert.AreSame(flat, ParisPixelBoard.Background(map));
+        }
+
+        [TestCase(0, 0)]
+        [TestCase(38, 45)]
+        [TestCase(50, 180)]
+        [TestCase(60, 315)]
+        public void RoadTargetsFollowParisProjectionAtDifferentAngles(int pitch, int yaw)
+        {
+            var map = CityHighwaysApp.LoadMap(ParisPixelBoard.Path);
+            var layout = new BoardLayout(map) { GroundQuads = true };
+            layout.SetPerspective(pitch != 0, pitch, yaw);
+            layout.Fit(new Rect(0, 0, 1440, 810), 1f);
+            foreach (var road in map.Roads)
+            {
+                var segments = layout.GetSegments(road);
+                var middle = segments[segments.Count / 2].Center;
+                Assert.AreEqual(road.Id, layout.RoadAt(middle)?.Id, road.Id);
+            }
+        }
+
+        [Test]
         public void TcpParisObserversSeeBotAndReturnBeforeTheFirstMove()
         {
             var wire = TcpTransport.HostLoopback();
@@ -87,6 +168,23 @@ namespace CityHighways.Tests
             Assert.AreSame(board, observer.Game);
             Assert.IsEmpty(board.History);
             Assert.AreEqual(host.MatchId, back.MatchId);
+
+            // The returning player sees a rotated city, the other client stays
+            // on a tilted table. Both must apply the same next commands.
+            var rotated = new BoardLayout(back.Map) { GroundQuads = true };
+            rotated.SetPerspective(true, 42, 90);
+            rotated.Fit(new Rect(0, 0, 1280, 720), 1);
+            var tilted = new BoardLayout(observer.Map);
+            tilted.Fit(new Rect(0, 0, 1440, 810), 1);
+            Assert.AreNotEqual(rotated.LocationPosition("p23"), tilted.LocationPosition("p23"));
+            ActionResult Keep(Game g, int seat) => g.KeepInitialContracts(seat,
+                g.Players[seat].PendingContracts.Take(2).Select(contract => contract.Id).ToList());
+            Assert.IsTrue(host.Perform(g => Keep(g, 0)).Success);
+            Until(() => back.Game.History.Count == 1 && board.History.Count == 1, back, observer);
+            Assert.IsTrue(back.Perform(g => Keep(g, 1)).Success);
+            Until(() => !back.AwaitingHost && board.History.Count == 2, back, observer);
+            Assert.AreEqual(JsonUtility.ToJson(host.Game.CreateSave()), JsonUtility.ToJson(back.Game.CreateSave()));
+            Assert.AreEqual(JsonUtility.ToJson(host.Game.CreateSave()), JsonUtility.ToJson(board.CreateSave()));
         }
     }
 }
