@@ -138,7 +138,6 @@ namespace CityHighways.Presentation
         {
             if (PixelParis == on) return;
             PixelParis = on;
-            if (on) _tiltProgress = 0f;
             foreach (var holder in _locationLabels.Values)
                 StyleLocation(holder.Q<Label>());
             Relayout();
@@ -1252,7 +1251,7 @@ namespace CityHighways.Presentation
             }
 
             // Наклон поля появляется плавно в начале партии (и уходит, если его выключили).
-            float tiltTarget = TiltEnabled && !PixelParis ? 1f : 0f;
+            float tiltTarget = TiltEnabled ? 1f : 0f;
             if (Mathf.Abs(_tiltProgress - tiltTarget) > 0.0001f)
             {
                 _tiltProgress = Mathf.MoveTowards(_tiltProgress, tiltTarget, dt / 1.4f);
@@ -1580,7 +1579,9 @@ namespace CityHighways.Presentation
             const float m = TerrainTexture.Margin;
             const float span = 1f + 2f * m;
             var inner = _layout.InnerSize;
-            var texture = PixelParis ? ParisPixelBoard.Background(_game.Map) :
+            bool raised = PixelParis && _layout.Tilt > .001f;
+            var texture = raised ? ParisPixelBoard.StreetsOnly(_game.Map) :
+                PixelParis ? ParisPixelBoard.Background(_game.Map) :
                 TerrainTexture.For(_game.Map, inner.x, inner.y, _layout.Area.height);
             _layout.BoardBounds(m, out float x0, out float x1, out float y0, out float y1);
             int cells = _layout.Tilt > 0.001f ? 14 : 1;
@@ -1600,6 +1601,7 @@ namespace CityHighways.Presentation
                         Uv(xa, ya), Uv(xb, ya), Uv(xb, yb), Uv(xa, yb), Color.white);
                 }
             }
+            if (raised) ParisPixelBoard.AddLandmarks(_terrainQuads, _layout);
             _terrainQuads.Flush(context);
         }
 
@@ -1626,9 +1628,9 @@ namespace CityHighways.Presentation
             }
             // Торец: светлее вверху, темнее внизу — доска толщиной в пару сантиметров.
             var mid = new Vector2(0f, depth * 0.45f);
-            p.fillColor = new Color(0.33f, 0.25f, 0.16f);
+            p.fillColor = PixelParis ? MenuSkin.Blue : new Color(0.33f, 0.25f, 0.16f);
             PolyFill(p, bl, br, br + mid, bl + mid);
-            p.fillColor = new Color(0.21f, 0.15f, 0.10f);
+            p.fillColor = PixelParis ? MenuSkin.Inset : new Color(0.21f, 0.15f, 0.10f);
             PolyFill(p, bl + mid, br + mid, br + down, bl + down);
             // Кромка по контуру и блик на переднем ребре.
             p.strokeColor = new Color(0f, 0f, 0f, 0.5f * tilt);
@@ -1672,8 +1674,8 @@ namespace CityHighways.Presentation
                 DrawRing(p);
                 return;
             }
-            if (PixelParis) return; // the Seine and embankments are in the pixel backdrop
             DrawBoard(p);
+            if (PixelParis) return; // the Seine and embankments are in the pixel backdrop
             DrawDistrictZones(p);
             DrawRiver(p);
             DrawRing(p);

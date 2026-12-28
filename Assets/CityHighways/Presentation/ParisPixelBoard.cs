@@ -5,13 +5,64 @@ using UnityEngine.UIElements;
 
 namespace CityHighways.Presentation
 {
-    // One point-sampled, opaque backdrop for the built-in Paris board. Artwork
+    // Point-sampled layers for the built-in Paris board. Artwork
     // uses map coordinates. Routes, ownership, hit tests and labels stay live.
     internal static class ParisPixelBoard
     {
         internal const string Path = "CityHighways/Maps/paris";
         internal static bool Supports(string path) => string.Equals(path, Path, StringComparison.OrdinalIgnoreCase);
-        static Texture2D _background;
+        static Texture2D _background, _streets, _landmarks;
+        enum Layer { Flat, Streets, Paving }
+
+        // Registration points in normalized map coordinates shared by all three views.
+        internal static readonly Vector2 Tower = new Vector2(.147f, .612f);
+        internal static readonly Vector2 Arch = new Vector2(.285f, .204f);
+        internal static readonly Vector2 Museum = new Vector2(.425f, .432f);
+        internal static readonly Vector2 Basilica = new Vector2(.433f, .194f);
+        internal static readonly Vector2 HighRise = new Vector2(.277f, .061f);
+        internal static readonly Vector2 Palace = new Vector2(.141f, .895f);
+        internal static readonly Vector2 Stadium = new Vector2(.707f, .159f);
+        internal static readonly Vector2 WestGarden = new Vector2(.136f, .689f);
+        internal static readonly Vector2 EastGarden = new Vector2(.889f, .73f);
+
+        internal static Texture2D StreetsOnly(CityMap map)
+        {
+            if (_streets == null || _landmarks == null)
+                _streets = new Streets().Paint(map, Layer.Streets);
+            return _streets;
+        }
+
+        // Owned by the 3D scene. The city supplies real water, buildings and trees.
+        internal static Texture2D Paving(CityMap map) => new Streets().Paint(map, Layer.Paving);
+
+        // Project each base onto the tilted board and raise its top without
+        // stretching the ground. All seven cutouts share one transparent atlas.
+        internal static void AddLandmarks(TexturedQuads quads, BoardLayout layout)
+        {
+            void Place(Vector2 at, int half, int height, int below)
+            {
+                const float m = TerrainTexture.Margin, span = 1f + 2f * m;
+                float x = Mathf.Round(at.x * Streets.W) / Streets.W;
+                float y = Mathf.Round(at.y * Streets.H) / Streets.H;
+                float left = x - half / (float)Streets.W, right = x + (half + 1f) / Streets.W;
+                float top = y - height / (float)Streets.H, bottom = y + (below + 1f) / Streets.H;
+                float u = (left + m) / span, v = 1 - (top + m) / span;
+                float u1 = (right + m) / span, v1 = 1 - (bottom + m) / span;
+                var a = layout.ToScreen(left, top);
+                var b = layout.ToScreen(right, top);
+                float rise = Mathf.Min((b.x - a.x) * .32f, (layout.ToScreen(x, y).y - a.y) * .42f);
+                var lift = Vector2.up * (rise * layout.Tilt);
+                quads.Add(_landmarks, a + lift, b + lift, layout.ToScreen(right, bottom), layout.ToScreen(left, bottom),
+                    new Vector2(u, v), new Vector2(u1, v), new Vector2(u1, v1), new Vector2(u, v1), Color.white);
+            }
+            Place(HighRise, 26, 39, 2);
+            Place(Stadium, 31, 20, 17);
+            Place(Basilica, 21, 35, 3);
+            Place(Arch, 19, 27, 3);
+            Place(Museum, 30, 16, 5);
+            Place(Tower, 22, 60, 4);
+            Place(Palace, 30, 23, 3);
+        }
 
         internal static Texture2D Background(CityMap map)
         {
@@ -23,7 +74,7 @@ namespace CityHighways.Presentation
 
         sealed class Streets
         {
-            const int W = 700, H = 400;
+            internal const int W = 700, H = 400;
             const int Left = (int)(W * TerrainTexture.Margin + 0.5f);
             const int Top = (int)(H * TerrainTexture.Margin + 0.5f);
             const int Width = W + 2 * Left, Height = H + 2 * Top;
@@ -61,7 +112,7 @@ namespace CityHighways.Presentation
                 return true;
             }
 
-            internal Texture2D Paint(CityMap map)
+            internal Texture2D Paint(CityMap map, Layer layer = Layer.Flat)
             {
                 Box(0, 0, Width, Height, Shadow);
                 foreach (var road in map.Roads)
@@ -87,6 +138,8 @@ namespace CityHighways.Presentation
                     Box(x, y, 17, 1, 0x233752);
                     if (_random.Next(5) == 0) Box(x, y, 2, 1, 0xc18a64);
                 }
+
+                if (layer == Layer.Paving) return Upload("Paris · Paving");
 
                 // Stagger the short streets and alternate courtyards and roofs.
                 for (int y = 22; y < Height - 3; y += 22)
@@ -127,20 +180,32 @@ namespace CityHighways.Presentation
                     Quay(x, y);
                 }
 
-                // Position silhouettes inside the blocks beside their stations.
-                Tower(X(.147f), Y(.612f));
-                Arch(X(.285f), Y(.204f));
-                Museum(X(.425f), Y(.432f));
-                Basilica(X(.433f), Y(.194f));
-                HighRise(X(.277f), Y(.061f));
-                Palace(X(.141f), Y(.895f));
-                Garden(X(.136f), Y(.689f));
-                Garden(X(.889f), Y(.73f));
-                Stadium(X(.707f), Y(.159f));
+                Garden(X(WestGarden.x), Y(WestGarden.y));
+                Garden(X(EastGarden.x), Y(EastGarden.y));
+                Texture2D ground = null;
+                if (layer == Layer.Streets)
+                {
+                    ground = Upload("Paris · Streets");
+                    Array.Clear(_pixels, 0, _pixels.Length);
+                }
+                Tower(X(ParisPixelBoard.Tower.x), Y(ParisPixelBoard.Tower.y));
+                Arch(X(ParisPixelBoard.Arch.x), Y(ParisPixelBoard.Arch.y));
+                Museum(X(ParisPixelBoard.Museum.x), Y(ParisPixelBoard.Museum.y));
+                Basilica(X(ParisPixelBoard.Basilica.x), Y(ParisPixelBoard.Basilica.y));
+                HighRise(X(ParisPixelBoard.HighRise.x), Y(ParisPixelBoard.HighRise.y));
+                Palace(X(ParisPixelBoard.Palace.x), Y(ParisPixelBoard.Palace.y));
+                Stadium(X(ParisPixelBoard.Stadium.x), Y(ParisPixelBoard.Stadium.y));
+                if (ground == null) return Upload("Paris · Seine");
+                _landmarks = Upload("Paris · Landmarks");
+                return ground;
+            }
+
+            Texture2D Upload(string name)
+            {
 
                 var texture = new Texture2D(Width, Height, TextureFormat.RGBA32, false)
                 {
-                    name = "Paris · Seine", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+                    name = name, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
                     hideFlags = HideFlags.HideAndDontSave
                 };
                 texture.SetPixels32(_pixels);
