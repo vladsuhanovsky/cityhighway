@@ -60,8 +60,11 @@ namespace CityHighways.Net
         public const string ReturnDenied = "return_denied";
         public string matchId;
 
-        // Optional protocol-11 extension. Submit carries a fresh id. Only
-        // the private Start sent to its seat can include the accepted range.
+        // Optional protocol-11 extensions. Only the owner receives its accepted
+        // move range. Live receipts are negotiated separately from rejoining.
+        // syncId identifies one wait (including retries), never a seat key.
+        public bool liveReceipts;
+        public string syncId;
         public bool moveReceipts;
         public string moveId;
         public int moveFrom;

@@ -24,13 +24,37 @@ A return card with a pending move stores the request ID and action count alongsi
 
 The client never resends the move on return. This is a protocol 11 extension. Older guests can still submit untagged moves. Receipts live only in the running host session.
 
+## Delayed replies while still connected
+
+Updated protocol 11 hosts advertise `liveReceipts` at Start. A new guest opts into private move receipts on Submit. On a successful submission the host encodes the public commands first, then includes the accepted ID and range only in the submitting seat's copy. For a rejected submission the host returns the current history and that seat's last accepted range. Other guests see only the ordinary actions.
+
+A history check has a separate purpose from a receipt. The guest uses the pending move ID as `syncId` when checking a move, or a fresh ID for a standalone history repair. The two bounded attempts share this ID. A reply must identify the active match and outstanding check. Late replies to a previous wait cannot cancel the current countdown. Echoing the request ID alone never proves acceptance.
+
+The guest checks the accepted range, ID and commands against its pending submission. If identical actions appear without the receipt, the journal warns the player and the guest still adopts the verified board. No automatic resend occurs. Without live receipt support, a matching action is described as found in history. A normal fast confirmation stays silent. The private Start receipt for a return after disconnect remains independent.
+
 ## In-game roster recovery
 
 A new host starts the roster at revision 1. Each takeover or return changes the revision, even if the command history stays empty. Guests report the revision they have applied in the regular heartbeat. If a guest is behind, the host sends that guest the current roster. The repair contains no commands, private move receipt or seat credential. It uses no extra timer and cannot confirm a move. A late history snapshot can advance the game without rolling back a more recent roster. Revision 0 at Start keeps the original unversioned behavior for older hosts.
 
 During a silent interruption the host sees the remaining seconds on the guest portrait and a warning in the player list. An explicit disconnect immediately hands the seat to the bot. Everyone sees an AI marker for a temporary replacement. Permanent bots have no such marker. A returning player gets a four-second OK indicator. The journal records transitions without a line for every second or repeated packet.
 
+## Local Windows restart probe
+
+From a Windows PowerShell console in a checkout, run the following command with the installed editor path.
+
+```powershell
+.\Tools\Test-NetRestart.ps1 -Unity 'C:\Program Files\Unity\Hub\Editor\6000.6.8f1\Editor\Unity.exe'
+```
+
+The optional `-OutputDirectory` argument must be a new directory. By default the script creates a unique folder under the system temporary directory. It leaves the two generated projects, logs and synthetic Paris saves there for inspection. Use the same Unity version as the project. The editor must support concurrent headless instances for this local check.
+
+The host binds only to 127.0.0.1 on an ephemeral port. One guest submits contracts, stops polling before the reply, then exits. The host gives the seat to a bot and advances the game. A second guest process rejoins with the same synthetic seat identity. The probe checks the match, seat, accepted range, state after the interruption and full save equality after the next action. Both guest processes receive the temporary key through their environment. The probe never opens the player's profile or Windows credential store.
+
+This verifies a real process boundary and TCP framing on one machine. It does not exercise OS persistence of the return card, LAN discovery, the Steam or UGS transports, or a second device.
+
 ## Two-device acceptance checklist
+
+Open the match journal on each device. The line above search shows the local history count and any temporary bots. Compare counts after the turn settles, then compare the actual actions. Equal counts alone do not prove equal histories. The guest sees its latest submission status even when a fast response produced no banner. The host can see the earliest guest timeout. The line is independent of the search and does not add events.
 
 Run each applicable case on LAN, Steam and UGS with the same game build. Record the transport, build, operating systems, observed outcome and any service error with private details removed. Local loopback tests do not establish service availability.
 
@@ -46,6 +70,9 @@ Run each applicable case on LAN, Steam and UGS with the same game build. Record 
 | Return with an older pending card | The journal says the status is unknown. The existing seat and history checks still apply. |
 | Let a guest stop sending pulses for 15–29 seconds, then restore the link | The host sees a countdown and then OK. The guest keeps control. No duplicate journal entries or shifted portraits. |
 | Keep a third player connected while a guest drops out and returns before the first move | The observer sees the temporary AI and then the original player, including the latest outfit. A permanent bot remains unmarked. |
+| Delay delivery of an accepted move past both history requests, then deliver both replies | One confirmation appears. No duplicate command or notification. The observer sees the actions without a private receipt. |
+| Deliver a previous history reply while a new move is pending | The new countdown and pending move survive. Only the current response completes the wait. |
+| Resolve the same action on the host before the guest submission arrives | The guest sees that the action exists, with a warning that their submission was not confirmed. |
 | Try a full or unavailable platform lobby | The player can retry after access returns. No old key is committed to a new game on failure. |
 
 ## Historical baseline · Stage 3

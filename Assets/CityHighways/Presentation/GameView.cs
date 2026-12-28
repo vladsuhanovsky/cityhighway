@@ -419,6 +419,8 @@ namespace CityHighways.Presentation
         readonly CardCarousel _contractCarousel, _choiceCarousel;
         readonly ScrollView _logPage;
         readonly VisualElement _logBox;
+        readonly OnlineJournalStatus _onlineJournal;
+        readonly Dictionary<int, Func<string>> _networkCaptions = new Dictionary<int, Func<string>>();
         readonly MenuSearchBar _journalSearch;
         readonly Label _journalEmpty;
         string[] _journalTerms = Array.Empty<string>();
@@ -685,7 +687,9 @@ namespace CityHighways.Presentation
                 Ui.Shadow(sheet, 14f);
                 var header = Ui.Row();
                 header.style.marginBottom = 8f;
-                header.Add(Ui.Text(title, 20f, Theme.Text, true));
+                var heading = Ui.Text(title, 20f, Theme.Text, true);
+                heading.name = "sheet-heading";
+                header.Add(heading);
                 var spacer = Ui.Box();
                 spacer.style.flexGrow = 1f;
                 header.Add(spacer);
@@ -840,6 +844,11 @@ namespace CityHighways.Presentation
                 Ui.Show(_logNewButton, false);
                 ScrollLogToEnd();
             });
+            if (Online)
+            {
+                _onlineJournal = new OnlineJournalStatus();
+                logBody.Add(_onlineJournal);
+            }
             logBody.Add(_journalSearch);
             _journalEmpty = Ui.Text(EnglishUi ? "No matching events" : "Подходящих событий нет", 14, MenuSkin.Muted);
             Ui.Show(_journalEmpty, false);
@@ -1389,7 +1398,14 @@ namespace CityHighways.Presentation
                 client.HistoryChecked += check =>
                 {
                     if (!client.IsClosed && ReferenceEquals(_game, client.Game))
+                    {
                         AddLog(_recoveryBanner.Receipt(check));
+                        _networkCaptions[_logTotal] = () =>
+                        {
+                            var text = OnlineRecoveryBanner.ReceiptText(check);
+                            return text.title + " · " + text.detail;
+                        };
+                    }
                 };
             _net.Resynced += () =>
             {
@@ -1403,17 +1419,30 @@ namespace CityHighways.Presentation
                 int before = _game?.History.Count ?? 0;
                 Begin(_net.Game, _playSeconds, null, networkRepair: true);
                 if (_game.History.Count > before)
-                    AddLog(OnlineMatchReturn.SeatSummary(_game, _net.LocalSeat, before));
+                {
+                    var summary = OnlineMatchReturn.SeatSummaryText(_game, _net.LocalSeat, before);
+                    AddLog(summary());
+                    _networkCaptions[_logTotal] = summary;
+                }
             };
             _net.Closed += text =>
             {
                 if (_game != null && _game.Phase == GamePhase.GameOver) return;
                 ShowConnectionLost(text);
             };
-            string role = _net.IsHost ? LocalizationService.Get("game.ui.032") : LocalizationService.Get("game.ui.033") + _net.Seats[0].name;
-            string network = _net.Transport is TcpTransport ? "LAN" :
-                _net.Transport is LoopbackTransport ? "Loopback" : _net.Transport.Kind;
-            Begin(_net.Game, returning?.Played ?? 0f, EnglishUi ? $"Online game ({network}, {role}) on {DisplayPlace(_net.Game.Map.Name)}." : $"Сетевая партия ({_net.Transport.Kind}, {role}) на карте «{_net.Game.Map.Name}».");
+            string hostName = _net.Seats[0].name;
+            string mapName = _net.Game.Map.Name;
+            string Opening()
+            {
+                string role = _net.IsHost ? LocalizationService.Get("game.ui.032") : LocalizationService.Get("game.ui.033") + hostName;
+                string network = _net.Transport is TcpTransport ? "LAN" :
+                    _net.Transport is LoopbackTransport ? "Loopback" : _net.Transport.Kind;
+                return EnglishUi ? $"Online game ({network}, {role}) on {DisplayPlace(mapName)}."
+                    : $"Сетевая партия ({_net.Transport.Kind}, {role}) на карте «{mapName}».";
+            }
+            int openingIndex = _logTotal + 1;
+            Begin(_net.Game, returning?.Played ?? 0f, Opening());
+            _networkCaptions[openingIndex] = Opening;
             if (returning != null && !_net.IsClosed)
             {
                 var result = returning.Confirmation(_net as ClientSession);
@@ -1553,6 +1582,7 @@ namespace CityHighways.Presentation
             {
                 _logSeenTotal = 0;
                 _log.Clear();
+                _networkCaptions.Clear();
                 _pinnedContracts.Clear();
                 _contractFilter = 0;
                 _filterViewer = -1;
@@ -1630,6 +1660,7 @@ namespace CityHighways.Presentation
         {
             if (_game == null) return;
             if (Online) RefreshSeatConnections();
+            if (_sheet == SheetKind.Log) _onlineJournal?.Refresh(_net);
 
             if (_net is ClientSession client)
             {
@@ -1643,6 +1674,16 @@ namespace CityHighways.Presentation
             if (_renderedLanguage != LocalizationService.Language)
             {
                 _renderedLanguage = LocalizationService.Language;
+                _logSheet.Q<Label>("sheet-heading").text = LocalizationService.Get("game.ui.021");
+                _journalSearch.RefreshLanguage(EnglishUi ? "Search events" : "Поиск по событиям");
+                _journalEmpty.text = EnglishUi ? "No matching events" : "Подходящих событий нет";
+                _logNewButton.text = LocalizationService.Get("game.ui.022");
+                int first = _logTotal - _log.Count + 1;
+                foreach (var caption in _networkCaptions)
+                {
+                    int index = caption.Key - first;
+                    if (index >= 0 && index < _log.Count) _log[index] = caption.Value();
+                }
                 _logShownTotal = -1;
                 // Re-create map layer captions and network button in the active language.
                 BuildLayersList();
@@ -2814,7 +2855,11 @@ namespace CityHighways.Presentation
         {
             _logTotal++;
             _log.Add(message);
-            if (_log.Count > LogHistory) _log.RemoveAt(0);
+            if (_log.Count > LogHistory)
+            {
+                _networkCaptions.Remove(_logTotal - LogHistory);
+                _log.RemoveAt(0);
+            }
             _dirty = true;
         }
 

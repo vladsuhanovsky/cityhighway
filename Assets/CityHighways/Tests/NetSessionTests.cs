@@ -983,6 +983,7 @@ namespace CityHighways.Tests
             Until(() => !first.AwaitingHost, first, "Recover pending move");
             Assert.AreEqual(1, checks.Count);
             Assert.AreEqual(1, checks[0].Matched);
+            Assert.AreEqual(ClientSession.MoveConfirmation.Confirmed, checks[0].Receipt);
             Assert.IsTrue(checks[0].Snapshot);
             Assert.AreEqual(2, host.Game.History.Count);
             Assert.AreEqual(Json(host.Game), Json(first.Game));
@@ -1046,9 +1047,12 @@ namespace CityHighways.Tests
             Assert.IsTrue(guest.Synchronizing);
             Assert.IsTrue(host.Perform(g => g.KeepInitialContracts(1,
                 g.Players[1].PendingContracts.Take(match ? 2 : 3).Select(c => c.Id).ToList())).Success);
+            string token = guest.PendingMoveId;
             void Snapshot() => host.Transport.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
             {
-                type = NetMessage.Sync, start = host.Game.StartInfo, commands = host.Game.History.ToArray(), seats = host.Seats.ToArray()
+                type = NetMessage.Sync, start = host.Game.StartInfo, commands = host.Game.History.ToArray(),
+                seats = host.Seats.ToArray(), matchId = host.MatchId, syncId = token,
+                moveId = token, moveFrom = 1, moveCount = 1
             }));
             Snapshot();
             guest.Poll();
@@ -1072,7 +1076,7 @@ namespace CityHighways.Tests
         {
             var hub = new LoopbackHub();
             using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
-            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest");
+            using var guest = new ClientSession(new RosterWire(hub.Connect()) { LegacyStart = true }, LoadSmall, "Guest");
             var pair = new NetSession[] { host, guest };
             Pump(pair);
             host.StartGame(Start(host, 9), "small", 0);
@@ -1184,6 +1188,147 @@ namespace CityHighways.Tests
                 back.CheckReturnedMove(host.MatchId, 1, 1, id, int.MaxValue));
             Assert.AreEqual(ClientSession.MoveConfirmation.NotConfirmed,
                 back.CheckReturnedMove(host.MatchId, 1, 1, Guid.NewGuid().ToString("N"), 1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DelayedMoveReceiptIsPrivateEvenWhenHistoryIsRequestedTwice(bool forceSync)
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            var wire = new RosterWire(hub.Connect());
+            var other = new RosterWire(hub.Connect());
+            using var guest = new ClientSession(wire, LoadSmall, "Guest", () => now);
+            using var observer = new ClientSession(other, LoadSmall, "Observer", () => now);
+            var all = new NetSession[] { host, guest, observer };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(all);
+            var checks = new List<ClientSession.HistoryCheck>();
+            var requests = new List<NetMessage>();
+            host.Transport.Received += (peer, data) =>
+            {
+                if (peer == wire.LocalId) requests.Add(NetCodec.Decode(data));
+            };
+            guest.HistoryChecked += checks.Add;
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            string id = guest.PendingMoveId;
+            now = forceSync ? ClientRecovery.TimeoutSeconds : 2;
+            guest.Poll();
+            if (forceSync)
+            {
+                now += ClientRecovery.TimeoutSeconds;
+                guest.Poll();
+                Assert.AreEqual(2, guest.SyncAttempt);
+            }
+            Pump(all);
+            Assert.AreEqual(1, requests.Count(p => p.type == NetMessage.Submit));
+            Assert.AreEqual(forceSync ? 2 : 0, requests.Count(p => p.type == NetMessage.SyncRequest));
+            Assert.IsTrue(requests.Where(p => p.type == NetMessage.SyncRequest)
+                .All(p => p.syncId == id && p.matchId == host.MatchId));
+            Assert.IsFalse(guest.AwaitingHost);
+            var check = checks.Single();
+            Assert.AreEqual(forceSync, check.Snapshot);
+            Assert.AreEqual(ClientSession.MoveConfirmation.Confirmed, check.Receipt);
+            Assert.IsFalse(check.Unconfirmed);
+            Assert.AreEqual(1, check.Matched);
+            Assert.AreEqual(1, check.Added);
+            Assert.IsTrue(wire.Packets.Any(p => p.type == NetMessage.Commands && p.moveId == id));
+            Assert.IsTrue(other.Packets.Any(p => p.type == NetMessage.Commands && p.from == 1));
+            Assert.IsFalse(other.Packets.Any(p => p.moveId == id || p.syncId == id));
+            Assert.AreEqual(Json(host.Game), Json(guest.Game));
+            Assert.AreEqual(Json(host.Game), Json(observer.Game));
+        }
+
+        [Test]
+        public void LateHistoryReplyCannotCompleteANewerSubmissionOrExtendItsDeadline()
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host", () => now);
+            var wire = new RosterWire(hub.Connect());
+            using var guest = new ClientSession(wire, LoadSmall, "Guest", () => now);
+            var all = new NetSession[] { host, guest };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(all);
+            void Send(NetMessage packet) => host.Transport.Send(wire.LocalId, NetCodec.Encode(packet));
+            Send(new NetMessage { type = NetMessage.Commands, from = 90 });
+            Pump(all);
+            var old = wire.Packets.Single(p => p.type == NetMessage.Sync);
+            Assert.IsTrue(NetCodec.ValidMoveId(old.syncId));
+            Assert.IsFalse(guest.AwaitingHost);
+            var checks = new List<ClientSession.HistoryCheck>();
+            guest.HistoryChecked += checks.Add;
+            var original = guest.Game;
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            string token = guest.PendingMoveId;
+            Assert.AreNotEqual(old.syncId, token);
+            Send(old);
+            old.syncId = null;
+            Send(old);
+            old.syncId = token;
+            old.matchId = Guid.NewGuid().ToString("N");
+            Send(old);
+            now = ClientRecovery.TimeoutSeconds;
+            guest.Poll();
+            Assert.IsTrue(guest.Synchronizing);
+            Assert.AreEqual(1, guest.SyncAttempt);
+            Assert.AreEqual(token, guest.PendingMoveId);
+            Assert.AreSame(original, guest.Game);
+            Assert.IsEmpty(checks);
+            Assert.IsFalse(guest.Perform(g => g.Pass()).Success);
+            Pump(all);
+            Assert.IsFalse(guest.AwaitingHost);
+            Assert.AreEqual(ClientSession.MoveConfirmation.Confirmed, checks.Single().Receipt);
+            Assert.AreEqual(2, guest.Game.History.Count);
+            Assert.AreEqual(Json(host.Game), Json(guest.Game));
+        }
+
+        [TestCase("missing")]
+        [TestCase("wrong-id")]
+        [TestCase("offset")]
+        [TestCase("count")]
+        public void IdenticalHistoryCannotStandInForALiveReceipt(string mismatch)
+        {
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest");
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(pair);
+            var checks = new List<ClientSession.HistoryCheck>();
+            guest.HistoryChecked += checks.Add;
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            string token = guest.PendingMoveId;
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 1)).Success);
+            // The real host rejects the stale submission and returns its
+            // authoritative copy without a receipt for that guest.
+            if (mismatch != "missing")
+                host.Transport.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+                {
+                    type = NetMessage.Sync, start = host.Game.StartInfo, commands = host.Game.History.ToArray(),
+                    matchId = host.MatchId, syncId = token, seats = host.Seats.ToArray(),
+                    moveId = mismatch == "wrong-id" ? Guid.NewGuid().ToString("N") : token,
+                    moveFrom = mismatch == "offset" ? 0 : 1, moveCount = mismatch == "count" ? 2 : 1
+                }));
+            Pump(pair);
+            var check = checks.Single();
+            Assert.IsTrue(check.Snapshot);
+            Assert.AreEqual(1, check.Matched);
+            Assert.IsTrue(check.Unconfirmed);
+            Assert.AreEqual(ClientSession.MoveConfirmation.NotConfirmed, check.Receipt);
+            Assert.IsFalse(guest.AwaitingHost);
+            Assert.AreEqual(2, host.Game.History.Count);
+            Assert.AreEqual(Json(host.Game), Json(guest.Game));
         }
 
         [Test]
@@ -1881,6 +2026,7 @@ namespace CityHighways.Tests
         {
             readonly LoopbackTransport _wire;
             public int Drop;
+            public bool LegacyStart;
             public readonly List<NetMessage> Packets = new List<NetMessage>();
 
             public RosterWire(LoopbackTransport wire)
@@ -1889,6 +2035,11 @@ namespace CityHighways.Tests
                 wire.Received += (peer, data) =>
                 {
                     var packet = NetCodec.Decode(data);
+                    if (LegacyStart && packet.type == NetMessage.Start)
+                    {
+                        packet.liveReceipts = false;
+                        data = NetCodec.Encode(packet);
+                    }
                     Packets.Add(packet);
                     if (packet.type == NetMessage.Seats && Drop > 0) { Drop--; return; }
                     Received?.Invoke(peer, data);

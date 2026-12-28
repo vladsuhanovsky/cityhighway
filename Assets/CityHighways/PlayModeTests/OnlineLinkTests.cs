@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Linq;
 using CityHighways.Core;
 using CityHighways.Net;
 using CityHighways.Presentation;
@@ -11,6 +12,112 @@ namespace CityHighways.PlayModeTests
 {
     public sealed class OnlineLinkTests
     {
+        [UnityTest]
+        public IEnumerator LiveMoveBannerDistinguishesHostAcceptanceFromCoincidentHistory()
+        {
+            string language = LocalizationService.Language;
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Live move receipts");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                root.style.width = 320;
+                var hint = new VisualElement();
+                var banner = new OnlineRecoveryBanner(8, hint);
+                root.Add(hint);
+                root.Add(banner);
+                var title = banner.Q<Label>("online-recovery-title");
+                var detail = banner.Q<Label>("online-recovery-detail");
+
+                var journal = new OnlineJournalStatus();
+                root.Add(journal);
+                var summary = journal.Q<Label>("online-journal-summary");
+                Assert.AreEqual(PickingMode.Ignore, summary.pickingMode);
+                foreach (bool accepted in new[] { true, false })
+                {
+                    double now = 0;
+                    var hub = new LoopbackHub();
+                    using var host = new HostSession(hub.CreateHost(), CityHighwaysApp.LoadMap, "Host", () => now);
+                    using var guest = new ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Guest", () => now);
+                    void Pump()
+                    {
+                        for (int i = 0; i < 3; i++) { host.Poll(); guest.Poll(); }
+                    }
+                    Pump();
+                    host.StartGame(new GameStartInfo
+                    {
+                        players = new[] { "Host", "Guest" }, characters = new int[2],
+                        seed = 9, config = new GameConfig()
+                    }, GameSetup.Maps[0].Path, 0);
+                    Pump();
+                    ActionResult Keep(Game g, int seat) => g.KeepInitialContracts(seat,
+                        g.Players[seat].PendingContracts.Take(2).Select(c => c.Id).ToList());
+                    Assert.IsTrue(host.Perform(g => Keep(g, 0)).Success);
+                    Pump();
+                    ClientSession.HistoryCheck result = default;
+                    int events = 0;
+                    guest.HistoryChecked += check => { result = check; events++; };
+                    Assert.IsTrue(guest.Perform(g => Keep(g, 1)).Success);
+                    var id = guest.PendingMoveId;
+                    LocalizationService.SetLanguage("ru", savePreference: false);
+                    journal.Refresh(guest);
+                    StringAssert.Contains("Ждём ведущего", summary.text);
+                    now = ClientRecovery.TimeoutSeconds;
+                    guest.Poll();
+                    banner.Tick(guest, 0);
+                    journal.Refresh(guest);
+                    StringAssert.Contains("Сверка истории 1/2", summary.text);
+                    if (!accepted) Assert.IsTrue(host.Perform(g => Keep(g, 1)).Success);
+                    Pump();
+                    Assert.AreEqual(1, events);
+                    Assert.AreEqual(1, result.Matched);
+                    Assert.AreEqual(!accepted, result.Unconfirmed);
+                    foreach (string code in new[] { "ru", "en" })
+                    {
+                        LocalizationService.SetLanguage(code, savePreference: false);
+                        journal.Refresh(guest);
+                        string log = banner.Receipt(result);
+                        StringAssert.Contains(code == "ru" ? (accepted ? "ход принят" : "не подтверждён")
+                            : (accepted ? "was accepted" : "unconfirmed"), summary.text);
+                        StringAssert.Contains(" · 2", summary.text);
+                        StringAssert.DoesNotContain(id, summary.text);
+                        StringAssert.DoesNotContain(host.MatchId, summary.text);
+                        yield return null;
+                        yield return null;
+                        StringAssert.Contains(code == "ru" ? (accepted ? "принял" : "не подтверждён")
+                            : (accepted ? "accepted" : "unconfirmed"), title.text);
+                        if (!accepted)
+                            StringAssert.Contains(code == "ru" ? "уже есть" : "same action", detail.text);
+                        StringAssert.DoesNotContain(id, log);
+                        StringAssert.DoesNotContain(host.MatchId, log);
+                        Assert.AreEqual(Visibility.Hidden, hint.style.visibility.value);
+                        Assert.LessOrEqual(summary.worldBound.xMax, root.worldBound.xMax + 1);
+                        Assert.Greater(summary.worldBound.height, 0);
+                        Assert.LessOrEqual(detail.worldBound.xMax, root.worldBound.xMax + 1);
+                        Assert.GreaterOrEqual(detail.worldBound.yMin, title.worldBound.yMax - 1);
+                        banner.Tick(guest, 5);
+                        Assert.AreEqual(accepted ? DisplayStyle.None : DisplayStyle.Flex, banner.style.display.value);
+                        banner.Tick(guest, 4);
+                        Assert.AreEqual(DisplayStyle.None, banner.style.display.value);
+                        Assert.AreEqual(StyleKeyword.Null, hint.style.visibility.keyword);
+                    }
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
         [UnityTest]
         public IEnumerator ReturnCardExplainsReceiptWithoutExposingMoveOrRoomIds()
         {
@@ -299,6 +406,9 @@ namespace CityHighways.PlayModeTests
                 root.Add(ring);
                 root.Add(row);
                 var status = new OnlineSeatIndicator(1, ring, row);
+                var journal = new OnlineJournalStatus();
+                root.Add(journal);
+                var summary = journal.Q<Label>("online-journal-summary");
                 var badge = ring.Q<Label>("online-seat-badge-1");
                 var detail = row.Q<Label>("online-seat-detail-1");
                 Assert.IsFalse(OnlineSeatIndicator.Covered(host.Seats[2]));
@@ -318,6 +428,8 @@ namespace CityHighways.PlayModeTests
                     Assert.IsNull(status.Refresh(host, (float)now, false));
                     yield return null;
                     yield return null;
+                    journal.Refresh(host);
+                    StringAssert.Contains(code == "ru" ? "гостя 15" : "in 15", summary.text);
                     StringAssert.Contains(code == "ru" ? "Нет связи" : "No signal", detail.text);
                     Assert.AreEqual("15", badge.text);
                     Assert.AreEqual(bounds, ring.worldBound);
@@ -336,10 +448,14 @@ namespace CityHighways.PlayModeTests
                 LocalizationService.SetLanguage("ru", savePreference: false);
                 Assert.IsNull(status.Refresh(host, (float)now, false));
                 Assert.AreEqual("ИИ", badge.text);
+                journal.Refresh(host);
+                StringAssert.Contains("Временных ботов · 1", summary.text);
                 using var back = new ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Guest", () => now,
                     key, host.MatchId, 1);
                 Pump(back);
                 StringAssert.Contains("Игрок вернулся", status.Refresh(host, (float)now, false));
+                journal.Refresh(host);
+                StringAssert.DoesNotContain("Временных ботов", summary.text);
                 Assert.AreEqual("OK", badge.text);
                 Assert.IsNull(status.Refresh(host, (float)now + 4, false));
                 Assert.AreEqual(DisplayStyle.None, detail.style.display.value);
