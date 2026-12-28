@@ -121,6 +121,8 @@ namespace CityHighways.Net
         public bool InGame { get; protected set; }
         public bool IsClosed { get; private set; }
         public string MapPath { get; protected set; } = "";
+        // Public instance identifier, separate from the secret used to reclaim a seat.
+        public string MatchId { get; protected set; } = "";
         public int TurnSeconds { get; protected set; }
 
         /// <summary>Партия этой сессии (после старта). Клиент заменяет её целиком при пересинхронизации.</summary>
@@ -344,6 +346,7 @@ namespace CityHighways.Net
             // Хост строит партию из того же JSON, что получат клиенты: числа правил совпадут до бита.
             start = NetCodec.RoundTrip(start);
             Game = BuildGame(start, null);
+            MatchId = Guid.NewGuid().ToString("N");
             _sent = Game.History.Count;
             InGame = true;
             Transport.SetJoinable(false); // новых игроков в идущую партию не пускаем (вернуться можно)
@@ -358,7 +361,7 @@ namespace CityHighways.Net
 
         NetMessage StartMessage(int seat) => new NetMessage
         {
-            type = NetMessage.Start,
+            type = NetMessage.Start, matchId = MatchId,
             heartbeat = _links.ContainsKey(Seats[seat].PeerId),
             seat = seat,
             start = Game.StartInfo,
@@ -458,6 +461,15 @@ namespace CityHighways.Net
                 case NetMessage.Pulse:
                     if (_links.TryGetValue(peer, out var link)) link.Accept(message.sequence, Clock());
                     break;
+                case NetMessage.ReturnCheck:
+                    // No lobby slot, peer link, bot takeover or cosmetics change during the probe.
+                    if (peer != 0 && peer != Transport.LocalId && SeatOf(peer) < 0)
+                        Send(peer, new NetMessage
+                        {
+                            type = NetMessage.ReturnInfo, version = NetCodec.ProtocolVersion,
+                            matchId = InGame && Game.Phase != GamePhase.GameOver ? MatchId : ""
+                        });
+                    break;
                 case NetMessage.Hello:
                     OnHello(peer, message);
                     break;
@@ -488,6 +500,12 @@ namespace CityHighways.Net
                 Send(peer, new NetMessage { type = NetMessage.Reject, text = "Не удалось подтвердить ключ подключения." });
                 return;
             }
+            bool returning = !string.IsNullOrEmpty(message.matchId);
+            if (returning && (!InGame || Game.Phase == GamePhase.GameOver || message.matchId != MatchId))
+            {
+                Send(peer, new NetMessage { type = NetMessage.ReturnDenied });
+                return;
+            }
             string name = Clean(message.name, "Игрок");
             string key = peer.ToString();
 
@@ -497,6 +515,11 @@ namespace CityHighways.Net
                 int back = Seats.FindIndex(s => !s.connected && s.isBot &&
                     _reconnectKeys.TryGetValue(s, out var credential) &&
                     string.Equals(credential, message.reconnectKey, StringComparison.Ordinal));
+                if (returning && (back < 0 || back != message.seat))
+                {
+                    Send(peer, new NetMessage { type = NetMessage.ReturnDenied, matchId = MatchId });
+                    return;
+                }
                 if (back < 0)
                 {
                     Send(peer, new NetMessage { type = NetMessage.Reject, text = "Партия уже идёт. Не найдено ваше отключённое место." });
@@ -586,7 +609,12 @@ namespace CityHighways.Net
     {
         readonly string _name;
         readonly string _reconnectKey;
-        bool _helloSent;
+        readonly string _returnMatchId;
+        readonly int _returnSeat;
+        Func<bool> _canJoin;
+        bool _probeSent, _helloSent;
+        public bool CheckingMatch => _probeSent && !_helloSent && !IsClosed;
+        public bool MatchCheckTimedOut => _probeSent && !_helloSent && TimedOutAt == JoinStep.AssigningSeat;
         Link _link;
         public int LinkWarningSeconds => IsClosed || _link == null ? 0 : _link.Warning(Clock());
 
@@ -602,7 +630,7 @@ namespace CityHighways.Net
         int _submittedFrom;
         public bool HostEndedMatch { get; private set; }
         public bool HasUnconfirmedMove => _submitted != null;
-        public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory, LinkTimeout }
+        public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory, LinkTimeout, WrongMatch, SeatUnavailable }
         public DisconnectCause DisconnectedBy { get; private set; }
         public int SyncAttempt => IsClosed ? 0 : _recovery.SyncAttempt;
         public int ReplySeconds => AwaitingHost ? _recovery.SecondsLeft(Clock()) : 0;
@@ -643,11 +671,15 @@ namespace CityHighways.Net
         }
 
         public ClientSession(INetTransport transport, Func<string, CityMap> loadMap, string name,
-            Func<double> now = null, string reconnectKey = null) : base(transport, loadMap, now)
+            Func<double> now = null, string reconnectKey = null, string returnMatchId = null,
+            int returnSeat = -1, Func<bool> canJoin = null) : base(transport, loadMap, now)
         {
+            _canJoin = canJoin;
+            _returnMatchId = returnMatchId;
+            _returnSeat = returnSeat;
             _name = name;
             _reconnectKey = ReconnectCredentialCache.IsValid(reconnectKey) ? reconnectKey : ReconnectCredentialCache.NewKey();
-            Transport.Ready += SendHello;
+            Transport.Ready += BeginJoin;
         }
 
         public override bool IsHost => false;
@@ -659,22 +691,56 @@ namespace CityHighways.Net
         public override bool AwaitingHost => !IsClosed && _recovery.Pending;
         public bool Synchronizing => !IsClosed && _recovery.Synchronizing;
 
+        void RejectReturn(bool seatUnavailable = false)
+        {
+            DisconnectedBy = seatUnavailable ? DisconnectCause.SeatUnavailable : DisconnectCause.WrongMatch;
+            RaiseClosed(seatUnavailable ? "Ваше место пока недоступно." : "Ведущий не подтвердил прежнюю партию.");
+        }
+
+        void BeginJoin()
+        {
+            if (IsClosed || _helloSent || _probeSent) return;
+            AwaitSeat();
+            if (string.IsNullOrEmpty(_returnMatchId))
+            {
+                SendHello();
+                return;
+            }
+            if (!NetCodec.ValidMatchId(_returnMatchId) || _returnSeat <= 0 || _returnSeat >= MaxSeats)
+            {
+                RejectReturn();
+                return;
+            }
+            _probeSent = true;
+            Send(Transport.HostId, new NetMessage { type = NetMessage.ReturnCheck, version = NetCodec.ProtocolVersion });
+        }
+
         void SendHello()
         {
             if (IsClosed || _helloSent) return;
+            // A transport connection and a match check can span an account
+            // change. Recheck the caller's authority just before sending any
+            // player data, then release the menu callback for the live game.
+            var canJoin = _canJoin;
+            _canJoin = null;
+            if (canJoin != null && !canJoin())
+            {
+                RejectReturn();
+                return;
+            }
             _helloSent = true;
-            AwaitSeat();
             Send(Transport.HostId, new NetMessage
             {
                 type = NetMessage.Hello, version = NetCodec.ProtocolVersion, name = _name,
                 reconnectKey = _reconnectKey, heartbeat = true,
+                matchId = _returnMatchId, seat = _returnSeat,
                 emblem = Emblem, title = Title, frame = Frame, outfit = Outfit, clubTag = ClubTag, clubLogo = ClubLogo
             });
         }
 
         protected override void OnPeerConnected(ulong peer)
         {
-            if (peer == Transport.HostId) SendHello();
+            if (peer == Transport.HostId) BeginJoin();
         }
 
         protected override void OnPeerDisconnected(ulong peer)
@@ -753,6 +819,29 @@ namespace CityHighways.Net
         protected override void OnMessage(ulong peer, NetMessage message)
         {
             if (peer != Transport.HostId) return;
+            if (CheckingMatch)
+            {
+                // Both phases share the original seat deadline. Ignore unsolicited
+                // starts and never fall back to a normal join on this connection.
+                if (message.type != NetMessage.ReturnInfo || message.version != NetCodec.ProtocolVersion ||
+                    message.matchId != _returnMatchId) RejectReturn();
+                else SendHello();
+                return;
+            }
+            if (!InGame && !string.IsNullOrEmpty(_returnMatchId))
+            {
+                if (message.type == NetMessage.ReturnDenied)
+                {
+                    RejectReturn(message.matchId == _returnMatchId);
+                    return;
+                }
+                if (message.type == NetMessage.Lobby || (message.type == NetMessage.Start &&
+                    (!_helloSent || message.matchId != _returnMatchId || message.seat != _returnSeat)))
+                {
+                    RejectReturn();
+                    return;
+                }
+            }
             switch (message.type)
             {
                 case NetMessage.LinkExpired:
@@ -796,6 +885,9 @@ namespace CityHighways.Net
                         if (message.start?.players == null || !ValidClientSeats(message.seats, message.seat) ||
                             message.seats.Length != message.start.players.Length || string.IsNullOrEmpty(message.map))
                             throw new InvalidOperationException("Некорректные начальные условия.");
+                        if (!string.IsNullOrEmpty(message.matchId) && !NetCodec.ValidMatchId(message.matchId))
+                            throw new InvalidOperationException("Некорректный идентификатор партии.");
+                        MatchId = message.matchId ?? "";
                         MapPath = message.map;
                         Game = BuildGame(message.start, message.commands);
                         Seats = message.seats.ToList();

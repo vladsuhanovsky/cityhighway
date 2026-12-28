@@ -90,6 +90,12 @@ namespace CityHighways.Presentation
         {
             switch (cause)
             {
+                case ClientSession.DisconnectCause.WrongMatch:
+                    return T("The original match is unavailable. Check with the host before trying again.",
+                        "Прежняя партия недоступна. Уточните у ведущего, продолжается ли игра.");
+                case ClientSession.DisconnectCause.SeatUnavailable:
+                    return T("Your seat is unavailable. Wait for the host to detect the disconnect, then try again.",
+                        "Место пока недоступно. Дождитесь, пока ведущий заметит обрыв связи, и попробуйте снова.");
                 case ClientSession.DisconnectCause.LinkTimeout:
                     return T("Connection timed out. Reconnect to the host.",
                         "Связь с ведущим прервалась. Подключитесь повторно.");

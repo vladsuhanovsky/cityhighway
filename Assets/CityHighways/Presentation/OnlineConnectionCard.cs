@@ -18,6 +18,7 @@ namespace CityHighways.Presentation
         readonly VisualElement[] _ticks = new VisualElement[15];
         internal readonly Button Cancel;
         int _lastSeconds = -1;
+        bool _lastCheck;
         NetSession.JoinStep _lastStep;
 
         internal OnlineConnectionCard(NetSession session, string opening, bool returning, Action cancel)
@@ -127,12 +128,15 @@ namespace CityHighways.Presentation
                 return;
             }
             int seconds = _session.ConnectionSeconds;
-            if (_lastStep == step && _lastSeconds == seconds) return;
+            bool checking = _session is ClientSession guest && guest.CheckingMatch;
+            if (_lastStep == step && _lastSeconds == seconds && _lastCheck == checking) return;
+            _lastCheck = checking;
             _lastStep = step;
             _lastSeconds = seconds;
             bool seat = step == NetSession.JoinStep.AssigningSeat;
             double limit = seat ? ClientSession.HelloTimeoutSeconds : NetSession.ConnectTimeoutSeconds;
-            _title.text = !seat ? _opening : _returning
+            _title.text = checking ? T("Checking the match", "Проверяем партию")
+                : !seat ? _opening : _returning
                 ? T("Checking your seat and match history", "Сверяем место и историю партии")
                 : T("Waiting for the host", "Ждём подтверждения ведущего");
             _timer.text = T($"{seconds} s left", $"Осталось {seconds} с");
@@ -147,7 +151,10 @@ namespace CityHighways.Presentation
             }
             for (int i = 0; i < _ticks.Length; i++)
                 _ticks[i].style.backgroundColor = i * limit < seconds * _ticks.Length ? accent : MenuSkin.Edge;
-            if (seat)
+            if (checking)
+                _hint.text = T("Waiting for the original match. Your name and seat key have not been sent.",
+                    "Ждём подтверждения от ведущего. Имя и ключ места ещё не отправлены.");
+            else if (seat)
                 _hint.text = _returning
                     ? T("Only the original match and seat will be accepted. Your last move will not be sent again.",
                         "Вернёмся только в прежнюю партию на ваше место. Последний ход повторно не отправляем.")
@@ -181,6 +188,10 @@ namespace CityHighways.Presentation
 
         internal static string Failure(NetSession session, string fallback)
         {
+            if (session.TimedOutAt == NetSession.JoinStep.AssigningSeat &&
+                session is ClientSession timedOut && timedOut.MatchCheckTimedOut)
+                return T("The host did not confirm the original match in time. Check the connection and try again.",
+                    "Ведущий не успел подтвердить прежнюю партию. Проверьте связь и повторите попытку.");
             if (session.TimedOutAt == NetSession.JoinStep.AssigningSeat)
                 return T("The host did not confirm your seat in time. Check that the lobby is open before retrying.",
                     "Ведущий не успел подтвердить место. Перед повтором уточните, открыто ли лобби.");

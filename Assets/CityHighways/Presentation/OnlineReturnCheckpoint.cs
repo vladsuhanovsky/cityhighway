@@ -16,9 +16,11 @@ namespace CityHighways.Presentation
         public int version, protocol, seat, turn, timer, count;
         public long saved;
         public string scope, destination, map, city, fingerprint;
+        public string matchId;
         public float played;
         public bool coop, unconfirmed;
         const long Lifetime = 8 * TimeSpan.TicksPerHour;
+        internal DateTime ExpiresLocal => new DateTime(saved + Lifetime, DateTimeKind.Utc).ToLocalTime();
 
         [Serializable]
         sealed class Prefix
@@ -65,7 +67,8 @@ namespace CityHighways.Presentation
         }
 
         internal bool Valid(string expected, long now) =>
-            version == 1 && protocol == NetCodec.ProtocolVersion && scope == expected && Fresh(now) &&
+            ((version == 1 && string.IsNullOrEmpty(matchId)) || (version == 2 && NetCodec.ValidMatchId(matchId))) &&
+            protocol == NetCodec.ProtocolVersion && scope == expected && Fresh(now) &&
             seat > 0 && seat < NetSession.MaxSeats && turn >= 0 && timer >= 0 && count >= 0 &&
             played >= 0 && !float.IsInfinity(played) && !string.IsNullOrWhiteSpace(map) && map.Length <= 256 &&
             !string.IsNullOrWhiteSpace(city) && city.Length <= 128 && !city.Any(char.IsControl) &&
@@ -80,7 +83,8 @@ namespace CityHighways.Presentation
             var game = client.Game;
             return new OnlineReturnCheckpoint
             {
-                version = 1, protocol = NetCodec.ProtocolVersion, saved = now,
+                version = string.IsNullOrEmpty(client.MatchId) ? 1 : 2, matchId = client.MatchId,
+                protocol = NetCodec.ProtocolVersion, saved = now,
                 scope = Scope(route.Owner, route.Account), destination = route.Destination,
                 seat = client.LocalSeat, turn = game.TurnNumber, timer = client.TurnSeconds,
                 map = client.MapPath, city = client.Map.Name, coop = game.IsCooperative,

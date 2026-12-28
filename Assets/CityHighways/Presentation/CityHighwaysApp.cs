@@ -188,7 +188,10 @@ namespace CityHighways.Presentation
         }
         void OnApplicationPause(bool paused)
         {
-            if (paused) _magnate?.SavePreviewOnSuspend();
+            if (!paused) return;
+            _magnate?.SavePreviewOnSuspend();
+            if (Net is ClientSession client && client.InGame && !client.IsClosed)
+                _returnShelf?.Update(client, _game?.OnlineSeconds ?? 0, Time.realtimeSinceStartupAsDouble, true);
         }
 
         void OnDestroy()
