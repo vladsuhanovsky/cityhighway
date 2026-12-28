@@ -1,7 +1,31 @@
-# Stage 3 — reconnect seat ownership
+# Rejoining a multiplayer seat
+
+## Current behaviour · Stage 12, protocol 11
+
+A manual LAN, Steam or UGS invitation uses a new seat key. If it matches a return card for the active player, the menu offers **Rejoin match**, **Join new lobby** and **Cancel** before contacting the service. The default LAN port may be omitted and lobby codes ignore case. UGS lobby IDs remain case-sensitive. Joining via a lobby ID and joining via a code are separate routes. Rejoining always uses the exact original destination.
+
+Only a confirmed start in an unlocked mode replaces the previous seat. Cancelling, waiting in a lobby and failing to connect leave the previous return card available. If no valid card exists, a manual invitation cannot silently take over a bot. A regular lobby join and the dedicated rejoin action both recheck the active account and profile before sending player data.
+
+The host owns the game. It keeps a disconnected player's seat while a bot plays. Updated peers exchange a signal every five seconds, show a warning after 15 seconds of silence and drop the link after 30 seconds. Local suspension can allow one additional exchange. A signal can trigger a history check but cannot acknowledge a submitted move.
+
+For a new return card the client requests the running match ID before sending its name, appearance or seat key. The host checks the original seat and its credential. The client also checks the map, opening rules and confirmed history. Legacy cards without a match ID use the previous history checks. No outstanding move is automatically resubmitted. Match IDs distinguish games and do not authenticate the host. LAN TCP is plaintext.
+
+A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. If the key cannot be read back correctly, the active session can still keep it in memory. An explicit exit from a live game retires the card. Do not copy credentials, private invitations or profile data into test reports.
+
+## Two-device acceptance checklist
+
+Run each applicable case on LAN, Steam and UGS with the same game build. Record the transport, build, operating systems, observed outcome and any service error with private details removed. Local loopback tests do not establish service availability.
+
+| Case | Expected result |
+| --- | --- |
+| Interrupt a guest during another player's turn and let the bot act | The host keeps the game running. Rejoin returns to the same seat and the journal covers the intervening actions. |
+| Follow the invitation again while the return card exists | The choice appears before opening a second connection. Cancelling preserves both the invitation form and card. |
+| Enter the same room as a fresh guest while a game is running | The host refuses an unsolicited takeover. The original guest can still use the return card. |
+| Reuse the LAN address for another game with identical settings | Rejoin refuses the different match. A fresh lobby join uses a new key. Leaving that lobby before start preserves the old card. |
+| Restart on Windows without signing out, then switch accounts | The original profile can recover a valid saved seat. A different profile or account cannot reuse the card. |
+| Disconnect during a submitted move | The game warns about the outstanding action and requests the host history without repeating the move. |
+| Try a full or unavailable platform lobby | The player can retry after access returns. No old key is committed to a new game on failure. |
+
+## Historical baseline · Stage 3
 
 Protocol version 9 replaces nickname/peer-ID recovery with a random 256-bit client credential. Host stores it privately against the seat object; only the joining client's hello carries it. No credential is added to NetSeat, lobby broadcasts, game snapshots, saves or PlayerPrefs. An active seat cannot be claimed again, and original bots/public seats have no credential. Lobby removal/disconnect removes the reservation; in-game disconnect keeps the seat and credential while a bot plays.
-
-The application retains credentials in memory per local profile object, current platform account and exact destination (LAN address, Steam lobby, or UGS code/ID). Returning using the same profile, account and connection route in the same application instance can reclaim the seat even if the nickname or peer ID changes. Restarting the application, switching profile/account, or using a different address/UGS join route cannot reclaim the old seat. This is a deliberate conservative limit; not durable authenticated recovery. TCP is plaintext, so the bearer credential does not protect against interception or malicious hosts; no claim of secure Internet identity. Upgrade all multiplayer participants together; v8 and v9 cannot join each other.
-
-Tests: existing bot takeover/rejoin test now uses the credential and changed nickname; five new loopback tests plus six credential/cache cases. Verify LAN/Steam/UGS actual reconnect accessibility, same route, wrong nickname/credential, bot progression, no secret in broadcast payload, app restart behavior. Native lobby/relay availability and encryption are unchanged. No server deployment, rules, or save format changes.

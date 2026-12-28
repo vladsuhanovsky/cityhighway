@@ -12,6 +12,105 @@ namespace CityHighways.PlayModeTests
     public sealed class OnlineLinkTests
     {
         [UnityTest]
+        public IEnumerator RepeatedInvitationSeparatesReturnFreshJoinAndCancellation()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Room choice");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string language = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                var profile = new PlayerProfile();
+                var route = new OnlineMatchReturn.Route(profile, "local-owner", "private-account", "ugs-code:PRIVATE");
+                var card = new OnlineReturnCheckpoint
+                {
+                    saved = System.DateTime.UtcNow.Ticks, seat = 1, turn = 32, city = "Moscow", coop = true,
+                    matchId = System.Guid.NewGuid().ToString("N"), unconfirmed = true
+                };
+                var offer = new OnlineMatchReturn(route, card);
+                void Submit(Button button)
+                {
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = button;
+                    button.SendEvent(submit);
+                }
+                int resumed = 0, joined = 0, cancelled = 0;
+                bool current = true;
+                VisualElement Show()
+                {
+                    var choice = offer.JoinChoice(() => current, () => resumed++, () => joined++, () => cancelled++);
+                    root.Add(choice);
+                    return choice;
+                }
+                foreach (string code in new[] { "ru", "en" })
+                {
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    foreach (int width in new[] { 320, 720 })
+                    {
+                        root.style.width = width;
+                        var choice = Show();
+                        yield return null;
+                        yield return null;
+                        var resume = choice.Q<Button>("gamepad-return-match");
+                        var fresh = choice.Q<Button>("gamepad-join-fresh");
+                        var cancel = choice.Q<Button>("gamepad-cancel-join-choice");
+                        Assert.IsNull(choice.Q<Button>("gamepad-dismiss-return"));
+                        StringAssert.Contains(code == "ru" ? "новое" : "new", fresh.text);
+                        Assert.IsFalse(resume.worldBound.Overlaps(fresh.worldBound));
+                        Assert.IsFalse(resume.worldBound.Overlaps(cancel.worldBound));
+                        Assert.IsFalse(fresh.worldBound.Overlaps(cancel.worldBound));
+                        choice.Query<TextElement>().ForEach(label =>
+                        {
+                            StringAssert.DoesNotContain("PRIVATE", label.text);
+                            StringAssert.DoesNotContain("private-account", label.text);
+                            StringAssert.DoesNotContain(card.matchId, label.text);
+                            Assert.Greater(label.worldBound.height, 0);
+                            Assert.LessOrEqual(label.worldBound.xMax, choice.worldBound.xMax + 1);
+                            Assert.LessOrEqual(label.worldBound.yMax, choice.worldBound.yMax + 1);
+                        });
+                        int before = resumed + joined + cancelled;
+                        Submit(width == 320 ? resume : fresh);
+                        Submit(cancel);
+                        Submit(fresh);
+                        Assert.AreEqual(before + 1, resumed + joined + cancelled);
+                        choice.RemoveFromHierarchy();
+                    }
+                }
+                Assert.AreEqual(2, resumed);
+                Assert.AreEqual(2, joined);
+                Assert.AreEqual(0, cancelled);
+                var cancelledCard = Show();
+                Submit(cancelledCard.Q<Button>("gamepad-cancel-join-choice"));
+                Assert.AreEqual(1, cancelled);
+                cancelledCard.RemoveFromHierarchy();
+                var stale = Show();
+                current = false;
+                Submit(stale.Q<Button>("gamepad-join-fresh"));
+                Assert.AreEqual(2, cancelled);
+                stale.RemoveFromHierarchy();
+                current = true;
+                var detached = Show();
+                detached.RemoveFromHierarchy();
+                Submit(detached.Q<Button>("gamepad-return-match"));
+                Assert.AreEqual(2, resumed);
+                Assert.AreEqual(2, joined);
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RejoinShowsMatchThenSeatWithoutResettingClockOrShowingPrivateValues()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

@@ -388,7 +388,8 @@ namespace CityHighways.Presentation
         /// <summary>Сетевая партия началась: настройки берутся из мест лобби, сессия остаётся открытой.</summary>
         public void StartOnlineGame() => StartOnlineGame(null, null);
 
-        internal void StartOnlineGame(OnlineMatchReturn.Route route, OnlineMatchReturn returning)
+        internal void StartOnlineGame(OnlineMatchReturn.Route route, OnlineMatchReturn returning,
+            Func<bool> commitSeat = null)
         {
             if (Net == null || Net.Game == null) return;
             var mode = Net.Game.Config.Cooperative ? GameMode.Coop : GameMode.Classic;
@@ -408,7 +409,9 @@ namespace CityHighways.Presentation
             Interrupted = null;
             if (Net is ClientSession client && route != null)
             {
-                ReturnShelf.Begin(route, client, played, Time.realtimeSinceStartupAsDouble);
+                // Declined starts (including a locked mode) must not replace the old seat.
+                bool saved = commitSeat?.Invoke() == true;
+                ReturnShelf.Begin(route, client, played, Time.realtimeSinceStartupAsDouble, saved);
                 client.Closed += _ =>
                 {
                     if (Net != client) return;

@@ -39,6 +39,31 @@ namespace CityHighways.Presentation
             internal string Service => Destination.StartsWith("lan:", StringComparison.Ordinal) ? "LAN" :
                 Destination.StartsWith("steam:", StringComparison.Ordinal) ? "Steam" : "UGS";
 
+            // Compare invitation aliases only when offering a choice. Always
+            // restore using the original destination and its exact key scope.
+            internal bool SameDestination(string invitation)
+            {
+                if (string.IsNullOrEmpty(invitation) || string.IsNullOrEmpty(Destination)) return false;
+                if (Destination.StartsWith("ugs-code:", StringComparison.Ordinal))
+                    return invitation.StartsWith("ugs-code:", StringComparison.Ordinal) &&
+                        string.Equals(Destination, invitation, StringComparison.OrdinalIgnoreCase);
+                if (!Destination.StartsWith("lan:", StringComparison.Ordinal)) return Destination == invitation;
+                return invitation.StartsWith("lan:", StringComparison.Ordinal) &&
+                    LanEndpoint(Destination.Substring(4)) == LanEndpoint(invitation.Substring(4));
+            }
+
+            static string LanEndpoint(string address)
+            {
+                int colon = address.LastIndexOf(':');
+                int port = TcpTransport.DefaultPort;
+                if (colon > 0 && ushort.TryParse(address.Substring(colon + 1), out var number))
+                {
+                    port = number;
+                    address = address.Substring(0, colon);
+                }
+                return address.ToLowerInvariant() + ":" + port;
+            }
+
             internal INetTransport Connect(Func<IUgsPlatform> ugs)
             {
                 if (!Current) return null;
@@ -165,10 +190,25 @@ namespace CityHighways.Presentation
                 $"Место {seat + 1} · Действий {local} · Построено дорог {builds} · Улучшений {upgrades} · Взятий ресурсов {draws}");
         }
 
-        internal VisualElement Panel(Action retry, Action dismiss = null)
+        internal VisualElement JoinChoice(Func<bool> current, Action resume, Action joinNew, Action cancel)
+        {
+            VisualElement card = null;
+            bool consumed = false;
+            void Select(Action action)
+            {
+                if (consumed || card?.panel == null || !card.enabledInHierarchy) return;
+                consumed = true;
+                if (current()) action();
+                else cancel();
+            }
+            card = Panel(() => Select(resume), () => Select(cancel), () => Select(joinNew));
+            return card;
+        }
+
+        internal VisualElement Panel(Action retry, Action dismiss = null, Action joinNew = null)
         {
             var card = MenuSkin.Card(12);
-            card.name = "online-return";
+            card.name = joinNew == null ? "online-return" : "online-join-choice";
             card.style.flexShrink = 0;
             card.style.backgroundColor = MenuSkin.Inset;
             card.style.borderLeftWidth = 4;
@@ -182,6 +222,8 @@ namespace CityHighways.Presentation
                 label.style.marginBottom = 5;
                 card.Add(label);
             }
+            if (joinNew != null)
+                Line(T("Which game do you want to join?", "К какой игре подключиться?"), 19, Theme.Text, true);
             string mode = _coop ? T("Cooperative", "Кооператив") : T("Competitive", "Соревнование");
             Line(CityMapText.Name(_city) + " · " + mode + " · " + Target.Service, 17, Theme.Gold, true);
             string progress = Turn == 0 ? T("Choosing contracts", "Выбор контрактов") :
@@ -196,7 +238,11 @@ namespace CityHighways.Presentation
             if (Unconfirmed)
                 Line(T("Last move unconfirmed. It will not be sent again.",
                     "Последний ход не подтверждён. Повторно его не отправим."), 15, Theme.Gold, true);
-            Line(!string.IsNullOrEmpty(MatchId)
+            if (joinNew != null)
+                Line(T("This invitation matches a previous room. Joining a new lobby keeps your old return card until the next game starts.",
+                    "По этому приглашению вы уже играли. Если войдёте в новое лобби, карточка возврата сохранится до начала новой партии."),
+                    14, MenuSkin.Muted);
+            else Line(!string.IsNullOrEmpty(MatchId)
                 ? T("We’ll check the match before requesting your seat. A bot may have played for you. Check the log on return.",
                     "Сначала сверим партию, затем запросим ваше место. За вас мог сходить бот. После возврата проверьте журнал.")
                 : T("The host must still be playing. A bot may have moved for you. Check the log before repeating your last action.",
@@ -209,14 +255,33 @@ namespace CityHighways.Presentation
             resume.style.flexGrow = 2;
             resume.style.flexBasis = 205;
             row.Add(resume);
+            if (joinNew != null)
+            {
+                var fresh = MenuSkin.Button(T("Join new lobby", "Войти в новое лобби"), joinNew, ButtonKind.Secondary, 15);
+                fresh.name = "gamepad-join-fresh";
+                fresh.style.flexGrow = 2;
+                fresh.style.flexBasis = 205;
+                row.Add(fresh);
+            }
             if (dismiss != null)
             {
-                var hide = MenuSkin.Button(Restored ? T("Forget match", "Забыть партию") : T("Dismiss", "Скрыть"), dismiss, ButtonKind.Ghost, 14);
-                hide.name = "gamepad-dismiss-return";
+                var hide = MenuSkin.Button(joinNew != null ? T("Cancel", "Отмена") : Restored ? T("Forget match", "Забыть партию") : T("Dismiss", "Скрыть"), dismiss, ButtonKind.Ghost, 14);
+                hide.name = joinNew == null ? "gamepad-dismiss-return" : "gamepad-cancel-join-choice";
                 hide.style.flexGrow = 1;
                 hide.style.flexBasis = 120;
                 hide.style.marginLeft = 5;
                 row.Add(hide);
+            }
+            if (joinNew != null)
+            {
+                foreach (var button in row.Children())
+                {
+                    button.style.marginRight = 5;
+                    button.style.marginLeft = 0;
+                    button.style.marginTop = 5;
+                    button.style.minHeight = 40;
+                    button.style.minWidth = 0;
+                }
             }
             card.Add(row);
             return card;

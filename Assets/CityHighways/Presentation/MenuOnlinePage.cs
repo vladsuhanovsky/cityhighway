@@ -32,6 +32,7 @@ namespace CityHighways.Presentation
         readonly ScrollView _connectScroll;
         readonly VisualElement _notice, _inviteDetails;
         readonly VisualElement _returnArea = Ui.Column();
+        VisualElement _joinChoice;
         readonly Button _retry;
         Action _retryConnection;
         readonly VisualElement _friends;
@@ -487,6 +488,7 @@ namespace CityHighways.Presentation
 
         void RefreshReturn()
         {
+            ClearJoinChoice();
             _returnArea.Clear();
             var offer = _app?.FindReturn();
             if (offer == null || !offer.CanReturn) return;
@@ -499,6 +501,53 @@ namespace CityHighways.Presentation
                 _connectScroll.scrollOffset = Vector2.zero;
                 UiGamepadFocus.EnsureFocus(_connectView);
             }));
+        }
+
+        void ClearJoinChoice()
+        {
+            _joinChoice?.RemoveFromHierarchy();
+            _joinChoice = null;
+            Ui.Show(_returnArea, true);
+        }
+
+        void CancelJoinChoice()
+        {
+            ClearJoinChoice();
+            _returnArea.Q<Button>("gamepad-return-match")?.Focus();
+        }
+
+        // All manual invitation routes pass through here before opening a socket
+        // or joining a platform lobby. Only an explicit return reuses a seat.
+        void JoinInvitation(string destination, Func<INetTransport> connect, string status,
+            Action retry, string unavailable)
+        {
+            if (_session != null) return;
+            ShowConnect("");
+            void JoinNew()
+            {
+                INetTransport transport;
+                try { transport = connect(); }
+                catch (Exception) { transport = null; }
+                if (transport == null) { ShowConnect(unavailable); return; }
+                OpenClient(transport, destination, status, retry);
+            }
+
+            var offer = _app?.Interrupted;
+            if (offer == null || !offer.Target.SameDestination(destination) || !offer.CanReturn)
+            {
+                JoinNew();
+                return;
+            }
+
+            _joinChoice = offer.JoinChoice(
+                () => _session == null && _app.Interrupted == offer && offer.Target.Current,
+                () => { ClearJoinChoice(); ReturnToMatch(offer); },
+                () => { ClearJoinChoice(); JoinNew(); },
+                CancelJoinChoice);
+            Ui.Show(_returnArea, false);
+            _connectScroll.Insert(0, _joinChoice);
+            _connectScroll.scrollOffset = Vector2.zero;
+            _joinChoice.Q<Button>("gamepad-return-match")?.Focus();
         }
 
         internal void ReturnToMatch(OnlineMatchReturn offer)
@@ -514,9 +563,11 @@ namespace CityHighways.Presentation
                         "Проверьте активный профиль и доступ к режиму."));
                 return;
             }
-            string savedSeat = offer.Restored ? _app.ReturnShelf.ResumeSeat(Profiles.Active,
-                OnlineMatchReturn.Route.CurrentAccount(), offer) : null;
-            if (offer.Restored && savedSeat == null)
+            string account = OnlineMatchReturn.Route.CurrentAccount();
+            string savedSeat = offer.Restored
+                ? _app.ReturnShelf.ResumeSeat(Profiles.Active, account, offer)
+                : _app.ReconnectCredentials.ActiveSeat(Profiles.Active, offer.Target.Owner, account, offer.Target.Destination);
+            if (savedSeat == null)
             {
                 RefreshReturn();
                 ShowConnect(CampaignText.T("Seat unavailable. Ask the host for a new invitation.",
@@ -546,17 +597,19 @@ namespace CityHighways.Presentation
             var route = returning?.Target ?? new OnlineMatchReturn.Route(profile, owner, account, destination);
             if (!route.Current) { transport.Dispose(); RefreshReturn(); return; }
             var cache = _app.ReconnectCredentials;
-            string key = savedSeat ?? cache.For(profile, account, destination, owner);
+            string key = returning == null ? ReconnectCredentialCache.NewKey() : savedSeat;
+            if (!ReconnectCredentialCache.IsValid(key)) { transport.Dispose(); RefreshReturn(); return; }
             var client = new ClientSession(transport, CityHighwaysApp.LoadMap, PlayerName, reconnectKey: key,
                 returnMatchId: returning?.MatchId, returnSeat: returning?.Seat ?? -1,
                 canJoin: () => route.Current && (returning == null ||
                     (_app.Interrupted == returning && returning.CanReturn)));
-            Open(client, status, retry, route, returning, () => cache.Remember(owner, account, destination, key));
+            Open(client, status, retry, route, returning, () => cache.CommitStarted(profile, owner, account, destination, key));
         }
 
         void ClearFailure()
         {
-            if (_session == null && _lobbyView != null && !string.IsNullOrEmpty(_status.text)) ShowConnect("");
+            if (_session == null && _lobbyView != null && (_joinChoice != null || !string.IsNullOrEmpty(_status.text)))
+                ShowConnect("");
         }
 
         internal static bool HasFreeSeat(int players, int capacity) =>
@@ -577,8 +630,12 @@ namespace CityHighways.Presentation
                 _addressField.Focus();
                 return;
             }
-            PlayerPrefs.SetString(AddressKey, address);
-            OpenClient(TcpTransport.Connect(address), "lan:" + address.ToLowerInvariant(), LocalizationService.Get("menu.online.027"), JoinLan);
+            JoinInvitation("lan:" + address.ToLowerInvariant(), () =>
+            {
+                PlayerPrefs.SetString(AddressKey, address);
+                return TcpTransport.Connect(address);
+            }, LocalizationService.Get("menu.online.027"), JoinLan,
+                CampaignText.T("Could not open the LAN connection.", "Не удалось подключиться по локальной сети."));
         }
 
         void HostUgs()
@@ -606,13 +663,10 @@ namespace CityHighways.Presentation
                 _codeField?.Focus();
                 return;
             }
-            var transport = byCode ? _ugs()?.JoinByCode(codeOrId) : _ugs()?.JoinById(codeOrId);
-            if (transport == null)
-            {
-                ShowConnect(LocalizationService.Get("menu.online.028"));
-                return;
-            }
-            OpenClient(transport, (byCode ? "ugs-code:" : "ugs-id:") + codeOrId, LocalizationService.Get("menu.online.031"), () => JoinUgs(byCode ? _codeField.value : codeOrId, byCode));
+            JoinInvitation((byCode ? "ugs-code:" : "ugs-id:") + codeOrId,
+                () => byCode ? _ugs()?.JoinByCode(codeOrId) : _ugs()?.JoinById(codeOrId),
+                LocalizationService.Get("menu.online.031"), () => JoinUgs(byCode ? _codeField.value : codeOrId, byCode),
+                LocalizationService.Get("menu.online.028"));
         }
 
         void UpdateSeatFilter() =>
@@ -871,17 +925,13 @@ namespace CityHighways.Presentation
         public void JoinSteam(ulong lobby)
         {
             if (_session != null) return;
-            var transport = NetPlatforms.Steam?.Join(lobby);
-            if (transport == null)
-            {
-                ShowConnect(LocalizationService.Get("menu.online.036"));
-                return;
-            }
-            OpenClient(transport, "steam:" + lobby, LocalizationService.Get("menu.online.038"), () => JoinSteam(lobby));
+            JoinInvitation("steam:" + lobby, () => NetPlatforms.Steam?.Join(lobby),
+                LocalizationService.Get("menu.online.038"), () => JoinSteam(lobby),
+                LocalizationService.Get("menu.online.036"));
         }
 
         void Open(NetSession session, string status, Action retry, OnlineMatchReturn.Route route = null,
-            OnlineMatchReturn returning = null, Action remember = null)
+            OnlineMatchReturn returning = null, Func<bool> commitSeat = null)
         {
             if (_session != null) { session.Dispose(); return; }
             // Оформление из активного профиля: хосту — на своё место, клиенту — в приветствие.
@@ -975,9 +1025,8 @@ namespace CityHighways.Presentation
                     return;
                 }
                 StopConnecting();
-                remember?.Invoke();
                 _session = null; // дальше сессией владеет партия
-                _app.StartOnlineGame(route, returning);
+                _app.StartOnlineGame(route, returning, commitSeat);
             };
             session.Transport.Ready += () =>
             {
@@ -1010,6 +1059,7 @@ namespace CityHighways.Presentation
 
         void Leave()
         {
+            if (_joinChoice != null) { CancelJoinChoice(); return; }
             if (_session != null)
             {
                 _session = null;
@@ -1024,6 +1074,7 @@ namespace CityHighways.Presentation
 
         void ShowConnect(string error)
         {
+            ClearJoinChoice();
             StopConnecting();
             Ui.Show(_connectView, true);
             Ui.Show(_lobbyView, false);
