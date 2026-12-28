@@ -62,6 +62,37 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // A well-formed response can still contradict the submitted result.
+        // Zero credit is legitimate for a repeated receipt or an unrelated weekly goal.
+        internal static bool Matches(SocialCloud.ReportResponse ack, string mode, int score,
+            bool skipClub, SocialCloud.ReportStats stats)
+        {
+            if (ack == null || stats == null) return false;
+            bool magnate = mode == "magnate";
+            if (magnate)
+            {
+                // Magnate has no personal best. The endpoint echoes a bounded score.
+                if (ack.improved || ack.best != Math.Clamp(score, -100, 1000)) return false;
+            }
+            else if ((mode != "classic" && mode != "coop") ||
+                ack.best < score || (ack.improved && ack.best != score)) return false;
+
+            var club = ack.club;
+            if (club == null) return true;
+            if (skipClub || (club.closed && club.amount == 0) ||
+                (club.logo != null && (!club.closed || string.IsNullOrWhiteSpace(club.logo)))) return false;
+            int expected = club.kind switch
+            {
+                "roads" => magnate ? 0 : Math.Clamp(stats.roadPieces, 0, 60) * 10,
+                "contracts" => magnate ? 0 : Math.Clamp(stats.contracts, 0, 20),
+                "orders" => mode == "coop" ? Math.Clamp(stats.coopOrders, 0, 15) : 0,
+                "wins" => stats.won ? 1 : 0,
+                "cargo" => magnate ? Math.Clamp(stats.delivered, 0, 80) : 0,
+                _ => -1
+            };
+            return expected >= 0 && (club.amount == 0 || club.amount == expected);
+        }
+
         /// <summary>Shared bounded parser for other social read endpoints.</summary>
         internal static bool TryReadRoot(string json, int maxCharacters, out Dictionary<string, object> root, int maxArrayMembers = 256)
         {
