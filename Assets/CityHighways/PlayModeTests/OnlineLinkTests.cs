@@ -12,6 +12,70 @@ namespace CityHighways.PlayModeTests
     public sealed class OnlineLinkTests
     {
         [UnityTest]
+        public IEnumerator ReturnCardExplainsReceiptWithoutExposingMoveOrRoomIds()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Move status");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string language = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                root.style.width = 320;
+                var route = new OnlineMatchReturn.Route(new PlayerProfile(), "owner", "", "ugs-code:PRIVATE");
+                var card = new OnlineReturnCheckpoint
+                {
+                    saved = System.DateTime.UtcNow.Ticks, seat = 1, turn = 32, city = "Moscow",
+                    matchId = System.Guid.NewGuid().ToString("N"), unconfirmed = true,
+                    pendingMoveId = System.Guid.NewGuid().ToString("N"), pendingMoveCount = 2
+                };
+                var offer = new OnlineMatchReturn(route, card);
+                foreach (string code in new[] { "ru", "en" })
+                {
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    bool ru = code == "ru";
+                    var panel = offer.Panel(() => { }, () => { });
+                    root.Add(panel);
+                    yield return null;
+                    yield return null;
+                    string copy = "";
+                    panel.Query<TextElement>().ForEach(label =>
+                    {
+                        copy += label.text;
+                        Assert.Greater(label.worldBound.height, 0);
+                        Assert.LessOrEqual(label.worldBound.xMax, panel.worldBound.xMax + 1);
+                        Assert.LessOrEqual(label.worldBound.yMax, panel.worldBound.yMax + 1);
+                    });
+                    StringAssert.Contains(ru ? "принял ли ведущий" : "whether the host accepted", copy);
+                    StringAssert.Contains(ru ? "Повторно" : "sent again", copy);
+                    string accepted = offer.Notice(ClientSession.MoveConfirmation.Confirmed);
+                    string missing = offer.Notice(ClientSession.MoveConfirmation.NotConfirmed);
+                    string unknown = offer.Notice(ClientSession.MoveConfirmation.Unavailable);
+                    StringAssert.Contains(ru ? "Ход принят" : "Last move accepted", accepted);
+                    StringAssert.Contains(ru ? "Проверьте поле" : "Check the board", missing);
+                    StringAssert.Contains(ru ? "неизвестен" : "unknown", unknown);
+                    foreach (string value in new[] { card.matchId, card.pendingMoveId, "PRIVATE" })
+                        StringAssert.DoesNotContain(value, copy + accepted + missing + unknown);
+                    Assert.IsFalse(panel.Q<Button>("gamepad-return-match").worldBound
+                        .Overlaps(panel.Q<Button>("gamepad-dismiss-return").worldBound));
+                    panel.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RepeatedInvitationSeparatesReturnFreshJoinAndCancellation()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

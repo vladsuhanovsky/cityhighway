@@ -971,6 +971,8 @@ namespace CityHighways.Tests
             var checks = new List<ClientSession.HistoryCheck>();
             first.HistoryChecked += checks.Add;
             Assert.IsTrue(first.Perform(g => SelectStartingContracts(g, 1)).Success);
+            string move = first.PendingMoveId;
+            Assert.IsTrue(NetCodec.ValidMoveId(move));
             // Do not poll the host until both requests have been issued.
             now = ClientRecovery.TimeoutSeconds;
             first.Poll();
@@ -985,6 +987,7 @@ namespace CityHighways.Tests
             Assert.AreEqual(2, host.Game.History.Count);
             Assert.AreEqual(Json(host.Game), Json(first.Game));
 
+            Assert.IsNull(first.PendingMoveId);
             var db = new SessionStore();
             var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
             var target = new OnlineMatchReturn.Route(profile, "local:" + profile.campaignId, "", "lan:" + address);
@@ -1005,6 +1008,8 @@ namespace CityHighways.Tests
             using var back = new ClientSession(TcpTransport.Connect(address), LoadSmall, "Returning", () => now,
                 resumed.ResumeSeat(next, "", offer), offer.MatchId, offer.Seat);
             Until(() => back.InGame, back, "Rejoin");
+            Assert.AreEqual(ClientSession.MoveConfirmation.Confirmed,
+                back.CheckReturnedMove(host.MatchId, 1, 1, move, 1));
             Assert.IsTrue(offer.Continues(back));
             Assert.AreEqual(1, back.LocalSeat);
             Assert.IsFalse(host.Seats[1].isBot);
@@ -1089,6 +1094,131 @@ namespace CityHighways.Tests
             Assert.AreEqual(0, checks.Single().Added);
             Assert.IsTrue(checks.Single().Unconfirmed);
             Assert.AreEqual(1, board.History.Count);
+        }
+
+        [TestCase(true, false, false, false)]
+        [TestCase(true, false, true, false)]
+        [TestCase(false, false, true, false)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, true, true, false)]
+        [TestCase(true, false, true, true)]
+        public void ReturnChecksPrivateReceiptEvenIfBotMakesIdenticalMove(bool accepted, bool bot,
+            bool restart, bool oldCard)
+        {
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            var route = new OnlineMatchReturn.Route(profile, "local:" + profile.campaignId, "", "lan:host");
+            var store = new SessionStore();
+            var cache = new ReconnectCredentialCache(store);
+            var shelf = new OnlineReturnShelf(store, cache);
+            string key = ReconnectCredentialCache.NewKey();
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", reconnectKey: key);
+            using var observer = new ClientSession(hub.Connect(), LoadSmall, "Observer");
+            var observed = new List<string>();
+            observer.Transport.Received += (_, data) => observed.Add(System.Text.Encoding.UTF8.GetString(data));
+            var submits = new List<NetMessage>();
+            host.Transport.Received += (_, data) =>
+            {
+                var message = NetCodec.Decode(data);
+                if (message.type == NetMessage.Submit) submits.Add(message);
+            };
+            var all = new NetSession[] { host, guest, observer };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(all);
+            shelf.Begin(route, guest, 2, 0, cache.CommitStarted(profile, route.Owner, "", route.Destination, key));
+
+            // Queue the disconnect just before or after the request. Never deliver the reply.
+            if (!accepted) guest.Transport.Dispose();
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            string id = guest.PendingMoveId;
+            Assert.IsTrue(NetCodec.ValidMoveId(id));
+            if (accepted) guest.Transport.Dispose();
+            host.Poll();
+            guest.Dispose();
+            Assert.IsTrue(host.Seats[1].isBot);
+            if (bot) Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 1)).Success);
+            Assert.AreEqual(accepted || bot ? 2 : 1, host.Game.History.Count);
+            Assert.AreEqual(1, guest.Game.History.Count);
+            shelf.Update(guest, 8, 2, true);
+            shelf.End(true);
+            var card = JsonUtility.FromJson<OnlineReturnCheckpoint>(store.Card);
+            Assert.AreEqual(id, card.pendingMoveId);
+            Assert.AreEqual(1, card.pendingMoveCount);
+            StringAssert.DoesNotContain(key, store.Card);
+            StringAssert.DoesNotContain("commands", store.Card);
+            if (oldCard)
+            {
+                card.pendingMoveId = "";
+                card.pendingMoveCount = 0;
+                store.Card = JsonUtility.ToJson(card);
+            }
+            var offer = restart ? new OnlineReturnShelf(store, new ReconnectCredentialCache(store)).Load(profile, "")
+                : OnlineMatchReturn.Capture(route, guest, 8);
+            Assert.NotNull(offer);
+            Assert.IsTrue(offer.Unconfirmed);
+            using var back = new ClientSession(hub.Connect(), LoadSmall, "Returning", reconnectKey: key,
+                returnMatchId: offer.MatchId, returnSeat: offer.Seat);
+            Pump(new NetSession[] { host, back, observer }, 5);
+            Assert.IsTrue(offer.Continues(back));
+            var result = offer.Confirmation(back);
+            Assert.AreEqual(oldCard ? ClientSession.MoveConfirmation.Unavailable :
+                accepted ? ClientSession.MoveConfirmation.Confirmed : ClientSession.MoveConfirmation.NotConfirmed, result);
+            Assert.AreEqual(Json(host.Game), Json(back.Game));
+            Assert.AreEqual(1, submits.Count);
+            Assert.AreEqual(id, submits[0].moveId);
+            StringAssert.DoesNotContain(id, string.Join("", observed));
+            string journal = string.Join("", offer.Journal(back.Game, result));
+            foreach (string value in new[] { id, key, route.Destination, host.MatchId })
+                StringAssert.DoesNotContain(value, journal);
+            Assert.AreEqual(ClientSession.MoveConfirmation.Unavailable,
+                back.CheckReturnedMove(host.MatchId, 2, 1, id, 1));
+            Assert.AreEqual(ClientSession.MoveConfirmation.Unavailable,
+                back.CheckReturnedMove(Guid.NewGuid().ToString("N"), 1, 1, id, 1));
+            Assert.AreEqual(ClientSession.MoveConfirmation.NotConfirmed,
+                back.CheckReturnedMove(host.MatchId, 1, 0, id, 1));
+            Assert.AreEqual(ClientSession.MoveConfirmation.NotConfirmed,
+                back.CheckReturnedMove(host.MatchId, 1, 1, id, int.MaxValue));
+            Assert.AreEqual(ClientSession.MoveConfirmation.NotConfirmed,
+                back.CheckReturnedMove(host.MatchId, 1, 1, Guid.NewGuid().ToString("N"), 1));
+        }
+
+        [Test]
+        public void InvalidReceiptsDoNotAdvanceTheGameAndUntaggedClientsStillWork()
+        {
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest");
+            var all = new NetSession[] { host, guest };
+            Pump(all);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(all);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(all);
+            var copy = Game.Replay(guest.Map, guest.Game.StartInfo, guest.Game.History);
+            Assert.IsTrue(SelectStartingContracts(copy, 1).Success);
+            void Submit(string id, string match, params GameCommand[] commands)
+            {
+                guest.Transport.Send(guest.Transport.HostId, NetCodec.Encode(new NetMessage
+                {
+                    type = NetMessage.Submit, from = 1, moveId = id, matchId = match, commands = commands
+                }));
+                Pump(all);
+            }
+            var valid = copy.History[1];
+            string token = Guid.NewGuid().ToString("N");
+            Submit(token, Guid.NewGuid().ToString("N"), valid);
+            Submit("invalid", host.MatchId, valid);
+            Submit(Guid.Empty.ToString("N"), host.MatchId, valid);
+            Submit(token, host.MatchId, valid, valid);
+            Submit(token, host.MatchId, copy.History[0]);
+            Assert.AreEqual(1, host.Game.History.Count);
+            Submit(null, null, valid);
+            Assert.AreEqual(2, host.Game.History.Count);
+            Assert.AreEqual(Json(host.Game), Json(guest.Game));
         }
 
         [Test]

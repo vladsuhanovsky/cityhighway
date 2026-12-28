@@ -17,6 +17,9 @@ namespace CityHighways.Presentation
         public long saved;
         public string scope, destination, map, city, fingerprint;
         public string matchId;
+        // A correlation id and length only. Neither can replay a move or reclaim a seat.
+        public string pendingMoveId;
+        public int pendingMoveCount;
         public float played;
         public bool coop, unconfirmed;
         const long Lifetime = 8 * TimeSpan.TicksPerHour;
@@ -89,7 +92,9 @@ namespace CityHighways.Presentation
                 seat = client.LocalSeat, turn = game.TurnNumber, timer = client.TurnSeconds,
                 map = client.MapPath, city = client.Map.Name, coop = game.IsCooperative,
                 count = game.History.Count, fingerprint = Fingerprint(game, game.History.Count),
-                played = seconds, unconfirmed = client.HasUnconfirmedMove
+                played = seconds, unconfirmed = client.HasUnconfirmedMove,
+                pendingMoveId = client.PendingMoveId,
+                pendingMoveCount = client.PendingMoveId == null ? 0 : client.PendingMoveCount
             };
         }
     }
@@ -103,6 +108,7 @@ namespace CityHighways.Presentation
         OnlineMatchReturn.Route _active;
         int _savedCount;
         bool _pending;
+        string _pendingMoveId;
         double _next;
 
         internal OnlineReturnShelf(IReturnCardStore store, ReconnectCredentialCache keys, Func<long> now = null)
@@ -173,7 +179,7 @@ namespace CityHighways.Presentation
             // Only serialize on changes, at most once per 30 s during play.
             // A disconnect or application quit flushes the latest confirmed prefix immediately.
             if (!force && (realtime < _next || (client.Game.History.Count == _savedCount &&
-                client.HasUnconfirmedMove == _pending))) return;
+                client.HasUnconfirmedMove == _pending && client.PendingMoveId == _pendingMoveId))) return;
             _next = realtime + 30;
             try
             {
@@ -182,6 +188,7 @@ namespace CityHighways.Presentation
                 _store.WriteCard(card.scope, JsonUtility.ToJson(card));
                 _savedCount = card.count;
                 _pending = card.unconfirmed;
+                _pendingMoveId = card.pendingMoveId;
             }
             catch (Exception) { }
         }

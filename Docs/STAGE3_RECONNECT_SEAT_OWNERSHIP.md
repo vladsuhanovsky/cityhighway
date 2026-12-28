@@ -12,6 +12,18 @@ For a new return card the client requests the running match ID before sending it
 
 A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. If the key cannot be read back correctly, the active session can still keep it in memory. An explicit exit from a live game retires the card. Do not copy credentials, private invitations or profile data into test reports.
 
+## Lost reply after a move
+
+A host advertises receipt support in the private Start packet. An updated guest tags each submission with a fresh ID and the match ID. The host checks the seat, history offset and commands before recording the last fully accepted range for that seat. A bot taking over the seat does not overwrite that record. Only the returning owner receives the receipt. An ID grants no seat access.
+
+A return card with a pending move stores the request ID and action count alongside the existing confirmed prefix. It contains no pending commands. On return, after checking the original match, seat and prefix, the guest compares the ID and the entire action range against the host history. The notification and journal distinguish three outcomes.
+
+- **Accepted** means the host confirmed this submission.
+- **Unconfirmed** means no matching receipt was found. Check the board even if the bot appears to have made the same move.
+- **Unknown** covers older hosts and cards without a usable ID.
+
+The client never resends the move on return. This is a protocol 11 extension. Older guests can still submit untagged moves. Receipts live only in the running host session.
+
 ## Two-device acceptance checklist
 
 Run each applicable case on LAN, Steam and UGS with the same game build. Record the transport, build, operating systems, observed outcome and any service error with private details removed. Local loopback tests do not establish service availability.
@@ -23,7 +35,9 @@ Run each applicable case on LAN, Steam and UGS with the same game build. Record 
 | Enter the same room as a fresh guest while a game is running | The host refuses an unsolicited takeover. The original guest can still use the return card. |
 | Reuse the LAN address for another game with identical settings | Rejoin refuses the different match. A fresh lobby join uses a new key. Leaving that lobby before start preserves the old card. |
 | Restart on Windows without signing out, then switch accounts | The original profile can recover a valid saved seat. A different profile or account cannot reuse the card. |
-| Disconnect during a submitted move | The game warns about the outstanding action and requests the host history without repeating the move. |
+| Let the host accept a guest move, then interrupt the connection before the reply | Rejoin reports acceptance once, including after a guest restart with a saved pending card. The board contains only one copy. |
+| Interrupt delivery before the host accepts the request and let the bot perform the same action | The returning guest sees an unconfirmed move. No command is resent. Other guests see no private receipt. |
+| Return with an older pending card | The journal says the status is unknown. The existing seat and history checks still apply. |
 | Try a full or unavailable platform lobby | The player can retry after access returns. No old key is committed to a new game on failure. |
 
 ## Historical baseline · Stage 3

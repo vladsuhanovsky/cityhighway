@@ -1341,8 +1341,10 @@ namespace CityHighways.Presentation
             Begin(_net.Game, returning?.Played ?? 0f, EnglishUi ? $"Online game ({network}, {role}) on {DisplayPlace(_net.Game.Map.Name)}." : $"Сетевая партия ({_net.Transport.Kind}, {role}) на карте «{_net.Game.Map.Name}».");
             if (returning != null && !_net.IsClosed)
             {
-                foreach (string line in returning.Journal(_game)) AddLog(line);
-                Toast(CampaignText.T("Reconnected · See journal", "Связь восстановлена · См. журнал"), Theme.Success);
+                var result = returning.Confirmation(_net as ClientSession);
+                foreach (string line in returning.Journal(_game, result)) AddLog(line);
+                bool caution = returning.Unconfirmed && result != ClientSession.MoveConfirmation.Confirmed;
+                Toast(returning.Notice(result), caution ? Theme.Gold : Theme.Success);
             }
             if (_net.IsClosed && _game.Phase != GamePhase.GameOver)
                 ShowConnectionLost(LocalizationService.Get("menu.invite.disconnected"));

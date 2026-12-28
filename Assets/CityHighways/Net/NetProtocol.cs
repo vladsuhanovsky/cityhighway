@@ -60,6 +60,13 @@ namespace CityHighways.Net
         public const string ReturnDenied = "return_denied";
         public string matchId;
 
+        // Optional protocol-11 extension. Submit carries a fresh id. Only
+        // the private Start sent to its seat can include the accepted range.
+        public bool moveReceipts;
+        public string moveId;
+        public int moveFrom;
+        public int moveCount;
+
         public const string Pulse = "pulse";
         public const string LinkExpired = "link_expired";
         public bool heartbeat;
@@ -93,7 +100,10 @@ namespace CityHighways.Net
         /// <summary>Меняется при любой несовместимой правке протокола или правил: разные версии не играют вместе.</summary>
         public const int ProtocolVersion = 11; // 11 — optional Supply Season scenario and event kinds
 
-        public static bool ValidMatchId(string value) =>
+        public static bool ValidMatchId(string value) => ValidId(value);
+        public static bool ValidMoveId(string value) => ValidId(value);
+
+        static bool ValidId(string value) =>
             value?.Length == 32 && Guid.TryParseExact(value, "N", out var id) && id != Guid.Empty;
 
         public static byte[] Encode(NetMessage message) => Encoding.UTF8.GetBytes(JsonUtility.ToJson(message));
