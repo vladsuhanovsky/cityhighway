@@ -239,6 +239,10 @@ namespace CityHighways.Net
     public sealed class HostSession : NetSession
     {
         int _sent;
+        // Indexes are fixed after StartGame. A bot can advance the board
+        // without replacing the last client receipt for that seat.
+        readonly (string id, int from, int count)[] _accepted = new (string, int, int)[MaxSeats];
+
         readonly Dictionary<ulong, Link> _links = new Dictionary<ulong, Link>();
         readonly List<ulong> _expired = new List<ulong>(MaxSeats);
 
@@ -362,6 +366,8 @@ namespace CityHighways.Net
         NetMessage StartMessage(int seat) => new NetMessage
         {
             type = NetMessage.Start, matchId = MatchId,
+            moveReceipts = true, moveId = _accepted[seat].id,
+            moveFrom = _accepted[seat].from, moveCount = _accepted[seat].count,
             heartbeat = _links.ContainsKey(Seats[seat].PeerId),
             seat = seat,
             start = Game.StartInfo,
@@ -568,12 +574,16 @@ namespace CityHighways.Net
         {
             int seat = SeatOf(peer);
             if (!InGame || seat < 0) return;
-            if (message.from != Game.History.Count || message.commands == null || !ValidBatch(message.commands, 0, seat))
+            bool tagged = !string.IsNullOrEmpty(message.moveId);
+            if ((tagged && (!NetCodec.ValidMoveId(message.moveId) || message.matchId != MatchId ||
+                    _accepted[seat].id == message.moveId)) ||
+                message.from != Game.History.Count || message.commands == null || !ValidBatch(message.commands, 0, seat))
             {
                 // Клиент отстал или опередил — пусть возьмёт партию целиком.
                 Send(peer, new NetMessage { type = NetMessage.Sync, start = Game.StartInfo, commands = Game.History.ToArray(), seats = Seats.ToArray() });
                 return;
             }
+            int before = Game.History.Count;
             foreach (var command in message.commands)
             {
                 string error = null;
@@ -588,9 +598,12 @@ namespace CityHighways.Net
                 {
                     Send(peer, new NetMessage { type = NetMessage.Reject, text = "Хост не принял ход: " + error });
                     Send(peer, new NetMessage { type = NetMessage.Sync, start = Game.StartInfo, commands = Game.History.ToArray(), seats = Seats.ToArray() });
-                    break;
+                    Flush();
+                    return;
                 }
             }
+            if (tagged && Game.History.Count - before == message.commands.Length)
+                _accepted[seat] = (message.moveId, before, message.commands.Length);
             Flush();
         }
 
@@ -630,6 +643,27 @@ namespace CityHighways.Net
         int _submittedFrom;
         public bool HostEndedMatch { get; private set; }
         public bool HasUnconfirmedMove => _submitted != null;
+        public string PendingMoveId { get; private set; }
+        public int PendingMoveCount => _submitted?.Length ?? 0;
+        bool _moveReceipts;
+        string _acceptedId;
+        int _acceptedFrom, _acceptedCount;
+
+        public enum MoveConfirmation { Unavailable, NotConfirmed, Confirmed }
+
+        // Check the private receipt against the original position, not just
+        // similar actions made by the bot or another player after a drop.
+        public MoveConfirmation CheckReturnedMove(string match, int seat, int from, string moveId, int count)
+        {
+            if (IsClosed || !InGame || Game == null || !_moveReceipts || MatchId != match ||
+                LocalSeat != seat || !NetCodec.ValidMoveId(moveId) || from < 0 ||
+                from > Game.History.Count || count <= 0) return MoveConfirmation.Unavailable;
+            if (moveId != _acceptedId || from != _acceptedFrom || count != _acceptedCount ||
+                count > Game.History.Count - from) return MoveConfirmation.NotConfirmed;
+            for (int i = 0; i < count; i++)
+                if (Game.History[from + i].player != seat) return MoveConfirmation.NotConfirmed;
+            return MoveConfirmation.Confirmed;
+        }
         public enum DisconnectCause { Other, HostLeft, HistoryTimeout, InvalidHistory, LinkTimeout, WrongMatch, SeatUnavailable }
         public DisconnectCause DisconnectedBy { get; private set; }
         public int SyncAttempt => IsClosed ? 0 : _recovery.SyncAttempt;
@@ -665,6 +699,7 @@ namespace CityHighways.Net
             var result = new HistoryCheck(submitted, matched, Game.History.Count - before, snapshot);
             bool delayed = submitted > 0 && ReplySeconds < ClientRecovery.TimeoutSeconds;
             _submitted = null;
+            PendingMoveId = null;
             _recovery.Complete();
             if (snapshot) RaiseResynced();
             if (snapshot || delayed || result.Unconfirmed) HistoryChecked?.Invoke(result);
@@ -805,10 +840,12 @@ namespace CityHighways.Net
             {
                 _submitted = copy.History.Skip(before).ToArray();
                 _submittedFrom = Game.History.Count;
+                PendingMoveId = _moveReceipts ? Guid.NewGuid().ToString("N") : null;
                 _recovery.BeginSubmit(Clock());
                 Send(Transport.HostId, new NetMessage
                 {
                     type = NetMessage.Submit,
+                    moveId = PendingMoveId, matchId = _moveReceipts ? MatchId : null,
                     from = _submittedFrom,
                     commands = _submitted
                 });
@@ -888,6 +925,13 @@ namespace CityHighways.Net
                         if (!string.IsNullOrEmpty(message.matchId) && !NetCodec.ValidMatchId(message.matchId))
                             throw new InvalidOperationException("Некорректный идентификатор партии.");
                         MatchId = message.matchId ?? "";
+                        _moveReceipts = message.moveReceipts && MatchId.Length != 0;
+                        if (_moveReceipts && NetCodec.ValidMoveId(message.moveId))
+                        {
+                            _acceptedId = message.moveId;
+                            _acceptedFrom = message.moveFrom;
+                            _acceptedCount = message.moveCount;
+                        }
                         MapPath = message.map;
                         Game = BuildGame(message.start, message.commands);
                         Seats = message.seats.ToList();

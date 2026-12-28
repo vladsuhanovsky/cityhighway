@@ -89,6 +89,8 @@ namespace CityHighways.Presentation
         readonly int _timer;
         readonly bool _coop;
         internal readonly bool Unconfirmed;
+        readonly string _pendingMoveId;
+        readonly int _pendingMoveCount;
         readonly GameCommand[] _confirmed;
         readonly OnlineReturnCheckpoint _checkpoint;
         int ConfirmedCount => _checkpoint?.count ?? _confirmed.Length;
@@ -106,6 +108,8 @@ namespace CityHighways.Presentation
             MatchId = checkpoint.matchId ?? "";
             Turn = checkpoint.turn;
             Unconfirmed = checkpoint.unconfirmed;
+            _pendingMoveId = checkpoint.pendingMoveId;
+            _pendingMoveCount = checkpoint.pendingMoveCount;
             _map = checkpoint.map;
             _city = checkpoint.city;
             _timer = checkpoint.timer;
@@ -120,6 +124,8 @@ namespace CityHighways.Presentation
             MatchId = previous.MatchId;
             Turn = previous.Game.TurnNumber;
             Unconfirmed = previous.HasUnconfirmedMove;
+            _pendingMoveId = previous.PendingMoveId;
+            _pendingMoveCount = previous.PendingMoveCount;
             _map = previous.MapPath;
             _city = previous.Map.Name;
             _timer = previous.TurnSeconds;
@@ -154,13 +160,47 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        // Called after Continues has validated the original match, seat and prefix.
+        internal ClientSession.MoveConfirmation Confirmation(ClientSession client) =>
+            !Unconfirmed || client == null ? ClientSession.MoveConfirmation.Unavailable :
+                client.CheckReturnedMove(MatchId, Seat, ConfirmedCount, _pendingMoveId, _pendingMoveCount);
+
+        internal string Notice(ClientSession.MoveConfirmation result)
+        {
+            if (!Unconfirmed) return T("Reconnected · See journal", "Связь восстановлена · См. журнал");
+            return result switch
+            {
+                ClientSession.MoveConfirmation.Confirmed =>
+                    T("Reconnected · Last move accepted", "Связь восстановлена · Ход принят"),
+                ClientSession.MoveConfirmation.NotConfirmed =>
+                    T("Move not confirmed · Check the board", "Ход не подтверждён · Проверьте поле"),
+                _ => T("Move status unknown · See journal", "Статус хода неизвестен · См. журнал")
+            };
+        }
+
+        string MoveSummary(ClientSession.MoveConfirmation result)
+        {
+            if (!Unconfirmed) return "";
+            return result switch
+            {
+                ClientSession.MoveConfirmation.Confirmed => T(
+                    " · The host accepted your last move. Nothing was resent.",
+                    " · Ведущий принял ваш последний ход. Повторной отправки не было."),
+                ClientSession.MoveConfirmation.NotConfirmed => T(
+                    " · The host did not confirm your last move. Check the board for bot actions. Nothing was resent.",
+                    " · Ведущий не подтвердил последний ход. Проверьте действия бота на поле. Ход повторно не отправлялся."),
+                _ => T(" · Last move status unavailable. Nothing was resent.",
+                    " · Статус последнего хода неизвестен. Повторной отправки не было.")
+            };
+        }
+
         // Summarize only the suffix accepted by the host. A command at our seat
         // could have come from the temporary bot, not necessarily from our UI.
-        internal string[] Journal(Game game)
+        internal string[] Journal(Game game,
+            ClientSession.MoveConfirmation result = ClientSession.MoveConfirmation.Unavailable)
         {
             int added = game.History.Count - ConfirmedCount;
-            string warning = Unconfirmed ? T(" · Last move was unconfirmed at disconnect.",
-                " · При разрыве связи последний ход ещё не был подтверждён.") : "";
+            string warning = MoveSummary(result);
             if (added <= 0)
                 return new[] { T($"Reconnected · Seat {Seat + 1} · No new actions.",
                     $"Связь восстановлена · Место {Seat + 1} · Новых действий нет.") + warning };
@@ -236,8 +276,11 @@ namespace CityHighways.Presentation
             }
             Line(details, 15, Theme.Text, true);
             if (Unconfirmed)
-                Line(T("Last move unconfirmed. It will not be sent again.",
-                    "Последний ход не подтверждён. Повторно его не отправим."), 15, Theme.Gold, true);
+                Line(NetCodec.ValidMoveId(_pendingMoveId) && _pendingMoveCount > 0
+                    ? T("We’ll check whether the host accepted your last move. It won’t be sent again.",
+                        "Проверим, принял ли ведущий последний ход. Повторно его не отправим.")
+                    : T("Last move unconfirmed. It will not be sent again.",
+                        "Последний ход не подтверждён. Повторно его не отправим."), 15, Theme.Gold, true);
             if (joinNew != null)
                 Line(T("This invitation matches a previous room. Joining a new lobby keeps your old return card until the next game starts.",
                     "По этому приглашению вы уже играли. Если войдёте в новое лобби, карточка возврата сохранится до начала новой партии."),
