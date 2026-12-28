@@ -67,6 +67,10 @@ namespace CityHighways.Net
         public int moveFrom;
         public int moveCount;
 
+        // Version of the in-game roster, independent of the command history.
+        // Zero is reserved for peers using the original protocol 11 messages.
+        public int rosterRevision;
+
         public const string Pulse = "pulse";
         public const string LinkExpired = "link_expired";
         public bool heartbeat;

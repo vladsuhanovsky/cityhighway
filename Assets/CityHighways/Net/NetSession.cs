@@ -239,6 +239,7 @@ namespace CityHighways.Net
     public sealed class HostSession : NetSession
     {
         int _sent;
+        int _rosterRevision;
         // Indexes are fixed after StartGame. A bot can advance the board
         // without replacing the last client receipt for that seat.
         readonly (string id, int from, int count)[] _accepted = new (string, int, int)[MaxSeats];
@@ -328,11 +329,27 @@ namespace CityHighways.Net
             RaiseSeatsChanged();
         }
 
+        NetMessage Roster() => new NetMessage
+        {
+            type = NetMessage.Seats, matchId = MatchId, rosterRevision = _rosterRevision,
+            seats = Seats.ToArray()
+        };
+
+        void SendSnapshot(ulong peer)
+        {
+            var snapshot = Roster();
+            snapshot.type = NetMessage.Sync;
+            snapshot.start = Game.StartInfo;
+            snapshot.commands = Game.History.ToArray();
+            Send(peer, snapshot);
+        }
+
         void BroadcastSeats()
         {
+            var message = Roster();
             foreach (var s in Seats)
                 if (!s.isBot && s.PeerId != 0 && s.connected)
-                    Send(s.PeerId, new NetMessage { type = NetMessage.Seats, seats = Seats.ToArray() });
+                    Send(s.PeerId, message);
             RaiseSeatsChanged();
         }
 
@@ -351,6 +368,7 @@ namespace CityHighways.Net
             start = NetCodec.RoundTrip(start);
             Game = BuildGame(start, null);
             MatchId = Guid.NewGuid().ToString("N");
+            _rosterRevision = 1;
             _sent = Game.History.Count;
             InGame = true;
             Transport.SetJoinable(false); // новых игроков в идущую партию не пускаем (вернуться можно)
@@ -365,7 +383,7 @@ namespace CityHighways.Net
 
         NetMessage StartMessage(int seat) => new NetMessage
         {
-            type = NetMessage.Start, matchId = MatchId,
+            type = NetMessage.Start, matchId = MatchId, rosterRevision = _rosterRevision,
             moveReceipts = true, moveId = _accepted[seat].id,
             moveFrom = _accepted[seat].from, moveCount = _accepted[seat].count,
             heartbeat = _links.ContainsKey(Seats[seat].PeerId),
@@ -456,7 +474,7 @@ namespace CityHighways.Net
             // Во время партии место не пропадает: за игрока доигрывает бот, а сам он может вернуться.
             Seats[seat].connected = false;
             Seats[seat].isBot = true;
-            RaiseNotice($"{Seats[seat].name} отключился — за него играет бот.");
+            _rosterRevision++;
             BroadcastSeats();
         }
 
@@ -465,7 +483,12 @@ namespace CityHighways.Net
             switch (message.type)
             {
                 case NetMessage.Pulse:
-                    if (_links.TryGetValue(peer, out var link)) link.Accept(message.sequence, Clock());
+                    // A change of controller can happen without a single new command.
+                    // Repair only the missing roster, once per fresh pulse from this guest.
+                    if (_links.TryGetValue(peer, out var link) && link.Accept(message.sequence, Clock()) &&
+                        InGame && message.matchId == MatchId && message.rosterRevision > 0 &&
+                        message.rosterRevision < _rosterRevision && SeatOf(peer) >= 0)
+                        Send(peer, Roster());
                     break;
                 case NetMessage.ReturnCheck:
                     // No lobby slot, peer link, bot takeover or cosmetics change during the probe.
@@ -484,7 +507,7 @@ namespace CityHighways.Net
                     break;
                 case NetMessage.SyncRequest:
                     if (InGame && SeatOf(peer) >= 0)
-                        Send(peer, new NetMessage { type = NetMessage.Sync, start = Game.StartInfo, commands = Game.History.ToArray(), seats = Seats.ToArray() });
+                        SendSnapshot(peer);
                     break;
                 case NetMessage.Bye:
                     OnPeerDisconnected(peer);
@@ -540,9 +563,9 @@ namespace CityHighways.Net
                 Seats[back].clubTag = message.clubTag ?? Seats[back].clubTag;
                 Seats[back].clubLogo = message.clubLogo ?? Seats[back].clubLogo;
                 Seats[back].isBot = false;
+                _rosterRevision++;
                 Monitor(peer, message.heartbeat);
                 Send(peer, StartMessage(back));
-                RaiseNotice($"{Seats[back].name} вернулся в партию.");
                 BroadcastSeats();
                 return;
             }
@@ -580,7 +603,7 @@ namespace CityHighways.Net
                 message.from != Game.History.Count || message.commands == null || !ValidBatch(message.commands, 0, seat))
             {
                 // Клиент отстал или опередил — пусть возьмёт партию целиком.
-                Send(peer, new NetMessage { type = NetMessage.Sync, start = Game.StartInfo, commands = Game.History.ToArray(), seats = Seats.ToArray() });
+                SendSnapshot(peer);
                 return;
             }
             int before = Game.History.Count;
@@ -597,7 +620,7 @@ namespace CityHighways.Net
                 if (error != null)
                 {
                     Send(peer, new NetMessage { type = NetMessage.Reject, text = "Хост не принял ход: " + error });
-                    Send(peer, new NetMessage { type = NetMessage.Sync, start = Game.StartInfo, commands = Game.History.ToArray(), seats = Seats.ToArray() });
+                    SendSnapshot(peer);
                     Flush();
                     return;
                 }
@@ -645,6 +668,7 @@ namespace CityHighways.Net
         public bool HasUnconfirmedMove => _submitted != null;
         public string PendingMoveId { get; private set; }
         public int PendingMoveCount => _submitted?.Length ?? 0;
+        int _rosterRevision;
         bool _moveReceipts;
         string _acceptedId;
         int _acceptedFrom, _acceptedCount;
@@ -798,7 +822,15 @@ namespace CityHighways.Net
                     return;
                 }
                 var pulse = _link.Next(now, 0);
-                if (pulse != null) Send(Transport.HostId, pulse);
+                if (pulse != null)
+                {
+                    if (InGame && _rosterRevision > 0)
+                    {
+                        pulse.matchId = MatchId;
+                        pulse.rosterRevision = _rosterRevision;
+                    }
+                    Send(Transport.HostId, pulse);
+                }
             }
             switch (_recovery.Tick(now))
             {
@@ -925,6 +957,7 @@ namespace CityHighways.Net
                         if (!string.IsNullOrEmpty(message.matchId) && !NetCodec.ValidMatchId(message.matchId))
                             throw new InvalidOperationException("Некорректный идентификатор партии.");
                         MatchId = message.matchId ?? "";
+                        _rosterRevision = MatchId.Length == 0 ? 0 : Math.Max(0, message.rosterRevision);
                         _moveReceipts = message.moveReceipts && MatchId.Length != 0;
                         if (_moveReceipts && NetCodec.ValidMoveId(message.moveId))
                         {
@@ -950,10 +983,7 @@ namespace CityHighways.Net
                     RaiseStarted();
                     break;
                 case NetMessage.Seats:
-                    if (!InGame || message.seats == null || message.seats.Length != Seats.Count ||
-                        message.seats.Any(seat => seat == null)) break;
-                    Seats = message.seats.ToList();
-                    RaiseSeatsChanged();
+                    if (InGame) ApplyRoster(message);
                     break;
                 case NetMessage.Commands:
                     Apply(message);
@@ -987,7 +1017,7 @@ namespace CityHighways.Net
                         bool advanced = message.commands.Length > beforeSync;
                         if (!advanced && !AwaitingHost) break;
                         if (advanced) Game = BuildGame(Game.StartInfo, message.commands);
-                        if (message.seats != null) Seats = message.seats.ToList();
+                        ApplyRoster(message);
                     }
                     catch (Exception e)
                     {
@@ -998,6 +1028,18 @@ namespace CityHighways.Net
                     FinishUpdate(beforeSync, true);
                     break;
             }
+        }
+
+        void ApplyRoster(NetMessage message)
+        {
+            // A delayed snapshot may still advance the board while carrying an
+            // older roster. Never let it put a returning player back under AI.
+            if (_rosterRevision > 0 && (message.matchId != MatchId ||
+                message.rosterRevision <= _rosterRevision)) return;
+            if (!ValidClientSeats(message.seats, LocalSeat) || message.seats.Length != Seats.Count) return;
+            if (_rosterRevision > 0) _rosterRevision = message.rosterRevision;
+            Seats = message.seats.ToList();
+            RaiseSeatsChanged();
         }
 
         static bool ValidClientSeats(NetSeat[] seats, int index) =>

@@ -260,6 +260,102 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator SeatBadgeCountsDownThenShowsTemporaryBotAndReturnWithoutMovingPortrait()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Seat status");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string language = LocalizationService.Language;
+            double now = 0;
+            string key = ReconnectCredentialCache.NewKey();
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), CityHighwaysApp.LoadMap, "Host", () => now);
+            using var guest = new ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Guest", () => now, key);
+            try
+            {
+                owner.SetActive(true);
+                void Pump(ClientSession client)
+                {
+                    for (int i = 0; i < 5; i++) { client.Poll(); host.Poll(); }
+                }
+                Pump(guest);
+                host.AddBot(1);
+                host.StartGame(new GameStartInfo
+                {
+                    players = new[] { "Host", "Guest", "Bot" }, characters = new int[3],
+                    seed = 9, config = new GameConfig()
+                }, GameSetup.Maps[0].Path, 0);
+                Pump(guest);
+                var root = document.rootVisualElement;
+                root.style.width = 240;
+                var ring = new VisualElement();
+                ring.style.width = 40;
+                ring.style.height = 40;
+                var row = new VisualElement();
+                root.Add(ring);
+                root.Add(row);
+                var status = new OnlineSeatIndicator(1, ring, row);
+                var badge = ring.Q<Label>("online-seat-badge-1");
+                var detail = row.Q<Label>("online-seat-detail-1");
+                Assert.IsFalse(OnlineSeatIndicator.Covered(host.Seats[2]));
+                Assert.IsNull(status.Refresh(host, 0, false));
+                yield return null;
+                yield return null;
+                var bounds = ring.worldBound;
+                Assert.AreEqual(DisplayStyle.None, badge.style.display.value);
+                Assert.AreEqual(PickingMode.Ignore, badge.pickingMode);
+                Assert.AreEqual(PickingMode.Ignore, detail.pickingMode);
+                now = NetSession.LinkWarningAfter;
+                host.Poll();
+                Assert.IsNotNull(status.Refresh(host, (float)now, false));
+                foreach (string code in new[] { "ru", "en" })
+                {
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    Assert.IsNull(status.Refresh(host, (float)now, false));
+                    yield return null;
+                    yield return null;
+                    StringAssert.Contains(code == "ru" ? "Нет связи" : "No signal", detail.text);
+                    Assert.AreEqual("15", badge.text);
+                    Assert.AreEqual(bounds, ring.worldBound);
+                    Assert.LessOrEqual(detail.worldBound.xMax, row.worldBound.xMax + 1);
+                    Assert.Greater(detail.worldBound.height, 0);
+                }
+                now = NetSession.LinkTimeout - 1;
+                host.Poll();
+                Assert.IsNull(status.Refresh(host, (float)now, false));
+                Assert.AreEqual("1", badge.text);
+                now++;
+                host.Poll();
+                StringAssert.Contains("Bot took over", status.Refresh(host, (float)now, false));
+                Assert.IsNull(status.Refresh(host, (float)now, false));
+                Assert.AreEqual("AI", badge.text);
+                LocalizationService.SetLanguage("ru", savePreference: false);
+                Assert.IsNull(status.Refresh(host, (float)now, false));
+                Assert.AreEqual("ИИ", badge.text);
+                using var back = new ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Guest", () => now,
+                    key, host.MatchId, 1);
+                Pump(back);
+                StringAssert.Contains("Игрок вернулся", status.Refresh(host, (float)now, false));
+                Assert.AreEqual("OK", badge.text);
+                Assert.IsNull(status.Refresh(host, (float)now + 4, false));
+                Assert.AreEqual(DisplayStyle.None, detail.style.display.value);
+                Assert.AreEqual(DisplayStyle.None, badge.style.display.value);
+                Assert.IsEmpty(host.Game.History);
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator IdleWarningFitsNarrowPanelAndClearsWhenHostReturns()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
