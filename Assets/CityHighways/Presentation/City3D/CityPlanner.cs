@@ -284,11 +284,12 @@ namespace CityHighways.Presentation
         /// <param name="density">0.4–1: сколько зданий оставить (качество графики).</param>
         /// <param name="hubSites">Станции с комплексами хабов: в радиусе HubClearance вокруг них — ни домов, ни деревьев, ни площадок.</param>
         /// <param name="hubCenters">Центры комплексов хабов в мире (x, z) — вокруг них тоже свободно.</param>
+        /// <param name="extraParks">Optional planted areas in field units (centre x, y and radius).</param>
         public static Plan Build(CityMap map, float density = 1f, IEnumerable<string> hubSites = null,
             IEnumerable<Vector2> hubCenters = null, float buildingDensityMultiplier = 1f, float treeDensityMultiplier = 1f,
             IEnumerable<ExclusionZone> exclusionZones = null, float centerHeightMultiplier = 1f,
             float residentialHeightMultiplier = 1f, float industrialDensityMultiplier = 1f,
-            bool useActiveRelief = true)
+            bool useActiveRelief = true, IEnumerable<Vector3> extraParks = null)
         {
             var plan = new Plan { Style = StyleOf(map) };
             // Default multipliers keep the original deterministic layout exactly intact.
@@ -339,6 +340,7 @@ namespace CityHighways.Presentation
                 parks.Add(new Vector3(c.x - r * 0.4f, c.y + r * 0.25f, r * 0.8f));
                 parks.Add(new Vector3(c.x + r * 0.1f, c.y + r * 0.45f, r * 0.65f));
             }
+            if (extraParks != null) parks.AddRange(extraParks);
             bool InPark(Vector2 p, float pad) => parks.Any(c => (p - new Vector2(c.x, c.y)).magnitude < c.z + pad);
 
             // Граница «город — пригород»: эллипс МКАД у Москвы, у других карт — такой же эллипс вокруг центра.

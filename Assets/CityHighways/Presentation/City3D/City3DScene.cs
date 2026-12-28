@@ -193,7 +193,14 @@ namespace CityHighways.Presentation
             float buildingMultiplier = tuning != null ? tuning.BuildingDensity : 1f;
             float treeMultiplier = tuning != null ? tuning.TreeDensity : 1f;
             var clearances = CityGenerationExclusionZone.Collect(_map.Name);
-            if (PixelParis) ParisPixelCity.Reserve(clearances);
+            if (PixelParis)
+            {
+                ParisPixelCity.Reserve(clearances);
+                // Adjust density before planning so collision checks, pedestrian
+                // footprints and terrain all see the same lots.
+                buildingMultiplier *= 1.28f;
+                treeMultiplier *= 1.08f;
+            }
             CityPlanner.Plan plan;
             using (City3DGenerationMarkers.Planning.Auto())
             {
@@ -202,7 +209,8 @@ namespace CityHighways.Presentation
                     buildingMultiplier, treeMultiplier, clearances,
                     tuning != null ? tuning.CenterHeight : 1f,
                     tuning != null ? tuning.ResidentialHeight : 1f,
-                    tuning != null ? tuning.IndustrialDensity : 1f);
+                    tuning != null ? tuning.IndustrialDensity : 1f,
+                    extraParks: PixelParis ? ParisPixelCity.Parks() : null);
             }
             // Preserve original planned footprints before authored prefab replacement
             // removes entries. Navigation diagnostics must not treat those sites as empty.
@@ -517,6 +525,20 @@ namespace CityHighways.Presentation
             NoSpecular(_decals);
 
             _water = LoadWater();
+            if (PixelParis)
+            {
+                var current = ParisPixelCity.Water();
+                _owned.Add(current);
+                _water.SetTexture("_BaseMap", current);
+                _water.SetColor("_BaseColor", new Color(.56f, .97f, 1f));
+                if (_reflective)
+                {
+                    _water.SetColor("_DeepColor", new Color(.035f, .34f, .54f));
+                    _water.SetFloat("_WaveStrength", .12f);
+                    _water.SetFloat("_Reflectivity", .27f);
+                    _water.SetFloat("_Specular", .38f);
+                }
+            }
         }
 
         /// <summary>
@@ -967,6 +989,13 @@ namespace CityHighways.Presentation
         void BuildParisLandmarks()
         {
             var builder = new MeshBuilder();
+            if (_riverLines.Count > 0 && _riverLines[0].Count > 1)
+            {
+                ParisPixelCity.Promenade(builder, _riverLines[0], _map,
+                    (RiverWaterHalfWidth + RiverBankHalfWidth) * .5f, BankHeight, WaterLevel + .001f);
+                const string label = "Paris · Quays and bateaux";
+                AddMesh(label, builder.ToMesh(label), _paris, _root.transform, false);
+            }
             foreach (var site in ParisPixelCity.Sites)
             {
                 builder.Clear();
@@ -2209,7 +2238,7 @@ namespace CityHighways.Presentation
             if (_appliedLampIntensity == l.Lamps) return;
             _buildings.SetColor("_EmissionColor", new Color(1f, 0.86f, 0.62f) * (l.Lamps * 1.8f));
             if (_bloom != null) _bloom.intensity.Override(Mathf.Lerp(0.3f, 1.1f, l.Lamps));
-            if (_paris != null) _paris.SetColor("_EmissionColor", Color.white * (.42f + l.Lamps * 1.4f));
+            if (_paris != null) _paris.SetColor("_EmissionColor", Color.white * (.62f + l.Lamps * 1.5f));
             _appliedLampIntensity = l.Lamps;
         }
 

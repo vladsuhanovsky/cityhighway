@@ -49,7 +49,8 @@ namespace CityHighways.Tests
             var map = CityHighwaysApp.LoadMap(ParisPixelBoard.Path);
             var zones = new System.Collections.Generic.List<CityPlanner.ExclusionZone>();
             ParisPixelCity.Reserve(zones);
-            var plan = CityPlanner.Build(map, exclusionZones: zones, useActiveRelief: false);
+            var plan = CityPlanner.Build(map, exclusionZones: zones, useActiveRelief: false,
+                extraParks: ParisPixelCity.Parks());
             var builder = new MeshBuilder();
             Assert.AreEqual(9, zones.Count);
             foreach (var site in ParisPixelCity.Sites)
@@ -104,6 +105,103 @@ namespace CityHighways.Tests
                 UnityEngine.Object.DestroyImmediate(lamps);
             }
             Assert.AreSame(flat, ParisPixelBoard.Background(map));
+        }
+
+        [Test]
+        public void ParisParksUseSharedCentresAndRetainTheOrdinaryCityPlan()
+        {
+            var map = CityHighwaysApp.LoadMap(ParisPixelBoard.Path);
+            var zones = new System.Collections.Generic.List<CityPlanner.ExclusionZone>();
+            ParisPixelCity.Reserve(zones);
+            var baseline = CityPlanner.Build(map, useActiveRelief: false);
+            var pixel = CityPlanner.Build(map, exclusionZones: zones, useActiveRelief: false,
+                extraParks: ParisPixelCity.Parks());
+            foreach (var park in ParisPixelCity.Parks())
+            {
+                var centre = new Vector2(park.x, park.y);
+                Assert.IsFalse(pixel.Buildings.Any(b => (b.Center - centre).magnitude < park.z));
+                Assert.IsTrue(pixel.Trees.Any(t => (t.At - centre).magnitude < park.z));
+            }
+            var classic = CityPlanner.Build(map, useActiveRelief: false);
+            CollectionAssert.AreEqual(baseline.Buildings.Select(b => b.Center), classic.Buildings.Select(b => b.Center));
+            CollectionAssert.AreEqual(baseline.Trees.Select(t => t.At), classic.Trees.Select(t => t.At));
+        }
+
+        [Test]
+        public void ParisBoatsHaveClearWaterOnBothProjections()
+        {
+            var map = CityHighwaysApp.LoadMap(ParisPixelBoard.Path);
+            var smoothed = City3DScene.PreparedRiverLines(map).Single();
+            var straight = map.Rivers[0].Select(p => BoardLayout.World(p.X, p.Y)).ToList();
+            var bridges = map.Roads.Where(road => road.IsBridge).ToArray();
+            Assert.IsNotEmpty(bridges);
+            Assert.AreEqual(4, ParisPixelBoard.FerryStops.Length);
+            foreach (var river in new[] { straight, smoothed })
+            foreach (float stop in ParisPixelBoard.FerryStops)
+            {
+                var point = ParisPixelCity.RiverPoint(river, stop, out var tangent);
+                Assert.AreEqual(stop, BoardLayout.MapOf(point).x, .0001f);
+                Assert.AreEqual(1f, tangent.magnitude, .001f);
+                foreach (var bridge in bridges)
+                {
+                    var a = map.GetLocation(bridge.A);
+                    var b = map.GetLocation(bridge.B);
+                    var origin = BoardLayout.World(a.X, a.Y);
+                    var leg = BoardLayout.World(b.X, b.Y) - origin;
+                    leg.y = 0;
+                    var delta = point - origin;
+                    delta.y = 0;
+                    float t = Mathf.Clamp01(Vector3.Dot(delta, leg) / leg.sqrMagnitude);
+                    Assert.Greater((delta - t * leg).magnitude, .36f, bridge.Id + " at " + stop);
+                }
+            }
+        }
+
+        [Test]
+        public void QuayMeshAndRiverTextureStayIndependentOfGameRandomness()
+        {
+            var map = CityHighwaysApp.LoadMap(ParisPixelBoard.Path);
+            var river = City3DScene.PreparedRiverLines(map).Single();
+            var state = UnityEngine.Random.state;
+            var builder = new MeshBuilder();
+            ParisPixelCity.Promenade(builder, river, map, .1425f, .03f, .005f);
+            var mesh = builder.ToMesh("Paris quay test");
+            var water = ParisPixelCity.Water();
+            try
+            {
+                Assert.AreEqual(state, UnityEngine.Random.state);
+                Assert.Greater(mesh.bounds.size.x, BoardLayout.WorldWidth * .90f);
+                Assert.Greater(mesh.bounds.size.y, .13f);
+                Assert.Less(mesh.vertexCount, 16000);
+                Assert.IsTrue(mesh.uv.All(uv => uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1));
+                Assert.AreEqual(FilterMode.Point, water.filterMode);
+                Assert.AreEqual(TextureWrapMode.Repeat, water.wrapMode);
+                Assert.AreEqual(1, water.mipmapCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(water);
+                UnityEngine.Object.DestroyImmediate(mesh);
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void MansardsKeepTheirFootprintAndUseTheParisAtlas(int quality)
+        {
+            var b = new MeshBuilder();
+            foreach (int seed in new[] { -431, 0, 72, 81 })
+                ParisPixelCity.House(b, .14f, .10f, .16f, seed, quality);
+            var mesh = b.ToMesh("Paris roofs test");
+            try
+            {
+                Assert.AreEqual(.14f, mesh.bounds.size.x, .0001f);
+                Assert.AreEqual(.10f, mesh.bounds.size.z, .0001f);
+                Assert.GreaterOrEqual(mesh.bounds.max.y, .159f);
+                Assert.IsTrue(mesh.uv.All(uv => uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mesh); }
         }
 
         [TestCase(0, 0)]

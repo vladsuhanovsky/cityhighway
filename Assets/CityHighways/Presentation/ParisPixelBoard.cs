@@ -10,6 +10,7 @@ namespace CityHighways.Presentation
     internal static class ParisPixelBoard
     {
         internal const string Path = "CityHighways/Maps/paris";
+        internal const int GridWidth = 700, GridHeight = 400;
         internal static bool Supports(string path) => string.Equals(path, Path, StringComparison.OrdinalIgnoreCase);
         static Texture2D _background, _streets, _landmarks;
         enum Layer { Flat, Streets, Paving }
@@ -74,7 +75,7 @@ namespace CityHighways.Presentation
 
         sealed class Streets
         {
-            internal const int W = 700, H = 400;
+            internal const int W = GridWidth, H = GridHeight;
             const int Left = (int)(W * TerrainTexture.Margin + 0.5f);
             const int Top = (int)(H * TerrainTexture.Margin + 0.5f);
             const int Width = W + 2 * Left, Height = H + 2 * Top;
@@ -112,73 +113,202 @@ namespace CityHighways.Presentation
                 return true;
             }
 
-            internal Texture2D Paint(CityMap map, Layer layer = Layer.Flat)
+            // Use one parcel plan for the flat illustration and the 3D terrain.
+            // Nothing in these passes consumes the simulation's random stream.
+            static bool Park(int x, int y)
             {
-                Box(0, 0, Width, Height, Shadow);
+                bool Ellipse(float u, float v, float w, float h)
+                {
+                    float dx = (x - X(u)) / w, dy = (y - Y(v)) / h;
+                    return dx * dx + dy * dy < 1;
+                }
+                foreach (var park in Parks)
+                    if (Ellipse(park.x, park.y, park.rx, park.ry)) return true;
+                return false;
+            }
+
+            void Pool(int x, int y, int r, int color, int strength)
+            {
+                var glow = Ink(color);
+                for (int j = Math.Max(0, y - r); j <= Math.Min(Height - 1, y + r); j++)
+                for (int i = Math.Max(0, x - r); i <= Math.Min(Width - 1, x + r); i++)
+                {
+                    int d = (i - x) * (i - x) + (j - y) * (j - y);
+                    if (d >= r * r) continue;
+                    int a = (r * r - d) * strength / (r * r);
+                    a = a * a / strength;
+                    int k = At(i, j);
+                    Color32 c = _pixels[k];
+                    c.r = (byte)Math.Min(255, c.r + glow.r * a / 255);
+                    c.g = (byte)Math.Min(255, c.g + glow.g * a / 255);
+                    c.b = (byte)Math.Min(255, c.b + glow.b * a / 255);
+                    _pixels[k] = c;
+                }
+            }
+
+            // The city fades to cooler, softer silhouettes at the edges. This
+            // also reduces distant ground detail under the perspective camera.
+            void ShadeDistricts(bool paving)
+            {
+                for (int y = 0; y < Height; y++)
+                for (int x = 0; x < Width; x++)
+                {
+                    float dx = Mathf.Abs((x - Left) / (float)W - .5f);
+                    float dy = Mathf.Abs((y - Top) / (float)H - .5f);
+                    float rim = Mathf.Clamp01((Mathf.Max(dx, dy) - .36f) * 5.5f);
+                    int mix = (int)((paving ? 62 : 19) + rim * 140);
+                    int index = At(x, y);
+                    var c = _pixels[index];
+                    c.r = (byte)(c.r + ((16 - c.r) * mix >> 8));
+                    c.g = (byte)(c.g + ((29 - c.g) * mix >> 8));
+                    c.b = (byte)(c.b + ((55 - c.b) * mix >> 8));
+                    _pixels[index] = c;
+                }
+            }
+
+            void Parcels()
+            {
+                Box(0, 0, Width, Height, 0x182940);
+                // Vary the street grid by neighbourhood. Outlines, paving and
+                // small inner courtyards remain visible between 3D buildings.
+                for (int y = -5; y < Height; y += 14)
+                for (int x = -(y / 14 * 3 % 17); x < Width;)
+                {
+                    int w = _random.Next(16, 29);
+                    bool garden = Park(x + w / 2, y + 6);
+                    if (garden && _random.Next(4) != 0)
+                    {
+                        Box(x - 1, y - 1, w, 14, 0x18424a);
+                        for (int j = 0; j < 11; j++)
+                        {
+                            int bx = x + _random.Next(1, w - 4), by = y + _random.Next(1, 10);
+                            Box(bx, by, 4, 3, 0x20555a);
+                            Box(bx, by, 3, 1, 0x376b62);
+                        }
+                        x += w;
+                        continue;
+                    }
+                    int block = garden ? 0x205054 : _random.Next(4) switch
+                    {
+                        0 => 0x343959, 1 => 0x374360, 2 => 0x2a405a, _ => 0x303655
+                    };
+                    Box(x, y, w - 2, 12, 0x1e2d49);
+                    Box(x + 1, y + 1, w - 4, 10, block);
+                    Box(x + 1, y, w - 4, 1, garden ? 0x316965 : 0x52617c);
+                    Box(x, y + 1, 1, 10, garden ? 0x336a66 : 0x404c6a);
+                    if (garden || _random.Next(5) == 0)
+                    {
+                        Box(x + 4, y + 3, w - 10, 6, 0x174249);
+                        Box(x + 5, y + 4, w - 12, 4, garden ? 0x337262 : 0x2b6161);
+                        Box(x + w / 2 - 2, y + 3, 2, 6, 0x72685d);
+                    }
+                    else if (_random.Next(3) == 0)
+                    {
+                        Box(x + 3, y + 3, w - 8, 6, 0x233450);
+                        Box(x + 4, y + 4, w - 10, 4, block);
+                    }
+                    for (int i = 0; i < 7; i++)
+                        Box(x + _random.Next(1, w - 4), y + _random.Next(2, 11), 2, 1,
+                            garden ? 0x44796c : 0x42526a);
+                    x += w;
+                }
+            }
+
+            void Boulevard(CityMap map)
+            {
                 foreach (var road in map.Roads)
                 {
                     var a = map.GetLocation(road.A);
                     var b = map.GetLocation(road.B);
-                    int n = Math.Max(Math.Abs(X(a.X) - X(b.X)), Math.Abs(Y(a.Y) - Y(b.Y)));
-                    for (int i = 0; i <= n; i++)
+                    int x = X(a.X), y = Y(a.Y);
+                    int dx = X(b.X) - x, dy = Y(b.Y) - y;
+                    float length = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (length < 1) continue;
+                    int steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                    for (int i = 0; i <= steps; i++)
                     {
-                        float t = i / (float)Math.Max(n, 1);
-                        Reserve(X(Mathf.Lerp(a.X, b.X, t)), Y(Mathf.Lerp(a.Y, b.Y, t)), 6);
+                        int px = x + Mathf.RoundToInt(dx * (i / (float)steps));
+                        int py = y + Mathf.RoundToInt(dy * (i / (float)steps));
+                        Reserve(px, py, 5);
+                        Box(px - 4, py - 4, 9, 9, Shadow);
+                    }
+                    // Warm pools on the pavements, clear of the playable centre.
+                    for (float i = 15; i < length - 10; i += 17)
+                    {
+                        int sign = ((int)i / 17 % 2 == 0) ? 1 : -1;
+                        int px = x + Mathf.RoundToInt((dx * i - dy * sign * 6) / length);
+                        int py = y + Mathf.RoundToInt((dy * i + dx * sign * 6) / length);
+                        Pool(px, py, 6, 0xff8141, 46);
+                        Box(px - 1, py, 2, 1, 0xe9a161);
                     }
                 }
-                foreach (var location in map.Locations) Reserve(X(location.X), Y(location.Y), 11);
-
-                // Short side streets stop at the edge of every playable corridor.
-                // This keeps the silhouettes of empty routes readable at low zoom.
-                for (int y = 0; y + 9 < Height; y += 11)
-                for (int x = y % 3 * 3; x + 17 < Width; x += 19)
+                foreach (var place in map.Locations)
                 {
-                    if (!Clear(x, y, 17, 9)) continue;
-                    Box(x, y, 17, 9, _random.Next(3) == 0 ? 0x1d324f : 0x192c48);
-                    Box(x, y, 17, 1, 0x233752);
-                    if (_random.Next(5) == 0) Box(x, y, 2, 1, 0xc18a64);
-                }
-
-                if (layer == Layer.Paving) return Upload("Paris · Paving");
-
-                // Stagger the short streets and alternate courtyards and roofs.
-                for (int y = 22; y < Height - 3; y += 22)
-                for (int x = 6 + (y / 22 % 3) * 5; x < Width - 22; x += 21)
-                {
-                    if (!Clear(x, y - 16, 17, 16))
+                    int x = X(place.X), y = Y(place.Y);
+                    Reserve(x, y, 9);
+                    for (int j = -10; j <= 10; j++)
                     {
-                        if (Clear(x, y - 11, 12, 12)) House(x, y, 11, 7);
-                        else if (Clear(x + 5, y - 17, 12, 13)) House(x + 5, y - 5, 11, 8);
-                        continue;
+                        int r = Math.Min(10, 15 - Math.Abs(j));
+                        Box(x - r, y + j, 2 * r + 1, 1, 0x425066);
+                        if (Math.Abs(j) < 10) Box(x - r + 1, y + j, 2 * r - 1, 1, 0x1e2b43);
                     }
-                    bool park = (x < X(.16f) && y > Y(.24f) && y < Y(.48f)) ||
-                                (x > X(.83f) && y > Y(.69f)) ||
-                                (x > X(.39f) && x < X(.51f) && y > Y(.66f) && y < Y(.88f));
-                    if (park || _random.Next(6) == 0)
-                    {
-                        Box(x, y - 16, 18, 17, 0x163346);
-                        Tree(x + 4, y - 5);
-                        Tree(x + 12, y - 8);
-                        Tree(x + 9, y);
-                    }
-                    else House(x, y, _random.Next(12, 18), _random.Next(7, 13));
                 }
-                for (int i = 0; i < 3800; i++)
+            }
+
+            internal Texture2D Paint(CityMap map, Layer layer = Layer.Flat)
+            {
+                Parcels();
+                Boulevard(map);
+                if (layer == Layer.Paving)
                 {
-                    int x = _random.Next(5, Width - 6), y = _random.Next(11, Height - 3);
-                    if (Clear(x - 4, y - 10, 9, 11) && _pixels[At(x, y - 4)].r <= 29) Tree(x, y);
+                    ShadeDistricts(true);
+                    return Upload("Paris · Paving");
                 }
+
+                // Continuous rows of mansard roofs alternate with pocket parks.
+                for (int y = 20; y < Height - 2; y += 16)
+                for (int x = 4 + y / 16 % 3 * 3; x < Width - 21; x += 16)
+                {
+                    bool park = Park(x + 6, y - 6) || _random.Next(5) == 0;
+                    int h = _random.Next(7, 12);
+                    if (!park && Clear(x - 1, y - h - 5, 17, h + 7) && _random.Next(8) != 0)
+                        House(x, y, _random.Next(12, 15), h);
+                    else if (!park && Clear(x, y - 11, 12, 13) && _random.Next(3) != 0)
+                        House(x + 1, y, 9, 6);
+                    else
+                    {
+                        for (int i = 0; i < (park ? 6 : 2); i++)
+                        {
+                            int tx = x + _random.Next(1, 14), ty = y - _random.Next(0, 8);
+                            if (Clear(tx - 4, ty - 10, 10, 12)) Tree(tx, ty);
+                        }
+                    }
+                }
+                ShadeDistricts(false);
+                // Place quay lights after drawing both banks, so the next
+                // column cannot erase half of a lantern or its reflection.
                 var river = map.Rivers[0];
-                int segment = 0;
                 for (int x = 0; x < Width; x++)
+                    Quay(x, Y(RiverY(river, (x - Left) / (float)W)));
+                for (int x = 8; x < Width; x += 13)
                 {
-                    float u = (x - Left) / (float)W;
-                    while (segment + 2 < river.Count && u > river[segment + 1].X) segment++;
-                    var a = river[segment];
-                    var b = river[segment + 1];
-                    int y = Y(Mathf.Lerp(a.Y, b.Y, Mathf.InverseLerp(a.X, b.X, u)));
-                    Quay(x, y);
+                    int y = Y(RiverY(river, (x - Left) / (float)W));
+                    if (!Clear(x - 1, y - 19, 3, 39)) continue;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        int lamp = y + side * 15;
+                        Box(x, lamp - 4, 1, 5, Dark);
+                        Pool(x, lamp - 4, 7, 0xff8a30, 94);
+                        Box(x - 1, lamp - 5, 3, 2, Gold);
+                        Box(x, lamp - 5, 1, 2, 0xfff5c2);
+                        for (int j = 0; j < 5; j++)
+                            Box(x - _random.Next(0, 3), y + side * (11 - j * 2), 3 - j / 2, 1,
+                                j < 2 ? 0xffba65 : j == 2 ? 0xba8862 : 0x637581);
+                    }
                 }
+
+                foreach (float u in FerryStops)
+                    Bateau(X(u), Y(RiverY(river, u)) + (u < .5f ? 3 : -3));
 
                 Garden(X(WestGarden.x), Y(WestGarden.y));
                 Garden(X(EastGarden.x), Y(EastGarden.y));
@@ -215,59 +345,93 @@ namespace CityHighways.Presentation
 
             void House(int x, int y, int w, int h)
             {
-                int wall = _random.Next(5) switch
+                bool leftBank = y > Y(.51f);
+                int wall = _random.Next(6) switch
                 {
-                    0 => 0x38415b, 1 => 0x364966, 2 => 0x534457, 3 => 0x243454, _ => 0x29435e
+                    0 => 0x976956, 1 => 0x82707b, 2 => 0x506585,
+                    3 => 0x976f63, _ => leftBank ? 0x836071 : 0x606886
                 };
-                int edge = _random.Next(4) == 0 ? 0x98604e : 0x526886;
-                Box(x + 2, y - h + 1, w, h + 1, Dark);
-                Box(x, y - h, w, h, wall);
-                Box(x + w - 4, y - h, 4, h, 0x1e304b);
-                Box(x - 1, y - h, w + 2, 2, Dark);
-                Box(x, y - h - 2, w, 3, 0x20314c);
-                Box(x + 2, y - h - 3, w - 4, 1, edge);
-                if (_random.Next(2) == 0) Box(x + 3, y - h - 5, 2, 3, 0x495674);
-                else
+                int roof = _random.Next(6) switch
                 {
-                    Box(x + 3, y - h - 5, w - 6, 2, 0x344c6c);
-                    for (int i = x + 3; i < x + w - 3; i += 4) Box(i, y - h - 2, 2, 2, 0x8091a6);
+                    0 => 0x965456, 1 => 0x39717d, 2 => 0x42466a, _ => 0x405a80
+                };
+                int top = y - h;
+                Box(x + 2, top + 1, w, h + 1, 0x0d152e);
+                Box(x, top, w, h, wall);
+                Box(x + w - 3, top, 3, h, 0x303655);
+                Box(x, y - 2, w - 3, 2, 0x302941);
+                for (int j = top + 1; j < y - 2; j += 4)
+                {
+                    for (int i = x + 1; i < x + w - 3; i += 3)
+                    {
+                        int light = _random.Next(10);
+                        Box(i, j, 2, 3, 0x23233c);
+                        if (light < 4) Box(i, j, 1, 2, light == 0 ? 0xffc072 : 0xd7915a);
+                        else if (light == 5) Box(i, j, 1, 1, 0x82acc2);
+                    }
+                    if (j + 3 < y) Box(x, j + 3, w - 3, 1, 0x47405c);
                 }
-                for (int j = y - h + 3; j < y - 1; j += 4)
-                for (int i = x + 2; i < x + w - 1; i += 4)
+                // Zinc roof, dormers, chimneys and the occasional café awning.
+                Box(x - 1, top - 1, w + 1, 2, Dark);
+                Box(x, top - 3, w - 1, 3, roof);
+                Box(x + 1, top - 4, w - 3, 1, 0x8296ae);
+                Box(x + w - 4, top - 5, 2, 3, 0x31304c);
+                Box(x + w - 4, top - 5, 2, 1, 0xbe8069);
+                for (int i = x + 1; i < x + w - 3; i += 4)
                 {
-                    int light = _random.Next(12);
-                    Box(i, j, 2, 2, light == 0 ? 0xf1ad64 : light < 3 ? 0xaa7959 : light == 3 ? 0x678794 : Shadow);
+                    Box(i, top - 2, 2, 2, Shadow);
+                    Box(i, top - 2, 2, 1, 0x7592a9);
+                }
+                if (_random.Next(4) == 0)
+                {
+                    int canvas = _random.Next(2) == 0 ? 0xb64350 : 0x247573;
+                    Box(x + 1, y - 3, w - 5, 2, canvas);
+                    for (int i = x + 1; i < x + w - 4; i += 3) Box(i, y - 3, 1, 2, 0xffcd93);
+                    Pool(x + w / 2, y, 5, 0xff7c25, 50);
                 }
             }
 
             void Tree(int x, int y)
             {
-                Box(x, y - 3, 2, 4, Dark);
-                Box(x - 3, y - 7, 8, 5, 0x102539);
-                Box(x - 4, y - 7, 7, 4, 0x195257);
-                Box(x - 2, y - 9, 5, 4, 0x226561);
-                Box(x - 2, y - 9, 3, 1, _random.Next(4) == 0 ? 0x83a473 : 0x388376);
-                Box(x - 4, y - 7, 2, 2, 0x388376);
+                int t = _random.Next(10);
+                int mid = t == 0 ? 0xa65540 : t == 1 ? 0x98633f : t < 5 ? 0x247163 : 0x205369;
+                int high = t == 0 ? 0xf08349 : t == 1 ? 0xe7a74f : t < 5 ? 0x47a47d : 0x328582;
+                Box(x - 2, y, 8, 2, Dark);
+                Box(x, y - 4, 2, 5, 0x332333);
+                Box(x - 3, y - 7, 8, 6, 0x132b40);
+                Box(x - 4, y - 7, 7, 4, mid);
+                Box(x - 2, y - 9, 6, 5, mid);
+                Box(x - 2, y - 9, 4, 2, high);
+                Box(x - 4, y - 7, 2, 2, high);
+                Box(x, y - 6, 1, 1, high);
             }
 
             void Quay(int x, int y)
             {
-                Box(x, y - 16, 1, 33, Dark);
-                Box(x, y - 14, 1, 29, 0x59607a);
-                Box(x, y - 12, 1, 25, 0x102e52);
-                Box(x, y - 9, 1, 20, 0x155177);
-                Box(x, y + 10, 1, 1, 0x3684a1);
-                if (x % 18 == 0)
-                {
-                    Box(x, y - 20, 1, 7, Dark);
-                    Box(x - 1, y - 20, 2, 2, Light);
-                    Box(x - 1, y - 10, 1, 6, 0xd69558);
-                    Box(x - 2, y - 7, 2, 1, 0xffc674);
-                    Box(x - 1, y - 2, 1, 2, 0x93786b);
-                }
-                if (_random.Next(3) == 0)
-                    Box(x - _random.Next(2, 8), y + _random.Next(-8, 10), 4, 1,
-                        _random.Next(3) == 0 ? 0x489cba : 0x26749b);
+                Box(x, y - 17, 1, 35, Dark);
+                Box(x, y - 16, 1, 33, x % 6 == 0 ? 0x505675 : 0x87849a);
+                Box(x, y - 14, 1, 28, x % 7 == 0 ? 0x1e304a : 0x464960);
+                Box(x, y - 12, 1, 25, 0x122946);
+                Box(x, y - 9, 1, 20, 0x124b70);
+                Box(x, y - 5, 1, 13, 0x116485);
+                Box(x, y + 9, 1, 2, 0x2684a1);
+                Box(x, y + 13, 1, 1, 0xaca09d);
+                if (_random.Next(3) != 0)
+                    Box(x - _random.Next(2, 8), y + _random.Next(-8, 10), _random.Next(2, 7), 1,
+                        _random.Next(5) == 0 ? 0x53b4c6 : 0x237797);
+            }
+
+            void Bateau(int x, int y)
+            {
+                Box(x - 10, y + 1, 20, 4, 0x0c314d);
+                Box(x - 9, y + 2, 17, 2, 0xbd3a4b);
+                Box(x - 11, y, 22, 2, 0xffd69a);
+                Box(x - 8, y - 3, 16, 3, 0x173452);
+                for (int i = -7; i <= 6; i += 3) Box(x + i, y - 2, 2, 2, 0xffb358);
+                Box(x - 8, y - 4, 16, 2, 0xb1dae1);
+                Box(x - 5, y - 6, 3, 2, 0xd64941);
+                Box(x + 3, y - 5, 3, 1, Light);
+                for (int i = -8; i < 9; i += 4) Box(x + i, y + 6, 2, 1, 0x68b0b4);
             }
 
             void Tower(int x, int y)
@@ -442,6 +606,25 @@ namespace CityHighways.Presentation
             }
         }
 
+        // Moored tour boats occupy clear spans between the playable crossings.
+        internal static readonly float[] FerryStops = { .068f, .409f, .586f, .88f };
+
+        static float RiverY(System.Collections.Generic.IReadOnlyList<MapPoint> river, float u)
+        {
+            int i = 0;
+            while (i + 2 < river.Count && u > river[i + 1].X) i++;
+            var a = river[i];
+            var b = river[i + 1];
+            return Mathf.Lerp(a.Y, b.Y, Mathf.InverseLerp(a.X, b.X, u));
+        }
+
+        // Normalized centres with radii in the illustration's pixel grid.
+        internal static readonly (float x, float y, int rx, int ry)[] Parks =
+        {
+            (.068f, .34f, 60, 57), (.91f, .78f, 68, 63), (.46f, .765f, 45, 37),
+            (.137f, .724f, 47, 42), (.70f, .126f, 54, 35)
+        };
+
         static readonly Texture2D[] Surfaces = new Texture2D[5];
         internal static Texture2D Surface(Road road)
         {
@@ -523,7 +706,10 @@ namespace CityHighways.Presentation
                 {
                     float t = Mathf.Repeat(i * .15f + j * .392f + phase * .05f, 1f);
                     float x = Mathf.Lerp(a.X, b.X, t);
-                    if (x > .12f && x < .17f) continue; // the tower rises above this stretch
+                    bool moored = false;
+                    foreach (float stop in FerryStops)
+                        if (Mathf.Abs(stop - x) < .018f) moored = true;
+                    if (moored || (x > .12f && x < .17f)) continue; // the tower rises above this stretch
                     var center = layout.ToScreen(x,
                         Mathf.Lerp(a.Y, b.Y, t) + (j - 2) * .007f);
                     Rect(p, center, 4 + j * 2, 2, new Color(.53f, .86f, .95f, .52f));

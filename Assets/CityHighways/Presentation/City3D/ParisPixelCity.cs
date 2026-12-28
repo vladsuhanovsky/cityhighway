@@ -8,15 +8,18 @@ namespace CityHighways.Presentation
     // terrain relief, road meshes, traffic, crossings and construction crews.
     internal static class ParisPixelCity
     {
-        const int Tile = 16, Columns = 8, Rows = 4;
+        const int Tile = 16, Columns = 8, Rows = 6;
         const int Slate = 0, Zinc = 1, Gold = 2, Brass = 3, Cream = 4, Lamp = 5,
             Blue = 6, Glass = 7, Hedge = 8, Leaf = 9, Trunk = 10, Field = 11,
-            Stone = 12, Red = 13, White = 14, Deep = 15, Facade = 16;
+            Stone = 12, Red = 13, White = 14, Deep = 15, Facade = 16,
+            Roof = 32, Ochre = 40, Maple = 41, Copper = 42, TileRed = 43, Hull = 44, Foam = 45;
         static readonly int[] Colors =
         {
             0x20304b, 0x617da0, 0xffb451, 0xb86133, 0xffdda2, 0xffdd70, 0x26638d, 0x55ccdc,
             0x18505a, 0x378572, 0x47374a, 0x38866a, 0xc98e72, 0x964746, 0xd5e1ed, 0x0e1a31,
-            0x526387, 0x565e7b, 0x706073, 0x416786, 0x926258, 0x426276, 0x425573, 0x866f65
+            0xad8991, 0x9d8e92, 0xc98e74, 0x7787a2, 0xb57362, 0x9d9494, 0x877b93, 0xc3a17c,
+            0x536e9a, 0x476795, 0x3e6578, 0x49557b, 0xb2564c, 0x596a92, 0x417e82, 0x425278,
+            0xb76536, 0xf2a645, 0x469392, 0xdd5944, 0xf1464d, 0x7be6ed, 0x719bad, 0x383951
         };
 
         // Local textures belong to one scene, never change the normal city atlas.
@@ -28,19 +31,34 @@ namespace CityHighways.Presentation
             for (int y = 0; y < Tile; y++)
             for (int x = 0; x < Tile; x++)
             {
-                int rgb = Colors[tile < Facade ? tile : Facade + tile % Columns];
+                // The second row of façades reuses the first row's wall colours.
+                int rgb = Colors[tile < Facade + Columns ? tile : tile - Columns];
                 int lit = tile == Lamp ? 0xffbd62 : tile == Gold ? 0x814318 : tile == Glass ? 0x286783 : 0;
-                if (tile >= Facade)
+                if (tile >= Roof && tile < Roof + Columns)
+                {
+                    if (y == 0 || x == 15) rgb = Colors[Slate];
+                    else if (x == 0 || y == 15 || (y == 8 && x < 12)) rgb = 0x879dbc;
+                    else if (x % 5 == 2 && y > 1) rgb = 0x3a5173;
+                    if ((x == 5 || x == 6) && (y == 4 || y == 5))
+                    {
+                        rgb = tile % 3 == 0 ? 0xf9bd86 : 0x9ac4d5;
+                        if (tile % 3 == 0) lit = 0xe58941;
+                    }
+                }
+                else if (tile >= Facade && tile < Roof)
                 {
                     int floor = tile < 24 ? 5 : 3;
                     if (y == 0 || y == 15 || x == 15) rgb = Colors[Slate];
+                    else if (y == 3 && tile % 3 == 0)
+                        rgb = x % 4 < 2 ? 0xe05449 : 0xffdba8;
+                    else if (y % floor == 0) rgb = 0x4c485d;
                     else if (x % 4 == 1 || x % 4 == 2)
                     {
                         if (y % floor == 1 || y % floor == 2)
                         {
                             int window = (tile * 7 + x / 4 * 13 + y / floor * 3) % 11;
-                            rgb = window < 3 ? 0xf0af6f : window < 5 ? 0x82adb9 : Colors[Deep];
-                            if (window < 6) lit = window == 4 ? 0x6abdda : 0xffb25c;
+                            rgb = window < 4 ? 0xffbe71 : window < 6 ? 0x88afc8 : Colors[Deep];
+                            if (window < 5) lit = window == 4 ? 0x437e9b : 0xff9239;
                         }
                     }
                 }
@@ -70,24 +88,141 @@ namespace CityHighways.Presentation
         internal static void House(MeshBuilder b, float w, float d, float height, int seed, int quality)
         {
             int facade = Facade + (seed & 7) + (height > .32f ? 8 : 0);
-            float eave = height * .78f;
+            // The dark cornice and two successively smaller courses give
+            // the silhouettes a mansard profile, even on the lowest setting.
+            float eave = height * .72f;
+            int roof = Roof + ((seed >> 4) & 7);
             Box(b, facade, 0, 0, w, d, 0, eave, Slate);
             Box(b, Slate, 0, 0, w, d, eave, height * .08f, Zinc);
-            int roof = (seed & 15) == 1 ? Red : Zinc;
-            Box(b, roof, 0, 0, w * .78f, d * .72f, height * .86f, height * .14f);
+            Box(b, roof, 0, 0, w * .90f, d * .87f, height * .80f, height * .20f);
             if (quality == 0) return;
+            Box(b, roof, 0, 0, w * .74f, d * .56f, height, .012f);
             if ((seed & 1) == 0)
-                Box(b, Slate, w * .23f, d * .14f, w * .13f, d * .18f, height, .028f, Stone);
+                Box(b, Stone, w * .25f, d * .13f, w * .12f, d * .14f, height + .012f, .022f, Red);
             else
-                Box(b, Blue, 0, 0, w * .48f, d * .27f, height, .012f, Glass);
+                Box(b, Blue, 0, 0, w * .35f, d * .16f, height + .012f, .006f, Glass);
+            if (quality == 2 && seed % 3 == 0)
+                for (int side = -1; side <= 1; side += 2)
+                    Box(b, Slate, w * .21f * side, -d * .39f, w * .16f, d * .18f,
+                        height * .82f, height * .14f, Cream);
         }
 
         internal static void Tree(MeshBuilder b, Vector3 at, float size, int seed)
         {
-            float span = size * ((seed & 1) == 0 ? .52f : .63f);
+            float span = size * ((seed & 1) == 0 ? .68f : .79f);
+            bool fringe = Mathf.Abs(at.x) > BoardLayout.WorldWidth * .43f ||
+                Mathf.Abs(at.z) > BoardLayout.WorldDepth * .43f;
+            bool autumn = !fringe && (seed & 7) == 1;
+            int baseLeaf = autumn ? Ochre : Hedge;
+            int tip = fringe ? Hedge : autumn ? Maple : (seed & 2) == 0 ? Copper : Leaf;
+            if (fringe) baseLeaf = Deep;
             Box(b, Trunk, at.x, at.z, size * .12f, size * .12f, at.y, size * .34f);
-            Box(b, Hedge, at.x, at.z, span, span, at.y + size * .34f, size * .39f, Leaf);
-            Box(b, Leaf, at.x, at.z, span * .69f, span * .69f, at.y + size * .73f, size * .27f);
+            Box(b, baseLeaf, at.x, at.z, span, span, at.y + size * .34f, size * .39f, tip);
+            Box(b, tip, at.x, at.z, span * .69f, span * .69f, at.y + size * .73f, size * .27f);
+        }
+
+        // Use the same smoothed centreline as the water collider. Each item
+        // is baked into the promenade mesh, with no individual GameObjects.
+        internal static Vector3 RiverPoint(IReadOnlyList<Vector3> river, float u, out Vector3 tangent)
+        {
+            float x = (u - .5f) * BoardLayout.WorldWidth;
+            int i = 0;
+            while (i + 2 < river.Count && river[i + 1].x < x) i++;
+            Vector3 a = river[i], b = river[i + 1];
+            tangent = (b - a).normalized;
+            return Vector3.Lerp(a, b, Mathf.InverseLerp(a.x, b.x, x));
+        }
+
+        internal static void Promenade(MeshBuilder output, IReadOnlyList<Vector3> river,
+            CityHighways.Core.CityMap map, float bankRadius, float bankHeight, float waterHeight)
+        {
+            var local = new MeshBuilder();
+            var spans = new List<(Vector3 start, Vector3 dir)>();
+            foreach (var road in map.Roads)
+            {
+                if (!road.IsBridge) continue;
+                var a = map.GetLocation(road.A);
+                var b = map.GetLocation(road.B);
+                var start = BoardLayout.World(a.X, a.Y);
+                var end = BoardLayout.World(b.X, b.Y);
+                start.y = end.y = 0;
+                spans.Add((start, end - start));
+            }
+            bool NearBridge(Vector3 at)
+            {
+                foreach (var (start, dir) in spans)
+                {
+                    float t = Mathf.Clamp01(Vector3.Dot(at - start, dir) / Mathf.Max(.0001f, dir.sqrMagnitude));
+                    if ((at - start - dir * t).sqrMagnitude < .0225f) return true;
+                }
+                return false;
+            }
+
+            // Gas lamps are part of the emissive atlas, not real-time lights.
+            for (int i = 1; i < 54; i++)
+            {
+                float u = i / 54f;
+                var point = RiverPoint(river, u, out var direction);
+                var normal = new Vector3(direction.z, 0, -direction.x);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var p = point + normal * (side * bankRadius);
+                    if (NearBridge(p)) continue;
+                    Box(output, Deep, p.x, p.z, .026f, .026f, bankHeight, .027f, Brass);
+                    Box(output, Slate, p.x, p.z, .013f, .013f, bankHeight + .027f, .083f);
+                    Box(output, Lamp, p.x, p.z, .031f, .031f, bankHeight + .11f, .034f);
+                    Box(output, Brass, p.x, p.z, .041f, .041f, bankHeight + .144f, .009f, Gold);
+                    // Short broken reflection in the water, just inside the wall.
+                    var glint = point + normal * (side * (bankRadius - .042f));
+                    Box(output, Gold, glint.x, glint.z, .032f, .014f, waterHeight, .002f);
+                }
+            }
+
+            // Glazed excursion boats moored between the bridge spans.
+            foreach (float u in Board.FerryStops)
+            {
+                var point = RiverPoint(river, u, out var direction);
+                var normal = new Vector3(direction.z, 0, -direction.x);
+                point += normal * (u < .5f ? .044f : -.044f);
+                local.Clear();
+                Box(local, Hull, 0, 0, .35f, .095f, 0, .029f, White);
+                Box(local, White, 0, 0, .37f, .10f, .029f, .011f);
+                Box(local, Blue, 0, 0, .29f, .082f, .04f, .033f, Glass);
+                for (int i = -3; i <= 3; i++)
+                    Box(local, Lamp, i * .039f, 0, .026f, .085f, .047f, .019f);
+                Box(local, White, 0, 0, .31f, .09f, .073f, .009f);
+                Box(local, Glass, .037f, 0, .175f, .064f, .082f, .008f);
+                Box(local, TileRed, -.093f, 0, .035f, .044f, .082f, .041f, Slate);
+                for (int i = 0; i < 3; i++)
+                    Box(local, Foam, -.221f - i * .05f, .018f * (i % 2), .034f, .012f, 0, .002f);
+                point.y = waterHeight;
+                output.Append(local, Matrix4x4.TRS(point, Quaternion.FromToRotation(Vector3.right, direction), Vector3.one));
+            }
+        }
+
+        internal static Texture2D Water()
+        {
+            const int w = 64, h = 16;
+            var pixels = new Color32[w * h];
+            var random = new System.Random(1889);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w;)
+            {
+                int n = random.Next(2, 8);
+                var c = y < 2 || y > 13 ? new Color32(27, 91, 158, 255)
+                    : random.Next(7) == 0 ? new Color32(116, 221, 234, 255)
+                    : random.Next(2) == 0 ? new Color32(30, 163, 205, 255)
+                    : new Color32(32, 123, 194, 255);
+                for (int i = 0; i < n && x < w; i++) pixels[y * w + x++] = c;
+            }
+            var texture = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                name = "Paris · Seine current", filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Repeat, hideFlags = HideFlags.HideAndDontSave
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
         }
 
         internal readonly struct Site
@@ -126,6 +261,14 @@ namespace CityHighways.Presentation
             new Site("East garden", "east", Board.EastGarden, 0, .54f, .20f, Garden)
         };
 
+        internal static IEnumerable<Vector3> Parks()
+        {
+            foreach (var park in Board.Parks)
+                yield return new Vector3(park.x * CityPlanner.FieldW, park.y * CityPlanner.FieldH,
+                    Mathf.Min(park.rx * CityPlanner.FieldW / Board.GridWidth,
+                        park.ry * CityPlanner.FieldH / Board.GridHeight) * .83f);
+        }
+
         internal static void Reserve(List<CityPlanner.ExclusionZone> zones)
         {
             foreach (var s in Sites)
@@ -150,22 +293,61 @@ namespace CityHighways.Presentation
 
         static void Tower(MeshBuilder b)
         {
-            // Four tapering piers leave the archway open from all four sides.
-            for (int i = 0; i < 16; i++)
+            // Four open, tapering trusses. The upper stages are progressively
+            // narrower. Cross-bracing reads from both sides of the river.
+            var iron = TileUv(Brass);
+            var gold = TileUv(Gold);
+            var lights = TileUv(Lamp);
+            void Stage(float y0, float y1, float lo, float hi, float girder, int bays)
             {
-                float f = 1f - i / 16f;
-                float r = .015f + .18f * f * f;
-                float w = .032f + .043f * f;
-                for (int x = -1; x <= 1; x += 2)
-                for (int z = -1; z <= 1; z += 2)
-                    Box(b, (i % 3 == 0) ? Gold : Brass, x * r, z * r * .79f, w, w * .86f, i * .047f, .047f, Gold);
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    Vector3 Leg(int index, float t)
+                    {
+                        float r = Mathf.Lerp(lo, hi, t);
+                        return new Vector3(index % 4 < 2 ? r : -r, Mathf.Lerp(y0, y1, t),
+                            (index % 4 == 1 || index % 4 == 2 ? 1 : -1) * r * .79f);
+                    }
+                    var foot = Leg(corner, 0);
+                    var top = Leg(corner, 1);
+                    b.Beam(foot, top, girder, girder, gold, lights);
+                    for (int j = 0; j < bays; j++)
+                    {
+                        float a = j / (float)bays, c = (j + 1f) / bays;
+                        var left = Leg(corner, a);
+                        var right = Leg(corner + 1, a);
+                        b.Beam(left, Leg(corner + 1, c), .012f, .012f, iron, gold);
+                        b.Beam(right, Leg(corner, c), .012f, .012f, iron, gold);
+                        b.Beam(left, right, .013f, .013f, gold, gold);
+                    }
+                }
             }
-            Box(b, Brass, 0, 0, .37f, .30f, .218f, .044f, Gold);
-            Box(b, Lamp, 0, 0, .38f, .31f, .262f, .014f);
-            Box(b, Gold, 0, 0, .22f, .18f, .461f, .03f, Lamp);
-            Box(b, Lamp, 0, 0, .13f, .11f, .752f, .032f);
-            Box(b, Gold, 0, 0, .039f, .039f, .784f, .14f);
-            Box(b, Lamp, 0, 0, .034f, .034f, .924f, .038f);
+            for (int i = -1; i <= 1; i += 2)
+            for (int j = -1; j <= 1; j += 2)
+                Box(b, Stone, i * .193f, j * .152f, .092f, .080f, 0, .036f, Cream);
+            Stage(.03f, .265f, .193f, .132f, .055f, 0);
+            for (int axis = 0; axis < 2; axis++)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 ArchPoint(int k)
+                {
+                    float t = k / 5f;
+                    float h = .232f - t * t * .102f;
+                    float plane = side * (.14f + .029f * t * t);
+                    return axis == 0 ? new Vector3(t * .154f, h, plane * .79f) :
+                        new Vector3(plane, h, t * .12f);
+                }
+                for (int k = -5; k < 5; k++) b.Beam(ArchPoint(k), ArchPoint(k + 1), .024f, .031f, gold, lights);
+            }
+            Box(b, Brass, 0, 0, .36f, .30f, .252f, .045f, Gold);
+            Box(b, Lamp, 0, 0, .37f, .31f, .292f, .014f);
+            Stage(.306f, .56f, .132f, .067f, .035f, 2);
+            Box(b, Brass, 0, 0, .202f, .175f, .545f, .036f, Gold);
+            Box(b, Lamp, 0, 0, .21f, .18f, .581f, .013f);
+            Stage(.594f, 1.03f, .065f, .018f, .022f, 5);
+            Box(b, Lamp, 0, 0, .105f, .095f, 1.015f, .037f);
+            Box(b, Gold, 0, 0, .029f, .029f, 1.052f, .142f);
+            Box(b, Lamp, 0, 0, .04f, .04f, 1.194f, .036f);
         }
 
         static void Arch(MeshBuilder b)
@@ -180,6 +362,17 @@ namespace CityHighways.Presentation
             Box(b, Stone, 0, 0, .46f, .215f, .29f, .085f);
             Box(b, Cream, 0, 0, .49f, .24f, .375f, .027f);
             Box(b, Gold, 0, 0, .42f, .18f, .402f, .012f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = -5; i <= 5; i++)
+                    Box(b, Cream, i * .038f, side * .11f, .018f, .018f, .307f, .043f);
+                for (int pier = -1; pier <= 1; pier += 2)
+                {
+                    Box(b, Brass, pier * .15f, side * .102f, .065f, .018f, .052f, .129f);
+                    Box(b, Cream, pier * .15f, side * .115f, .032f, .012f, .071f, .085f);
+                    Box(b, Lamp, pier * .15f, side * .11f, .047f, .018f, .197f, .017f);
+                }
+            }
         }
 
         static void Museum(MeshBuilder b)
