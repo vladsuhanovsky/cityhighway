@@ -12,6 +12,91 @@ namespace CityHighways.PlayModeTests
     public sealed class OnlineLinkTests
     {
         [UnityTest]
+        public IEnumerator RejoinShowsMatchThenSeatWithoutResettingClockOrShowingPrivateValues()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Return check");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string language = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                root.style.width = 360;
+                foreach (string code in new[] { "ru", "en" })
+                {
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    double now = 0;
+                    var hub = new LoopbackHub();
+                    using var raw = hub.CreateHost();
+                    string expected = System.Guid.NewGuid().ToString("N");
+                    string key = ReconnectCredentialCache.NewKey();
+                    using var guest = new ClientSession(hub.Connect(), CityHighwaysApp.LoadMap, "Private guest",
+                        () => now, key, expected, 1);
+                    var card = new OnlineConnectionCard(guest, "LAN", true, () => { });
+                    root.Add(card);
+                    guest.Poll();
+                    now = 5;
+                    card.Refresh();
+                    yield return null;
+                    yield return null;
+                    var title = card.Q<Label>("online-connection-title");
+                    var clock = card.Q<Label>("online-connection-clock");
+                    var hint = card.Q<Label>("online-connection-hint");
+                    StringAssert.Contains(code == "ru" ? "Проверяем партию" : "Checking the match", title.text);
+                    StringAssert.Contains(code == "ru" ? "ключ" : "key", hint.text);
+                    StringAssert.Contains("10", clock.text);
+                    string original = clock.text;
+                    void CheckPanel()
+                    {
+                        Assert.Greater(title.worldBound.height, 0);
+                        Assert.LessOrEqual(title.worldBound.xMax, clock.worldBound.xMin + 1);
+                        card.Query<Label>().ForEach(label =>
+                        {
+                            StringAssert.DoesNotContain(expected, label.text);
+                            StringAssert.DoesNotContain(key, label.text);
+                            StringAssert.DoesNotContain("Private guest", label.text);
+                            Assert.LessOrEqual(label.worldBound.xMax, root.worldBound.xMax + 1);
+                        });
+                    }
+                    CheckPanel();
+                    raw.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+                    {
+                        type = NetMessage.ReturnInfo, version = NetCodec.ProtocolVersion, matchId = expected
+                    }));
+                    guest.Poll();
+                    card.Refresh();
+                    yield return null;
+                    Assert.AreEqual(original, clock.text);
+                    StringAssert.Contains(code == "ru" ? "место" : "seat", title.text);
+                    CheckPanel();
+                    raw.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+                    {
+                        type = NetMessage.ReturnDenied, matchId = expected
+                    }));
+                    guest.Poll();
+                    card.Refresh();
+                    Assert.AreEqual(DisplayStyle.None, card.style.display.value);
+                    string reason = OnlineConnectionCard.Failure(guest, "fallback");
+                    StringAssert.Contains(code == "ru" ? "Место" : "seat", reason);
+                    StringAssert.DoesNotContain(expected, reason);
+                    card.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator IdleWarningFitsNarrowPanelAndClearsWhenHostReturns()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

@@ -53,6 +53,13 @@ namespace CityHighways.Net
 
         // Optional capability negotiated per seat. Older protocol-11 peers
         // ignore the flag and never receive these messages.
+        // Return check is optional in protocol 11. Only a client that received
+        // a match id at Start will probe before disclosing its seat credentials.
+        public const string ReturnCheck = "return_check";
+        public const string ReturnInfo = "return_info";
+        public const string ReturnDenied = "return_denied";
+        public string matchId;
+
         public const string Pulse = "pulse";
         public const string LinkExpired = "link_expired";
         public bool heartbeat;
@@ -85,6 +92,9 @@ namespace CityHighways.Net
     {
         /// <summary>Меняется при любой несовместимой правке протокола или правил: разные версии не играют вместе.</summary>
         public const int ProtocolVersion = 11; // 11 — optional Supply Season scenario and event kinds
+
+        public static bool ValidMatchId(string value) =>
+            value?.Length == 32 && Guid.TryParseExact(value, "N", out var id) && id != Guid.Empty;
 
         public static byte[] Encode(NetMessage message) => Encoding.UTF8.GetBytes(JsonUtility.ToJson(message));
 

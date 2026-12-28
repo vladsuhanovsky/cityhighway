@@ -59,6 +59,7 @@ namespace CityHighways.Presentation
         internal readonly Route Target;
         internal readonly float Played;
         internal readonly int Seat, Turn;
+        internal readonly string MatchId;
         readonly string _map, _city, _opening;
         readonly int _timer;
         readonly bool _coop;
@@ -68,8 +69,7 @@ namespace CityHighways.Presentation
         int ConfirmedCount => _checkpoint?.count ?? _confirmed.Length;
         internal bool Restored => _checkpoint != null;
         internal bool SameCard(OnlineReturnCheckpoint saved) => Restored && saved != null &&
-            saved.saved == _checkpoint.saved && saved.destination == Target.Destination &&
-            saved.fingerprint == _checkpoint.fingerprint && saved.seat == Seat;
+            JsonUtility.ToJson(saved) == JsonUtility.ToJson(_checkpoint);
         internal bool Fresh => !Restored || _checkpoint.Fresh(DateTime.UtcNow.Ticks);
 
         internal OnlineMatchReturn(Route target, OnlineReturnCheckpoint checkpoint)
@@ -78,6 +78,7 @@ namespace CityHighways.Presentation
             _checkpoint = checkpoint;
             Played = checkpoint.played;
             Seat = checkpoint.seat;
+            MatchId = checkpoint.matchId ?? "";
             Turn = checkpoint.turn;
             Unconfirmed = checkpoint.unconfirmed;
             _map = checkpoint.map;
@@ -91,6 +92,7 @@ namespace CityHighways.Presentation
             Target = target;
             Played = played;
             Seat = previous.LocalSeat;
+            MatchId = previous.MatchId;
             Turn = previous.Game.TurnNumber;
             Unconfirmed = previous.HasUnconfirmedMove;
             _map = previous.MapPath;
@@ -117,6 +119,7 @@ namespace CityHighways.Presentation
         internal bool Continues(ClientSession client)
         {
             if (client == null || client.IsClosed || !client.InGame || client.LocalSeat != Seat ||
+                (!string.IsNullOrEmpty(MatchId) && client.MatchId != MatchId) ||
                 client.MapPath != _map || client.TurnSeconds != _timer || client.Game?.StartInfo == null ||
                 client.Game.Phase == GamePhase.GameOver || client.Game.History.Count < ConfirmedCount) return false;
             if (Restored) return _checkpoint.Matches(client.Game);
@@ -186,15 +189,19 @@ namespace CityHighways.Presentation
             string details = T($"Seat {Seat + 1}", $"Место {Seat + 1}") + " · " + progress;
             if (Restored)
             {
-                var stamp = new DateTime(_checkpoint.saved, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm");
-                details = T($"Previous session at {stamp}", $"Прошлый запуск в {stamp}") + " · " + details;
+                string stamp = _checkpoint.ExpiresLocal.ToString("dd.MM HH:mm");
+                details += T($" · Rejoin card expires {stamp}", $" · Карточка действует до {stamp}");
             }
             Line(details, 15, Theme.Text, true);
             if (Unconfirmed)
                 Line(T("Last move unconfirmed. It will not be sent again.",
                     "Последний ход не подтверждён. Повторно его не отправим."), 15, Theme.Gold, true);
-            Line(T("The host must still be playing. A bot may have moved for you. Check the log before repeating your last action.",
-                "Ведущий должен оставаться в игре. За вас мог сходить бот. Перед повтором действия проверьте журнал."), 14, MenuSkin.Muted);
+            Line(!string.IsNullOrEmpty(MatchId)
+                ? T("We’ll check the match before requesting your seat. A bot may have played for you. Check the log on return.",
+                    "Сначала сверим партию, затем запросим ваше место. За вас мог сходить бот. После возврата проверьте журнал.")
+                : T("The host must still be playing. A bot may have moved for you. Check the log before repeating your last action.",
+                    "Ведущий должен оставаться в игре. За вас мог сходить бот. Перед повтором действия проверьте журнал."),
+                14, MenuSkin.Muted);
             var row = Ui.Row();
             row.style.flexWrap = Wrap.Wrap;
             var resume = MenuSkin.Button(T("Rejoin match", "Вернуться в партию"), retry, ButtonKind.Primary, 16);

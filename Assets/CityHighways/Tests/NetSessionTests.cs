@@ -236,7 +236,7 @@ namespace CityHighways.Tests
             store.Card = original;
             Assert.AreEqual(key, restarted.ResumeSeat(next, "A", offer));
             using var back = new ClientSession(hub.Connect(), LoadSmall, "Renamed",
-                reconnectKey: restarted.ResumeSeat(next, "A", offer));
+                reconnectKey: restarted.ResumeSeat(next, "A", offer), returnMatchId: offer.MatchId, returnSeat: offer.Seat);
             Pump(new NetSession[] { host, back });
             Assert.IsTrue(offer.Continues(back));
             StringAssert.Contains("2", offer.Journal(back.Game)[0]);
@@ -371,7 +371,25 @@ namespace CityHighways.Tests
                     Assert.IsTrue(host.Perform(g => bots[g.ActingPlayerIndex].Act(g)).Success);
                 Pump(sessions);
                 Assert.IsTrue(client.InGame);
-                return client;
+                if (replacement) return client;
+                // Replay the original start as it arrived from a legacy v11 host.
+                // This exercises every fallback check without a match id masking it.
+                var old = new LoopbackHub();
+                var raw = old.CreateHost();
+                var legacy = new ClientSession(old.Connect(), LoadSmall, "Player");
+                legacy.Poll();
+                raw.Send(legacy.Transport.LocalId, NetCodec.Encode(new NetMessage
+                {
+                    type = NetMessage.Start, seat = 1, start = host.Game.StartInfo,
+                    commands = host.Game.History.ToArray(), seats = host.Seats.ToArray(),
+                    map = host.MapPath, turnSeconds = host.TurnSeconds
+                }));
+                legacy.Poll();
+                Assert.IsTrue(legacy.InGame);
+                Assert.IsEmpty(legacy.MatchId);
+                client.Dispose();
+                host.Dispose();
+                return legacy;
             }
             var previous = Table(false);
             Assert.IsNull(OnlineMatchReturn.Capture(route, previous, 0));
@@ -384,6 +402,230 @@ namespace CityHighways.Tests
             if (difference == "same") Assert.AreEqual(1, offer.Journal(candidate.Game).Length);
             candidate.Dispose();
             Assert.IsFalse(offer.Continues(candidate));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ReusedAddressCannotReceiveHelloOrClaimOriginalIdentity(bool alreadyPlaying)
+        {
+            string key = ReconnectCredentialCache.NewKey();
+            var original = new LoopbackHub();
+            using var host = new HostSession(original.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(original.Connect(), LoadSmall, "Guest", reconnectKey: key);
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            guest.Dispose();
+            var route = new OnlineMatchReturn.Route(new Profile(), null, "", "lan:test");
+            var offer = OnlineMatchReturn.Capture(route, guest, 5);
+            Assert.IsTrue(NetCodec.ValidMatchId(offer.MatchId));
+
+            var next = new LoopbackHub();
+            using var replacement = new HostSession(next.CreateHost(), LoadSmall, "Host");
+            using var twin = new ClientSession(next.Connect(), LoadSmall, "Guest", reconnectKey: key);
+            var table = new NetSession[] { replacement, twin };
+            Pump(table);
+            if (alreadyPlaying)
+            {
+                replacement.StartGame(Start(replacement, 9), "small", 0);
+                Pump(table);
+                Assert.AreEqual(Json(host.Game), Json(replacement.Game));
+                Assert.AreNotEqual(host.MatchId, replacement.MatchId);
+                Assert.IsFalse(offer.Continues(twin));
+            }
+            twin.Dispose();
+            replacement.Poll();
+            int seats = replacement.Seats.Count;
+            var packets = new List<NetMessage>();
+            replacement.Transport.Received += (_, data) => packets.Add(NetCodec.Decode(data));
+            using var back = new ClientSession(next.Connect(), LoadSmall, "Private name",
+                reconnectKey: key, returnMatchId: offer.MatchId, returnSeat: offer.Seat)
+                { Title = "Private title", Outfit = "Private look", ClubTag = "TAG" };
+            Pump(new NetSession[] { replacement, back });
+            Assert.IsTrue(back.IsClosed);
+            Assert.AreEqual(ClientSession.DisconnectCause.WrongMatch, back.DisconnectedBy);
+            Assert.AreEqual(seats, replacement.Seats.Count);
+            if (alreadyPlaying) Assert.IsTrue(replacement.Seats[1].isBot);
+            var probe = packets.Single();
+            Assert.AreEqual(NetMessage.ReturnCheck, probe.type);
+            foreach (var value in new[] { probe.reconnectKey, probe.matchId, probe.name, probe.outfit, probe.title, probe.clubTag })
+                Assert.IsTrue(string.IsNullOrEmpty(value));
+        }
+
+        [TestCase("seat")]
+        [TestCase("occupied")]
+        [TestCase("credential")]
+        [TestCase("valid")]
+        public void MatchIdentityCannotReplaceSeatChecks(string reason)
+        {
+            string key = ReconnectCredentialCache.NewKey();
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", reconnectKey: key);
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            if (reason != "occupied") guest.Dispose();
+            host.Poll();
+            int updates = 0;
+            host.SeatsChanged += () => updates++;
+            using var back = new ClientSession(hub.Connect(), LoadSmall, "New name",
+                reconnectKey: reason == "credential" ? ReconnectCredentialCache.NewKey() : key,
+                returnMatchId: host.MatchId, returnSeat: reason == "seat" ? 2 : 1)
+                { Outfit = "New look" };
+            Pump(new NetSession[] { host, back }, 5);
+            Assert.AreEqual(reason == "valid", back.InGame);
+            Assert.AreEqual(reason == "valid" ? 1 : 0, updates);
+            if (reason == "valid")
+            {
+                Assert.AreEqual(host.MatchId, back.MatchId);
+                Assert.AreEqual("New look", host.Seats[1].outfit);
+            }
+            else
+            {
+                Assert.AreEqual(ClientSession.DisconnectCause.SeatUnavailable, back.DisconnectedBy);
+                Assert.AreNotEqual("New look", host.Seats[1].outfit);
+                Assert.AreEqual(reason != "occupied", host.Seats[1].isBot);
+            }
+        }
+
+        [TestCase("wrong-version")]
+        [TestCase("lobby")]
+        [TestCase("early-start")]
+        [TestCase("wrong-seat")]
+        [TestCase("changed-id")]
+        [TestCase("missing-id")]
+        [TestCase("timeout")]
+        [TestCase("late")]
+        public void ReturnHandshakeCannotFallBackOrRestartDeadline(string reason)
+        {
+            double now = 0;
+            var hub = new LoopbackHub();
+            using var raw = hub.CreateHost();
+            string expected = Guid.NewGuid().ToString("N");
+            using var client = new ClientSession(hub.Connect(), LoadSmall, "Guest", () => now,
+                ReconnectCredentialCache.NewKey(), expected, 1);
+            var received = new List<NetMessage>();
+            raw.Received += (_, bytes) => received.Add(NetCodec.Decode(bytes));
+            void Reply(NetMessage message) => raw.Send(client.Transport.LocalId, NetCodec.Encode(message));
+            client.Poll();
+            raw.Poll();
+            Assert.AreEqual(NetMessage.ReturnCheck, received.Single().type);
+            Assert.IsTrue(client.CheckingMatch);
+            var response = new NetMessage
+            {
+                type = NetMessage.ReturnInfo, matchId = expected, version = NetCodec.ProtocolVersion
+            };
+            now = ClientSession.HelloTimeoutSeconds - 1;
+            if (reason == "wrong-version") response.version--;
+            if (reason == "early-start") response.type = NetMessage.Start;
+            if (reason == "lobby") response.type = NetMessage.Lobby;
+            if (reason != "timeout") { Reply(response); Reply(response); }
+            client.Poll();
+            raw.Poll();
+            bool hello = reason == "wrong-seat" || reason == "changed-id" || reason == "missing-id" || reason == "late";
+            Assert.AreEqual(hello ? 1 : 0, received.Count(m => m.type == NetMessage.Hello));
+            if (hello)
+            {
+                Assert.AreEqual(1, client.ConnectionSeconds);
+                if (reason != "late") Reply(new NetMessage
+                {
+                    type = NetMessage.Start, seat = reason == "wrong-seat" ? 2 : 1,
+                    matchId = reason == "missing-id" ? "" : reason == "changed-id" ? Guid.NewGuid().ToString("N") : expected
+                });
+            }
+            now++;
+            client.Poll();
+            Assert.IsTrue(client.IsClosed);
+            Assert.IsFalse(client.InGame);
+            Assert.IsNull(client.Game);
+            Assert.AreEqual(reason == "timeout", client.MatchCheckTimedOut);
+            if (reason == "timeout" || reason == "late")
+                Assert.AreEqual(NetSession.JoinStep.AssigningSeat, client.TimedOutAt);
+            else Assert.AreEqual(ClientSession.DisconnectCause.WrongMatch, client.DisconnectedBy);
+            Reply(response);
+            client.Poll();
+            raw.Poll();
+            Assert.AreEqual(hello ? 2 : 1, received.Count);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProfileChangeBeforeHelloStopsAllPlayerData(bool rejoin)
+        {
+            var hub = new LoopbackHub();
+            using var raw = hub.CreateHost();
+            string expected = Guid.NewGuid().ToString("N");
+            bool active = rejoin;
+            int checks = 0;
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest",
+                reconnectKey: ReconnectCredentialCache.NewKey(), returnMatchId: rejoin ? expected : null,
+                returnSeat: rejoin ? 1 : -1, canJoin: () => { checks++; return active; });
+            var packets = new List<NetMessage>();
+            raw.Received += (_, data) => packets.Add(NetCodec.Decode(data));
+            guest.Poll();
+            raw.Poll();
+            if (rejoin)
+            {
+                Assert.IsTrue(guest.CheckingMatch);
+                active = false;
+                raw.Send(guest.Transport.LocalId, NetCodec.Encode(new NetMessage
+                {
+                    type = NetMessage.ReturnInfo, matchId = expected, version = NetCodec.ProtocolVersion
+                }));
+                guest.Poll();
+                raw.Poll();
+            }
+            Assert.IsTrue(guest.IsClosed);
+            Assert.AreEqual(1, checks);
+            Assert.AreEqual(rejoin ? 1 : 0, packets.Count);
+            Assert.IsTrue(packets.All(message => message.type == NetMessage.ReturnCheck));
+        }
+
+        [Test]
+        public void CheckpointRequiresItsOriginalMatchAndReadsLegacyCards()
+        {
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            string owner = "local:" + profile.campaignId;
+            var route = new OnlineMatchReturn.Route(profile, owner, "", "lan:test");
+            var hub = new LoopbackHub();
+            string key = ReconnectCredentialCache.NewKey();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", reconnectKey: key);
+            var pair = new NetSession[] { host, guest };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            var store = new SessionStore();
+            var keys = new ReconnectCredentialCache(store);
+            keys.Remember(owner, "", route.Destination, key);
+            var shelf = new OnlineReturnShelf(store, keys);
+            shelf.Begin(route, guest, 12, 0);
+            var offer = shelf.Load(profile, "");
+            Assert.AreEqual(host.MatchId, offer.MatchId);
+            var card = JsonUtility.FromJson<OnlineReturnCheckpoint>(store.Card);
+            Assert.AreEqual(2, card.version);
+            foreach (string value in new[] { "", "bad", Guid.Empty.ToString("N"), " " + host.MatchId })
+            {
+                card.matchId = value;
+                store.Card = JsonUtility.ToJson(card);
+                Assert.IsNull(shelf.Load(profile, ""));
+            }
+            card.matchId = Guid.NewGuid().ToString("N");
+            store.Card = JsonUtility.ToJson(card);
+            Assert.IsNull(shelf.ResumeSeat(profile, "", offer));
+            card.version = 1;
+            store.Card = JsonUtility.ToJson(card);
+            Assert.IsNull(shelf.Load(profile, ""));
+            card.matchId = "";
+            store.Card = JsonUtility.ToJson(card);
+            var legacy = shelf.Load(profile, "");
+            Assert.AreEqual("", legacy.MatchId);
+            Assert.IsTrue(legacy.Continues(guest));
+            Assert.AreEqual(key, shelf.ResumeSeat(profile, "", legacy));
+            Assert.IsNull(shelf.ResumeSeat(profile, "", offer));
         }
 
         [Test]
@@ -675,7 +917,7 @@ namespace CityHighways.Tests
             Assert.NotNull(offer);
             Assert.AreEqual("lan:" + address, offer.Target.Destination);
             using var back = new ClientSession(TcpTransport.Connect(address), LoadSmall, "Returning", () => now,
-                resumed.ResumeSeat(next, "", offer));
+                resumed.ResumeSeat(next, "", offer), offer.MatchId, offer.Seat);
             Until(() => back.InGame, back, "Rejoin");
             Assert.IsTrue(offer.Continues(back));
             Assert.AreEqual(1, back.LocalSeat);

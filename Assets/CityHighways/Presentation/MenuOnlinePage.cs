@@ -507,8 +507,11 @@ namespace CityHighways.Presentation
             if (!offer.CanReturn)
             {
                 RefreshReturn();
-                ShowConnect(CampaignText.T("Check the active profile and mode access.",
-                    "Проверьте активный профиль и доступ к режиму."));
+                ShowConnect(!offer.Fresh
+                    ? CampaignText.T("This rejoin card expired. Ask the host for a new invitation.",
+                        "Срок действия карточки истёк. Попросите новое приглашение у ведущего.")
+                    : CampaignText.T("Check the active profile and mode access.",
+                        "Проверьте активный профиль и доступ к режиму."));
                 return;
             }
             string savedSeat = offer.Restored ? _app.ReturnShelf.ResumeSeat(Profiles.Active,
@@ -544,7 +547,10 @@ namespace CityHighways.Presentation
             if (!route.Current) { transport.Dispose(); RefreshReturn(); return; }
             var cache = _app.ReconnectCredentials;
             string key = savedSeat ?? cache.For(profile, account, destination, owner);
-            var client = new ClientSession(transport, CityHighwaysApp.LoadMap, PlayerName, reconnectKey: key);
+            var client = new ClientSession(transport, CityHighwaysApp.LoadMap, PlayerName, reconnectKey: key,
+                returnMatchId: returning?.MatchId, returnSeat: returning?.Seat ?? -1,
+                canJoin: () => route.Current && (returning == null ||
+                    (_app.Interrupted == returning && returning.CanReturn)));
             Open(client, status, retry, route, returning, () => cache.Remember(owner, account, destination, key));
         }
 
