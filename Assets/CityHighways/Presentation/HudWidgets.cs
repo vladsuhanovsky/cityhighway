@@ -513,7 +513,9 @@ namespace CityHighways.Presentation
 
             _canvas = new VisualElement { name = "minimap-canvas" };
             _canvas.style.height = height * scale;
-            _canvas.style.backgroundColor = new Color(0.12f, 0.20f, 0.14f);
+            bool pixel = map.PixelParis;
+            Color Ground() => pixel ? MenuSkin.Inset : new Color(0.12f, 0.20f, 0.14f);
+            _canvas.style.backgroundColor = Ground();
             Ui.Radius(_canvas, 6f);
             _canvas.generateVisualContent += Draw;
             Add(_canvas);
@@ -619,6 +621,11 @@ namespace CityHighways.Presentation
             });
             map.ViewChanged += () =>
             {
+                if (pixel != map.PixelParis)
+                {
+                    pixel = map.PixelParis;
+                    _canvas.style.backgroundColor = Ground();
+                }
                 _canvas.MarkDirtyRepaint();
                 _compass.MarkDirtyRepaint();
                 if ((_cameraRow.style.display == DisplayStyle.Flex) != _map.CanRotate) Ui.Show(_cameraRow, _map.CanRotate);

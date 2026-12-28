@@ -533,8 +533,13 @@ namespace CityHighways.Presentation
                     display.Save();
                     _map.TiltEnabled = on;
                 });
-                Toggle(LocalizationService.Get("game.settings.city_3d"), () => display.city3D, on =>
+                Toggle(LocalizationService.Get("game.settings.city_3d"), () => !_map.PixelParis && display.city3D, on =>
                 {
+                    if (on && _map.PixelParis)
+                    {
+                        _map.SetPixelParis(false);
+                        BuildLayersList();
+                    }
                     display.city3D = on;
                     display.Save();
                     if (on) Setup3D();
