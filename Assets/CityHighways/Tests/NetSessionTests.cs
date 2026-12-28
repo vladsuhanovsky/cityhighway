@@ -453,6 +453,92 @@ namespace CityHighways.Tests
                 Assert.IsTrue(string.IsNullOrEmpty(value));
         }
 
+        [TestCase("lan:host", "lan:HOST:27777", true)]
+        [TestCase("lan:host:027777", "lan:host", true)]
+        [TestCase("lan:host:7777", "lan:host", false)]
+        [TestCase("lan:localhost", "lan:127.0.0.1", false)]
+        [TestCase("lan:a", "lan:ab", false)]
+        [TestCase("ugs-code:abcD", "ugs-code:ABCD", true)]
+        [TestCase("ugs-id:abcD", "ugs-id:ABCD", false)]
+        [TestCase("ugs-id:ABCD", "ugs-code:ABCD", false)]
+        [TestCase("steam:1234", "steam:1234", true)]
+        [TestCase("steam:1234", "steam:12345", false)]
+        [TestCase("steam:1234", null, false)]
+        public void InvitationAliasesOfferChoiceWithoutChangingCredentialScope(string destination,
+            string invitation, bool same)
+        {
+            var profile = new Profile();
+            var route = new OnlineMatchReturn.Route(profile, "owner", "account", destination);
+            Assert.AreEqual(same, route.SameDestination(invitation));
+            Assert.AreEqual(destination, route.Destination);
+        }
+
+        [TestCase("lan:host")]
+        [TestCase("ugs-code:room")]
+        [TestCase("ugs-id:room-id")]
+        [TestCase("steam:123456")]
+        public void NewLobbyDoesNotTakeOldSeatUntilAnotherGameStarts(string destination)
+        {
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            string owner = "local:" + profile.campaignId;
+            var route = new OnlineMatchReturn.Route(profile, owner, "", destination);
+            var store = new SessionStore();
+            var cache = new ReconnectCredentialCache(store);
+            var shelf = new OnlineReturnShelf(store, cache);
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            string old = ReconnectCredentialCache.NewKey();
+            using var first = new ClientSession(hub.Connect(), LoadSmall, "Guest", reconnectKey: old);
+            var pair = new NetSession[] { host, first };
+            Pump(pair);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(pair);
+            shelf.Begin(route, first, 3, 0, cache.CommitStarted(profile, owner, "", destination, old));
+            shelf.End(true);
+            first.Dispose();
+            host.Poll();
+            var offer = shelf.Load(profile, "");
+            Assert.NotNull(offer);
+            string card = store.Card;
+
+            // A plain invitation to the running game must not silently take over its bot.
+            using var ordinary = new ClientSession(hub.Connect(), LoadSmall, "Guest",
+                reconnectKey: ReconnectCredentialCache.NewKey());
+            Pump(new NetSession[] { host, ordinary });
+            Assert.IsTrue(ordinary.IsClosed);
+            Assert.IsTrue(host.Seats[1].isBot);
+            Assert.AreEqual(old, cache.ActiveSeat(profile, owner, "", destination));
+
+            var next = new LoopbackHub();
+            using var replacement = new HostSession(next.CreateHost(), LoadSmall, "Host");
+            string fresh = ReconnectCredentialCache.NewKey();
+            using var waiting = new ClientSession(next.Connect(), LoadSmall, "Guest", reconnectKey: fresh);
+            var table = new NetSession[] { replacement, waiting };
+            waiting.Started += () => shelf.Begin(route, waiting, 0, 0,
+                cache.CommitStarted(profile, owner, "", destination, fresh));
+            Pump(table);
+            Assert.IsTrue(waiting.Joined);
+            Assert.AreEqual(card, store.Card);
+            Assert.AreEqual(old, shelf.ResumeSeat(profile, "", offer));
+            Assert.AreEqual(old, cache.ActiveSeat(profile, owner, "", destination));
+
+            replacement.StartGame(Start(replacement, 9), "small", 0);
+            Pump(table);
+            Assert.AreEqual(fresh, cache.ActiveSeat(profile, owner, "", destination));
+            Assert.IsNull(shelf.ResumeSeat(profile, "", offer));
+            var current = shelf.Load(profile, "");
+            Assert.AreEqual(waiting.MatchId, current.MatchId);
+            Assert.AreEqual(fresh, shelf.ResumeSeat(profile, "", current));
+            StringAssert.DoesNotContain(old, store.Card);
+            StringAssert.DoesNotContain(fresh, store.Card);
+
+            // A failed key write cannot bind the remaining disk key to a new match.
+            shelf.Begin(route, waiting, 0, 1, seatStored: false);
+            shelf.Update(waiting, 4, 2, true);
+            Assert.IsNull(store.Card);
+            Assert.IsNull(shelf.Load(profile, ""));
+        }
+
         [TestCase("seat")]
         [TestCase("occupied")]
         [TestCase("credential")]

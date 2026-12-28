@@ -7,7 +7,7 @@ namespace CityHighways.Tests
     {
         internal sealed class Store : IReconnectStore
         {
-            public bool Unavailable;
+            public bool Unavailable, IgnoreWrite;
             public string Target, Key;
             public string Read(string target)
             {
@@ -17,6 +17,7 @@ namespace CityHighways.Tests
             public void Write(string target, string key)
             {
                 if (Unavailable) throw new System.InvalidOperationException();
+                if (IgnoreWrite) return;
                 Target = target;
                 Key = key;
             }
@@ -65,6 +66,57 @@ namespace CityHighways.Tests
             Assert.IsTrue(ReconnectCredentialCache.IsValid(key));
             cache.Remember("owner", "", "lan:host", key);
             Assert.AreEqual(key, cache.For(profile, "", "lan:host", "owner"));
+        }
+
+        [Test]
+        public void ExplicitReturnNeverInventsOrImportsAnActiveKey()
+        {
+            var profile = new object();
+            var store = new Store();
+            var cache = new ReconnectCredentialCache(store);
+            string key = ReconnectCredentialCache.NewKey();
+            cache.Remember("owner", "account", "lan:table", key);
+            Assert.IsNull(cache.ActiveSeat(profile, "owner", "account", "lan:table"));
+            Assert.AreEqual(key, cache.SavedSeat("owner", "account", "lan:table"));
+            Assert.IsTrue(cache.CommitStarted(profile, "owner", "account", "lan:table", key));
+            Assert.AreEqual(key, cache.ActiveSeat(profile, "owner", "account", "lan:table"));
+            Assert.IsNull(cache.ActiveSeat(profile, "other", "account", "lan:table"));
+            Assert.IsNull(cache.ActiveSeat(profile, "owner", "other", "lan:table"));
+            Assert.IsNull(cache.ActiveSeat(profile, "owner", "account", "lan:other"));
+            Assert.IsNull(cache.ActiveSeat(new object(), "owner", "account", "lan:table"));
+            Assert.IsNull(new ReconnectCredentialCache(store).ActiveSeat(profile, "owner", "account", "lan:table"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SessionKeyStillWorksWhenThePlatformCannotPersistIt(bool throws)
+        {
+            var profile = new object();
+            var store = new Store();
+            var cache = new ReconnectCredentialCache(store);
+            string oldKey = ReconnectCredentialCache.NewKey(), next = ReconnectCredentialCache.NewKey();
+            Assert.IsTrue(cache.CommitStarted(profile, "owner", "", "steam:42", oldKey));
+            store.Unavailable = throws;
+            store.IgnoreWrite = !throws;
+            Assert.IsFalse(cache.CommitStarted(profile, "owner", "", "steam:42", next));
+            Assert.AreEqual(next, cache.ActiveSeat(profile, "owner", "", "steam:42"));
+            Assert.AreEqual(oldKey, store.Key);
+            Assert.AreEqual(next, cache.For(profile, "", "steam:42", "owner"));
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("invalid")]
+        public void InvalidStartDoesNotReplaceEitherCopyOfTheLastSeat(string invalid)
+        {
+            var profile = new object();
+            var store = new Store();
+            var cache = new ReconnectCredentialCache(store);
+            string key = ReconnectCredentialCache.NewKey();
+            Assert.IsTrue(cache.CommitStarted(profile, "owner", "A", "ugs-code:X", key));
+            Assert.IsFalse(cache.CommitStarted(profile, "owner", "A", "ugs-code:X", invalid));
+            Assert.AreEqual(key, store.Key);
+            Assert.AreEqual(key, cache.ActiveSeat(profile, "owner", "A", "ugs-code:X"));
         }
 
         [Test]

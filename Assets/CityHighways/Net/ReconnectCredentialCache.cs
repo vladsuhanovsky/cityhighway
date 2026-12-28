@@ -30,11 +30,17 @@ namespace CityHighways.Net
 
         public ReconnectCredentialCache(IReconnectStore store = null) => _store = store;
 
+        static string Scope(string owner, string account, string destination)
+        {
+            owner ??= "";
+            account ??= "";
+            return owner.Length + ":" + owner + account.Length + ":" + account + destination;
+        }
+
         static string Target(string owner, string account, string destination)
         {
             if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(destination)) return null;
-            account = account ?? "";
-            string scope = owner.Length + ":" + owner + account.Length + ":" + account + destination;
+            string scope = Scope(owner, account, destination);
             using (var hash = SHA256.Create())
                 return "CityHighways/rejoin/v1/" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(scope))).Replace("-", "");
         }
@@ -77,13 +83,33 @@ namespace CityHighways.Net
             return true;
         }
 
+        // A manual invitation starts with a new credential. Only the explicit
+        // return path may reuse a key, and a missing key must not be invented.
+        public string ActiveSeat(object profile, string owner, string account, string destination)
+        {
+            if (profile == null || string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(destination))
+                return null;
+            return _profiles.TryGetValue(profile, out var keys) &&
+                keys.TryGetValue(Scope(owner, account, destination), out string key) && IsValid(key) ? key : null;
+        }
+
+        // Publish only after the authoritative start has passed all checks.
+        // A silent or failed OS write must not associate an old seat with a new card.
+        public bool CommitStarted(object profile, string owner, string account, string destination, string key)
+        {
+            if (profile == null || string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(destination) ||
+                !IsValid(key)) return false;
+            var keys = _profiles.GetValue(profile, _ => new Dictionary<string, string>(StringComparer.Ordinal));
+            keys[Scope(owner, account, destination)] = key;
+            Remember(owner, account, destination, key);
+            return SavedSeat(owner, account, destination) == key;
+        }
+
         public string For(object profile, string account, string destination, string owner = null)
         {
             if (profile == null || string.IsNullOrWhiteSpace(destination)) return NewKey();
             var keys = _profiles.GetValue(profile, _ => new Dictionary<string, string>(StringComparer.Ordinal));
-            account = account ?? "";
-            owner = owner ?? "";
-            string scope = owner.Length + ":" + owner + account.Length + ":" + account + destination;
+            string scope = Scope(owner, account, destination);
             if (!keys.TryGetValue(scope, out string key))
             {
                 string target = _store == null ? null : Target(owner, account, destination);

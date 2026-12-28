@@ -151,11 +151,13 @@ namespace CityHighways.Presentation
             catch (Exception) { }
         }
 
-        internal void Begin(OnlineMatchReturn.Route route, ClientSession client, float seconds, double realtime)
+        internal void Begin(OnlineMatchReturn.Route route, ClientSession client, float seconds, double realtime,
+            bool seatStored = true)
         {
+            _active = null;
             if (_store == null || route == null || client == null) return;
             Remove(route.Owner, route.Account);
-            if (_keys.SavedSeat(route.Owner, route.Account, route.Destination) == null) return;
+            if (!seatStored || _keys.SavedSeat(route.Owner, route.Account, route.Destination) == null) return;
             _active = route;
             Update(client, seconds, realtime, true);
         }
