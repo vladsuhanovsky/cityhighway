@@ -143,7 +143,7 @@ namespace CityHighways.Presentation
         }
 
         [Serializable]
-        class ReportStats
+        internal class ReportStats
         {
             public int roadPieces;
             public int contracts;
@@ -342,7 +342,7 @@ namespace CityHighways.Presentation
                     string action = request.action;
                     // A ticket requested just before Monday can arrive after rollover.
                     if (action == "report")
-                        request.skipClub = !SocialReportOutbox.SameUtcWeek(createdUtcTicks, DateTime.UtcNow.Ticks);
+                        request.skipClub |= !SocialReportOutbox.SameUtcWeek(createdUtcTicks, DateTime.UtcNow.Ticks);
                     byte[] body;
                     try
                     {
@@ -394,7 +394,8 @@ namespace CityHighways.Presentation
                             // persisted game report; malformed HTTP 200 is retriable.
                             if (request.action == "report")
                             {
-                                if (!SocialReportAck.TryParse(text, out var ack))
+                                if (!SocialReportAck.TryParse(text, out var ack) ||
+                                    !SocialReportAck.Matches(ack, request.mode, request.score, request.skipClub, request.stats))
                                 {
                                     Problem = "Invalid social report acknowledgement";
                                     reportFailure?.Invoke(Problem, 0);
@@ -642,7 +643,8 @@ namespace CityHighways.Presentation
                 seat >= replay.humans.Length || !replay.humans[seat]) return null;
             EnsureSocialAccount();
             string key = replay.mode + ":" + replay.id;
-            var report = _matchReport = new MatchReport(key, personalOnly: replay.IsCoop && game.Config.CoopDifficulty != 0);
+            bool personalOnly = replay.IsCoop && game.Config.CoopDifficulty != 0;
+            var report = _matchReport = new MatchReport(key, personalOnly: personalOnly);
             if (replay.Actions > Replays.MaxCloudReplayActions || !MatchReport.Matches(game, replay) ||
                 replay.mapPath != setup.mapResourcePath || replay.map != game.Map.Name)
             {
@@ -668,6 +670,7 @@ namespace CityHighways.Presentation
             {
                 action = "report",
                 mode = replay.mode,
+                skipClub = personalOnly,
                 mapPath = replay.mapPath,
                 mapName = replay.map,
                 score = replay.authorScore,
@@ -711,13 +714,39 @@ namespace CityHighways.Presentation
         static void AfterReport(ReportResponse response)
         {
             if (response == null) return;
-            if (response.improved) News.Add("Новый личный рекорд на карте отправлен друзьям.");
-            if (response.club != null && response.club.closed)
-                News.Add("Клуб выполнил цель недели! Новый клубный логотип ждёт на странице «Клубы и друзья».");
-            else if (response.club != null && response.club.amount > 0)
-                News.Add($"Вклад в цель клуба: +{response.club.amount} {GoalUnit(response.club.kind, response.club.amount)}.");
+            bool english = LocalizationService.Language == "en";
+            if (response.improved) News.Add(english
+                ? "Your new personal best is available to friends."
+                : "Новый личный рекорд на карте отправлен друзьям.");
+            string notice = ClubReportNotice(response.club, english);
+            if (notice != null) News.Add(notice);
             RefreshClub();
             Changed?.Invoke();
+        }
+
+        internal static string ClubReportNotice(ReportClub club, bool english)
+        {
+            if (club == null) return null;
+            if (club.closed)
+            {
+                if (string.IsNullOrEmpty(club.logo))
+                    return english ? "Weekly club goal reached!" : "Клуб выполнил цель недели!";
+                return english
+                    ? "Weekly goal reached! See the new logo in Clubs & friends."
+                    : "Клуб выполнил цель недели! Новый логотип доступен в разделе «Клубы и друзья».";
+            }
+            if (club.amount <= 0) return null;
+            if (!english) return $"Вклад в цель клуба: +{club.amount} {GoalUnit(club.kind, club.amount)}.";
+            string unit = club.kind switch
+            {
+                "roads" => "km",
+                "contracts" => club.amount == 1 ? "contract" : "contracts",
+                "orders" => club.amount == 1 ? "order" : "orders",
+                "wins" => "win",
+                "cargo" => club.amount == 1 ? "delivery" : "deliveries",
+                _ => ""
+            };
+            return $"Club contribution: +{club.amount} {unit}.";
         }
 
         // ---------------------------------------------------------------- Клубы

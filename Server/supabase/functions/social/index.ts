@@ -166,14 +166,13 @@ Deno.serve(async (req: Request) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false },
   });
-  const { data: player } = await db.from("players").select("id, name, banned, verified").eq("id", me).maybeSingle();
-  if (!player) return json({ error: "profile not synced yet" }, 404);
-  if (player.banned) return json({ error: "banned" }, 403);
-  // Без проверки (режим разработки) нельзя действовать за профиль, который уже входил с настоящим билетом.
-  if (!who.verified && player.verified) return json({ error: "profile is verified; ticket required" }, 401);
-
   const action = str(body.action, 32);
   try {
+    const player = await loadSocialPlayer(db, me);
+    if (!player) return json({ error: "profile not synced yet" }, 404);
+    if (player.banned) return json({ error: "banned" }, 403);
+    if (!who.verified && player.verified) return json({ error: "profile is verified; ticket required" }, 401);
+
     switch (action) {
       case "report_rules":
       case "report": return json(await report(db, me, body));
@@ -189,6 +188,8 @@ Deno.serve(async (req: Request) => {
       default: return json({ error: "unknown action" }, 400);
     }
   } catch (e) {
+    if (e instanceof ReportStorageError)
+      return json({ error: "storage temporarily unavailable" }, 503);
     return json({ error: e instanceof Error ? e.message : String(e) }, 400);
   }
 });
@@ -196,6 +197,19 @@ Deno.serve(async (req: Request) => {
 type Db = ReturnType<typeof createClient>;
 
 // ---------------------------------------------------------------- Рекорды
+
+class ReportStorageError extends Error {}
+
+async function loadSocialPlayer(db: Db, me: string) {
+  try {
+    const profile = await db.from("players").select("id, name, banned, verified").eq("id", me).maybeSingle();
+    if (profile.error !== null || profile.data === undefined ||
+        (profile.data !== null && profile.data.id !== me)) throw new ReportStorageError();
+    return profile.data;
+  } catch {
+    throw new ReportStorageError();
+  }
+}
 
 async function report(db: Db, me: string, body: any) {
   const mode = str(body.mode, 16);
@@ -223,6 +237,17 @@ async function report(db: Db, me: string, body: any) {
   const score = mode === "magnate"
     ? clamp(int(body.score), -100, 1000)
     : body.score;
+  // Only persistence failures are retryable. Keep client validation above
+  // outside this boundary so invalid replays never trigger a database write.
+  try {
+    return await persistReport(db, me, body, mode, recordPath, score, gameFingerprint);
+  } catch {
+    throw new ReportStorageError();
+  }
+}
+
+async function persistReport(db: Db, me: string, body: any, mode: string,
+    recordPath: string, score: number, gameFingerprint: string | null) {
   const stats = body.stats ?? {};
   let improved = false, best = score;
 
@@ -243,48 +268,65 @@ async function report(db: Db, me: string, body: any) {
     // Atomic INSERT ... ON CONFLICT DO UPDATE ... WHERE score improves.
     // Avoid the old SELECT -> UPSERT race that could lower a record.
     ({ improved, best } = await upsertPersonalBest(db, me, row));
+    if (best < score || best > 1000 || (improved && best !== score)) throw new ReportStorageError();
   }
 
-  // Вклад в недельную цель клуба.
-  let club: unknown = null;
-  const { data: member } = await db.from("club_members").select("club_id").eq("player_id", me).maybeSingle();
-  // Delayed offline uploads must not inflate a *later* weekly goal.
-  // skipClub is an opt-out: clients cannot use it to increase their score.
-  // Classic/Coop personal-best storage above still happens normally.
-  if (member && body.skipClub !== true) {
-    const week = isoWeek();
-    const { data: existing } = await db.from("club_weeks").select("goal_kind, goal_target").eq("club_id", member.club_id)
-      .eq("week", week.id).maybeSingle();
-    let kind = existing?.goal_kind, target = existing?.goal_target;
-    if (!existing) {
-      const { count } = await db.from("club_members").select("player_id", { count: "exact", head: true }).eq("club_id", member.club_id);
-      const goal = goalFor(week.number, count ?? 1);
-      kind = goal.kind;
-      target = goal.target;
-    }
-    const amount = contribution(kind!, stats);
-    let accepted = true;
-    let closed = false;
-    // Both replay-based Classic/Coop and nonce-based Magnate reports
-    // use the same atomic SQL receipt + weekly contribution transaction.
-    ({ accepted, closed } = await creditClubGameOnce(db, {
-      clubId: member.club_id, week: week.id, playerId: me,
-      kind, target, amount, fingerprint: gameFingerprint!,
-    }));
-    let logo: string | null = null;
-    if (closed) {
-      // Цель закрыта — клубу новый уникальный логотип.
-      const { data: logos } = await db.from("club_logos").select("logo").eq("club_id", member.club_id);
-      const { count: done } = await db.from("club_weeks").select("week", { count: "exact", head: true })
-        .eq("club_id", member.club_id).not("completed_at", "is", null);
-      logo = earnedLogo(member.club_id, week.id, done ?? 1, new Set((logos ?? []).map((l: any) => l.logo)));
-      await db.from("club_logos").insert({ club_id: member.club_id, logo, week: week.id });
-    }
-    // A replayed request gets the old record response but no new
-    // weekly progress or "contribution" notification in the client.
-    club = { kind, amount: accepted ? amount : 0, closed, logo };
+  // Personal-only results must not depend on club availability.
+  if (body.skipClub === true) return { improved, best, club: null };
+  const membership = await db.from("club_members").select("club_id").eq("player_id", me).maybeSingle();
+  if (membership.error !== null || membership.data === undefined) throw new ReportStorageError();
+  const member = membership.data;
+  if (member === null) return { improved, best, club: null };
+  if (typeof member.club_id !== "string" || !member.club_id.trim()) throw new ReportStorageError();
+
+  const week = isoWeek();
+  const current = await db.from("club_weeks").select("goal_kind, goal_target").eq("club_id", member.club_id)
+    .eq("week", week.id).maybeSingle();
+  if (current.error !== null || current.data === undefined) throw new ReportStorageError();
+  let kind: string, target: number;
+  if (current.data === null) {
+    const members = await db.from("club_members").select("player_id", { count: "exact", head: true })
+      .eq("club_id", member.club_id);
+    const count = members.count;
+    if (members.error !== null || count == null || !Number.isSafeInteger(count) || count < 1)
+      throw new ReportStorageError();
+    ({ kind, target } = goalFor(week.number, count));
+  } else {
+    kind = current.data.goal_kind;
+    target = current.data.goal_target;
   }
+  if (!GOALS.some(goal => goal.kind === kind) || !Number.isSafeInteger(target) || target <= 0)
+    throw new ReportStorageError();
+
+  const amount = contribution(kind, stats);
+  const { accepted, closed } = await creditClubGameOnce(db, {
+    clubId: member.club_id, week: week.id, playerId: me,
+    kind, target, amount, fingerprint: gameFingerprint!,
+  });
+  if (closed && (!accepted || amount === 0)) throw new ReportStorageError();
+  const logo = closed ? await grantGoalLogo(db, member.club_id, week.id) : null;
+  const club = { kind, amount: accepted ? amount : 0, closed, logo };
   return { improved, best, club };
+}
+
+// The atomic receipt has already committed. A retry cannot re-close the
+// goal. Confirm the contribution even if the separate logo grant failed.
+async function grantGoalLogo(db: Db, clubId: string, week: string): Promise<string | null> {
+  try {
+    const logos = await db.from("club_logos").select("logo").eq("club_id", clubId);
+    if (logos.error !== null || !Array.isArray(logos.data)) throw new ReportStorageError();
+    const done = await db.from("club_weeks").select("week", { count: "exact", head: true })
+      .eq("club_id", clubId).not("completed_at", "is", null);
+    if (done.error !== null || done.count == null || !Number.isSafeInteger(done.count) || done.count < 1)
+      throw new ReportStorageError();
+    const logo = earnedLogo(clubId, week, done.count, new Set(logos.data.map((l: any) => l.logo)));
+    const inserted = await db.from("club_logos").insert({ club_id: clubId, logo, week });
+    if (inserted.error !== null) throw new ReportStorageError();
+    return logo;
+  } catch {
+    console.warn("Weekly club goal completed but logo grant was not confirmed");
+    return null;
+  }
 }
 
 async function friends(db: Db, body: any) {

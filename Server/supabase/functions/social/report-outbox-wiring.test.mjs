@@ -51,8 +51,9 @@ test("queue persistence remains bounded and has a backup file", () => {
 test("the delayed-upload flag is not a new way to credit the club", () => {
   assert.match(client, /public bool skipClub;/);
   assert.match(delivery, /createdUtcTicks: entry\.createdUtcTicks/);
-  assert.match(client, /Tickets\.Request\([\s\S]*?if \(action == "report"\)\s*request\.skipClub = !SocialReportOutbox\.SameUtcWeek\(createdUtcTicks, DateTime\.UtcNow\.Ticks\);[\s\S]*?JsonUtility\.ToJson\(request\)/);
-  assert.match(server, /if \(member && body\.skipClub !== true\)/);
+  assert.match(client, /Tickets\.Request\([\s\S]*?if \(action == "report"\)\s*request\.skipClub \|= !SocialReportOutbox\.SameUtcWeek\(createdUtcTicks, DateTime\.UtcNow\.Ticks\);[\s\S]*?JsonUtility\.ToJson\(request\)/);
+  assert.match(client, /bool personalOnly = replay\.IsCoop && game\.Config\.CoopDifficulty != 0;[\s\S]*?skipClub = personalOnly,/);
+  assert.match(server, /if \(body\.skipClub === true\) return \{ improved, best, club: null \};[\s\S]*?db\.from\("club_members"\)/);
   assert.match(server, /await upsertPersonalBest\(db, me, row\)/);
 });
 
@@ -104,7 +105,7 @@ const ack = source("Assets/CityHighways/Presentation/SocialReportAck.cs");
 
 test("report ACK validation runs before the generic JSON deserializer can supply default primitives", () => {
   assert.match(client, /if \(request\.action == "report"\)[\s\S]*?SocialReportAck\.TryParse\(text, out var ack\)/);
-  assert.match(client, /if \(!SocialReportAck\.TryParse\(text, out var ack\)\)[\s\S]*?reportFailure\?\.Invoke\(Problem, 0\);[\s\S]*?return;/);
+  assert.match(client, /if \(!SocialReportAck\.TryParse\(text, out var ack\) \|\|\s*!SocialReportAck\.Matches\(ack, request\.mode, request\.score, request\.skipClub, request\.stats\)\)[\s\S]*?reportFailure\?\.Invoke\(Problem, 0\);[\s\S]*?return;/);
   assert.match(client, /done\?\.Invoke\(ack as T\)/);
 });
 
