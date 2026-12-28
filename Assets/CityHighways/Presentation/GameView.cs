@@ -188,6 +188,23 @@ namespace CityHighways.Presentation
             var caption = Ui.Text(LocalizationService.Get("game.ui.013"), 12f, Theme.TextDim, true);
             caption.style.marginBottom = 6f;
             _layersList.Add(caption);
+            if (ParisPixelBoard.Supports(_setup.mapResourcePath))
+            {
+                string Caption() => _map.PixelParis ? CampaignText.T("Show classic Paris", "Обычный Париж")
+                    : CampaignText.T("Show pixel Paris", "Пиксельный Париж");
+                var style = MenuSkin.Button(Caption(), () => { }, ButtonKind.Secondary, 14f);
+                style.name = "gamepad-layer-paris-style";
+                style.style.marginBottom = 6;
+                style.clicked += () =>
+                {
+                    if (_game == null || !_layersList.Contains(style)) return;
+                    _map.SetPixelParis(!_map.PixelParis);
+                    Setup3D();
+                    ApplyLayers();
+                    style.text = Caption();
+                };
+                _layersList.Add(style);
+            }
             foreach (var item in LayerItems)
             {
                 bool on = HasLayer(item.layer);
@@ -288,6 +305,7 @@ namespace CityHighways.Presentation
             if (_game == null) return;
             _map.SetLabelLayers(HasLayer(MapLayer.StationNames), HasLayer(MapLayer.DistrictNames));
             _map.FreeRoadAlpha = HasLayer(MapLayer.FreeRoads) ? 1f : 0f;
+            _map.PixelTraffic = HasLayer(MapLayer.Cars);
             _map.FocusRadius = HasLayer(MapLayer.Focus) ? 230f : 0f;
             if (_city3D != null)
             {
@@ -464,6 +482,7 @@ namespace CityHighways.Presentation
             Root.Add(_mapArea);
 
             _map = new MapView();
+            _map.SetPixelParis(ParisPixelBoard.Supports(_setup.mapResourcePath));
             _map.CanGamepadTarget = () => GamepadMapTargetPolicy.AllowsInput(
                 _game != null && HumanToAct,
                 _overlayKind != OverlayKind.None,
@@ -1644,7 +1663,7 @@ namespace CityHighways.Presentation
             Release3D();
             var display = _app.Display;
             _map.CameraTiltDegrees = display != null ? display.tiltDegrees : 38f;
-            if (display == null || display.city3D)
+            if (!_map.PixelParis && (display == null || display.city3D))
                 _city3D = City3DScene.TryCreate(_game.Map, display != null ? Mathf.Clamp(display.city3DQuality, 0, 2) : 2);
             bool on = _city3D != null;
             _map.Use3D = on;
@@ -1824,6 +1843,8 @@ namespace CityHighways.Presentation
             if (Online) return PixelCitizen.FromNetwork(LookOf(index).Outfit) ?? PixelCitizen.All[0];
             var citizen = ConstructionFleetPolicy.ResolveWalker(Profiles.Book, _setup, index,
                 _game.Players[index].Name, false, false)?.Citizen;
+            if (citizen == null && ParisPixelBoard.Supports(_setup.mapResourcePath) &&
+                index == Profiles.ProgressSeat(_setup)) return PixelCitizen.Selected(Profiles.Active);
             if (citizen == null && (_setup.TrainingMode.HasValue || _setup.IsCampaign)) return PixelCitizen.All[0];
             return citizen;
         }
