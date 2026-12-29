@@ -467,6 +467,87 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CloudReviewComparesRolesAndTrainingBeforeConfirmingEitherVersion()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Cloud profile choice");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string language = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                var local = new PlayerProfile { steamId = "123456", cityTeamMigrated = true };
+                var cloud = new PlayerProfile { steamId = local.steamId, cityTeamMigrated = true,
+                    cloudRevision = System.Guid.NewGuid().ToString("N") };
+                ModeAccess.Solve(local, GameMode.Classic, 0);
+                ModeAccess.Solve(cloud, GameMode.Coop, 0);
+                ModeAccess.Solve(cloud, GameMode.Coop, 1);
+                Assert.IsTrue(ModeAccess.Finish(cloud, GameMode.Coop, true));
+                local.masteryDone.AddRange(new[] { "Foreman.1", "Bridger.1", "Official.1" });
+                cloud.masteryDone.AddRange(new[] { "Lucky.1", "Insurer.1", "<b>private</b>" });
+                var review = new CloudProfiles.Review(local, cloud);
+                foreach (string code in new[] { "ru", "en" })
+                {
+                    bool ru = code == "ru";
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    int calls = 0;
+                    var panel = new CloudProfileReview(review, _ => calls++);
+                    panel.style.width = ru ? 320 : 800;
+                    document.rootVisualElement.Add(panel);
+                    SubmitRuleControl(panel, "gamepad-cloud-tab-4");
+                    yield return null;
+                    yield return null;
+                    Assert.IsNotNull(panel.Q("device-copy").Q("cloud-role-Foreman"));
+                    Assert.IsNotNull(panel.Q("cloud-copy").Q("cloud-role-Foreman"));
+                    Assert.IsNull(panel.Q("device-copy").Q("cloud-role-Lucky"));
+                    var next = panel.Q<Button>("gamepad-cloud-next");
+                    Assert.LessOrEqual(next.worldBound.xMax, panel.worldBound.xMax + 1);
+                    Assert.IsFalse(next.worldBound.Overlaps(panel.Q<Button>("gamepad-cloud-prev").worldBound));
+                    SubmitRuleControl(panel, next.name);
+                    Assert.IsNotNull(panel.Q("cloud-copy").Q("cloud-role-Lucky"));
+                    panel.Query<Label>().ForEach(label => StringAssert.DoesNotContain("private", label.text));
+                    SubmitRuleControl(panel, "gamepad-cloud-tab-5");
+                    yield return null;
+                    yield return null;
+                    var device = panel.Q("device-copy");
+                    var remote = panel.Q("cloud-copy");
+                    Assert.IsFalse(device.worldBound.Overlaps(remote.worldBound));
+                    Assert.IsNull(panel.Q("gamepad-cloud-next"));
+                    StringAssert.Contains(ru ? "Закрыт" : "Locked", device.Q<Label>("cloud-mode-coop").text);
+                    StringAssert.Contains(ru ? "Открыт" : "Open", remote.Q<Label>("cloud-mode-coop").text);
+                    foreach (var side in new[] { device, remote })
+                    {
+                        Assert.IsNotNull(side.Q("learning-steps-magnate"));
+                        Assert.IsNotNull(side.Q("learning-steps-classic"));
+                        Assert.IsNotNull(side.Q("learning-steps-coop"));
+                        Assert.LessOrEqual(side.worldBound.xMax, panel.worldBound.xMax + 1);
+                    }
+                    SubmitRuleControl(panel, "gamepad-cloud-device");
+                    Assert.IsNotNull(panel.Q("cloud-training-warning"));
+                    SubmitRuleControl(panel, "gamepad-cloud-cancel");
+                    Assert.IsNotNull(panel.Q("cloud-mode-coop"));
+                    SubmitRuleControl(panel, "gamepad-cloud-remote");
+                    Assert.IsNull(panel.Q("cloud-training-warning"));
+                    SubmitRuleControl(panel, "gamepad-cloud-cancel");
+                    Assert.AreEqual(0, calls);
+                    Assert.IsTrue(review.Matches());
+                    panel.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CloudReviewCancelsWithoutWritingAndRejectsDetachedConfirmation()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
@@ -1112,6 +1193,99 @@ namespace CityHighways.PlayModeTests
                 Object.Destroy(settings);
             }
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ArchiveRecordFiltersSeparateBoardsAndOfferOnlyPlayback()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Archived records");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string original = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                foreach (string language in new[] { "ru", "en" })
+                {
+                    bool ru = language == "ru";
+                    LocalizationService.SetLanguage(language, savePreference: false);
+                    var entries = new System.Collections.Generic.List<Replays.Entry>();
+                    var paths = new[] { GameSetup.Maps[0].Path, GameSetup.RetiredParis, GameSetup.RetiredBerlin };
+                    for (int i = 0; i < paths.Length; i++)
+                        entries.Add(new Replays.Entry { author = "Guest", id = "board" + i, mode = "classic",
+                            mapPath = paths[i], map = "Outdated", scenarioCode = 1, authorScore = 30 + i });
+                    var view = new MenuClubPage(null, () => { }, null, () => entries);
+                    var root = view.Root;
+                    root.style.width = ru ? 420 : 1160;
+                    root.style.height = 950;
+                    document.rootVisualElement.Add(root);
+                    yield return null;
+                    void Submit(string id) => SubmitRuleControl(root, id);
+                    VisualElement Rows() => root.Q("local-results");
+                    Submit("gamepad-clubs-tab-Local");
+                    Assert.AreEqual(3, Rows().childCount);
+                    Assert.IsNotNull(Rows().Q<Button>("gamepad-record-raid-local-board0"));
+                    Assert.IsNull(Rows().Q<Button>("gamepad-record-raid-local-board1"));
+                    Assert.IsNull(Rows().Q<Button>("gamepad-record-raid-local-board2"));
+                    Submit("gamepad-record-map-prev");
+                    yield return null;
+                    yield return null;
+                    Assert.AreEqual(1, Rows().childCount);
+                    Assert.IsNotNull(Rows().Q<Button>("gamepad-record-watch-local-board1"));
+                    Assert.IsNotNull(root.Q("record-replay-only"));
+                    var map = root.Q<Button>("gamepad-record-map");
+                    StringAssert.Contains(ru ? "Париж" : "Paris", map.text);
+                    Assert.IsFalse(map.worldBound.Overlaps(root.Q<Button>("gamepad-record-map-next").worldBound));
+                    Submit("gamepad-record-map-prev");
+                    Assert.AreEqual(1, Rows().childCount);
+                    Assert.IsNotNull(Rows().Q<Button>("gamepad-record-watch-local-board2"));
+                    StringAssert.Contains(ru ? "Берлин" : "Berlin", root.Q<Button>("gamepad-record-map").text);
+                    Submit("gamepad-record-map-prev");
+                    Assert.AreEqual(2, Rows().childCount);
+                    var input = root.Q<TextField>("local-record-search-input");
+                    input.value = ru ? "Париж" : "Paris";
+                    Assert.AreEqual(1, Rows().childCount);
+                    input.value = "";
+                    Submit("gamepad-record-reset");
+                    Assert.AreEqual(3, Rows().childCount);
+                    Assert.IsNull(root.Q("record-replay-only"));
+                    Submit("gamepad-record-map-next");
+                    Assert.AreEqual(1, Rows().childCount);
+                    Assert.IsNotNull(Rows().Q<Button>("gamepad-record-raid-local-board0"));
+
+                    Submit("gamepad-clubs-tab-Club");
+                    var body = root.Q<ScrollView>("clubs-scroll").contentContainer[0];
+                    body.Clear();
+                    var card = new VisualElement();
+                    body.Add(card);
+                    view.BuildCloudRecords(card, new[] {
+                        new SocialCloud.RecordInfo { id = 48, name = "Guest", mode = "classic",
+                            ruleCode = 0, mapPath = GameSetup.RetiredParis, mapName = "Old name" },
+                        new SocialCloud.RecordInfo { id = 49, name = "Guest", mode = "coop",
+                            ruleCode = 6, mapPath = GameSetup.RetiredBerlin, mapName = "Old name" }
+                    }, true);
+                    yield return null;
+                    Assert.IsNull(card.Q<Button>("gamepad-record-raid-cloud-48"));
+                    Assert.IsNull(card.Q<Button>("gamepad-record-raid-cloud-49"));
+                    Assert.IsNotNull(card.Q<Button>("gamepad-record-watch-cloud-48"));
+                    Assert.IsNotNull(card.Q<Button>("gamepad-record-watch-cloud-49"));
+                    card.Q<TextField>("club-record-search-input").value = ru ? "Берлин" : "Berlin";
+                    Assert.IsNull(card.Q<Button>("gamepad-record-watch-cloud-48"));
+                    Assert.IsNotNull(card.Q<Button>("gamepad-record-watch-cloud-49"));
+                    root.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(original, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
         }
 
         [UnityTest]

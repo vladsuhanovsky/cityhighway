@@ -7,16 +7,31 @@ const mapPath = "CityHighways/Maps/moscow";
 const replay = (Scenario, CoopDifficulty, mode = "coop", path = mapPath) =>
   ({ mode, mapPath: path, start: { config: { Scenario, CoopDifficulty } } });
 
+const setup = readFileSync(new URL("../../../../Assets/CityHighways/Presentation/GameSetup.cs", import.meta.url), "utf8");
+const selectable = Array.from(setup.matchAll(/new MapChoice \{ Path = "([^"]+)"/g), m => m[1]);
+const retired = Array.from(setup.matchAll(/const string Retired\w+ = "([^"]+)"/g), m => m[1]);
+const pathsFor = (...names) => names.map(name => "CityHighways/Maps/" + name);
+
 test("each selectable map has 18 coop and 6 classic record groups", () => {
-  const setup = readFileSync(new URL("../../../../Assets/CityHighways/Presentation/GameSetup.cs", import.meta.url), "utf8");
-  const cities = Array.from(setup.matchAll(/new MapChoice \{ Path = "([^"]+)"/g), m => m[1]);
-  const expected = ["amsterdam", "chongqing", "moscow", "paris"].map(city => "CityHighways/Maps/" + city);
-  assert.deepEqual(cities.sort(), expected);
-  assertRecordGroups(cities);
+  assert.deepEqual([...selectable].sort(), pathsFor("amsterdam", "chongqing", "moscow"));
+  assertRecordGroups(selectable);
 });
 
-test("legacy Berlin replays retain separate record groups after removal from new games", () => {
-  assertRecordGroups(["CityHighways/Maps/berlin"]);
+test("Paris and Berlin retain replay records but cannot be selected for new matches", () => {
+  assert.deepEqual([...retired].sort(), pathsFor("berlin", "paris"));
+  for (const city of retired) {
+    assert.ok(!selectable.includes(city));
+    for (const mode of ["classic", "coop"]) {
+      // Unscoped legacy rows use the original map without acquiring default rules.
+      assert.deepEqual(recordMetadata(mode, city), { mapPath: city, ruleCode: 0 });
+      assert.equal(recordPaths(city, mode)[0], city);
+    }
+  }
+  assertRecordGroups(retired);
+});
+
+test("current and archived bests never share a storage key", () => {
+  assertRecordGroups([...selectable, ...retired]);
 });
 
 function assertRecordGroups(cities) {
