@@ -1477,7 +1477,7 @@ namespace CityHighways.Presentation
             };
             try
             {
-                host.StartGame(start, _setup.mapResourcePath, _turnSeconds);
+                host.StartGame(start, GameSetup.NewGameMap(_setup.mapResourcePath), _turnSeconds);
             }
             catch (Exception e)
             {

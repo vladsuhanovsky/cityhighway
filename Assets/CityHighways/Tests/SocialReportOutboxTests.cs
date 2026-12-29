@@ -129,7 +129,7 @@ namespace CityHighways.Tests
             Assert.AreEqual(2, snapshot.Items.Count);
             Assert.IsNull(snapshot.Items[0].Mode);
             Assert.AreEqual(-7, snapshot.Items[1].Score);
-            Assert.AreEqual(GameSetup.MapOf("CityHighways/Maps/paris").DisplayTitle, snapshot.Items[1].Map);
+            Assert.AreEqual(GameSetup.HistoricalMapTitle(GameSetup.RetiredParis), snapshot.Items[1].Map);
             Assert.AreEqual(0, ReportQueueView.Capture(queue, null, false).Items.Count);
             Assert.AreEqual(1, ReportQueueView.Capture(queue, SteamB, true).Items.Count);
             Assert.AreEqual(3, queue.Count);

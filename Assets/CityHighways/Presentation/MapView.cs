@@ -129,27 +129,6 @@ namespace CityHighways.Presentation
         /// <summary>Наклонять поле (2.5D). Берётся из настроек экрана при старте партии.</summary>
         public bool TiltEnabled = true;
 
-        // Local view preference for this match only. Keep the world projection
-        // and all interaction on the original BoardLayout.
-        internal bool PixelParis { get; private set; }
-        internal bool PixelTraffic { get; set; } = true;
-
-        internal void SetPixelParis(bool on)
-        {
-            if (PixelParis == on) return;
-            PixelParis = on;
-            foreach (var holder in _locationLabels.Values)
-                StyleLocation(holder.Q<Label>());
-            Relayout();
-            if (_game != null) ViewChanged?.Invoke();
-        }
-
-        void StyleLocation(Label label)
-        {
-            label.style.backgroundColor = PixelParis ? new Color(.035f, .075f, .15f, .94f) : LabelBack;
-            Ui.Radius(label, PixelParis ? 1f : 4f);
-        }
-
         /// <summary>
         /// Под картой живёт 3D-город (City3DScene): местность, река, доска и виньетка не рисуются —
         /// их заменяет сцена, а интерфейс остаётся прозрачным слоем дорог, мест и подписей поверх неё.
@@ -1068,7 +1047,8 @@ namespace CityHighways.Presentation
                 label.style.whiteSpace = WhiteSpace.NoWrap;
                 label.style.unityTextOutlineWidth = 0.4f;
                 label.style.unityTextOutlineColor = new Color(0f, 0f, 0f, 0.8f);
-                StyleLocation(label);
+                label.style.backgroundColor = LabelBack;
+                Ui.Radius(label, 4f);
                 Ui.Padding(label, 1f, 5f);
                 var holder = Holder(200f);
                 holder.Add(label);
@@ -1394,8 +1374,7 @@ namespace CityHighways.Presentation
             _layout.SetPerspective(_use3D, _use3D ? Mathf.Clamp(Pitch, MinPitch, BoardLayout.MaxPitch) : DefaultPitch, _use3D ? _yaw : 0f);
             _layout.Fit(new Rect(0f, 0f, rect.width, rect.height), tilt, _zoom, _pan);
             _pan = _layout.Pan;
-            _terrainLayer.style.backgroundColor = _use3D ? Color.clear :
-                PixelParis ? MenuSkin.Inset : Color.Lerp(Land, Table, tilt);
+            _terrainLayer.style.backgroundColor = _use3D ? Color.clear : Color.Lerp(Land, Table, tilt);
 
             PositionLocationLabels();
 
@@ -1579,10 +1558,7 @@ namespace CityHighways.Presentation
             const float m = TerrainTexture.Margin;
             const float span = 1f + 2f * m;
             var inner = _layout.InnerSize;
-            bool raised = PixelParis && _layout.Tilt > .001f;
-            var texture = raised ? ParisPixelBoard.StreetsOnly(_game.Map) :
-                PixelParis ? ParisPixelBoard.Background(_game.Map) :
-                TerrainTexture.For(_game.Map, inner.x, inner.y, _layout.Area.height);
+            var texture = TerrainTexture.For(_game.Map, inner.x, inner.y, _layout.Area.height);
             _layout.BoardBounds(m, out float x0, out float x1, out float y0, out float y1);
             int cells = _layout.Tilt > 0.001f ? 14 : 1;
             Vector2 Uv(float x, float y) => new Vector2((x + m) / span, 1f - (y + m) / span);
@@ -1601,7 +1577,6 @@ namespace CityHighways.Presentation
                         Uv(xa, ya), Uv(xb, ya), Uv(xb, yb), Uv(xa, yb), Color.white);
                 }
             }
-            if (raised) ParisPixelBoard.AddLandmarks(_terrainQuads, _layout);
             _terrainQuads.Flush(context);
         }
 
@@ -1628,9 +1603,9 @@ namespace CityHighways.Presentation
             }
             // Торец: светлее вверху, темнее внизу — доска толщиной в пару сантиметров.
             var mid = new Vector2(0f, depth * 0.45f);
-            p.fillColor = PixelParis ? MenuSkin.Blue : new Color(0.33f, 0.25f, 0.16f);
+            p.fillColor = new Color(0.33f, 0.25f, 0.16f);
             PolyFill(p, bl, br, br + mid, bl + mid);
-            p.fillColor = PixelParis ? MenuSkin.Inset : new Color(0.21f, 0.15f, 0.10f);
+            p.fillColor = new Color(0.21f, 0.15f, 0.10f);
             PolyFill(p, bl + mid, br + mid, br + down, bl + down);
             // Кромка по контуру и блик на переднем ребре.
             p.strokeColor = new Color(0f, 0f, 0f, 0.5f * tilt);
@@ -1675,7 +1650,6 @@ namespace CityHighways.Presentation
                 return;
             }
             DrawBoard(p);
-            if (PixelParis) return; // the Seine and embankments are in the pixel backdrop
             DrawDistrictZones(p);
             DrawRiver(p);
             DrawRing(p);
@@ -1701,7 +1675,7 @@ namespace CityHighways.Presentation
             DrawConstructionPreview(p);
             DrawRoadSweeps(p);
             DrawRoadWarnings(p);
-            if (!PixelParis || PixelTraffic) DrawCars(p);
+            DrawCars(p);
             DrawStreetLights(p);
             foreach (var location in _game.Map.Locations)
                 if (_game.IsLocationOpen(location.Id)) DrawLocation(p, location);
@@ -1955,13 +1929,6 @@ namespace CityHighways.Presentation
 
             // В 3D свет, сумерки и туман дают солнце и луна сцены — плоские заливки не нужны.
             if (_use3D) return;
-
-            if (PixelParis)
-            {
-                Wash(p, area, new Color(.15f, .12f, .34f), .19f * _night);
-                Wash(p, area, new Color(.96f, .46f, .20f), .08f * _golden);
-                return;
-            }
 
             // Направленный свет: сторона к солнцу чуть теплее и светлее, дальняя — в лёгкой тени.
             // Слои-полосы накладываются друг на друга, поэтому переход плавный, без ступенек.
@@ -2248,7 +2215,7 @@ namespace CityHighways.Presentation
             var p = context.painter2D;
             p.lineJoin = LineJoin.Round;
             p.lineCap = LineCap.Round;
-            if (!_use3D && !PixelParis) DrawJunctions(p);   // в 3D перекрёстки строит сама сцена
+            if (!_use3D) DrawJunctions(p);   // в 3D перекрёстки строит сама сцена
             foreach (var road in _game.Map.Roads)
                 if (RoadVisible(road)) DrawRoadUnder(p, road);
         }
@@ -2486,7 +2453,7 @@ namespace CityHighways.Presentation
             foreach (var road in _game.Map.Roads)
             {
                 if (!RoadVisible(road)) continue;
-                var texture = PixelParis ? ParisPixelBoard.Surface(road) : CalmRoads ? (road.IsBridge ? RoadTextures.SteelDeck : RoadTextures.Asphalt) : RoadTextures.For(road);
+                var texture = CalmRoads ? (road.IsBridge ? RoadTextures.SteelDeck : RoadTextures.Asphalt) : RoadTextures.For(road);
                 s_roadWidthScale = RoadWidthScale(road);
                 var segments = _layout.GetSegments(road);
                 int built = BuiltSegments(road, segments.Count);
@@ -2498,7 +2465,7 @@ namespace CityHighways.Presentation
                 var free = CalmRoads && !DashedFreeRoads
                     ? new Color(0.82f, 0.84f, 0.88f, look == RoadLook.Active ? 0.5f : look == RoadLook.Blocked ? 0.22f : 0.38f)
                     : look == RoadLook.Active ? new Color(1f, 1f, 1f, 0.85f)
-                    : look == RoadLook.Blocked ? new Color(0.70f, 0.70f, 0.74f, PixelParis ? .46f : .25f)
+                    : look == RoadLook.Blocked ? new Color(0.70f, 0.70f, 0.74f, 0.25f)
                     : new Color(1f, 1f, 1f, 0.55f);
                 float fade = RoadFade(road);
                 // Городская дорога магната — чуть темнее своих: фон, а не акцент.
@@ -2616,7 +2583,7 @@ namespace CityHighways.Presentation
                         else if (look == RoadLook.Blocked)
                         {
                             var muted = Color.Lerp(freeColor, new Color(0.5f, 0.5f, 0.52f), 0.6f);
-                            p.strokeColor = Fade(new Color(muted.r, muted.g, muted.b, PixelParis ? .68f : .35f));
+                            p.strokeColor = Fade(new Color(muted.r, muted.g, muted.b, 0.35f));
                             p.lineWidth = 1.2f;
                         }
                         else
@@ -2744,11 +2711,6 @@ namespace CityHighways.Presentation
         void DrawWater(MeshGenerationContext context)
         {
             if (!CanDraw || _use3D) return;
-            if (PixelParis)
-            {
-                ParisPixelBoard.DrawReflections(context.painter2D, _game.Map, _layout, PulseTime);
-                return;
-            }
             _quads.Clear();
             foreach (var river in _game.Map.Rivers)
                 if (river.Count >= 2) AddWater(river);
@@ -2961,12 +2923,6 @@ namespace CityHighways.Presentation
             p.Fill();
 
             var ring = Color.Lerp(new Color(0.92f, 0.94f, 0.98f), litColor, lit);
-            if (PixelParis && shape == Shape.Circle)
-            {
-                ParisPixelBoard.Marker(p, c, Fade(ring), Fade(MenuSkin.Inset), Fade(district), r);
-                _fade = 1f;
-                return;
-            }
             ShapePath(p, shape, c, ringRadius);
             p.fillColor = Fade(ring);
             p.Fill();
@@ -3105,22 +3061,16 @@ namespace CityHighways.Presentation
                 // Загрузка видна по машинкам: каждый маршрут соперника — ещё одна (не больше шести), в пробке они ползут.
                 cars = Mathf.Min(6, cars + _game.TrafficOn(road.Id));
                 int seed = road.Id.GetHashCode();
-                float time = PixelParis && Ui.ReducedMotion ? 0f : PulseTime;
                 for (int k = 0; k < cars; k++)
                 {
                     float speed = (jammed ? 9f : busy ? 70f : 45f) / length;
-                    float t = Mathf.PingPong(time * speed + Hash(seed, k, 13) * 2f, 1f);
-                    bool forward = Mathf.Repeat(time * speed + Hash(seed, k, 13) * 2f, 2f) < 1f;
+                    float t = Mathf.PingPong(PulseTime * speed + Hash(seed, k, 13) * 2f, 1f);
+                    bool forward = Mathf.Repeat(PulseTime * speed + Hash(seed, k, 13) * 2f, 2f) < 1f;
                     var pos = Vector2.Lerp(start, end, t);
                     var heading = forward ? dir : -dir;
                     var normal = new Vector2(-heading.y, heading.x);
                     // Правостороннее движение: машинка чуть правее середины.
                     pos += normal * (2.2f * scale);
-                    if (PixelParis)
-                    {
-                        ParisPixelBoard.Car(p, pos, heading, seed + k);
-                        continue;
-                    }
                     // Фары: днём еле видны, ночью светят вперёд. В 3D размеры — по ширине дороги на экране.
                     p.fillColor = new Color(1f, 0.95f, 0.75f, 0.22f + 0.30f * _night);
                     CirclePath(p, pos + heading * ((4f + 2f * _night) * scale), (4.5f + 2f * _night) * scale);

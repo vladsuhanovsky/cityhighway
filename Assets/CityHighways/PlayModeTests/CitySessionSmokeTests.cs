@@ -1162,15 +1162,25 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(10, entries.Count);
 
                 entries.Clear();
-                for (int i = 0; i < 4; i++)
+                // Three rule sets on one board, a different active board and an archived replay.
+                var maps = new[] { GameSetup.Maps[0].Path, GameSetup.Maps[0].Path, GameSetup.Maps[0].Path,
+                    GameSetup.Maps[1].Path, GameSetup.RetiredParis };
+                for (int i = 0; i < maps.Length; i++)
                     entries.Add(new Replays.Entry
                     {
-                        author = "Guest", id = "board" + i, mode = "coop", mapPath = GameSetup.Maps[i == 3 ? 3 : 0].Path,
+                        author = "Guest", id = "board" + i, mode = "coop", mapPath = maps[i],
                         scenarioCode = i == 2 ? 2 : 1, coopDifficulty = i == 1 ? 2 : 1, authorScore = 41 + i
                     });
                 view.Rebuild();
                 Submit("gamepad-record-mode-coop");
-                Submit("gamepad-record-map-next");
+                Assert.AreEqual(maps.Length, Results().childCount);
+                Submit("gamepad-record-map-prev"); // Other maps
+                Assert.AreEqual(1, Results().childCount);
+                StringAssert.Contains("45", First());
+                Submit("gamepad-record-map-prev");
+                Assert.AreEqual(1, Results().childCount);
+                StringAssert.Contains("44", First());
+                Submit("gamepad-record-map-prev");
                 Assert.AreEqual(3, Results().childCount);
                 Submit("gamepad-record-scenario-next");
                 Assert.AreEqual(2, Results().childCount);
@@ -1217,7 +1227,7 @@ namespace CityHighways.PlayModeTests
                 Submit("gamepad-record-mode-classic");
                 Assert.IsNull(root.Q("gamepad-record-difficulty"));
                 Submit("gamepad-record-reset");
-                Assert.AreEqual(4, Results().childCount);
+                Assert.AreEqual(maps.Length, Results().childCount);
             }
             finally
             {

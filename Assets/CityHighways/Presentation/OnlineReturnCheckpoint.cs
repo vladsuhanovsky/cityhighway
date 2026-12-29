@@ -107,6 +107,8 @@ namespace CityHighways.Presentation
         readonly Func<long> _now;
         OnlineMatchReturn.Route _active;
         int _savedCount;
+        bool _verified;
+        internal bool Verified => _active != null && _verified;
         bool _pending;
         string _pendingMoveId;
         double _next;
@@ -161,6 +163,7 @@ namespace CityHighways.Presentation
             bool seatStored = true)
         {
             _active = null;
+            _verified = false;
             if (_store == null || route == null || client == null) return;
             Remove(route.Owner, route.Account);
             if (!seatStored || _keys.SavedSeat(route.Owner, route.Account, route.Destination) == null) return;
@@ -176,16 +179,23 @@ namespace CityHighways.Presentation
                 End(false);
                 return;
             }
-            // Only serialize on changes, at most once per 30 s during play.
+            // A missing write must be retried even if nobody moved. Throttle retries
+            // just like ordinary changes and never treat a previous room as saved.
             // A disconnect or application quit flushes the latest confirmed prefix immediately.
-            if (!force && (realtime < _next || (client.Game.History.Count == _savedCount &&
+            if (!force && (realtime < _next || (_verified && client.Game.History.Count == _savedCount &&
                 client.HasUnconfirmedMove == _pending && client.PendingMoveId == _pendingMoveId))) return;
             _next = realtime + 30;
+            _verified = false;
             try
             {
                 var card = OnlineReturnCheckpoint.Create(_active, client, seconds, _now());
                 if (card == null || !card.Valid(card.scope, card.saved)) return;
-                _store.WriteCard(card.scope, JsonUtility.ToJson(card));
+                string json = JsonUtility.ToJson(card);
+                _store.WriteCard(card.scope, json);
+                // The optional platform store may silently reject a write.
+                if (_store.ReadCard(card.scope) != json ||
+                    _keys.SavedSeat(_active.Owner, _active.Account, _active.Destination) == null) return;
+                _verified = true;
                 _savedCount = card.count;
                 _pending = card.unconfirmed;
                 _pendingMoveId = card.pendingMoveId;

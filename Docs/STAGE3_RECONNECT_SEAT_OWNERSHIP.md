@@ -10,7 +10,9 @@ The host owns the game. It keeps a disconnected player's seat while a bot plays.
 
 For a new return card the client requests the running match ID before sending its name, appearance or seat key. The host checks the original seat and its credential. The client also checks the map, opening rules and confirmed history. Legacy cards without a match ID use the previous history checks. No outstanding move is automatically resubmitted. Match IDs distinguish games and do not authenticate the host. LAN TCP is plaintext.
 
-A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. If the key cannot be read back correctly, the active session can still keep it in memory. An explicit exit from a live game retires the card. Do not copy credentials, private invitations or profile data into test reports.
+A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. If the key cannot be read back correctly, the active session can still keep it in memory. An explicit exit from a live game retires the card.
+
+After writing a card the client checks the stored content and seat availability. A failed check is retried after 30 seconds even if no move was made. Disconnect forces an immediate attempt. If verification fails, the in-memory offer warns the player to rejoin before closing the game. Do not copy credentials, private invitations or profile data into test reports.
 
 ## Lost reply after a move
 

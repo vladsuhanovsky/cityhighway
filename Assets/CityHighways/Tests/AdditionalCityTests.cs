@@ -8,22 +8,24 @@ namespace CityHighways.Tests
 {
     public class AdditionalCityTests
     {
-        [Test]
-        public void NewGameCatalogUsesParisForRetiredBerlin()
+        [TestCase("CityHighways/Maps/paris", "Париж", "Paris")]
+        [TestCase("CityHighways/Maps/berlin", "Берлин", "Berlin")]
+        public void RetiredMapsStayInHistoryOnly(string path, string russian, string english)
         {
-            const string paris = "CityHighways/Maps/paris";
-            const string berlin = "CityHighways/Maps/berlin";
-            Assert.IsFalse(GameSetup.Maps.Any(city => city.Path == berlin));
-            var choice = GameSetup.Maps.Single(city => city.Path == paris);
-            Assert.AreSame(choice, GameSetup.MapOf(paris));
-            Assert.AreSame(choice, GameSetup.MapOf(berlin));
+            var saved = new GameSetup { mapResourcePath = path };
+            Assert.IsFalse(GameSetup.Maps.Any(city => city.Path == path));
+            Assert.AreEqual("CityHighways/Maps/moscow", GameSetup.NewGameMap(path.ToUpperInvariant()));
+            Assert.AreSame(GameSetup.Maps[0], GameSetup.MapOf(path));
             string old = LocalizationService.Language;
             try
             {
                 LocalizationService.SetLanguage("en");
-                Assert.AreEqual("Paris", choice.DisplayTitle);
+                Assert.AreEqual(english, MainMenuView.SaveMapTitle(saved));
+                Assert.AreEqual(english, RecordFilters.City(path, null));
                 LocalizationService.SetLanguage("ru");
-                Assert.AreEqual("Париж", choice.DisplayTitle);
+                Assert.AreEqual(russian, MainMenuView.SaveMapTitle(saved));
+                Assert.AreEqual(russian, RecordFilters.City(path, null));
+                Assert.AreEqual(path, saved.mapResourcePath);
             }
             finally { LocalizationService.SetLanguage(old); }
         }

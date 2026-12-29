@@ -18,16 +18,23 @@ namespace CityHighways.Tests
             return new SaveFile { matchId = "test", setup = setup, game = game.CreateSave(), savedAt = "12.03.2026 10:20" };
         }
 
-        [TestCase(0)]
-        [TestCase(7)]
-        [TestCase(8)]
-        [TestCase(11)]
+        static int[] MissionIndices => Enumerable.Range(0, CampaignCatalog.All.Count).ToArray();
+
+        [TestCaseSource(nameof(MissionIndices))]
         public void InspectionLoadsWithoutRotatingOrDisclosingOtherOwners(int index)
         {
             var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
             try
             {
                 var file = MissionSave(index);
+                var mission = CampaignCatalog.All[index];
+                Assert.IsTrue(GameSetup.Maps.Any(city => city.Path == mission.Map), mission.Id);
+                Assert.IsFalse(GameSetup.Retired(mission.Map), mission.Id);
+                Assert.AreEqual(mission.Map, file.setup.mapResourcePath);
+                Assert.IsTrue(mission.Matches(file.setup));
+                file.setup.mapResourcePath = GameSetup.RetiredParis;
+                Assert.IsFalse(mission.Matches(file.setup));
+                file.setup.mapResourcePath = mission.Map;
                 SaveFileStorage.Write(path, file);
                 var before = File.ReadAllText(path);
                 var row = CampaignCheckpointReview.Read(path, OwnerA, index);
@@ -268,7 +275,9 @@ namespace CityHighways.Tests
             var maps = Enumerable.Range(0, GameSetup.Maps.Length).Select(i => new DailyMatch(DateTimeOffset.UnixEpoch.AddDays(i), OwnerA).MapPath);
             CollectionAssert.AreEquivalent(GameSetup.Maps.Select(m => m.Path), maps);
             CollectionAssert.DoesNotContain(maps.ToArray(), GameSetup.RetiredBerlin);
-            Assert.AreEqual("CityHighways/Maps/paris", GameSetup.NewGameMap(GameSetup.RetiredBerlin));
+            CollectionAssert.DoesNotContain(maps.ToArray(), GameSetup.RetiredParis);
+            CollectionAssert.AreEquivalent(new[] { "CityHighways/Maps/moscow", "CityHighways/Maps/amsterdam",
+                "CityHighways/Maps/chongqing" }, maps);
             Assert.AreEqual("custom/city", GameSetup.NewGameMap("custom/city"));
         }
 

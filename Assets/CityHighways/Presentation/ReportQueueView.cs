@@ -73,7 +73,7 @@ namespace CityHighways.Presentation
                     item.Mode = header.mode;
                     item.Score = header.score;
                     if (item.Mode != "magnate")
-                        item.Map = GameSetup.Maps.FirstOrDefault(map => map.Path == header.mapPath)?.DisplayTitle;
+                        item.Map = GameSetup.HistoricalMapTitle(header.mapPath);
                 }
                 view.Items.Add(item);
             }
