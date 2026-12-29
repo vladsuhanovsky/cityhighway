@@ -95,6 +95,44 @@ namespace CityHighways.Presentation
         readonly string _pendingMoveId;
         readonly int _pendingMoveCount;
         readonly GameCommand[] _confirmed;
+        internal readonly SeatTotals? Before;
+
+        // Only aggregate counts from the last confirmed board. These stay
+        // in memory and are never added to a return card or a network message.
+        internal readonly struct SeatTotals
+        {
+            readonly int _seat, _pieces, _hand, _contracts, _points;
+
+            SeatTotals(PlayerState player)
+            {
+                _seat = player.Index;
+                _pieces = player.RoadPieces;
+                _hand = player.HandSize;
+                _contracts = player.Contracts.Count;
+                _points = player.RoadPoints;
+            }
+
+            internal static SeatTotals? Read(Game game, int seat) =>
+                game != null && seat >= 0 && seat < game.Players.Count ? new SeatTotals(game.Players[seat]) : null;
+
+            static string Value(int? before, int now) =>
+                before.HasValue && before.Value != now ? $"{before.Value} → {now}" : now.ToString();
+
+            internal static Func<string> Caption(SeatTotals? previous, Game game, int seat)
+            {
+                if (!(Read(game, seat) is SeatTotals current)) return null;
+                if (previous?._seat != seat) previous = null;
+                string pieces = Value(previous?._pieces, current._pieces);
+                string hand = Value(previous?._hand, current._hand);
+                string contracts = Value(previous?._contracts, current._contracts);
+                string points = Value(previous?._points, current._points);
+                // No capture of the live game or its player. The snapshot can
+                // be translated after later turns without changing its values.
+                return () => T(
+                    $"On return · Road pieces {pieces} · Resources {hand} · Contracts {contracts} · Road points {points}",
+                    $"При возврате · Участки {pieces} · Ресурсы {hand} · Контракты {contracts} · Очки за дороги {points}");
+            }
+        }
         readonly OnlineReturnCheckpoint _checkpoint;
         internal int ConfirmedCount => _checkpoint?.count ?? _confirmed.Length;
         internal bool Restored => _checkpoint != null;
@@ -135,6 +173,7 @@ namespace CityHighways.Presentation
             _coop = previous.Game.IsCooperative;
             _opening = JsonUtility.ToJson(previous.Game.StartInfo);
             _confirmed = previous.Game.History.ToArray();
+            Before = SeatTotals.Read(previous.Game, Seat);
         }
 
         // The shelf has validated this live client. Snapshot before Dispose

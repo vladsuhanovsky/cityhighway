@@ -171,10 +171,60 @@ namespace CityHighways.PlayModeTests
                 Assert.IsNull(board.ReviewedRoad);
                 Assert.IsEmpty(game.History);
                 Assert.IsFalse(board.ReviewRoad("unknown"));
+                var busy = new[] {
+                    GameCommand.BuildRoadFree(0, roads[2].Id), // before disconnect
+                    GameCommand.BuildRoadFree(0, roads[0].Id),
+                    GameCommand.KeepInitialContracts(0, new[] { "private-contract" }),
+                    GameCommand.BuildRoad(1, roads[1].Id, Resource.Steel, 0)
+                }.Concat(Enumerable.Range(0, 15).Select(_ =>
+                    GameCommand.UpgradeRoad(1, roads[2].Id, Resource.Steel, 0))).ToArray();
+                review.Capture(city, busy, 1, 0);
+                yield return null;
+                yield return null;
+                StringAssert.Contains("latest 12 of 17", detail.text);
+                var local = review.Q<Button>("gamepad-recovery-local");
+                var builds = review.Q<Button>("gamepad-recovery-builds");
+                var upgrades = review.Q<Button>("gamepad-recovery-upgrades");
+                Assert.IsFalse(builds.worldBound.Overlaps(local.worldBound));
+                Assert.IsFalse(upgrades.worldBound.Overlaps(builds.worldBound));
+                Assert.LessOrEqual(upgrades.worldBound.xMax, root.worldBound.xMax + 1);
+                Submit("next");
+                Submit("local");
+                yield return null;
+                StringAssert.Contains("Seat 1", detail.text);
+                StringAssert.DoesNotContain("private-contract", detail.text);
+                Assert.AreEqual(DisplayStyle.None, review.Q<Button>("gamepad-recovery-next").resolvedStyle.display);
+                Submit("show");
+                Assert.AreEqual(roads[0].Id, board.ReviewedRoad);
+                Submit("builds");
+                yield return null;
+                StringAssert.Contains("1/2", detail.text);
+                Submit("show");
+                Assert.AreEqual(roads[1].Id, board.ReviewedRoad);
+                Submit("next");
+                Submit("upgrades");
+                StringAssert.Contains("latest 12 of 15", detail.text);
+                Submit("prev");
+                StringAssert.Contains("12/12", detail.text);
+                LocalizationService.SetLanguage("ru", savePreference: false);
+                review.RefreshLanguage();
+                yield return null;
+                StringAssert.Contains("последние 12 из 15", detail.text);
+                StringAssert.Contains("12/12", detail.text);
+                Assert.LessOrEqual(upgrades.worldBound.xMax, root.worldBound.xMax + 1);
+                Assert.LessOrEqual(detail.worldBound.yMax, review.worldBound.yMax + 1);
+                Submit("builds");
+                StringAssert.Contains("2/2", detail.text);
+                Submit("all");
+                StringAssert.Contains("2/12", detail.text);
                 review.Capture(city, history, 4);
                 Assert.AreEqual(DisplayStyle.None, review.style.display.value);
                 Assert.IsEmpty(detail.text);
-                review.Capture(city, history, 3);
+                review.Capture(city, history, 3, 0);
+                Assert.AreEqual(DisplayStyle.None, local.style.display.value);
+                StringAssert.Contains("Место 2", detail.text);
+                StringAssert.DoesNotContain("12/", detail.text);
+                Assert.IsEmpty(game.History);
                 Assert.AreEqual(DisplayStyle.None, review.Q<Button>("gamepad-recovery-next").style.display.value);
                 Assert.AreEqual(DisplayStyle.Flex, review.style.display.value);
             }

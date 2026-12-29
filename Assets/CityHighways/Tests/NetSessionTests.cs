@@ -53,6 +53,41 @@ namespace CityHighways.Tests
             finally { Presentation.LocalizationService.SetLanguage(language, savePreference: false); }
         }
 
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void SeatTotalsCompareOnlyTheSameSeatAndNeverFollowLaterTurns(string language)
+        {
+            string original = Presentation.LocalizationService.Language;
+            try
+            {
+                var game = new Game(TestCities.Small(), new[] { "Alice", "Bob" }, new GameConfig(), 9);
+                var before = OnlineMatchReturn.SeatTotals.Read(game, 1);
+                Assert.IsTrue(SelectStartingContracts(game, 0).Success);
+                Assert.IsTrue(SelectStartingContracts(game, 1).Success);
+                int kept = game.Players[1].Contracts.Count;
+                Assert.Greater(kept, 0);
+                Assert.IsNull(OnlineMatchReturn.SeatTotals.Caption(before, game, -1));
+                Assert.IsNull(OnlineMatchReturn.SeatTotals.Caption(before, game, 2));
+                var caption = OnlineMatchReturn.SeatTotals.Caption(before, game, 1);
+                var restart = OnlineMatchReturn.SeatTotals.Caption(null, game, 1);
+                var other = OnlineMatchReturn.SeatTotals.Caption(before, game, 0);
+                int hand = game.Players[1].HandSize;
+                Presentation.LocalizationService.SetLanguage(language, savePreference: false);
+                string text = caption();
+                StringAssert.Contains(language == "ru" ? $"Контракты 0 → {kept}" : $"Contracts 0 → {kept}", text);
+                StringAssert.Contains(language == "ru" ? $"Ресурсы {hand}" : $"Resources {hand}", text);
+                StringAssert.DoesNotContain("Bob", text);
+                StringAssert.DoesNotContain("→", restart());
+                StringAssert.DoesNotContain("→", other());
+                Assert.IsTrue(game.DrawCardFromDeck().Success);
+                Presentation.LocalizationService.SetLanguage(language == "ru" ? "en" : "ru", savePreference: false);
+                Assert.AreNotEqual(text, caption());
+                Presentation.LocalizationService.SetLanguage(language, savePreference: false);
+                Assert.AreEqual(text, caption());
+            }
+            finally { Presentation.LocalizationService.SetLanguage(original, savePreference: false); }
+        }
+
         static void Pump(IEnumerable<NetSession> sessions, int rounds = 3)
         {
             for (int i = 0; i < rounds; i++)
@@ -241,6 +276,7 @@ namespace CityHighways.Tests
             Assert.AreEqual(!persistent, offer.SessionOnly);
             Assert.AreEqual(persistent, offer.RestartUntil.HasValue);
             Assert.AreEqual(17, offer.Played);
+            Assert.IsTrue(offer.Before.HasValue);
             Assert.IsNull(shelf.StepAway(guest, profile, "A", 18, 3));
             shelf.End(false); // ShowMenu closes the detached session
             guest.Dispose();
@@ -259,6 +295,7 @@ namespace CityHighways.Tests
                 offer = afterRestart.Load(profile, "A");
                 Assert.IsTrue(offer.Restored);
                 Assert.AreEqual(17, offer.Played);
+                Assert.IsFalse(offer.Before.HasValue);
                 resumeKey = afterRestart.ResumeSeat(profile, "A", offer);
             }
             else Assert.IsNull(shelf.Load(profile, "A"));

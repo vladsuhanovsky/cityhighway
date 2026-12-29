@@ -48,7 +48,9 @@ During a silent interruption the host sees the remaining seconds on the guest po
 
 ## Road changes after recovery
 
-After a return or history repair, the guest journal shows up to 12 of the newest construction and upgrade actions in the recovered history. Use the arrows to select a change. **Show** closes the journal, centres the camera and outlines that road for four seconds. This does not select a payment or send a command. The seat number identifies the seat that acted, including possible bot actions. The review does not identify a person or reveal a hand. Switching languages keeps the selection and the counts recorded at recovery time.
+When a return or history repair supplies new actions, the guest journal records the number of road pieces, resources, contracts and road points at recovery. Arrows mark changes since the last confirmed board. Only the four totals are held in memory. After restarting, only the current values are shown. No hand contents or contract IDs are saved.
+
+The road review groups missed changes by **All**, **My seat**, **Builds** and **Upgrades**. Filters with no results or the same results as All are hidden. Each group shows its own newest 12 changes and reports the total when truncated. An earlier local build can still be found under My seat after 12 newer changes by other seats. Each group keeps its own selection until the next recovery. Use the arrows to select a change. **Show** closes the journal, centres the camera and outlines that road for four seconds. This does not select a payment or send a command. The seat number identifies the seat that acted, including possible bot actions. The review does not identify a person or reveal a hand. Switching languages keeps the selection and the counts recorded at recovery time.
 
 ## Local Windows restart probe
 
@@ -76,6 +78,7 @@ Run each applicable case on LAN, Steam and UGS with the same game build. Record 
 | --- | --- |
 | Interrupt a guest during another player's turn and let the bot act | The host keeps the game running. Rejoin returns to the same seat and the journal covers the intervening actions. |
 | Rejoin after several builds and upgrades | Check the newest road first, switch languages and use Show on another road. Pan or rotate the board. The marker clears after four seconds and no action is added. |
+| Let the bot build at the guest seat, followed by 12 or more changes from other seats | Open My seat, show the earlier build on the map, then switch groups and languages. Check the original selection and the frozen totals after a later move. |
 | Open the exit dialog, then select Stay in match or press Back | Play continues. The host sees no disconnect. |
 | Choose Leave and rejoin while a move is pending | A bot takes the seat. The return card shows the pending state. Rejoin checks the receipt once without resending the move. |
 | Take a break with storage unavailable | The menu warns that the card is only in memory. Rejoin works while the game stays open. |

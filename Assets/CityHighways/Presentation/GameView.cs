@@ -1356,13 +1356,15 @@ namespace CityHighways.Presentation
                     _game.StateChanged -= OnStateChanged;
                 }
                 int before = _game?.History.Count ?? 0;
+                var totals = OnlineMatchReturn.SeatTotals.Read(_game, _net.LocalSeat);
                 Begin(_net.Game, _playSeconds, null, networkRepair: true);
-                _roadReview?.Capture(_game.Map, _game.History, before);
+                _roadReview?.Capture(_game.Map, _game.History, before, _net.LocalSeat);
                 if (_game.History.Count > before)
                 {
                     var summary = OnlineMatchReturn.SeatSummaryText(_game, _net.LocalSeat, before);
                     AddLog(summary());
                     _networkCaptions[_logTotal] = summary;
+                    LogReturnTotals(totals);
                 }
             };
             _net.Closed += text =>
@@ -1391,12 +1393,21 @@ namespace CityHighways.Presentation
                     AddLog(caption());
                     _networkCaptions[_logTotal] = caption;
                 }
-                _roadReview?.Capture(_game.Map, _game.History, returning.ConfirmedCount);
+                if (_game.History.Count > returning.ConfirmedCount) LogReturnTotals(returning.Before);
+                _roadReview?.Capture(_game.Map, _game.History, returning.ConfirmedCount, _net.LocalSeat);
                 bool caution = returning.Unconfirmed && result != ClientSession.MoveConfirmation.Confirmed;
                 Toast(returning.Notice(result), caution ? Theme.Gold : Theme.Success);
             }
             if (_net.IsClosed && _game.Phase != GamePhase.GameOver)
                 ShowConnectionLost(LocalizationService.Get("menu.invite.disconnected"));
+        }
+
+        void LogReturnTotals(OnlineMatchReturn.SeatTotals? before)
+        {
+            var caption = OnlineMatchReturn.SeatTotals.Caption(before, _game, _net.LocalSeat);
+            if (caption == null) return;
+            AddLog(caption());
+            _networkCaptions[_logTotal] = caption;
         }
 
         internal float OnlineSeconds => _playSeconds;
