@@ -89,6 +89,7 @@ namespace CityHighways.Presentation
         readonly int _timer;
         readonly bool _coop;
         internal readonly bool Unconfirmed;
+        internal bool SessionOnly { get; private set; }
         readonly string _pendingMoveId;
         readonly int _pendingMoveCount;
         readonly GameCommand[] _confirmed;
@@ -134,12 +135,12 @@ namespace CityHighways.Presentation
             _confirmed = previous.Game.History.ToArray();
         }
 
-        internal static OnlineMatchReturn Capture(Route target, ClientSession previous, float played)
+        internal static OnlineMatchReturn Capture(Route target, ClientSession previous, float played, bool sessionOnly = false)
         {
             if (target == null || previous == null || previous.HostEndedMatch || !previous.IsClosed || !previous.InGame ||
                 previous.LocalSeat <= 0 || previous.Game?.StartInfo == null ||
                 previous.Game.Phase == GamePhase.GameOver) return null;
-            return new OnlineMatchReturn(target, previous, played);
+            return new OnlineMatchReturn(target, previous, played) { SessionOnly = sessionOnly };
         }
 
         internal bool CanReturn => Fresh && Target.Current &&
@@ -275,6 +276,9 @@ namespace CityHighways.Presentation
                 details += T($" · Rejoin card expires {stamp}", $" · Карточка действует до {stamp}");
             }
             Line(details, 15, Theme.Text, true);
+            if (SessionOnly)
+                Line(T("Couldn’t verify the return card. Rejoin before closing the game.",
+                    "Не удалось проверить карточку возврата. Вернитесь в партию до закрытия игры."), 14, Theme.Gold);
             if (Unconfirmed)
                 Line(NetCodec.ValidMoveId(_pendingMoveId) && _pendingMoveCount > 0
                     ? T("We’ll check whether the host accepted your last move. It won’t be sent again.",

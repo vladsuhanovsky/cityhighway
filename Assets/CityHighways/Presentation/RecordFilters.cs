@@ -42,13 +42,8 @@ namespace CityHighways.Presentation
             return Archive;
         }
 
-        internal static string City(string path, string fallback)
-        {
-            int index = MapIndex(path);
-            if (index >= 0) return GameSetup.Maps[index].DisplayTitle;
-            if (path == GameSetup.RetiredBerlin) return T("Berlin", "Берлин");
-            return fallback ?? "";
-        }
+        internal static string City(string path, string fallback) =>
+            GameSetup.HistoricalMapTitle(path) ?? fallback ?? "";
 
         internal bool Matches(SocialCloud.RecordInfo record)
         {

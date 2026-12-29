@@ -527,17 +527,14 @@ namespace CityHighways.Presentation
                 controls.Add(louder);
                 volumeRow.Add(controls);
 
-                Toggle(LocalizationService.Get("game.settings.board_tilt"), () => _map.TiltEnabled, on =>
+                Toggle(LocalizationService.Get("game.settings.board_tilt"), () => display.tiltedBoard, on =>
                 {
                     display.tiltedBoard = on;
                     display.Save();
-                    _parisTilt = null;
                     _map.TiltEnabled = on;
-                    RefreshParisViews();
                 });
-                Toggle(LocalizationService.Get("game.settings.city_3d"), () => _paris3D ?? display.city3D, on =>
+                Toggle(LocalizationService.Get("game.settings.city_3d"), () => display.city3D, on =>
                 {
-                    _paris3D = null;
                     display.city3D = on;
                     display.Save();
                     if (on) { Setup3D(); ApplyLayers(); }

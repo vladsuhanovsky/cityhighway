@@ -1953,13 +1953,8 @@ namespace CityHighways.Presentation
             return true;
         }
 
-        internal static string SaveMapTitle(GameSetup setup)
-        {
-            if (string.Equals(setup?.mapResourcePath, GameSetup.RetiredBerlin, StringComparison.OrdinalIgnoreCase))
-                return LocalizationService.Language == "en" ? "Berlin" : "Берлин";
-            var map = Array.Find(GameSetup.Maps, m => string.Equals(m.Path, setup?.mapResourcePath, StringComparison.OrdinalIgnoreCase));
-            return map?.DisplayTitle ?? LocalizationService.Get("menu.save.other_map");
-        }
+        internal static string SaveMapTitle(GameSetup setup) =>
+            GameSetup.HistoricalMapTitle(setup?.mapResourcePath) ?? LocalizationService.Get("menu.save.other_map");
 
         internal static string SaveDuration(float seconds)
         {
@@ -3563,7 +3558,6 @@ namespace CityHighways.Presentation
         {
             readonly VisualElement _canvas;
             readonly Label _caption;
-            readonly TexturedQuads _backdrop = new TexturedQuads();
             CityMap _map;
             string _path;
 
@@ -3612,8 +3606,6 @@ namespace CityHighways.Presentation
                 _caption.text = _map == null ? LocalizationService.Get("menu.diagram.unavailable")
                     : string.Format(LocalizationService.Get("menu.diagram.stats"), _map.Locations.Count,
                         _map.Roads.Count, _map.Roads.Count(r => r.IsBridge), _map.Districts.Count(d => d.IsExpansion));
-                if (_map != null && ParisPixelBoard.Supports(path))
-                    _caption.text = CampaignText.T("Pixel Paris", "Пиксельный Париж") + "\n" + _caption.text;
                 _canvas.MarkDirtyRepaint();
             }
 
@@ -3629,17 +3621,8 @@ namespace CityHighways.Presentation
             {
                 var rect = _canvas.contentRect;
                 if (_map == null || rect.width <= 14 || rect.height <= 14) return;
-                Vector2 Point(float x, float y) => Project(x, y, rect.width, rect.height);
-                if (ParisPixelBoard.Supports(_path))
-                {
-                    const float m = TerrainTexture.Margin;
-                    _backdrop.Clear();
-                    _backdrop.Add(ParisPixelBoard.Background(_map),
-                        Point(-m, -m), Point(1 + m, -m), Point(1 + m, 1 + m), Point(-m, 1 + m),
-                        Vector2.up, Vector2.one, Vector2.right, Vector2.zero, new Color(.8f, .8f, .8f));
-                    _backdrop.Flush(context);
-                }
                 var pen = context.painter2D;
+                Vector2 Point(float x, float y) => Project(x, y, rect.width, rect.height);
                 pen.lineWidth = 4;
                 pen.strokeColor = new Color(0.18f, 0.5f, 0.8f, 0.85f);
                 foreach (var river in _map.Rivers)

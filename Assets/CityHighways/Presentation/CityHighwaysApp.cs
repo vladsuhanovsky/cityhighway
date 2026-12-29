@@ -416,8 +416,9 @@ namespace CityHighways.Presentation
                 {
                     if (Net != client) return;
                     float seconds = _game?.OnlineSeconds ?? played;
-                    if (route.Current) Interrupted = OnlineMatchReturn.Capture(route, client, seconds);
                     ReturnShelf.Update(client, seconds, Time.realtimeSinceStartupAsDouble, true);
+                    if (route.Current) Interrupted = OnlineMatchReturn.Capture(route, client, seconds,
+                        sessionOnly: !ReturnShelf.Verified);
                     ReturnShelf.End(Interrupted != null);
                 };
             }
@@ -654,6 +655,8 @@ namespace CityHighways.Presentation
                 StartMagnate(setup, requestedSeed: null, recordResults: !setup.practice);
                 return;
             }
+            if (!setup.IsCampaign && setup.daily == null)
+                setup.mapResourcePath = GameSetup.NewGameMap(setup.mapResourcePath);
             if (!setup.practice && !setup.IsCampaign) setup.Save();
             Sound.Enabled = setup.sound;
             CloseNet();

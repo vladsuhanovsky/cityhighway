@@ -228,15 +228,28 @@ namespace CityHighways.Presentation
                 Hint = "Компактный город каналов: залив Эй отрезает Норд, Амстел подходит к центру.", EnglishTitle = "Amsterdam", EnglishHint = "A compact canal city: the IJ bay separates Noord, and the Amstel runs toward the centre." },
             new MapChoice { Path = "CityHighways/Maps/chongqing", Title = "Чунцин",
                 Hint = "Город мостов и гор: центр зажат между Янцзы и Цзялинцзян, к любому берегу — по мосту.", EnglishTitle = "Chongqing", EnglishHint = "A city of bridges and hills between the Yangtze and Jialing rivers." },
-            new MapChoice { Path = "CityHighways/Maps/paris", Title = "Париж", EnglishTitle = "Paris", Hint = "Два берега Сены, музейные кварталы и три района расширения.", EnglishHint = "Two banks of the Seine, museum quarters and three expansion districts." },
         };
 
         // Only migrate the preferences for a future game. Saved games and replay
         // commands must keep the original map id, coordinates and road ids.
         internal const string RetiredBerlin = "CityHighways/Maps/berlin";
-        internal static string NewGameMap(string path) =>
-            string.Equals(path, RetiredBerlin, StringComparison.OrdinalIgnoreCase)
-                ? "CityHighways/Maps/paris" : path;
+        internal const string RetiredParis = "CityHighways/Maps/paris";
+
+        internal static bool Retired(string path) =>
+            string.Equals(path, RetiredBerlin, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(path, RetiredParis, StringComparison.OrdinalIgnoreCase);
+
+        internal static string NewGameMap(string path) => Retired(path) ? Maps[0].Path : path;
+
+        // Display saved identities directly, even when the map cannot be selected anymore.
+        internal static string HistoricalMapTitle(string path)
+        {
+            if (string.Equals(path, RetiredBerlin, StringComparison.OrdinalIgnoreCase))
+                return CampaignText.T("Berlin", "Берлин");
+            if (string.Equals(path, RetiredParis, StringComparison.OrdinalIgnoreCase))
+                return CampaignText.T("Paris", "Париж");
+            return Array.Find(Maps, m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase))?.DisplayTitle;
+        }
 
         public static MapChoice MapOf(string path) =>
             Array.Find(Maps, m => string.Equals(m.Path, NewGameMap(path), StringComparison.OrdinalIgnoreCase)) ?? Maps[0];

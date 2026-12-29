@@ -72,8 +72,6 @@ namespace CityHighways.Presentation
         Bloom _bloom;
         float _appliedLampIntensity = float.NaN;
         Material _buildings, _ground, _water, _cards, _decals;
-        Material _paris;
-        internal bool PixelParis { get; private set; }
         int _quality, _rendererIndex = -1;
         // Карточки обновляются последовательно. После WriteTo данные принадлежат мешу участка.
         MeshBuilder _treeCardBuffer;
@@ -139,8 +137,7 @@ namespace CityHighways.Presentation
         Dictionary<string, HubPlacement.Site> _hubPlaces = new Dictionary<string, HubPlacement.Site>();
 
         /// <param name="hubSites">Станции с комплексами хабов (магнат): вокруг них планировщик не ставит дома и деревья.</param>
-        public static City3DScene TryCreate(CityMap map, int quality, IEnumerable<string> hubSites = null, bool districtGrowth = false,
-            bool pixelParis = false)
+        public static City3DScene TryCreate(CityMap map, int quality, IEnumerable<string> hubSites = null, bool districtGrowth = false)
         {
             City3DScene scene = null;
             try
@@ -151,7 +148,7 @@ namespace CityHighways.Presentation
                     Debug.LogWarning("3D-город: проект не на URP — остаётся плоское поле.");
                     return null;
                 }
-                scene = new City3DScene(map) { PixelParis = pixelParis };
+                scene = new City3DScene(map);
                 scene._districtGrowthEnabled = districtGrowth;
                 if (hubSites != null) scene._hubSites = hubSites.ToList();
                 scene.Build(Mathf.Clamp(quality, 0, 2));
@@ -193,7 +190,6 @@ namespace CityHighways.Presentation
             float buildingMultiplier = tuning != null ? tuning.BuildingDensity : 1f;
             float treeMultiplier = tuning != null ? tuning.TreeDensity : 1f;
             var clearances = CityGenerationExclusionZone.Collect(_map.Name);
-            if (PixelParis) ParisPixelCity.Reserve(clearances);
             CityPlanner.Plan plan;
             using (City3DGenerationMarkers.Planning.Auto())
             {
@@ -248,10 +244,7 @@ namespace CityHighways.Presentation
                 BuildRivers();
             generation.Mark(City3DGenerationMarkers.RiversName, System.Diagnostics.Stopwatch.GetTimestamp());
             using (City3DGenerationMarkers.Districts.Auto())
-            {
                 BuildDistricts(plan);
-                if (PixelParis) BuildParisLandmarks();
-            }
             generation.Mark(City3DGenerationMarkers.DistrictsName, System.Diagnostics.Stopwatch.GetTimestamp());
             using (City3DGenerationMarkers.Trees.Auto())
                 BuildTrees(plan);
@@ -447,55 +440,27 @@ namespace CityHighways.Presentation
             _appliedLampIntensity = float.NaN;
             _buildings.SetColor("_EmissionColor", Color.black);
 
-            if (PixelParis)
-            {
-                _paris = new Material(_buildings) { name = "Paris · Pixel skyline" };
-                _owned.Add(_paris);
-                var paint = ParisPixelCity.Atlas(false);
-                _owned.Add(paint);
-                var lights = ParisPixelCity.Atlas(true);
-                _owned.Add(lights);
-                _paris.SetTexture("_BaseMap", paint);
-                _paris.SetTexture("_EmissionMap", lights);
-            }
-
             _ground = LoadMaterial("CityGround", Color.white);
             using (City3DHotspotMarkers.TerrainAlbedo.Auto())
             using (HotspotTiming.Track("Terrain albedo bake"))
-            {
-                if (PixelParis)
-                {
-                    var paving = ParisPixelBoard.Paving(_map);
-                    _owned.Add(paving);
-                    _ground.SetTexture("_BaseMap", paving);
-                }
-                else _ground.SetTexture("_BaseMap", TerrainTexture.ForCity3D(
+                _ground.SetTexture("_BaseMap", TerrainTexture.ForCity3D(
                     _map, plan.Footprints, HotspotTiming));
-            }
             _ground.SetFloat("_Smoothness", 0.04f);
             NoSpecular(_ground);
-            if (PixelParis)
-            {
-                _ground.DisableKeyword("_NORMALMAP");
-                _ground.DisableKeyword("_DETAIL_MULX2");
-            }
-            else
-            {
-                // Неровности земли: крупные (холмы, пригорки парков) на всю доску и мелкая деталь,
-                // повторяющаяся по полю, — шероховатость и пятна (множитель ×2: серый 0,5 цвет не меняет).
-                using (City3DHotspotMarkers.GroundNormal.Auto())
-                using (HotspotTiming.Track("Ground normal bake"))
-                    _ground.SetTexture("_BumpMap", CityTextures.GroundNormal(_map));
-                _ground.SetFloat("_BumpScale", 0.8f);
-                _ground.EnableKeyword("_NORMALMAP");
-                _ground.SetTexture("_DetailAlbedoMap", CityTextures.DetailAlbedo);
-                _ground.SetTexture("_DetailNormalMap", CityTextures.DetailNormal);
-                _ground.SetFloat("_DetailAlbedoMapScale", 1f);
-                _ground.SetFloat("_DetailNormalMapScale", 0.6f);
-                const float detailTiles = 40f;
-                _ground.SetTextureScale("_DetailAlbedoMap", new Vector2(detailTiles, detailTiles * BoardLayout.WorldDepth / BoardLayout.WorldWidth));
-                _ground.EnableKeyword("_DETAIL_MULX2");
-            }
+            // Неровности земли: крупные (холмы, пригорки парков) на всю доску и мелкая деталь,
+            // повторяющаяся по полю, — шероховатость и пятна (множитель ×2: серый 0,5 цвет не меняет).
+            using (City3DHotspotMarkers.GroundNormal.Auto())
+            using (HotspotTiming.Track("Ground normal bake"))
+                _ground.SetTexture("_BumpMap", CityTextures.GroundNormal(_map));
+            _ground.SetFloat("_BumpScale", 0.8f);
+            _ground.EnableKeyword("_NORMALMAP");
+            _ground.SetTexture("_DetailAlbedoMap", CityTextures.DetailAlbedo);
+            _ground.SetTexture("_DetailNormalMap", CityTextures.DetailNormal);
+            _ground.SetFloat("_DetailAlbedoMapScale", 1f);
+            _ground.SetFloat("_DetailNormalMapScale", 0.6f);
+            const float detailTiles = 40f;
+            _ground.SetTextureScale("_DetailAlbedoMap", new Vector2(detailTiles, detailTiles * BoardLayout.WorldDepth / BoardLayout.WorldWidth));
+            _ground.EnableKeyword("_DETAIL_MULX2");
 
             // Карточки дальних деревьев: альфа-срез, обе стороны, без бликов.
             _cards = LoadMaterial("CityTreeCards", Color.white);
@@ -675,7 +640,7 @@ namespace CityHighways.Presentation
                     near.Quad(new Vector3(ax, y, az), new Vector3(ax, y, bz), new Vector3(bx, y, bz), new Vector3(bx, y, az), uv);
                 }
             }
-            var outskirts = LoadMaterial("CityGround", PixelParis ? new Color(.32f, .50f, .78f) : Color.white);
+            var outskirts = LoadMaterial("CityGround", Color.white);
             using (City3DHotspotMarkers.OutskirtsTexture.Auto())
             using (HotspotTiming.Track("Outskirts texture bake"))
                 outskirts.SetTexture("_BaseMap", CityTextures.Outskirts(_map));
@@ -964,21 +929,6 @@ namespace CityHighways.Presentation
             return result;
         }
 
-        void BuildParisLandmarks()
-        {
-            var builder = new MeshBuilder();
-            foreach (var site in ParisPixelCity.Sites)
-            {
-                builder.Clear();
-                ParisPixelCity.BuildSite(builder, site, out var at);
-                var name = "Paris · " + site.Name;
-                var go = AddMesh(name, builder.ToMesh(name), _paris, _root.transform, true);
-                go.transform.localPosition = at;
-                _districts[site.District + "#" + name] = go;
-                RegisterPedestrianPrefab(go);
-            }
-        }
-
         /// <summary>Здания и деревья: один меш на район (районы-расширения прячутся, пока закрыты).</summary>
         void BuildDistricts(CityPlanner.Plan plan)
         {
@@ -990,13 +940,13 @@ namespace CityHighways.Presentation
                 return b;
             }
             var local = new MeshBuilder();
-            var plinth = PixelParis ? ParisPixelCity.Foundation : CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.Granite);
+            var plinth = CityAtlas.Solid(CityAtlas.Row.Misc, CityAtlas.Granite);
             foreach (var building in plan.Buildings)
             {
                 local.Clear();
+                var random = new System.Random(building.Seed);
                 float w = building.Width / CityPlanner.PixelsPerUnit, d = building.Depth / CityPlanner.PixelsPerUnit;
-                if (PixelParis) ParisPixelCity.House(local, w, d, building.Height, building.Seed, _quality);
-                else CityShapes.Build(local, building.Kind, w, d, building.Height, new System.Random(building.Seed));
+                CityShapes.Build(local, building.Kind, w, d, building.Height, random);
                 int growthVertices = local.VertexCount;
                 // На склоне дом стоит на высоте верхнего угла, а под нижним — цоколь до земли.
                 var rotation = Quaternion.Euler(0f, building.Angle, 0f);
@@ -1019,7 +969,7 @@ namespace CityHighways.Presentation
             foreach (var pair in builders)
             {
                 if (pair.Value.VertexCount == 0) continue;
-                var go = AddMesh("District " + pair.Key, pair.Value.ToMesh("City3D " + pair.Key), PixelParis ? _paris : _buildings, _root.transform, true);
+                var go = AddMesh("District " + pair.Key, pair.Value.ToMesh("City3D " + pair.Key), _buildings, _root.transform, true);
                 _districts[pair.Key] = go;
             }
         }
@@ -1030,11 +980,6 @@ namespace CityHighways.Presentation
             var builders = new Dictionary<string, MeshBuilder>();
             foreach (var decal in plan.Decals)
             {
-                // Keep courts and plazas, but avoid soft dirt patches and fields over pixel paving.
-                if (PixelParis && (decal.Kind == CityPlanner.DecalKind.Dirt || decal.Kind == CityPlanner.DecalKind.Wear ||
-                    decal.Kind == CityPlanner.DecalKind.FieldGreen ||
-                    decal.Kind == CityPlanner.DecalKind.FieldSoil || decal.Kind == CityPlanner.DecalKind.FieldWheat))
-                    continue;
                 string key = decal.District ?? "_";
                 if (!builders.TryGetValue(key, out var b)) builders[key] = b = new MeshBuilder();
                 var center = CityPlanner.ToWorld(decal.Center, 0f);
@@ -1191,11 +1136,7 @@ namespace CityHighways.Presentation
                     chunks[key] = chunk;
                     if (!tree.CardOnly) chunk.FullBuilder = new MeshBuilder();
                 }
-                if (!tree.CardOnly)
-                {
-                    if (PixelParis) ParisPixelCity.Tree(chunk.FullBuilder, at, tree.Size, tree.Seed);
-                    else CityShapes.BuildTree(chunk.FullBuilder, tree.Kind, at, tree.Size, new System.Random(tree.Seed), false);
-                }
+                if (!tree.CardOnly) CityShapes.BuildTree(chunk.FullBuilder, tree.Kind, at, tree.Size, new System.Random(tree.Seed), false);
                 chunk.Spots.Add(new CardSpot { At = at, Size = tree.Size, Tile = CardTile(tree) });
                 maxCards = Mathf.Max(maxCards, chunk.Spots.Count);
             }
@@ -1210,7 +1151,7 @@ namespace CityHighways.Presentation
                 chunk.Root.transform.SetParent(_root.transform, false);
                 // Дальние окрестности — только карточки: туда камера близко не подлетает.
                 if (chunk.FullBuilder != null && chunk.FullBuilder.VertexCount > 0)
-                    chunk.Full = AddMesh("Trees 3D", chunk.FullBuilder.ToMesh("City3D Trees " + label), PixelParis ? _paris : _buildings, chunk.Root.transform, true);
+                    chunk.Full = AddMesh("Trees 3D", chunk.FullBuilder.ToMesh("City3D Trees " + label), _buildings, chunk.Root.transform, true);
                 chunk.FullBuilder = null;
                 chunk.CardMesh = new Mesh { name = "City3D Tree Cards " + label, hideFlags = HideFlags.DontSave };
                 chunk.Cards = AddMesh("Tree cards", chunk.CardMesh, _cards, chunk.Root.transform, true);
@@ -2209,7 +2150,6 @@ namespace CityHighways.Presentation
             if (_appliedLampIntensity == l.Lamps) return;
             _buildings.SetColor("_EmissionColor", new Color(1f, 0.86f, 0.62f) * (l.Lamps * 1.8f));
             if (_bloom != null) _bloom.intensity.Override(Mathf.Lerp(0.3f, 1.1f, l.Lamps));
-            if (_paris != null) _paris.SetColor("_EmissionColor", Color.white * (.42f + l.Lamps * 1.4f));
             _appliedLampIntensity = l.Lamps;
         }
 

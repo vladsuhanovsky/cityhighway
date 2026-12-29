@@ -839,8 +839,9 @@ test("players reach ordinary modes only through their profile progress", () => {
 test("setup keeps retired maps out of selection and opens rules on demand", () => {
     const setup = get("Assets/CityHighways/Presentation/GameSetup.cs");
     const choices = setup.slice(setup.indexOf("MapChoice[] Maps ="), setup.indexOf("internal const string RetiredBerlin"));
-    assert.match(choices, /Maps\/paris/);
-    assert.doesNotMatch(choices, /berlin/i);
+    assert.deepEqual([...choices.matchAll(/Maps\/(\w+)/g)].map(m => m[1]), ["moscow", "amsterdam", "chongqing"]);
+    assert.doesNotMatch(choices, /berlin|paris/i);
+    assert.doesNotMatch(view, /ParisPixelBoard|Пиксельный Париж/);
     assert.doesNotMatch(view, /_scenarioHint/);
     assert.ok(view.includes("OpenRules(_modePicker.Selected, Page.NewGame)"));
     assert.ok(view.includes("PixelCitizen.BotPortrait(index)"));
