@@ -10,7 +10,13 @@ The host owns the game. It keeps a disconnected player's seat while a bot plays.
 
 For a new return card the client requests the running match ID before sending its name, appearance or seat key. The host checks the original seat and its credential. The client also checks the map, opening rules and confirmed history. Legacy cards without a match ID use the previous history checks. No outstanding move is automatically resubmitted. Match IDs distinguish games and do not authenticate the host. LAN TCP is plaintext.
 
-A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. If the key cannot be read back correctly, the active session can still keep it in memory. An explicit exit from a live game retires the card.
+A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. If the key cannot be read back correctly, the active session can still keep it in memory. **Leave without a return card** retires the card.
+
+### Taking a break as a guest
+
+During an active match, a guest with the original profile, platform account, mode access and in-memory seat key can choose **Leave and rejoin**. **Stay in match** cancels the dialog. The host must keep the match running. A bot can play while the guest is away.
+
+Leaving with a card captures the last confirmed history and any pending receipt before closing the connection. The Online play page opens with **Rejoin match** selected. The guest decides when to reconnect. If the latest write and original key both read back correctly, the card shows the local deadline for restarting the game during the same Windows sign-in. Otherwise the guest must return before closing the game. **Forget match** asks for confirmation before removing the card. Cancelling an invitation leaves the card intact.
 
 After writing a card the client checks the stored content and seat availability. A failed check is retried after 30 seconds even if no move was made. Disconnect forces an immediate attempt. If verification fails, the in-memory offer warns the player to rejoin before closing the game. Do not copy credentials, private invitations or profile data into test reports.
 
@@ -42,7 +48,9 @@ During a silent interruption the host sees the remaining seconds on the guest po
 
 ## Road changes after recovery
 
-After a return or history repair, the guest journal shows up to 12 of the newest construction and upgrade actions in the recovered history. Use the arrows to select a change. **Show** closes the journal, centres the camera and outlines that road for four seconds. This does not select a payment or send a command. The seat number identifies the seat that acted, including possible bot actions. The review does not identify a person or reveal a hand. Switching languages keeps the selection and the counts recorded at recovery time.
+When a return or history repair supplies new actions, the guest journal records the number of road pieces, resources, contracts and road points at recovery. Arrows mark changes since the last confirmed board. Only the four totals are held in memory. After restarting, only the current values are shown. No hand contents or contract IDs are saved.
+
+The road review groups missed changes by **All**, **My seat**, **Builds** and **Upgrades**. Filters with no results or the same results as All are hidden. Each group shows its own newest 12 changes and reports the total when truncated. An earlier local build can still be found under My seat after 12 newer changes by other seats. Each group keeps its own selection until the next recovery. Use the arrows to select a change. **Show** closes the journal, centres the camera and outlines that road for four seconds. This does not select a payment or send a command. The seat number identifies the seat that acted, including possible bot actions. The review does not identify a person or reveal a hand. Switching languages keeps the selection and the counts recorded at recovery time.
 
 ## Local Windows restart probe
 
@@ -70,6 +78,11 @@ Run each applicable case on LAN, Steam and UGS with the same game build. Record 
 | --- | --- |
 | Interrupt a guest during another player's turn and let the bot act | The host keeps the game running. Rejoin returns to the same seat and the journal covers the intervening actions. |
 | Rejoin after several builds and upgrades | Check the newest road first, switch languages and use Show on another road. Pan or rotate the board. The marker clears after four seconds and no action is added. |
+| Let the bot build at the guest seat, followed by 12 or more changes from other seats | Open My seat, show the earlier build on the map, then switch groups and languages. Check the original selection and the frozen totals after a later move. |
+| Open the exit dialog, then select Stay in match or press Back | Play continues. The host sees no disconnect. |
+| Choose Leave and rejoin while a move is pending | A bot takes the seat. The return card shows the pending state. Rejoin checks the receipt once without resending the move. |
+| Take a break with storage unavailable | The menu warns that the card is only in memory. Rejoin works while the game stays open. |
+| Select Forget match, keep the card, then confirm removal on a second attempt | The first attempt keeps the card usable. After confirmation the card is gone, including after a restart. |
 | Follow the invitation again while the return card exists | The choice appears before opening a second connection. Cancelling preserves both the invitation form and card. |
 | Enter the same room as a fresh guest while a game is running | The host refuses an unsolicited takeover. The original guest can still use the return card. |
 | Reuse the LAN address for another game with identical settings | Rejoin refuses the different match. A fresh lobby join uses a new key. Leaving that lobby before start preserves the old card. |

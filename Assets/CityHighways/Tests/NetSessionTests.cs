@@ -53,6 +53,41 @@ namespace CityHighways.Tests
             finally { Presentation.LocalizationService.SetLanguage(language, savePreference: false); }
         }
 
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void SeatTotalsCompareOnlyTheSameSeatAndNeverFollowLaterTurns(string language)
+        {
+            string original = Presentation.LocalizationService.Language;
+            try
+            {
+                var game = new Game(TestCities.Small(), new[] { "Alice", "Bob" }, new GameConfig(), 9);
+                var before = OnlineMatchReturn.SeatTotals.Read(game, 1);
+                Assert.IsTrue(SelectStartingContracts(game, 0).Success);
+                Assert.IsTrue(SelectStartingContracts(game, 1).Success);
+                int kept = game.Players[1].Contracts.Count;
+                Assert.Greater(kept, 0);
+                Assert.IsNull(OnlineMatchReturn.SeatTotals.Caption(before, game, -1));
+                Assert.IsNull(OnlineMatchReturn.SeatTotals.Caption(before, game, 2));
+                var caption = OnlineMatchReturn.SeatTotals.Caption(before, game, 1);
+                var restart = OnlineMatchReturn.SeatTotals.Caption(null, game, 1);
+                var other = OnlineMatchReturn.SeatTotals.Caption(before, game, 0);
+                int hand = game.Players[1].HandSize;
+                Presentation.LocalizationService.SetLanguage(language, savePreference: false);
+                string text = caption();
+                StringAssert.Contains(language == "ru" ? $"Контракты 0 → {kept}" : $"Contracts 0 → {kept}", text);
+                StringAssert.Contains(language == "ru" ? $"Ресурсы {hand}" : $"Resources {hand}", text);
+                StringAssert.DoesNotContain("Bob", text);
+                StringAssert.DoesNotContain("→", restart());
+                StringAssert.DoesNotContain("→", other());
+                Assert.IsTrue(game.DrawCardFromDeck().Success);
+                Presentation.LocalizationService.SetLanguage(language == "ru" ? "en" : "ru", savePreference: false);
+                Assert.AreNotEqual(text, caption());
+                Presentation.LocalizationService.SetLanguage(language, savePreference: false);
+                Assert.AreEqual(text, caption());
+            }
+            finally { Presentation.LocalizationService.SetLanguage(original, savePreference: false); }
+        }
+
         static void Pump(IEnumerable<NetSession> sessions, int rounds = 3)
         {
             for (int i = 0; i < rounds; i++)
@@ -195,6 +230,124 @@ namespace CityHighways.Tests
                 if (Unavailable) throw new InvalidOperationException();
                 if (target == Scope) Card = null;
             }
+        }
+
+        [TestCase("lan:127.0.0.1:27777", false, false)]
+        [TestCase("lan:127.0.0.1:27777", true, true)]
+        [TestCase("steam:123456", true, false)]
+        [TestCase("ugs-id:abc-123", false, true)]
+        [TestCase("ugs-code:ABCD", true, true)]
+        public void GuestCanStepAwayAndReclaimOnlyTheOriginalGame(string destination, bool persistent, bool cooperative)
+        {
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            var route = new OnlineMatchReturn.Route(profile, "local:" + profile.campaignId, "A", destination);
+            var store = new SessionStore();
+            var keys = new ReconnectCredentialCache(persistent ? store : null);
+            var shelf = new OnlineReturnShelf(persistent ? store : null, keys);
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            string key = ReconnectCredentialCache.NewKey();
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", reconnectKey: key);
+            var both = new NetSession[] { host, guest };
+            Pump(both);
+            Assert.IsFalse(shelf.CanStepAway(guest, profile, "A"));
+            var start = Start(host, 9);
+            start.config.Cooperative = cooperative;
+            host.StartGame(start, "small", 60);
+            Pump(both);
+            bool saved = keys.CommitStarted(profile, route.Owner, "A", destination, key);
+            Assert.AreEqual(persistent, saved);
+            shelf.Begin(route, guest, 2, 0, saved);
+            Assert.IsTrue(shelf.CanStepAway(guest, profile, "A"));
+            Assert.IsNull(shelf.StepAway(guest, profile, "B", 3, 1));
+            Assert.IsNull(shelf.StepAway(guest, new Profile { campaignId = profile.campaignId }, "A", 3, 1));
+            Assert.IsFalse(guest.IsClosed);
+            Assert.IsTrue(host.Perform(g => SelectStartingContracts(g, 0)).Success);
+            Pump(both);
+
+            // The guest exits while the host's reply is still in flight.
+            Assert.IsTrue(guest.Perform(g => SelectStartingContracts(g, 1)).Success);
+            host.Poll();
+            Assert.IsTrue(guest.HasUnconfirmedMove);
+            var offer = shelf.StepAway(guest, profile, "A", 17, 2);
+            Assert.NotNull(offer);
+            Assert.IsTrue(offer.SteppedAway);
+            Assert.IsTrue(offer.Unconfirmed);
+            Assert.AreEqual(!persistent, offer.SessionOnly);
+            Assert.AreEqual(persistent, offer.RestartUntil.HasValue);
+            Assert.AreEqual(17, offer.Played);
+            Assert.IsTrue(offer.Before.HasValue);
+            Assert.IsNull(shelf.StepAway(guest, profile, "A", 18, 3));
+            shelf.End(false); // ShowMenu closes the detached session
+            guest.Dispose();
+            host.Poll();
+            Assert.IsTrue(host.Seats[1].isBot);
+            Assert.AreEqual(2, host.Game.History.Count);
+            var bot = new SmartBot(123);
+            Assert.IsTrue(host.Perform(g => bot.Act(g)).Success);
+            Assert.Greater(host.Game.History.Count, 2);
+
+            string resumeKey = keys.ActiveSeat(profile, route.Owner, "A", destination);
+            if (persistent)
+            {
+                StringAssert.DoesNotContain(key, store.Card);
+                var afterRestart = new OnlineReturnShelf(store, new ReconnectCredentialCache(store));
+                offer = afterRestart.Load(profile, "A");
+                Assert.IsTrue(offer.Restored);
+                Assert.AreEqual(17, offer.Played);
+                Assert.IsFalse(offer.Before.HasValue);
+                resumeKey = afterRestart.ResumeSeat(profile, "A", offer);
+            }
+            else Assert.IsNull(shelf.Load(profile, "A"));
+            Assert.AreEqual(key, resumeKey);
+            using var back = new ClientSession(hub.Connect(), LoadSmall, "Guest", reconnectKey: resumeKey,
+                returnMatchId: offer.MatchId, returnSeat: offer.Seat);
+            Pump(new NetSession[] { host, back }, 6);
+            Assert.IsTrue(offer.Continues(back));
+            Assert.IsFalse(host.Seats[1].isBot);
+            Assert.AreEqual(ClientSession.MoveConfirmation.Confirmed, offer.Confirmation(back));
+            Assert.AreEqual(Json(host.Game), Json(back.Game));
+        }
+
+        [TestCase("missing")]
+        [TestCase("replaced")]
+        [TestCase("unavailable")]
+        [TestCase("closed")]
+        [TestCase("banned")]
+        public void StepAwayHandlesLateStorageAndIdentityChanges(string change)
+        {
+            var profile = new Profile { campaignId = Guid.NewGuid().ToString("N") };
+            var route = new OnlineMatchReturn.Route(profile, "local:" + profile.campaignId, "", "lan:test");
+            var store = new SessionStore();
+            var keys = new ReconnectCredentialCache(store);
+            var shelf = new OnlineReturnShelf(store, keys);
+            var hub = new LoopbackHub();
+            using var host = new HostSession(hub.CreateHost(), LoadSmall, "Host");
+            string key = ReconnectCredentialCache.NewKey();
+            using var guest = new ClientSession(hub.Connect(), LoadSmall, "Guest", reconnectKey: key);
+            var both = new NetSession[] { host, guest };
+            Pump(both);
+            host.StartGame(Start(host, 9), "small", 0);
+            Pump(both);
+            shelf.Begin(route, guest, 1, 0, keys.CommitStarted(profile, route.Owner, "", route.Destination, key));
+            Assert.IsTrue(shelf.Verified);
+            if (change == "closed") guest.Dispose();
+            if (change == "banned") profile.cloudBanned = true;
+            if (change == "missing") store.Key = null;
+            if (change == "replaced") store.Key = ReconnectCredentialCache.NewKey();
+            if (change == "unavailable") store.Unavailable = true;
+            var offer = shelf.StepAway(guest, profile, "", 3, 2);
+            if (change == "closed" || change == "banned")
+            {
+                Assert.IsNull(offer);
+                shelf.End(false);
+                Assert.IsNull(store.Card);
+                return;
+            }
+            Assert.IsTrue(offer.SessionOnly);
+            Assert.IsNull(offer.RestartUntil);
+            Assert.AreEqual(key, keys.ActiveSeat(profile, route.Owner, "", route.Destination));
+            if (!store.Unavailable) Assert.IsNull(store.Card);
         }
 
         [TestCase("lan:127.0.0.1:27777")]

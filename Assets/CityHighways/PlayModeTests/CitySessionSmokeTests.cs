@@ -782,6 +782,22 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(1, tries);
                 Assert.AreEqual(0, hidden);
                 SubmitRuleControl(panel, dismiss.name);
+                yield return null;
+                Assert.AreEqual(0, hidden);
+                Assert.AreEqual(DisplayStyle.None, dismiss.parent.resolvedStyle.display);
+                Assert.AreEqual(1, panel.Query<VisualElement>("online-forget-confirm").ToList().Count);
+                var forget = panel.Q<Button>("gamepad-forget-return");
+                var keep = panel.Q<Button>("gamepad-keep-return");
+                Assert.IsFalse(keep.worldBound.Overlaps(forget.worldBound));
+                Assert.LessOrEqual(forget.worldBound.yMax, panel.worldBound.yMax + 1);
+                SubmitRuleControl(panel, keep.name);
+                yield return null;
+                Assert.IsNull(panel.Q("online-forget-confirm"));
+                Assert.AreEqual(0, hidden);
+                Assert.AreEqual(DisplayStyle.Flex, dismiss.parent.resolvedStyle.display);
+                SubmitRuleControl(panel, dismiss.name);
+                yield return null;
+                SubmitRuleControl(panel, "gamepad-forget-return");
                 Assert.AreEqual(1, hidden);
                 Assert.AreEqual(1, tries);
 
@@ -803,6 +819,11 @@ namespace CityHighways.PlayModeTests
                 Assert.IsFalse(retry.worldBound.Overlaps(dismiss.worldBound));
                 Assert.LessOrEqual(dismiss.worldBound.yMax, panel.worldBound.yMax + 1);
                 SubmitRuleControl(panel, dismiss.name);
+                yield return null;
+                Assert.AreEqual(1, hidden);
+                Assert.IsFalse(panel.Q<Button>("gamepad-keep-return").worldBound
+                    .Overlaps(panel.Q<Button>("gamepad-forget-return").worldBound));
+                SubmitRuleControl(panel, "gamepad-forget-return");
                 Assert.AreEqual(2, hidden);
                 Assert.AreEqual(1, tries);
             }
