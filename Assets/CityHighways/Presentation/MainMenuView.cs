@@ -405,6 +405,8 @@ namespace CityHighways.Presentation
                     case Page.Stats: target = _statsButton; break;
                 }
             }
+            else if (page == Page.Online)
+                target = _online.Root.Q<Button>("gamepad-return-match");
             else if (page == Page.Settings)
                 target = _settings.ActiveCategory;
             else if (page == Page.Club && previous == Page.Stats)
@@ -845,6 +847,9 @@ namespace CityHighways.Presentation
                 ShowPage(Page.Online);
             }, false);
             _onlineBadge = Pill("");
+            _onlineBadge.name = "home-online-badge";
+            _onlineBadge.pickingMode = PickingMode.Ignore;
+            _onlineBadge.enableRichText = false;
             Ui.Show(_onlineBadge, false);
             _onlineButton.Badge.Add(_onlineBadge);
             AddSubAction(onlineGroup, "menu.home.clubs", () => ShowPage(Page.Club));
@@ -2256,15 +2261,18 @@ namespace CityHighways.Presentation
 
         MenuButton _onlineButton;
         Label _onlineBadge;
-        float _onlineTimer;
+        float _onlineTimer, _returnTimer;
+        int _badgeQuery;
+        string _lobbyBadge = "";
 
-        /// <summary>
-        /// Плашка у «Сетевой игры»: сколько открытых игр в Unity Gaming Services и сколько друзей Steam в лобби.
-        /// Только настоящие числа: нет сервиса или ничего не нашлось — плашки нет.
-        /// </summary>
+        // A return card takes priority over room counts, including after a
+        // delayed lobby reply. Opening Online still requires an explicit rejoin.
         void RefreshOnlineBadge()
         {
             if (_onlineBadge == null) return;
+            int request = ++_badgeQuery;
+            if (_page == Page.Home && _app != null && _app.Net == null) _app.FindReturn();
+            RefreshReturnBadge();
             int friends = 0;
             try
             {
@@ -2281,16 +2289,40 @@ namespace CityHighways.Presentation
                 SetOnlineBadge(-1, friends);
                 return;
             }
-            ugs.QueryLobbies((lobbies, error) => SetOnlineBadge(error == null && lobbies != null ? lobbies.Count : -1, friends), true);
+            ugs.QueryLobbies((lobbies, error) =>
+            {
+                if (request != _badgeQuery) return;
+                SetOnlineBadge(error == null && lobbies != null ? lobbies.Count : -1, friends);
+            }, true);
         }
 
         void SetOnlineBadge(int open, int friends)
         {
             var parts = new List<string>();
             if (open > 0) parts.Add($"{open} {Plural(open, LocalizationService.Get("menu.main.legacy.058"), LocalizationService.Get("menu.main.legacy.059"), LocalizationService.Get("menu.main.legacy.060"))}");
-            if (friends > 0) parts.Add($"друзей в лобби: {friends}");
-            _onlineBadge.text = string.Join(" · ", parts);
-            Ui.Show(_onlineBadge, parts.Count > 0);
+            if (friends > 0) parts.Add(CampaignText.T($"Friends in lobbies · {friends}", $"Друзей в лобби · {friends}"));
+            _lobbyBadge = string.Join(" · ", parts);
+            RefreshReturnBadge();
+        }
+
+        void RefreshReturnBadge()
+        {
+            if (_page != Page.Home || _onlineBadge == null) return;
+            var offer = _app?.Interrupted;
+            ApplyOnlineBadge(_onlineBadge, _lobbyBadge, offer != null && offer.CanReturn);
+        }
+
+        internal static void ApplyOnlineBadge(Label badge, string lobbies, bool canReturn)
+        {
+            string caption = canReturn ? CampaignText.T("Rejoin", "Вернуться") : lobbies;
+            if (badge.text == caption && badge.ClassListContains("home-return-ready") == canReturn &&
+                (badge.style.display.value == DisplayStyle.None) == string.IsNullOrEmpty(caption)) return;
+            badge.EnableInClassList("home-return-ready", canReturn);
+            badge.text = caption;
+            badge.style.color = canReturn ? Theme.Gold : Color.white;
+            badge.tooltip = canReturn ? CampaignText.T("Open the return card in Online play",
+                "Открыть карточку возврата в сетевую партию") : "";
+            Ui.Show(badge, !string.IsNullOrEmpty(caption));
         }
 
         static string Plural(int n, string one, string few, string many)
@@ -2401,6 +2433,12 @@ namespace CityHighways.Presentation
             foreach (var button in _menuButtons) button.Tick(dt);
             _profileCard?.Tick(dt);
 
+            _returnTimer += dt;
+            if (_returnTimer >= 1f)
+            {
+                _returnTimer = 0f;
+                RefreshReturnBadge();
+            }
             _onlineTimer += dt;
             if (_onlineTimer > 30f)
             {

@@ -2,7 +2,9 @@
 
 ## Current behaviour · Stage 12, protocol 11
 
-A manual LAN, Steam or UGS invitation uses a new seat key. If it matches a return card for the active player, the menu offers **Rejoin match**, **Join new lobby** and **Cancel** before contacting the service. The default LAN port may be omitted and lobby codes ignore case. UGS lobby IDs remain case-sensitive. Joining via a lobby ID and joining via a code are separate routes. Rejoining always uses the exact original destination.
+The home screen shows **Rejoin** on the Online play tile when the current player can use a return card. This takes priority over room counts, including delayed replies. Opening the page brings the card into view without starting a connection.
+
+A manual LAN, Steam or UGS invitation uses a new seat key. With an available card, the menu offers **Rejoin match**, **Join new lobby** and **Cancel** before joining. The explanation distinguishes the original destination from a different one. Hosting a room offers **Create room** in place of **Join new lobby** and uses the same confirmation before opening the transport. The default LAN port may be omitted and lobby codes ignore case. UGS lobby IDs remain case-sensitive. Joining via a lobby ID and joining via a code are separate routes. Rejoining always uses the exact original destination.
 
 Only a confirmed start in an unlocked mode replaces the previous seat. Cancelling, waiting in a lobby and failing to connect leave the previous return card available. If no valid card exists, a manual invitation cannot silently take over a bot. A regular lobby join and the dedicated rejoin action both recheck the active account and profile before sending player data.
 
@@ -10,7 +12,7 @@ The host owns the game. It keeps a disconnected player's seat while a bot plays.
 
 For a new return card the client requests the running match ID before sending its name, appearance or seat key. The host checks the original seat and its credential. The client also checks the map, opening rules and confirmed history. Legacy cards without a match ID use the previous history checks. No outstanding move is automatically resubmitted. Match IDs distinguish games and do not authenticate the host. LAN TCP is plaintext.
 
-A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. If the key cannot be read back correctly, the active session can still keep it in memory. **Leave without a return card** retires the card.
+A key is scoped to the local profile, platform account and exact destination. Windows can retain a separate return card and credential in the same OS sign-in session. A stored card expires after eight hours from its last save. The card displays the local deadline and time left, highlighting the final 15 minutes. A loaded card disables Rejoin at expiry. If the original client is still open, it keeps its in-memory seat and switches to a reminder to rejoin before closing the game. If the key cannot be read back correctly, the active session can still keep it in memory. **Leave without a return card** retires the card.
 
 ### Taking a break as a guest
 
@@ -83,6 +85,9 @@ Run each applicable case on LAN, Steam and UGS with the same game build. Record 
 | Choose Leave and rejoin while a move is pending | A bot takes the seat. The return card shows the pending state. Rejoin checks the receipt once without resending the move. |
 | Take a break with storage unavailable | The menu warns that the card is only in memory. Rejoin works while the game stays open. |
 | Select Forget match, keep the card, then confirm removal on a second attempt | The first attempt keeps the card usable. After confirmation the card is gone, including after a restart. |
+| Return to Home with a valid card and wait for lobby results | Rejoin remains visible. Selecting Online play shows the card and does not open a connection. |
+| Try a different invitation, then try hosting on each transport | Verify the warning and cancel each time. No room is opened. Rejoin still uses the original destination. |
+| Let the deadline pass while the online page stays open | A restored card disables Rejoin. An in-memory seat remains usable. |
 | Follow the invitation again while the return card exists | The choice appears before opening a second connection. Cancelling preserves both the invitation form and card. |
 | Enter the same room as a fresh guest while a game is running | The host refuses an unsolicited takeover. The original guest can still use the return card. |
 | Reuse the LAN address for another game with identical settings | Rejoin refuses the different match. A fresh lobby join uses a new key. Leaving that lobby before start preserves the old card. |

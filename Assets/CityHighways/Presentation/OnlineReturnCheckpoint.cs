@@ -23,7 +23,7 @@ namespace CityHighways.Presentation
         public float played;
         public bool coop, unconfirmed;
         const long Lifetime = 8 * TimeSpan.TicksPerHour;
-        internal DateTime ExpiresLocal => new DateTime(saved + Lifetime, DateTimeKind.Utc).ToLocalTime();
+        internal DateTime ExpiresUtc => new DateTime(saved + Lifetime, DateTimeKind.Utc);
 
         [Serializable]
         sealed class Prefix
@@ -110,7 +110,23 @@ namespace CityHighways.Presentation
         bool _canStore;
         int _savedCount;
         DateTime? _expires;
+        string _verifiedCard;
         internal bool Verified => _active != null && _expires.HasValue;
+        // A successful card write alone does not guarantee that the stored
+        // credential still belongs to this live seat.
+        internal DateTime? VerifiedDeadline(PlayerProfile profile)
+        {
+            if (!Verified || profile == null) return null;
+            if (!_active.Matches(profile, _active.Account) || _expires.Value.Ticks <= _now()) return null;
+            var live = _keys.ActiveSeat(profile, _active.Owner, _active.Account, _active.Destination);
+            if (live == null || live != _keys.SavedSeat(_active.Owner, _active.Account, _active.Destination)) return null;
+            try
+            {
+                string scope = OnlineReturnCheckpoint.Scope(_active.Owner, _active.Account);
+                return _store.ReadCard(scope) == _verifiedCard ? _expires : null;
+            }
+            catch (Exception) { return null; }
+        }
         bool _pending;
         string _pendingMoveId;
         double _next;
@@ -167,6 +183,7 @@ namespace CityHighways.Presentation
             _client = client;
             _active = route;
             _expires = null;
+            _verifiedCard = null;
             _canStore = false;
             if (_store == null || route == null || client == null) return;
             Remove(route.Owner, route.Account);
@@ -191,6 +208,7 @@ namespace CityHighways.Presentation
                 client.HasUnconfirmedMove == _pending && client.PendingMoveId == _pendingMoveId))) return;
             _next = realtime + 30;
             _expires = null;
+            _verifiedCard = null;
             try
             {
                 var card = OnlineReturnCheckpoint.Create(_active, client, seconds, _now());
@@ -200,7 +218,8 @@ namespace CityHighways.Presentation
                 // The optional platform store may silently reject a write.
                 if (_store.ReadCard(card.scope) != json ||
                     _keys.SavedSeat(_active.Owner, _active.Account, _active.Destination) == null) return;
-                _expires = card.ExpiresLocal;
+                _verifiedCard = json;
+                _expires = card.ExpiresUtc;
                 _savedCount = card.count;
                 _pending = card.unconfirmed;
                 _pendingMoveId = card.pendingMoveId;
@@ -224,10 +243,9 @@ namespace CityHighways.Presentation
             Update(client, seconds, realtime, true);
             // The OS store can be unavailable or replaced during a game. In that
             // case keep the live offer, but do not advertise a restart option.
-            bool persistent = Verified && _keys.SavedSeat(_active.Owner, account, _active.Destination) ==
-                _keys.ActiveSeat(profile, _active.Owner, account, _active.Destination);
-            var offer = OnlineMatchReturn.BeforeExit(_active, client, seconds, persistent ? _expires : null);
-            End(persistent);
+            var deadline = VerifiedDeadline(profile);
+            var offer = OnlineMatchReturn.BeforeExit(_active, client, seconds, deadline);
+            End(deadline.HasValue);
             return offer;
         }
 
@@ -237,6 +255,7 @@ namespace CityHighways.Presentation
             _active = null;
             _client = null;
             _expires = null;
+            _verifiedCard = null;
             _canStore = false;
         }
     }
