@@ -93,7 +93,7 @@ namespace CityHighways.Presentation
         readonly int _pendingMoveCount;
         readonly GameCommand[] _confirmed;
         readonly OnlineReturnCheckpoint _checkpoint;
-        int ConfirmedCount => _checkpoint?.count ?? _confirmed.Length;
+        internal int ConfirmedCount => _checkpoint?.count ?? _confirmed.Length;
         internal bool Restored => _checkpoint != null;
         internal bool SameCard(OnlineReturnCheckpoint saved) => Restored && saved != null &&
             JsonUtility.ToJson(saved) == JsonUtility.ToJson(_checkpoint);
@@ -178,9 +178,9 @@ namespace CityHighways.Presentation
             };
         }
 
-        string MoveSummary(ClientSession.MoveConfirmation result)
+        static string MoveSummary(bool unconfirmed, ClientSession.MoveConfirmation result)
         {
-            if (!Unconfirmed) return "";
+            if (!unconfirmed) return "";
             return result switch
             {
                 ClientSession.MoveConfirmation.Confirmed => T(
@@ -197,16 +197,27 @@ namespace CityHighways.Presentation
         // Summarize only the suffix accepted by the host. A command at our seat
         // could have come from the temporary bot, not necessarily from our UI.
         internal string[] Journal(Game game,
-            ClientSession.MoveConfirmation result = ClientSession.MoveConfirmation.Unavailable)
+            ClientSession.MoveConfirmation result = ClientSession.MoveConfirmation.Unavailable) =>
+            JournalCaptions(game, result).Select(caption => caption()).ToArray();
+
+        // Keep only the numbers and the decision made at the point of return.
+        // Language changes must not recount later turns or retain a former client.
+        internal Func<string>[] JournalCaptions(Game game, ClientSession.MoveConfirmation result)
         {
             int added = game.History.Count - ConfirmedCount;
-            string warning = MoveSummary(result);
-            if (added <= 0)
-                return new[] { T($"Reconnected · Seat {Seat + 1} · No new actions.",
-                    $"Связь восстановлена · Место {Seat + 1} · Новых действий нет.") + warning };
-            var summary = T($"Reconnected · Turns {Turn} → {game.TurnNumber} · New actions {added}",
-                $"Связь восстановлена · Ход {Turn} → {game.TurnNumber} · Новых действий {added}");
-            return new[] { summary + warning, SeatSummary(game, Seat, ConfirmedCount) };
+            int seat = Seat, from = Turn, to = game.TurnNumber;
+            bool pending = Unconfirmed;
+            string Summary()
+            {
+                string text = added <= 0
+                    ? T($"Reconnected · Seat {seat + 1} · No new actions.",
+                        $"Связь восстановлена · Место {seat + 1} · Новых действий нет.")
+                    : T($"Reconnected · Turns {from} → {to} · New actions {added}",
+                        $"Связь восстановлена · Ход {from} → {to} · Новых действий {added}");
+                return text + MoveSummary(pending, result);
+            }
+            if (added <= 0) return new Func<string>[] { Summary };
+            return new Func<string>[] { Summary, SeatSummaryText(game, seat, ConfirmedCount) };
         }
 
         internal static string SeatSummary(Game game, int seat, int from) => SeatSummaryText(game, seat, from)();

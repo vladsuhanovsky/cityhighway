@@ -38,6 +38,10 @@ A new host starts the roster at revision 1. Each takeover or return changes the 
 
 During a silent interruption the host sees the remaining seconds on the guest portrait and a warning in the player list. An explicit disconnect immediately hands the seat to the bot. Everyone sees an AI marker for a temporary replacement. Permanent bots have no such marker. A returning player gets a four-second OK indicator. The journal records transitions without a line for every second or repeated packet.
 
+## Road changes after recovery
+
+After a return or history repair, the guest journal shows up to 12 of the newest construction and upgrade actions in the recovered history. Use the arrows to select a change. **Show** closes the journal, centres the camera and outlines that road for four seconds. This does not select a payment or send a command. The seat number identifies the seat that acted, including possible bot actions. The review does not identify a person or reveal a hand. Switching languages keeps the selection and the counts recorded at recovery time.
+
 ## Local Windows restart probe
 
 From a Windows PowerShell console in a checkout, run the following command with the installed editor path.
@@ -46,7 +50,9 @@ From a Windows PowerShell console in a checkout, run the following command with 
 .\Tools\Test-NetRestart.ps1 -Unity 'C:\Program Files\Unity\Hub\Editor\6000.6.8f1\Editor\Unity.exe'
 ```
 
-The optional `-OutputDirectory` argument must be a new directory. By default the script creates a unique folder under the system temporary directory. It leaves the two generated projects, logs and synthetic Paris saves there for inspection. Use the same Unity version as the project. The editor must support concurrent headless instances for this local check.
+The default is a competitive match on Moscow. Use `-Map moscow`, `-Map amsterdam` or `-Map chongqing` to choose a board. Add `-Cooperative` for a cooperative match. The probe verifies the board and mode on both connections.
+
+The optional `-OutputDirectory` argument must be a new directory. By default the script creates a unique folder under the system temporary directory. It leaves the two generated projects, logs and synthetic saves there for inspection. Use the same Unity version as the project. The editor must support concurrent headless instances for this local check.
 
 The host binds only to 127.0.0.1 on an ephemeral port. One guest submits contracts, stops polling before the reply, then exits. The host gives the seat to a bot and advances the game. A second guest process rejoins with the same synthetic seat identity. The probe checks the match, seat, accepted range, state after the interruption and full save equality after the next action. Both guest processes receive the temporary key through their environment. The probe never opens the player's profile or Windows credential store.
 
@@ -61,6 +67,7 @@ Run each applicable case on LAN, Steam and UGS with the same game build. Record 
 | Case | Expected result |
 | --- | --- |
 | Interrupt a guest during another player's turn and let the bot act | The host keeps the game running. Rejoin returns to the same seat and the journal covers the intervening actions. |
+| Rejoin after several builds and upgrades | Check the newest road first, switch languages and use Show on another road. Pan or rotate the board. The marker clears after four seconds and no action is added. |
 | Follow the invitation again while the return card exists | The choice appears before opening a second connection. Cancelling preserves both the invitation form and card. |
 | Enter the same room as a fresh guest while a game is running | The host refuses an unsolicited takeover. The original guest can still use the return card. |
 | Reuse the LAN address for another game with identical settings | Rejoin refuses the different match. A fresh lobby join uses a new key. Leaving that lobby before start preserves the old card. |
