@@ -840,6 +840,14 @@ The Mastery tab pairs changed roles in the same order on both sides. Compare gam
 
 The client reads the local backup of both versions back before replacing the active profile. An unreadable, incomplete or different copy stops the choice. Staging acceptance still requires two devices with the same Steam account, a changed cloud revision during review and a follow-up sync after each choice. Check cancellation, storage failure, English and Russian, narrow screens and controller navigation. No server schema or protocol changes.
 
+### Stage 12 — comparing replay records within one board
+
+Compare the best available result per player on the current device, friends or club tab. Require the exact resource path, mode, scenario and cooperative tier. A comparison needs two distinct players. Use cloud player IDs for identity, local author names for device records and plain text for display. Exclude unknown maps and missing rules. Paris and Berlin remain separate archives with no raid action.
+
+Equal scores share a place. The gap to the leader and the next distinct score uses the full set available on that tab before search, local ownership filters or pagination. Wins only recomputes that set. The client makes no extra requests and never starts a replay or changes a score when comparing.
+
+Check both languages, narrow screens, controller navigation, duplicate display names, a later page and a return to the selected record. Live acceptance still needs two Steam accounts and a refresh after switching accounts. No server or storage changes.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.
