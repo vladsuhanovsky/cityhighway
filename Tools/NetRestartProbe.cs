@@ -10,12 +10,13 @@ using UnityEngine;
 
 public static class NetRestartProbe
 {
-    const string MapPath = "CityHighways/Maps/paris";
+    static string MapPath => "CityHighways/Maps/" + File.ReadAllText(FileAt("board.txt")).Trim();
+    static bool Cooperative => File.Exists(FileAt("coop"));
     static string FileAt(string name) => Path.Combine(Environment.GetEnvironmentVariable("CITY_QA_DIR"), name);
     static CityMap Load(string path)
     {
         Require(path == MapPath, "Unexpected map");
-        return JsonUtility.FromJson<CityMapDto>(File.ReadAllText(FileAt("paris.json"))).ToMap();
+        return JsonUtility.FromJson<CityMapDto>(File.ReadAllText(FileAt("board.json"))).ToMap();
     }
 
     static void Require(bool ok, string step)
@@ -55,7 +56,7 @@ public static class NetRestartProbe
         host.StartGame(new GameStartInfo
         {
             players = new[] { "Host", "Guest" }, characters = new int[2],
-            config = new GameConfig(), seed = 42
+            config = new GameConfig { Cooperative = Cooperative }, seed = 42
         }, MapPath, 0);
         Require(host.Perform(g => Keep(g, 0)).Success, "host contracts");
         Until(host, () => host.Game.History.Count == 2, "guest submission");
@@ -97,6 +98,7 @@ public static class NetRestartProbe
     {
         using var client = Connect();
         Until(client, () => client.InGame && client.Game.History.Count == 1, "guest start");
+        Require(client.MapPath == MapPath && client.Game.IsCooperative == Cooperative, "guest board and rules");
         Require(client.Perform(g => Keep(g, 1)).Success, "submit contracts");
         // Stop polling before the reply. The fresh editor must be able to
         // distinguish our accepted submission from a similar action by a bot.
@@ -116,6 +118,7 @@ public static class NetRestartProbe
         var pending = File.ReadAllLines(FileAt("pending"));
         using var client = Connect(pending[0]);
         Until(client, () => client.InGame, "return");
+        Require(client.MapPath == MapPath && client.Game.IsCooperative == Cooperative, "restored board and rules");
         Require(client.LocalSeat == 1 && client.MatchId == pending[0], "same match and seat");
         Require(client.CheckReturnedMove(pending[0], 1, 1, pending[1], 1) ==
             ClientSession.MoveConfirmation.Confirmed, "private receipt");

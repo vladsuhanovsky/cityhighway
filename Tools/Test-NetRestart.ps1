@@ -2,7 +2,9 @@
 # Builds isolated Core + Net projects and binds TCP to loopback only.
 param(
     [Parameter(Mandatory = $true)][string]$Unity,
-    [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) ("CityHighways-" + [guid]::NewGuid().ToString("N")))
+    [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) ("CityHighways-" + [guid]::NewGuid().ToString("N"))),
+    [ValidateSet('moscow','amsterdam','chongqing')][string]$Map = 'moscow',
+    [switch]$Cooperative
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -11,7 +13,10 @@ if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new output direct
 $dir = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 Write-Output "Network probe output in $dir"
 $source = Join-Path $root 'Assets/CityHighways'
-Copy-Item -LiteralPath "$source/Resources/CityHighways/Maps/paris.json" -Destination $dir
+$city = $Map.ToLowerInvariant()
+Copy-Item -LiteralPath "$source/Resources/CityHighways/Maps/$city.json" -Destination "$dir/board.json"
+Set-Content -LiteralPath "$dir/board.txt" -Encoding ASCII -Value $city
+if ($Cooperative) { Set-Content -LiteralPath "$dir/coop" -Encoding ASCII -Value 'coop' }
 foreach ($role in 'Server','Client') {
     $project = Join-Path $dir $role
     foreach ($leaf in 'Assets/Editor','ProjectSettings','Packages') {
@@ -56,6 +61,7 @@ try {
     Assert-CityProbeExit (Start-CityProbeEditor Client Return) Return
     Assert-CityProbeExit $server Host
     if (!(Test-Path -LiteralPath "$dir/done")) { throw 'No final comparison.' }
+    Write-Output "Board $city, cooperative $($Cooperative.IsPresent)"
     Write-Output 'PASS: lost reply, client process restart, bot takeover, same seat, private receipt and matching history.'
 }
 finally {

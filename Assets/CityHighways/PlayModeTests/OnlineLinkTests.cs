@@ -13,6 +13,93 @@ namespace CityHighways.PlayModeTests
     public sealed class OnlineLinkTests
     {
         [UnityTest]
+        public IEnumerator RecoveryRoadsReviewOnlyTheMissingActionsWithoutPlayingAMove()
+        {
+            string language = LocalizationService.Language;
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Recovered public road actions");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                root.style.width = 320;
+                var city = CityHighwaysApp.LoadMap(GameSetup.Maps[0].Path);
+                var game = new Game(city, new[] { "Alice", "Bob" }, new GameConfig(), 42);
+                var roads = city.Roads.Where(r => game.IsRoadOpen(r.Id)).Take(3).ToArray();
+                var board = new MapView();
+                board.style.width = 960;
+                board.style.height = 540;
+                var review = new OnlineRoadReview(id => Assert.IsTrue(board.ReviewRoad(id)));
+                root.Add(review);
+                root.Add(board);
+                board.SetGame(game);
+                var history = new[]
+                {
+                    GameCommand.BuildRoadFree(0, roads[0].Id),
+                    GameCommand.BuildRoad(0, roads[1].Id, Resource.Steel, 0),
+                    GameCommand.KeepInitialContracts(0, new[] { "private-contract" }),
+                    GameCommand.UpgradeRoad(1, roads[2].Id, Resource.Steel, 0),
+                    GameCommand.DrawCardFromDeck(1)
+                };
+                LocalizationService.SetLanguage("ru", savePreference: false);
+                review.Capture(city, history, 1);
+                yield return null;
+                yield return null;
+                board.RefreshLayout();
+                var detail = review.Q<Label>("online-road-detail");
+                StringAssert.Contains("Улучшение", detail.text);
+                StringAssert.Contains("1/2", detail.text);
+                StringAssert.DoesNotContain("private-contract", detail.text);
+                void Submit(string id)
+                {
+                    var button = review.Q<Button>("gamepad-recovery-" + id);
+                    Assert.LessOrEqual(button.worldBound.xMax, root.worldBound.xMax + 1);
+                    using var submit = NavigationSubmitEvent.GetPooled();
+                    submit.target = button;
+                    button.SendEvent(submit);
+                }
+                Submit("next");
+                StringAssert.Contains("2/2", detail.text);
+                LocalizationService.SetLanguage("en", savePreference: false);
+                review.RefreshLanguage();
+                StringAssert.Contains("Seat 1", detail.text);
+                StringAssert.Contains("Construction", detail.text);
+                Submit("show");
+                Assert.AreEqual(roads[1].Id, board.ReviewedRoad);
+                Assert.Greater(board.Zoom, 1);
+                Assert.IsNull(board.SelectedRoadId);
+                Submit("prev");
+                board.Use3D = true;
+                board.RotateBy(45);
+                Submit("show");
+                Assert.AreEqual(roads[2].Id, board.ReviewedRoad);
+                yield return null;
+                for (int i = 0; i < 42; i++) board.Tick(.1f);
+                Assert.IsNull(board.ReviewedRoad);
+                Assert.IsEmpty(game.History);
+                Assert.IsFalse(board.ReviewRoad("unknown"));
+                review.Capture(city, history, 4);
+                Assert.AreEqual(DisplayStyle.None, review.style.display.value);
+                Assert.IsEmpty(detail.text);
+                review.Capture(city, history, 3);
+                Assert.AreEqual(DisplayStyle.None, review.Q<Button>("gamepad-recovery-next").style.display.value);
+                Assert.AreEqual(DisplayStyle.Flex, review.style.display.value);
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator LiveMoveBannerDistinguishesHostAcceptanceFromCoincidentHistory()
         {
             string language = LocalizationService.Language;

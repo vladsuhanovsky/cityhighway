@@ -349,6 +349,7 @@ namespace CityHighways.Presentation
         readonly ScrollView _logPage;
         readonly VisualElement _logBox;
         readonly OnlineJournalStatus _onlineJournal;
+        readonly OnlineRoadReview _roadReview;
         readonly Dictionary<int, Func<string>> _networkCaptions = new Dictionary<int, Func<string>>();
         readonly MenuSearchBar _journalSearch;
         readonly Label _journalEmpty;
@@ -776,6 +777,16 @@ namespace CityHighways.Presentation
             {
                 _onlineJournal = new OnlineJournalStatus();
                 logBody.Add(_onlineJournal);
+                if (!_net.IsHost)
+                {
+                    _roadReview = new OnlineRoadReview(roadId =>
+                    {
+                        if (_sheet != SheetKind.Log || _overlayKind != OverlayKind.None ||
+                            _modal != Modal.None || _net.IsClosed || !_map.ReviewRoad(roadId)) return;
+                        CloseSheet();
+                    });
+                    logBody.Add(_roadReview);
+                }
             }
             logBody.Add(_journalSearch);
             _journalEmpty = Ui.Text(EnglishUi ? "No matching events" : "Подходящих событий нет", 14, MenuSkin.Muted);
@@ -1346,6 +1357,7 @@ namespace CityHighways.Presentation
                 }
                 int before = _game?.History.Count ?? 0;
                 Begin(_net.Game, _playSeconds, null, networkRepair: true);
+                _roadReview?.Capture(_game.Map, _game.History, before);
                 if (_game.History.Count > before)
                 {
                     var summary = OnlineMatchReturn.SeatSummaryText(_game, _net.LocalSeat, before);
@@ -1374,7 +1386,12 @@ namespace CityHighways.Presentation
             if (returning != null && !_net.IsClosed)
             {
                 var result = returning.Confirmation(_net as ClientSession);
-                foreach (string line in returning.Journal(_game, result)) AddLog(line);
+                foreach (var caption in returning.JournalCaptions(_game, result))
+                {
+                    AddLog(caption());
+                    _networkCaptions[_logTotal] = caption;
+                }
+                _roadReview?.Capture(_game.Map, _game.History, returning.ConfirmedCount);
                 bool caution = returning.Unconfirmed && result != ClientSession.MoveConfirmation.Confirmed;
                 Toast(returning.Notice(result), caution ? Theme.Gold : Theme.Success);
             }
@@ -1603,6 +1620,7 @@ namespace CityHighways.Presentation
             {
                 _renderedLanguage = LocalizationService.Language;
                 _logSheet.Q<Label>("sheet-heading").text = LocalizationService.Get("game.ui.021");
+                _roadReview?.RefreshLanguage();
                 _journalSearch.RefreshLanguage(EnglishUi ? "Search events" : "Поиск по событиям");
                 _journalEmpty.text = EnglishUi ? "No matching events" : "Подходящих событий нет";
                 _logNewButton.text = LocalizationService.Get("game.ui.022");

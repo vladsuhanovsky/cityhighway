@@ -22,6 +22,37 @@ namespace CityHighways.Tests
     {
         static CityMap LoadSmall(string path) => TestCities.Small();
 
+        [Test]
+        public void RejoinJournalTranslatesTheOriginalGapAfterLaterTurns()
+        {
+            string language = Presentation.LocalizationService.Language;
+            try
+            {
+                var game = new Game(TestCities.Small(), new[] { "Alice", "Bob" }, new GameConfig(), 9);
+                var offer = new OnlineMatchReturn(null, new OnlineReturnCheckpoint
+                {
+                    seat = 1, turn = 0, count = 0, unconfirmed = true, destination = "lan:private"
+                });
+                var receipt = ClientSession.MoveConfirmation.Confirmed;
+                var empty = offer.JournalCaptions(game, receipt);
+                Assert.IsTrue(SelectStartingContracts(game, 0).Success);
+                var captions = offer.JournalCaptions(game, receipt);
+                Assert.IsTrue(SelectStartingContracts(game, 1).Success);
+                Assert.AreEqual(2, game.History.Count);
+                foreach (string code in new[] { "ru", "en", "ru" })
+                {
+                    Presentation.LocalizationService.SetLanguage(code, savePreference: false);
+                    bool ru = code == "ru";
+                    StringAssert.Contains(ru ? "Новых действий нет" : "No new actions", empty.Single()());
+                    StringAssert.Contains(ru ? "Новых действий 1" : "New actions 1", captions[0]());
+                    StringAssert.Contains(ru ? "принял" : "accepted", captions[0]());
+                    StringAssert.Contains(ru ? "Действий 0" : "Actions 0", captions[1]());
+                    StringAssert.DoesNotContain("private", captions[0]());
+                }
+            }
+            finally { Presentation.LocalizationService.SetLanguage(language, savePreference: false); }
+        }
+
         static void Pump(IEnumerable<NetSession> sessions, int rounds = 3)
         {
             for (int i = 0; i < rounds; i++)

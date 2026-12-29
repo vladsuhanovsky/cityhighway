@@ -963,6 +963,7 @@ namespace CityHighways.Presentation
 
         void ResetTransientEffects()
         {
+            _reviewRoadId = null;
             BuildProgress.Clear();
             RoadSweeps.Clear();
             UpgradeSweeps.Clear();
@@ -1683,6 +1684,7 @@ namespace CityHighways.Presentation
             DrawSnowfall(p, area);
             Overlay?.Invoke(p);
             DrawOwnerMarkers(p);
+            DrawReviewedRoad(p);
 
             if (_dimLevel > 0.001f) DrawContractHighlight(p, area);
             DrawFireworks(p, dt);
@@ -1789,6 +1791,45 @@ namespace CityHighways.Presentation
                     SegmentPath(p, segments[i], 4f, Vector2.zero);
                     p.Stroke();
                 }
+            }
+        }
+
+        string _reviewRoadId;
+        float _reviewUntil;
+
+        internal string ReviewedRoad => PulseTime < _reviewUntil ? _reviewRoadId : null;
+
+        internal bool ReviewRoad(string id)
+        {
+            var road = _game?.Map.GetRoad(id);
+            if (_layout == null || road == null || !RoadVisible(road)) return false;
+            var a = _game.Map.GetLocation(road.A);
+            var b = _game.Map.GetLocation(road.B);
+            CenterOn(new Vector2((a.X + b.X) * .5f, (a.Y + b.Y) * .5f));
+            _reviewRoadId = id;
+            _reviewUntil = PulseTime + 4f;
+            Repaint();
+            return true;
+        }
+
+        // Separate from hover and payment selection. The same projected outline
+        // tracks zoom, tilt and yaw without changing the construction target.
+        void DrawReviewedRoad(Painter2D p)
+        {
+            string id = ReviewedRoad;
+            if (id == null) return;
+            var road = _game.Map.GetRoad(id);
+            if (road == null || !RoadVisible(road)) return;
+            foreach (var segment in _layout.GetSegments(road))
+            {
+                p.lineWidth = 5f;
+                p.strokeColor = MenuSkin.Inset;
+                SegmentPath(p, segment, 3f, Vector2.zero);
+                p.Stroke();
+                p.lineWidth = 2.5f;
+                p.strokeColor = Theme.Gold;
+                SegmentPath(p, segment, 3f, Vector2.zero);
+                p.Stroke();
             }
         }
 
