@@ -959,6 +959,7 @@ namespace CityHighways.Presentation
         internal void BuildCloudRecords(VisualElement card, IReadOnlyList<SocialCloud.RecordInfo> records, bool club)
         {
             var rules = Rules;
+            var comparisons = RecordStandings.Cloud(records, rules.Wins);
             string prefix = club ? "club-record" : "friend-record";
             RecordModes(card, records.Where(r => r != null).Select(r => r.mapPath),
                 records.Any(r => r?.ruleCode == 0));
@@ -1021,7 +1022,8 @@ namespace CityHighways.Presentation
                     {
                         var record = ordered[shown++];
                         string source = !club ? "friend" : RecordFilters.IsMine(record, _viewSteamAccount) ? "self" : "club";
-                        list.Add(RecordRow(record, source));
+                        comparisons.TryGetValue(record, out var comparison);
+                        list.Add(GhostRow(Ghost.FromRecord(record, source), RecordTitle(record), comparison));
                     }
                     Ui.Show(more, shown < ordered.Count);
                 }
@@ -1035,6 +1037,7 @@ namespace CityHighways.Presentation
             var source = _localEntries();
             var all = RecordFilters.LocalLeaders(source, false);
             var entries = _winningRecords ? RecordFilters.LocalLeaders(source, true) : all;
+            var comparisons = RecordStandings.Local(entries);
             var overview = Card();
             overview.name = "local-overview";
             var heading = Ui.Row();
@@ -1119,7 +1122,8 @@ namespace CityHighways.Presentation
                 for (int i = start; i < end; i++)
                 {
                     var item = matches[i];
-                    var row = GhostRow(Ghost.FromEntry(item.entry, item.self), item.title);
+                    comparisons.TryGetValue(item.entry, out var comparison);
+                    var row = GhostRow(Ghost.FromEntry(item.entry, item.self), item.title, comparison);
                     row.name = "local-record-" + i;
                     page.Add(row);
                 }
@@ -1177,13 +1181,7 @@ namespace CityHighways.Presentation
             return $"{RecordFilters.BoardTitle(record.mapPath, record.mapName)} · {mode} · {rules}";
         }
 
-        VisualElement RecordRow(SocialCloud.RecordInfo record, string source)
-        {
-            var ghost = Ghost.FromRecord(record, source);
-            return GhostRow(ghost, RecordTitle(record));
-        }
-
-        VisualElement GhostRow(Ghost ghost, string where)
+        VisualElement GhostRow(Ghost ghost, string where, RecordStandings comparison)
         {
             var row = Ui.Row();
             row.style.borderLeftWidth = 4;
@@ -1213,6 +1211,7 @@ namespace CityHighways.Presentation
             watch.name = "gamepad-record-watch-" + recordKey;
             watch.style.marginLeft = 8f;
             row.Add(watch);
+            comparison?.Attach(row, recordKey, () => ghost.RecordId > 0 ? Current(row) : _body.Contains(row));
             // Viewing an old replay does not require mode access. Do not
             // offer training or start a download for an impossible raid.
             Button raid = null;

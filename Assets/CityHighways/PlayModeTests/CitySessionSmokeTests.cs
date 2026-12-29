@@ -1289,6 +1289,105 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RecordComparisonKeepsRanksAcrossSearchAndJumpsBetweenPages()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Compare records");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string original = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                foreach (string language in new[] { "ru", "en" })
+                {
+                    bool ru = language == "ru";
+                    LocalizationService.SetLanguage(language, savePreference: false);
+                    var entries = new System.Collections.Generic.List<Replays.Entry>();
+                    for (int i = 0; i < 7; i++)
+                        entries.Add(new Replays.Entry { author = i == 6 ? Profiles.Active.name : "Rival " + i,
+                            id = "rank" + i, mode = "classic", mapPath = GameSetup.RetiredParis,
+                            scenarioCode = 1, authorScore = 100 - 10 * i, won = i >= 5 });
+                    var view = new MenuClubPage(null, () => { }, null, () => entries);
+                    var root = view.Root;
+                    root.style.width = ru ? 420 : 1160;
+                    root.style.height = 950;
+                    document.rootVisualElement.Add(root);
+                    yield return null;
+                    void Submit(string id) => SubmitRuleControl(root, id);
+                    const string id = "record-standings-local-rank6";
+                    const string toggle = "gamepad-record-compare-local-rank6";
+                    string Summary() => root.Q<Label>(id + "-summary").text;
+                    Submit("gamepad-clubs-tab-Local");
+                    Submit("gamepad-local-page-next");
+                    Submit(toggle);
+                    StringAssert.Contains(ru ? "Место 7 из 7" : "Rank 7 of 7", Summary());
+                    Assert.IsNull(root.Q("gamepad-record-raid-local-rank6"));
+                    Assert.AreEqual(2, root.Q(id + "-rows").childCount);
+                    Assert.IsNotNull(root.Q(id + "-selected"));
+                    Submit("gamepad-" + id + "-jump");
+                    Assert.AreEqual(5, root.Q(id + "-rows").childCount);
+                    Assert.IsNull(root.Q(id + "-selected"));
+                    Submit("gamepad-" + id + "-jump");
+                    yield return null;
+                    yield return null;
+                    var panel = root.Q(id);
+                    Assert.IsNotNull(panel.Q(id + "-selected"));
+                    Assert.LessOrEqual(panel.worldBound.xMax, panel.parent.worldBound.xMax + 1);
+                    Assert.Greater(panel.worldBound.yMin, root.Q(toggle).worldBound.yMax - 1);
+                    Submit(toggle);
+                    Assert.IsNull(root.Q(id));
+                    root.Q<TextField>("local-record-search-input").value = "40";
+                    Assert.AreEqual(1, root.Q("local-results").childCount);
+                    Submit(toggle);
+                    StringAssert.Contains("60", Summary());
+                    Submit("gamepad-local-mine");
+                    Assert.IsNull(root.Q(id));
+                    Submit(toggle);
+                    StringAssert.Contains(ru ? "Место 7 из 7" : "Rank 7 of 7", Summary());
+                    Submit("gamepad-record-wins");
+                    Submit(toggle);
+                    StringAssert.Contains(ru ? "Место 2 из 2" : "Rank 2 of 2", Summary());
+                    Assert.IsNull(root.Q("gamepad-" + id + "-jump"));
+
+                    // Exercise both cloud list builders with a snapshot and no Steam login.
+                    foreach (bool club in new[] { false, true })
+                    {
+                        Submit(club ? "gamepad-clubs-tab-Club" : "gamepad-clubs-tab-Friends");
+                        var body = root.Q<ScrollView>("clubs-scroll").contentContainer[0];
+                        body.Clear();
+                        var card = new VisualElement();
+                        body.Add(card);
+                        SocialCloud.RecordInfo Record(long number, int rules) => new SocialCloud.RecordInfo
+                        {
+                            id = number, name = "User" + number, playerId = "account" + number,
+                            mapPath = GameSetup.Maps[0].Path, mode = "coop", ruleCode = rules, score = (int)number
+                        };
+                        view.BuildCloudRecords(card, new[] { Record(1, 2), Record(2, 2), Record(3, 1) }, club);
+                        Assert.IsNull(card.Q("gamepad-record-compare-cloud-3"));
+                        string prefix = club ? "club-record" : "friend-record";
+                        card.Q<TextField>(prefix + "-search-input").value = "User1";
+                        Assert.AreEqual(1, card.Q(prefix + "-results").childCount);
+                        Assert.IsNotNull(card.Q("gamepad-record-compare-cloud-1"));
+                        Assert.IsNotNull(card.Q("gamepad-record-watch-cloud-1"));
+                        Assert.IsNotNull(card.Q("gamepad-record-raid-cloud-1"));
+                    }
+                    root.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(original, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator LocalRecordsRememberPageAndFilterTheBestReplayPerPlayer()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

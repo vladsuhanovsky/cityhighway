@@ -312,6 +312,78 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void RecordComparisonRanksTiesAndCountsEachAccountOnce()
+        {
+            SocialCloud.RecordInfo Result(string owner, int points, bool win = true) => new SocialCloud.RecordInfo
+            {
+                playerId = owner, name = "Same", score = points, won = win,
+                mode = "classic", ruleCode = 1, mapPath = GameSetup.Maps[0].Path
+            };
+            var a = Result("a", int.MaxValue, false);
+            var b = Result("b", int.MaxValue);
+            var c = Result("c", -7);
+            var d = Result("d", -7);
+            var last = Result("e", int.MinValue);
+            var other = Result("a", -10);
+            var records = new[] { other, c, last, b, d, a, Result("", 12), null };
+            var standings = RecordStandings.Cloud(records, false);
+            Assert.AreEqual(5, standings.Count);
+            Assert.IsFalse(standings.ContainsKey(other));
+            Assert.AreSame(standings[a].Rows, standings[last].Rows);
+            Assert.AreEqual(1, standings[b].Rank);
+            Assert.IsNull(standings[b].NextGap);
+            Assert.AreEqual(3, standings[c].Rank);
+            Assert.AreEqual(3, standings[d].Rank);
+            Assert.AreEqual(2147483654L, standings[d].NextGap);
+            Assert.AreEqual(4294967295L, standings[last].Gap);
+            Assert.AreEqual(2147483641L, standings[last].NextGap);
+            var wins = RecordStandings.Cloud(records, true);
+            Assert.IsFalse(wins.ContainsKey(a));
+            Assert.AreEqual(4, wins[other].Rank);
+            Assert.AreEqual(3L, wins[other].NextGap);
+        }
+
+        [Test]
+        public void RecordComparisonRequiresKnownRulesAndExactBoardEvenForArchives()
+        {
+            SocialCloud.RecordInfo Result(string owner, string path, int code, string mode = "coop") =>
+                new SocialCloud.RecordInfo { playerId = owner, mode = mode, ruleCode = code, mapName = "City", mapPath = path };
+            string paris = GameSetup.RetiredParis, berlin = GameSetup.RetiredBerlin;
+            var first = Result("a", paris, 1);
+            var second = Result("b", paris, 1);
+            var standings = RecordStandings.Cloud(new[]
+            {
+                first, second, Result("c", berlin, 1), Result("d", paris, 2), Result("e", paris, 4),
+                Result("f", paris, 1, "classic"), Result("g", paris, 0), Result("h", paris, 0),
+                Result("i", "Unknown", 1), Result("j", "Unknown", 1),
+                Result("k", paris, 2, "classic"), Result("l", paris, 2, "classic")
+            }, false);
+            Assert.AreEqual(2, standings.Count);
+            Assert.AreEqual(1, standings[first].Rank);
+            Assert.AreEqual(1, standings[second].Rank);
+        }
+
+        [Test]
+        public void RecordComparisonLocalUsesTheBestEligibleReplayAndIgnoresClassicTier()
+        {
+            Replays.Entry Result(string author, int points, int tier, string mode = "classic", bool win = true) =>
+                new Replays.Entry { author = author, mode = mode, authorScore = points, won = win,
+                    mapPath = GameSetup.Maps[0].Path, scenarioCode = 1, coopDifficulty = tier };
+            var a = Result("Alex", 55, 2, win: false);
+            var b = Result("alex", 15, 0);
+            var c = Result("Chris", 36, 1);
+            var records = new[] { a, b, c, Result("D", 120, 0, "coop"), Result("E", 150, 1, "coop") };
+            var standings = RecordStandings.Local(RecordFilters.LocalLeaders(records, false));
+            Assert.AreEqual(2, standings.Count);
+            Assert.AreEqual(2, standings[c].Rank);
+            Assert.AreEqual(19L, standings[c].Gap);
+            var wins = RecordStandings.Local(RecordFilters.LocalLeaders(records, true));
+            Assert.AreEqual(2, wins.Count);
+            Assert.AreEqual(1, wins[c].Rank);
+            Assert.AreEqual(21L, wins[b].Gap);
+        }
+
+        [Test]
         public void RecordFiltersAgreeWithReplayRulesAcrossOfficialMaps()
         {
             var filters = new RecordFilters();
