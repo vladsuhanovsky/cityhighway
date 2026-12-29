@@ -335,12 +335,25 @@ namespace CityHighways.Net
             seats = Seats.ToArray()
         };
 
-        void SendSnapshot(ulong peer)
+        void AttachReceipt(NetMessage packet, int seat)
+        {
+            var accepted = _accepted[seat];
+            packet.moveId = accepted.id;
+            packet.moveFrom = accepted.from;
+            packet.moveCount = accepted.count;
+        }
+
+        void SendSnapshot(ulong peer, int seat, string syncId)
         {
             var snapshot = Roster();
             snapshot.type = NetMessage.Sync;
             snapshot.start = Game.StartInfo;
             snapshot.commands = Game.History.ToArray();
+            if (NetCodec.ValidMoveId(syncId))
+            {
+                snapshot.syncId = syncId;
+                AttachReceipt(snapshot, seat);
+            }
             Send(peer, snapshot);
         }
 
@@ -384,7 +397,7 @@ namespace CityHighways.Net
         NetMessage StartMessage(int seat) => new NetMessage
         {
             type = NetMessage.Start, matchId = MatchId, rosterRevision = _rosterRevision,
-            moveReceipts = true, moveId = _accepted[seat].id,
+            moveReceipts = true, liveReceipts = true, moveId = _accepted[seat].id,
             moveFrom = _accepted[seat].from, moveCount = _accepted[seat].count,
             heartbeat = _links.ContainsKey(Seats[seat].PeerId),
             seat = seat,
@@ -439,19 +452,31 @@ namespace CityHighways.Net
         }
 
         /// <summary>Разослать команды, появившиеся с прошлого раза (ходы хоста, ботов и принятые ходы клиентов).</summary>
-        public void Flush()
+        public void Flush() => Flush(-1);
+
+        void Flush(int receiptSeat)
         {
             if (Game == null || IsClosed || Game.History.Count <= _sent) return;
             var message = new NetMessage
             {
-                type = NetMessage.Commands,
+                type = NetMessage.Commands, matchId = MatchId,
                 from = _sent,
                 commands = Game.History.Skip(_sent).ToArray()
             };
             _sent = Game.History.Count;
+            // Encode the public batch before attaching any private data.
             var data = NetCodec.Encode(message);
-            foreach (var s in Seats)
-                if (!s.isBot && s.PeerId != 0 && s.connected) Transport.Send(s.PeerId, data);
+            for (int i = 0; i < Seats.Count; i++)
+            {
+                var s = Seats[i];
+                if (s.isBot || s.PeerId == 0 || !s.connected) continue;
+                if (i != receiptSeat) Transport.Send(s.PeerId, data);
+                else
+                {
+                    AttachReceipt(message, i);
+                    Send(s.PeerId, message);
+                }
+            }
         }
 
         protected override void OnPeerConnected(ulong peer)
@@ -506,8 +531,10 @@ namespace CityHighways.Net
                     OnSubmit(peer, message);
                     break;
                 case NetMessage.SyncRequest:
-                    if (InGame && SeatOf(peer) >= 0)
-                        SendSnapshot(peer);
+                    int requester = SeatOf(peer);
+                    if (InGame && requester >= 0 &&
+                        (string.IsNullOrEmpty(message.matchId) || message.matchId == MatchId))
+                        SendSnapshot(peer, requester, message.syncId);
                     break;
                 case NetMessage.Bye:
                     OnPeerDisconnected(peer);
@@ -598,12 +625,13 @@ namespace CityHighways.Net
             int seat = SeatOf(peer);
             if (!InGame || seat < 0) return;
             bool tagged = !string.IsNullOrEmpty(message.moveId);
+            string replyTo = message.liveReceipts ? message.moveId : null;
             if ((tagged && (!NetCodec.ValidMoveId(message.moveId) || message.matchId != MatchId ||
                     _accepted[seat].id == message.moveId)) ||
                 message.from != Game.History.Count || message.commands == null || !ValidBatch(message.commands, 0, seat))
             {
                 // Клиент отстал или опередил — пусть возьмёт партию целиком.
-                SendSnapshot(peer);
+                SendSnapshot(peer, seat, replyTo);
                 return;
             }
             int before = Game.History.Count;
@@ -620,14 +648,15 @@ namespace CityHighways.Net
                 if (error != null)
                 {
                     Send(peer, new NetMessage { type = NetMessage.Reject, text = "Хост не принял ход: " + error });
-                    SendSnapshot(peer);
+                    SendSnapshot(peer, seat, replyTo);
                     Flush();
                     return;
                 }
             }
-            if (tagged && Game.History.Count - before == message.commands.Length)
+            bool accepted = tagged && Game.History.Count - before == message.commands.Length;
+            if (accepted)
                 _accepted[seat] = (message.moveId, before, message.commands.Length);
-            Flush();
+            Flush(accepted && message.liveReceipts ? seat : -1);
         }
 
         protected override void SendGoodbye()
@@ -669,7 +698,8 @@ namespace CityHighways.Net
         public string PendingMoveId { get; private set; }
         public int PendingMoveCount => _submitted?.Length ?? 0;
         int _rosterRevision;
-        bool _moveReceipts;
+        bool _moveReceipts, _liveReceipts;
+        string _syncId;
         string _acceptedId;
         int _acceptedFrom, _acceptedCount;
 
@@ -698,32 +728,48 @@ namespace CityHighways.Net
         {
             public readonly int Submitted, Matched, Added;
             public readonly bool Snapshot;
-            public bool Unconfirmed => Matched < Submitted;
+            public readonly MoveConfirmation Receipt;
+            public bool Unconfirmed => Matched < Submitted || Receipt == MoveConfirmation.NotConfirmed;
 
-            internal HistoryCheck(int submitted, int matched, int added, bool snapshot)
+            internal HistoryCheck(int submitted, int matched, int added, bool snapshot,
+                MoveConfirmation receipt = MoveConfirmation.Unavailable)
             {
                 Submitted = submitted;
                 Matched = matched;
                 Added = added;
                 Snapshot = snapshot;
+                Receipt = receipt;
             }
         }
 
         // Raised after the authoritative game is visible to the HUD. A match
         // describes the exact commands at that history offset, not who sent them.
         public event Action<HistoryCheck> HistoryChecked;
+        // A later history-only repair must not erase the last move shown in the journal.
+        public HistoryCheck? LastMoveCheck { get; private set; }
 
-        void FinishUpdate(int before, bool snapshot)
+        void FinishUpdate(int before, bool snapshot, NetMessage reply)
         {
             int submitted = _submitted?.Length ?? 0;
             int matched = 0;
             while (matched < submitted && _submittedFrom + matched < Game.History.Count &&
                    GameRedo.SameCommand(_submitted[matched], Game.History[_submittedFrom + matched]))
                 matched++;
-            var result = new HistoryCheck(submitted, matched, Game.History.Count - before, snapshot);
+            // A matching action by itself does not prove that our request won.
+            // Keep the Start receipt separate for the original return checkpoint.
+            var receipt = MoveConfirmation.Unavailable;
+            if (_liveReceipts && submitted > 0)
+            {
+                bool exact = reply.matchId == MatchId && reply.moveId == PendingMoveId &&
+                    reply.moveFrom == _submittedFrom && reply.moveCount == submitted && matched == submitted;
+                receipt = exact ? MoveConfirmation.Confirmed : MoveConfirmation.NotConfirmed;
+            }
+            var result = new HistoryCheck(submitted, matched, Game.History.Count - before, snapshot, receipt);
+            if (submitted > 0) LastMoveCheck = result;
             bool delayed = submitted > 0 && ReplySeconds < ClientRecovery.TimeoutSeconds;
             _submitted = null;
             PendingMoveId = null;
+            _syncId = null;
             _recovery.Complete();
             if (snapshot) RaiseResynced();
             if (snapshot || delayed || result.Unconfirmed) HistoryChecked?.Invoke(result);
@@ -844,7 +890,17 @@ namespace CityHighways.Net
             }
         }
 
-        void SendSyncRequest() => Send(Transport.HostId, new NetMessage { type = NetMessage.SyncRequest });
+        void SendSyncRequest()
+        {
+            // Both attempts concern one outstanding wait. A delayed response
+            // to either one may complete it, but never a subsequent move.
+            if (_liveReceipts) _syncId ??= Guid.NewGuid().ToString("N");
+            Send(Transport.HostId, new NetMessage
+            {
+                type = NetMessage.SyncRequest, syncId = _syncId,
+                matchId = _liveReceipts ? MatchId : null
+            });
+        }
 
         void RequestSync()
         {
@@ -873,10 +929,11 @@ namespace CityHighways.Net
                 _submitted = copy.History.Skip(before).ToArray();
                 _submittedFrom = Game.History.Count;
                 PendingMoveId = _moveReceipts ? Guid.NewGuid().ToString("N") : null;
+                _syncId = _liveReceipts ? PendingMoveId : null;
                 _recovery.BeginSubmit(Clock());
                 Send(Transport.HostId, new NetMessage
                 {
-                    type = NetMessage.Submit,
+                    type = NetMessage.Submit, liveReceipts = _liveReceipts,
                     moveId = PendingMoveId, matchId = _moveReceipts ? MatchId : null,
                     from = _submittedFrom,
                     commands = _submitted
@@ -959,6 +1016,7 @@ namespace CityHighways.Net
                         MatchId = message.matchId ?? "";
                         _rosterRevision = MatchId.Length == 0 ? 0 : Math.Max(0, message.rosterRevision);
                         _moveReceipts = message.moveReceipts && MatchId.Length != 0;
+                        _liveReceipts = _moveReceipts && message.liveReceipts;
                         if (_moveReceipts && NetCodec.ValidMoveId(message.moveId))
                         {
                             _acceptedId = message.moveId;
@@ -990,6 +1048,12 @@ namespace CityHighways.Net
                     break;
                 case NetMessage.Sync:
                     if (!InGame || Game == null) break;
+                    if (!string.IsNullOrEmpty(message.matchId) && message.matchId != MatchId) break;
+                    if (_liveReceipts)
+                    {
+                        if (AwaitingHost && (message.matchId != MatchId || message.syncId != _syncId)) break;
+                        if (!AwaitingHost && !string.IsNullOrEmpty(message.syncId)) break;
+                    }
                     // A delayed snapshot must never roll back commands already accepted locally.
                     int beforeSync = Game.History.Count;
                     if (message.commands == null)
@@ -1025,7 +1089,7 @@ namespace CityHighways.Net
                         RaiseClosed("Не удалось восстановить партию: " + e.Message);
                         return;
                     }
-                    FinishUpdate(beforeSync, true);
+                    FinishUpdate(beforeSync, true, message);
                     break;
             }
         }
@@ -1056,6 +1120,7 @@ namespace CityHighways.Net
         void Apply(NetMessage message)
         {
             if (Game == null || _recovery.Synchronizing) return;
+            if (!string.IsNullOrEmpty(message.matchId) && message.matchId != MatchId) return;
             int have = Game.History.Count;
             if (message.from < 0 || message.from > have || message.commands == null)
             {
@@ -1092,7 +1157,7 @@ namespace CityHighways.Net
                 RequestSync();
                 return;
             }
-            FinishUpdate(have, false);
+            FinishUpdate(have, false, message);
         }
 
         protected override void SendGoodbye()

@@ -416,6 +416,13 @@ namespace CityHighways.Presentation
             _input.Focus();
         }
 
+        internal void RefreshLanguage(string hint)
+        {
+            _input.tooltip = hint;
+            _input.textEdition.placeholder = hint;
+            _clear.text = LocalizationService.Get("menu.stats.clear");
+        }
+
         internal void Count(int visible, int total) => _count.text = $"{visible}/{total}";
 
         internal static string[] Terms(string query) =>

@@ -172,23 +172,37 @@ namespace CityHighways.Presentation
         {
             _attempt = _seconds = -1;
             _receiptTime = check.Unconfirmed ? 8f : 4f;
+            var text = ReceiptText(check);
+            Show(text.title, text.detail, check.Unconfirmed ? Theme.Gold : GameColors.Success, false);
+            return text.title + " · " + text.detail;
+        }
+
+        internal static (string title, string detail) ReceiptText(ClientSession.HistoryCheck check)
+        {
             string title;
             if (check.Submitted == 0)
                 title = T("History synchronized", "История синхронизирована");
+            else if (check.Receipt == ClientSession.MoveConfirmation.Confirmed)
+                title = T("Host accepted your move", "Ведущий принял ваш ход");
+            else if (check.Receipt == ClientSession.MoveConfirmation.NotConfirmed)
+                title = T("Your move is unconfirmed", "Ваш ход не подтверждён");
             else if (!check.Unconfirmed)
-                title = T("Move confirmed by history", "Ход подтверждён");
+                title = T("Move found in history", "Ход найден в истории");
             else if (check.Matched == 0)
                 title = T("Last move unconfirmed", "Последний ход не подтверждён");
             else
-                title = T($"Actions confirmed · {check.Matched} of {check.Submitted}",
-                    $"Подтверждено действий · {check.Matched} из {check.Submitted}");
-            string detail = check.Unconfirmed
+                title = T($"Matching actions · {check.Matched} of {check.Submitted}",
+                    $"Совпало действий · {check.Matched} из {check.Submitted}");
+            bool same = check.Unconfirmed && check.Submitted > 0 && check.Matched == check.Submitted;
+            string detail = same
+                ? T("The same action is on the board. Nothing was resent.",
+                    "Такое действие уже есть на поле. Повторной отправки не было.")
+                : check.Unconfirmed
                 ? T("Check the board before acting again. Nothing was resent.",
                     "Проверьте поле перед следующим ходом. Повторной отправки не было.")
                 : check.Added == 0 ? T("No new actions.", "Новых действий нет.")
                 : T($"New actions in the host’s history · {check.Added}", $"Новых действий в истории ведущего · {check.Added}");
-            Show(title, detail, check.Unconfirmed ? Theme.Gold : GameColors.Success, false);
-            return title + " · " + detail;
+            return (title, detail);
         }
     }
 }

@@ -209,7 +209,11 @@ namespace CityHighways.Presentation
             return new[] { summary + warning, SeatSummary(game, Seat, ConfirmedCount) };
         }
 
-        internal static string SeatSummary(Game game, int seat, int from)
+        internal static string SeatSummary(Game game, int seat, int from) => SeatSummaryText(game, seat, from)();
+
+        // Capture the counts at the time of recovery. Changing the language
+        // later must not include subsequent turns or retain the old board.
+        internal static Func<string> SeatSummaryText(Game game, int seat, int from)
         {
             int local = 0, builds = 0, upgrades = 0, draws = 0;
             for (int i = from; i < game.History.Count; i++)
@@ -226,7 +230,7 @@ namespace CityHighways.Presentation
                     case GameCommand.DrawFaceUp: draws++; break;
                 }
             }
-            return T($"Seat {seat + 1} · Actions {local} · Roads built {builds} · Upgrades {upgrades} · Resource draws {draws}",
+            return () => T($"Seat {seat + 1} · Actions {local} · Roads built {builds} · Upgrades {upgrades} · Resource draws {draws}",
                 $"Место {seat + 1} · Действий {local} · Построено дорог {builds} · Улучшений {upgrades} · Взятий ресурсов {draws}");
         }
 
