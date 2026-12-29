@@ -348,6 +348,86 @@ namespace CityHighways.Tests
             }
         }
 
+        [TestCase(GameSetup.RetiredParis, RecordFilters.Paris, "Paris", "Париж")]
+        [TestCase(GameSetup.RetiredBerlin, RecordFilters.Berlin, "Berlin", "Берлин")]
+        public void ArchivedRecordKeepsItsOwnCityAndRulesWithoutOfferingARaid(string path, int id,
+            string english, string russian)
+        {
+            string language = LocalizationService.Language;
+            try
+            {
+                var filter = new RecordFilters { Map = id };
+                var local = new Replays.Entry { mapPath = path, mode = "coop", coopDifficulty = 2, scenarioCode = 2 };
+                var cloud = new SocialCloud.RecordInfo { mapPath = path, mode = "coop", ruleCode = 6 };
+                Assert.IsTrue(filter.Matches(cloud));
+                Assert.IsTrue(filter.Matches(local));
+                Assert.AreEqual(id, RecordFilters.MapIndex(path.ToUpperInvariant()));
+                Assert.AreEqual(russian, CityHighwaysApp.LoadMap(path).Name);
+                Assert.IsFalse(RecordRaid.SupportsMap(path));
+                var ghost = RaidFixture();
+                ghost.Replay.mapPath = path;
+                Assert.AreEqual(RecordRaid.Issue.Map, RecordRaid.Check(ghost));
+                foreach (string code in new[] { "ru", "en" })
+                {
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    string name = RecordFilters.BoardTitle(path, "wrong");
+                    StringAssert.Contains(code == "ru" ? russian : english, name);
+                    StringAssert.Contains(code == "ru" ? "Архив" : "Archive", name);
+                    StringAssert.DoesNotContain("wrong", name);
+                }
+
+                filter.Scenario = 1;
+                filter.Difficulty = 2;
+                foreach (int selected in new[] { id, RecordFilters.Archive, RecordFilters.Any, RecordFilters.Other,
+                    RecordFilters.Active, 0, id == RecordFilters.Paris ? RecordFilters.Berlin : RecordFilters.Paris })
+                {
+                    filter.Map = selected;
+                    bool match = selected == id || selected == RecordFilters.Archive || selected == RecordFilters.Any;
+                    Assert.AreEqual(match, filter.Matches(local));
+                    Assert.AreEqual(match, filter.Matches(cloud));
+                }
+                filter.Map = id;
+                filter.Difficulty = 1;
+                Assert.IsFalse(filter.Matches(local));
+                Assert.IsFalse(filter.Matches(cloud));
+                filter.Difficulty = RecordFilters.Any;
+                filter.Scenario = RecordFilters.Archive;
+                Assert.IsFalse(filter.Matches(cloud));
+                cloud.ruleCode = 0;
+                Assert.IsTrue(filter.Matches(cloud));
+                filter.Reset();
+                Assert.IsTrue(filter.Matches(local));
+                Assert.IsTrue(filter.Matches(cloud));
+            }
+            finally { LocalizationService.SetLanguage(language, savePreference: false); }
+        }
+
+        [Test]
+        public void UnknownBoardsNeverEnterTheOfficialArchiveOrCurrentMapSelection()
+        {
+            var filter = new RecordFilters();
+            foreach (string path in new[] { null, "", "custom", "CityHighways/Maps/paris-copy", GameSetup.TutorialMap })
+            {
+                var record = new SocialCloud.RecordInfo { mapPath = path, mode = "classic", ruleCode = 1 };
+                Assert.IsFalse(RecordRaid.SupportsMap(path));
+                filter.Map = RecordFilters.Archive;
+                Assert.IsFalse(filter.Matches(record));
+                filter.Map = RecordFilters.Active;
+                Assert.IsFalse(filter.Matches(record));
+                filter.Map = RecordFilters.Other;
+                Assert.IsTrue(filter.Matches(record));
+            }
+            foreach (var map in GameSetup.Maps)
+            {
+                var record = new SocialCloud.RecordInfo { mapPath = map.Path, mode = "classic", ruleCode = 1 };
+                Assert.IsTrue(RecordRaid.SupportsMap(map.Path));
+                filter.Map = RecordFilters.Archive;
+                Assert.IsFalse(filter.Matches(record));
+                filter.Map = RecordFilters.Active;
+                Assert.IsTrue(filter.Matches(record));
+            }
+        }
+
         [Test]
         public void LegacyRecordsDoNotInheritDefaultRulesOrTheReplacementMap()
         {

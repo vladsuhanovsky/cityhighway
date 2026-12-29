@@ -13,6 +13,8 @@ namespace CityHighways.Presentation
     {
         internal enum Issue { None, Session, Missing, Map, Rules, Seat, Score, Record }
 
+        internal static bool SupportsMap(string path) => RecordFilters.MapIndex(path) >= 0;
+
         internal static Issue Check(Ghost ghost)
         {
             if (ghost == null) return Issue.Missing;
@@ -23,7 +25,7 @@ namespace CityHighways.Presentation
         internal static Issue Inspect(Ghost ghost, ReplayFile file)
         {
             if (ghost == null || !ReplayLocalSanity.IsReadable(file) || file.Actions == 0) return Issue.Missing;
-            if (!Array.Exists(GameSetup.Maps, m => m.Path == file.mapPath)) return Issue.Map;
+            if (!SupportsMap(file.mapPath)) return Issue.Map;
             var config = file.start.config;
             if (file.IsCoop != config.Cooperative || config.Scenario < 0 || config.Scenario >= Scenarios.All.Count ||
                 (file.IsCoop && (config.CoopDifficulty < 0 || config.CoopDifficulty > 2)) ||
@@ -136,7 +138,7 @@ namespace CityHighways.Presentation
             bool english = LocalizationService.Language == "en";
             string who = _ghost.Source == "self" ? T("Your record", "Ваш рекорд") : _ghost.Name;
             _title.text = $"{who} · {ReplayText.Points(_ghost.Score)}";
-            _details.text = RecordFilters.City(file.mapPath, file.map) + " · " + ModeTabs.Title(Mode);
+            _details.text = RecordFilters.BoardTitle(file.mapPath, file.map) + " · " + ModeTabs.Title(Mode);
             if (_issue == RecordRaid.Issue.None)
             {
                 _details.text += " · " + ScenarioMenuLocalization.Title((ScenarioKind)file.start.config.Scenario);

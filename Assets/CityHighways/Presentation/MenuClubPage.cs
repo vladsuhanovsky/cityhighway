@@ -1137,7 +1137,7 @@ namespace CityHighways.Presentation
                     ? LocalizationService.Get("menu.clubs.054") + " · " + CoopDifficultyText.Title(entry.coopDifficulty)
                     : LocalizationService.Get("menu.clubs.055");
                 string scenario = ScenarioMenuLocalization.Title((ScenarioKind)entry.ScenarioId);
-                string description = $"{RecordFilters.City(entry.mapPath, entry.map)} · {mode} · {scenario}";
+                string description = $"{RecordFilters.BoardTitle(entry.mapPath, entry.map)} · {mode} · {scenario}";
                 localRows.Add((entry, $"{entry.author} {description} {entry.authorScore} {entry.date}", self, description));
             }
             card.Add(page);
@@ -1174,7 +1174,7 @@ namespace CityHighways.Presentation
                 rules = ScenarioMenuLocalization.Title((ScenarioKind)scenario);
                 if (record.mode == "coop") rules += " · " + CoopDifficultyText.Title(difficulty);
             }
-            return $"{RecordFilters.City(record.mapPath, record.mapName)} · {mode} · {rules}";
+            return $"{RecordFilters.BoardTitle(record.mapPath, record.mapName)} · {mode} · {rules}";
         }
 
         VisualElement RecordRow(SocialCloud.RecordInfo record, string source)
@@ -1213,17 +1213,17 @@ namespace CityHighways.Presentation
             watch.name = "gamepad-record-watch-" + recordKey;
             watch.style.marginLeft = 8f;
             row.Add(watch);
-            var raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") :
-                LocalizationService.Get("menu.clubs.062"), null, ButtonKind.Primary, 14);
-            raid.name = "gamepad-record-raid-" + recordKey;
+            // Viewing an old replay does not require mode access. Do not
+            // offer training or start a download for an impossible raid.
+            Button raid = null;
             var mode = ghost.IsCoop ? GameMode.Coop : GameMode.Classic;
             bool locked = !ModeAccess.Open(Profiles.Active, mode);
-            if (locked) raid.text = ModeTour.UnlockCaption;
             bool loading = false;
             void Load(bool challenge)
             {
                 bool local = ghost.RecordId == 0 && LocalRecord(ghost.Source);
                 if (loading || !_body.Contains(row) || (!local && !Current(row))) return;
+                if (challenge && raid == null) return;
                 if (challenge && !ModeAccess.Open(Profiles.Active, mode))
                 {
                     CancelPendingRecord();
@@ -1237,13 +1237,13 @@ namespace CityHighways.Presentation
                 var tab = _tab;
                 loading = true;
                 Ui.SetEnabled(watch, false);
-                Ui.SetEnabled(raid, false);
+                if (raid != null) Ui.SetEnabled(raid, false);
                 SetStatus(LocalizationService.Get(challenge ? "menu.clubs.063" : "menu.clubs.060"), MenuSkin.Muted);
                 bool Complete()
                 {
                     loading = false;
                     Ui.SetEnabled(watch, true);
-                    Ui.SetEnabled(raid, true);
+                    if (raid != null) Ui.SetEnabled(raid, true);
                     return ticket == _recordRequest && _tab == tab && Root.panel != null &&
                         ReferenceEquals(owner, Profiles.Active) &&
                         Root.resolvedStyle.display != DisplayStyle.None &&
@@ -1268,6 +1268,17 @@ namespace CityHighways.Presentation
                 });
             }
             watch.clicked += () => Load(false);
+            if (!RecordRaid.SupportsMap(ghost.MapPath))
+            {
+                watch.text = En ? "Watch replay" : "Смотреть повтор";
+                watch.tooltip = RecordRaid.Message(RecordRaid.Issue.Map);
+                watch.style.whiteSpace = WhiteSpace.Normal;
+                return row;
+            }
+            raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") :
+                LocalizationService.Get("menu.clubs.062"), null, ButtonKind.Primary, 14);
+            raid.name = "gamepad-record-raid-" + recordKey;
+            if (locked) raid.text = ModeTour.UnlockCaption;
             raid.clicked += () => Load(true);
             raid.style.marginLeft = 8f;
             raid.style.minWidth = 175;
