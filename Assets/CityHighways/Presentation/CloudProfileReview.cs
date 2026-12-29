@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CityHighways.Core;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static CityHighways.Presentation.CampaignText;
@@ -11,6 +12,9 @@ namespace CityHighways.Presentation
     internal sealed class CloudProfileReview : VisualElement
     {
         const int PerPage = 4;
+        const int MasteryTab = 4, ModesTab = 5;
+        static readonly GameMode[] Modes = { GameMode.Magnate, GameMode.Classic, GameMode.Coop };
+        static readonly CharacterKind[] Roles = MasteryBranch.All.SelectMany(branch => branch.Roles).ToArray();
         readonly CloudProfiles.Review _review;
         readonly Action<bool> _apply;
         readonly VisualElement _body = Ui.Column();
@@ -34,7 +38,8 @@ namespace CityHighways.Presentation
                 "Синхронизация приостановлена. Выберите одну версию. Влияние и предметы не суммируются."), Theme.Text));
             var tabs = Row();
             panel.Add(tabs);
-            foreach (string title in new[] { T("Progress", "Прогресс"), T("Characters", "Персонажи"), T("Items", "Предметы"), T("Achievements", "Достижения") })
+            foreach (string title in new[] { T("Progress", "Прогресс"), T("Characters", "Персонажи"),
+                T("Items", "Предметы"), T("Achievements", "Достижения"), T("Mastery", "Мастерство"), T("Modes", "Режимы") })
             {
                 int index = _tabs.Count;
                 var tab = Control("tab-" + index, title, () =>
@@ -43,6 +48,8 @@ namespace CityHighways.Presentation
                     _page = 0;
                     Render();
                 });
+                tab.style.flexBasis = 118;
+                Ui.Padding(tab, 7, 4);
                 _tabs.Add(tab);
                 tabs.Add(tab);
             }
@@ -92,6 +99,7 @@ namespace CityHighways.Presentation
         internal static List<string> Exclusive(PlayerProfile here, PlayerProfile other, int tab)
         {
             if (tab == 1) return PixelCitizen.All.Where(c => c.Available(here) && !c.Available(other)).Select(c => c.Title).ToList();
+            if (tab == MasteryTab) return MasteryGoals(here, other, out _);
             var unique = Set(tab == 2 ? here.owned : here.achievements);
             unique.ExceptWith(Set(tab == 2 ? other.owned : other.achievements));
             var labels = new List<string>();
@@ -112,6 +120,84 @@ namespace CityHighways.Presentation
             return labels;
         }
 
+        static List<string> MasteryGoals(PlayerProfile here, PlayerProfile other, out int unknown)
+        {
+            var goals = Set(here.masteryDone);
+            goals.ExceptWith(Set(other.masteryDone));
+            var names = new List<string>();
+            foreach (var role in Roles)
+                foreach (var node in CharacterMastery.Tree(role))
+                    if (goals.Remove(node.Id)) names.Add(CharacterLocalization.Title(role) + " · " + node.Title);
+            unknown = goals.Count;
+            for (int i = 0; i < unknown; i++) names.Add(T("Other mastery goal", "Другая цель мастерства"));
+            return names;
+        }
+
+        // Compare the prepared outcomes, including the local training progress
+        // retained by the cloud choice. Two one-task results can differ by task.
+        internal static List<string> MissingSteps(PlayerProfile from, PlayerProfile to)
+        {
+            var steps = new List<string>();
+            foreach (var mode in Modes)
+            {
+                string name = ModeTabs.Title(mode);
+                if (ModeAccess.Open(from, mode) && !ModeAccess.Open(to, mode))
+                {
+                    steps.Add(name + T(" · mode access", " · доступ к режиму"));
+                    continue;
+                }
+                for (int i = 0; i < BookPractice.Exercises; i++)
+                    if (ModeAccess.Solved(from, mode, i) && !ModeAccess.Solved(to, mode, i))
+                        steps.Add(name + " · " + LearningSteps.Text(i == 0 ? "task1" : "task2"));
+            }
+            return steps;
+        }
+
+        static void ModeRows(VisualElement cell, PlayerProfile profile)
+        {
+            foreach (var mode in Modes)
+            {
+                bool open = ModeAccess.Open(profile, mode);
+                var title = Line(ModeTabs.Title(mode) + (open ? T(" · Open", " · Открыт") : T(" · Locked", " · Закрыт")),
+                    open ? GameColors.Success : Theme.Text, 15, true);
+                title.name = "cloud-mode-" + ModeTabs.Key(mode);
+                title.style.marginTop = 6;
+                cell.Add(title);
+                cell.Add(LearningSteps.Build(profile, mode));
+            }
+        }
+
+        // CharacterMastery.Progress creates missing records. Browsing a choice
+        // must never modify either preview or the profiles under review.
+        static CharacterProgress Stats(PlayerProfile profile, CharacterKind role) =>
+            profile.characterProgress?.FirstOrDefault(p => p != null && p.kind == role.ToString());
+
+        internal static bool RoleDiffers(PlayerProfile profile, PlayerProfile other, CharacterKind role)
+        {
+            var a = Stats(profile, role);
+            var b = Stats(other, role);
+            return (a?.games ?? 0) != (b?.games ?? 0) || (a?.wins ?? 0) != (b?.wins ?? 0) ||
+                (a?.metric ?? 0) != (b?.metric ?? 0) || CharacterMastery.Tree(role).Any(node =>
+                    CharacterMastery.Done(profile, node) != CharacterMastery.Done(other, node));
+        }
+
+        static void RoleRow(VisualElement cell, PlayerProfile profile, PlayerProfile other, CharacterKind role)
+        {
+            var stats = Stats(profile, role);
+            var row = Ui.Column();
+            row.name = "cloud-role-" + role;
+            row.style.marginTop = 6;
+            row.Add(Line(CharacterLocalization.Title(role) + $" · {CharacterMastery.DoneCount(profile, role)}/{CharacterMastery.StagesPerRole}",
+                Theme.Text, 15, true));
+            string games = T($"Matches {stats?.games ?? 0} · Wins {stats?.wins ?? 0}",
+                $"Партии {stats?.games ?? 0} · Победы {stats?.wins ?? 0}");
+            row.Add(Line(games + " · " + CharacterMastery.Metric(role).label + " " + (stats?.metric ?? 0), MenuSkin.Muted));
+            var goals = CharacterMastery.Tree(role).Where(node => CharacterMastery.Done(profile, node) &&
+                !CharacterMastery.Done(other, node)).Select(node => node.Title).ToArray();
+            if (goals.Length > 0) row.Add(Line(T("Only here · ", "Только здесь · ") + string.Join(", ", goals), Theme.Gold));
+            cell.Add(row);
+        }
+
         void Render()
         {
             for (int i = 0; i < _tabs.Count; i++) MenuSkin.SelectTab(_tabs[i], i == _tab);
@@ -124,6 +210,11 @@ namespace CityHighways.Presentation
             columns.style.marginTop = 8;
             _body.Add(columns);
             int largest = 0;
+            int perPage = _tab == MasteryTab ? 2 : PerPage;
+            var differences = _tab == MasteryTab ? Roles.Where(role => RoleDiffers(local, remote, role)).ToArray() : null;
+            if (_tab == ModesTab)
+                _body.Insert(0, Line(T("These are the results of each choice. Completed tasks on this device are kept in both.",
+                    "Показан результат каждого выбора. Задания, выполненные на устройстве, сохранятся в обоих случаях."), MenuSkin.Muted));
             void Side(PlayerProfile profile, PlayerProfile other, bool cloud)
             {
                 var cell = MenuSkin.Card(11);
@@ -154,23 +245,43 @@ namespace CityHighways.Presentation
                 cell.Add(identity);
                 if (_tab == 0)
                 {
-                    void Metric(string title, int value, int comparison)
+                    void Metric(string title, int value, int comparison, bool differentSet = false)
                     {
                         var row = Ui.Row();
                         var label = Line(title, MenuSkin.Muted);
                         label.style.flexGrow = 1;
                         row.Add(label);
-                        row.Add(Line(value.ToString(), value == comparison ? Theme.Text : Theme.Gold, 15, true));
+                        // Equal counts can conceal different sets.
+                        bool differs = value != comparison || differentSet;
+                        row.Add(Line(value.ToString(), differs ? Theme.Gold : Theme.Text, 15, true));
                         cell.Add(row);
                     }
                     Metric(T("Matches", "Партии"), profile.games, other.games);
                     Metric(T("Wins", "Победы"), profile.wins, other.wins);
                     Metric(T("Influence", "Влияние"), profile.wallet, other.wallet);
-                    Metric(T("Characters", "Персонажи"), PixelCitizen.All.Count(c => c.Available(profile)), PixelCitizen.All.Count(c => c.Available(other)));
+                    Metric(T("Characters", "Персонажи"), PixelCitizen.All.Count(c => c.Available(profile)), PixelCitizen.All.Count(c => c.Available(other)),
+                        PixelCitizen.All.Any(c => c.Available(profile) != c.Available(other)));
                     Metric(T("Cases opened", "Открыто кейсов"), profile.containersOpened, other.containersOpened);
-                    Metric(T("Achievements", "Достижения"), Set(profile.achievements).Count, Set(other.achievements).Count);
-                    Metric(T("Mastery goals", "Цели мастерства"), Set(profile.masteryDone).Count, Set(other.masteryDone).Count);
+                    Metric(T("Modes open", "Открыто режимов"), Modes.Count(m => ModeAccess.Open(profile, m)),
+                        Modes.Count(m => ModeAccess.Open(other, m)));
+                    Metric(T("Achievements", "Достижения"), Set(profile.achievements).Count, Set(other.achievements).Count,
+                        !Set(profile.achievements).SetEquals(Set(other.achievements)));
+                    Metric(T("Mastery goals", "Цели мастерства"), Set(profile.masteryDone).Count, Set(other.masteryDone).Count,
+                        !Set(profile.masteryDone).SetEquals(Set(other.masteryDone)));
                     Metric(T("Daily tasks", "Задания дня"), profile.dailyTotal, other.dailyTotal);
+                }
+                else if (_tab == ModesTab) ModeRows(cell, profile);
+                else if (_tab == MasteryTab)
+                {
+                    largest = differences.Length;
+                    var exclusive = MasteryGoals(profile, other, out int unknown);
+                    cell.Add(Line(T("Unique goals · ", "Уникальные цели · ") + exclusive.Count, Theme.Gold, 15, true));
+                    if (largest == 0 && exclusive.Count == 0)
+                        cell.Add(Line(T("Role progress matches", "Прогресс ролей совпадает"), MenuSkin.Muted));
+                    foreach (var role in differences.Skip(_page * perPage).Take(perPage))
+                        RoleRow(cell, profile, other, role);
+                    if (unknown > 0)
+                        cell.Add(Line(T($"Other mastery goals · {unknown}", $"Другие цели мастерства · {unknown}"), MenuSkin.Muted));
                 }
                 else
                 {
@@ -187,7 +298,7 @@ namespace CityHighways.Presentation
             }
             Side(local, remote, false);
             Side(remote, local, true);
-            int total = (largest + PerPage - 1) / PerPage;
+            int total = (largest + perPage - 1) / perPage;
             if (total > 1)
             {
                 void Move(int step)
@@ -200,6 +311,10 @@ namespace CityHighways.Presentation
                 var next = Control("next", T("Next", "Далее"), () => Move(1));
                 Ui.SetEnabled(prev, _page > 0);
                 Ui.SetEnabled(next, _page + 1 < total);
+                prev.style.flexBasis = next.style.flexBasis = 0;
+                prev.style.minWidth = next.style.minWidth = 0;
+                Ui.Padding(prev, 7, 3);
+                Ui.Padding(next, 7, 3);
                 _pages.Add(prev);
                 var counter = Line($"{_page + 1} / {total}", Theme.Text, 15, true);
                 counter.style.marginLeft = 10;
@@ -235,8 +350,20 @@ namespace CityHighways.Presentation
             if (people + items + awards > 0)
                 note.Add(Line(T($"Missing from the selected version · Characters {people} · Items {items} · Achievements {awards}",
                     $"В выбранной версии отсутствуют · Персонажи {people} · Предметы {items} · Достижения {awards}"), Theme.Gold));
-            note.Add(Line(T("Both versions will be backed up on this device first. Your nickname, campaign and training access are kept.",
-                "Игра создаст резервную копию обеих версий на устройстве. Никнейм, кампания и доступ к открытым режимам сохранятся."), Theme.Text));
+            int goals = Exclusive(replaced, chosen, MasteryTab).Count;
+            if (goals > 0)
+                note.Add(Line(T($"Mastery goals missing from this choice · {goals}",
+                    $"Отсутствующие цели мастерства · {goals}"), Theme.Gold, 15, true));
+            var missing = MissingSteps(replaced, chosen);
+            if (missing.Count > 0)
+            {
+                var warning = Line(T("Training progress missing from this choice", "В выбранной версии не будет"), Theme.Gold, 15, true);
+                warning.name = "cloud-training-warning";
+                note.Add(warning);
+                foreach (string step in missing) note.Add(Line("• " + step, Theme.Gold));
+            }
+            note.Add(Line(T("Both versions will be backed up and checked first. Your nickname, campaign and modes already open on this device are kept.",
+                "Игра сохранит и проверит обе копии. Никнейм, кампания и режимы, уже открытые на этом устройстве, сохранятся."), Theme.Text));
             _body.Add(note);
             bool sent = false;
             var confirm = Control("apply", T("Confirm selection", "Подтвердить выбор"), () =>
@@ -264,8 +391,8 @@ namespace CityHighways.Presentation
             {
                 case CloudProfiles.ChoiceResult.Saved: return T("Profile saved on this device. Sync scheduled.", "Профиль сохранён на устройстве. Синхронизация запланирована.");
                 case CloudProfiles.ChoiceResult.Busy: return T("Sync in progress. Try again shortly.", "Идёт синхронизация. Повторите выбор позже.");
-                case CloudProfiles.ChoiceResult.BackupFailed: return T("Backup failed. Nothing replaced. Check disk space and permissions.",
-                    "Не удалось создать резервную копию. Данные не заменены. Проверьте свободное место и доступ к файлам.");
+                case CloudProfiles.ChoiceResult.BackupFailed: return T("Could not save or verify the backup. Nothing replaced. Check disk space and permissions.",
+                    "Не удалось сохранить или проверить резервную копию. Данные не заменены. Проверьте место и доступ к файлам.");
                 case CloudProfiles.ChoiceResult.SaveFailed: return T("Both copies were backed up, but saving failed. Your previous profile is still active.",
                     "Резервная копия создана, но запись не удалась. Прежний профиль остался активным.");
                 default: return T("Account or progress changed. Compare the current versions again.",

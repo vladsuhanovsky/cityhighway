@@ -381,6 +381,107 @@ namespace CityHighways.Tests
             Assert.AreEqual(60, book.profiles[0].wallet);
         }
 
+        [TestCase("truncated")]
+        [TestCase("different")]
+        [TestCase("larger")]
+        [TestCase("missing")]
+        [TestCase("valid")]
+        public void ProfileChoiceRequiresAnExactReadableBackup(string scenario)
+        {
+            string root = Path.Combine(Path.GetTempPath(), "cityhighways-choice-" + Guid.NewGuid().ToString("N"));
+            string folder = Path.Combine(root, "profile-backups");
+            string path = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".json");
+            Directory.CreateDirectory(folder);
+            var versions = MakeReview();
+            versions.Local.name = "Мостовик";
+            var review = new CloudProfiles.Review(versions.Local, versions.Cloud);
+            int commits = 0;
+            try
+            {
+                var result = CloudProfiles.ApplyReviewed(review, true, () => true, json =>
+                {
+                    if (scenario == "valid") ReplayStorageIO.WriteAtomic(path, json);
+                    else
+                    {
+                        if (scenario == "truncated") File.WriteAllText(path, json.Substring(0, json.Length - 1));
+                        if (scenario == "different") File.WriteAllText(path, json.Replace("123456", "654321"));
+                        if (scenario == "larger") File.WriteAllText(path, json + " ");
+                        ReplayStorageIO.VerifyProfileBackup(path, json);
+                    }
+                }, selected => { commits++; return true; });
+                bool valid = scenario == "valid";
+                Assert.AreEqual(valid ? CloudProfiles.ChoiceResult.Saved : CloudProfiles.ChoiceResult.BackupFailed, result);
+                Assert.AreEqual(valid ? 1 : 0, commits);
+                if (valid)
+                {
+                    string json = File.ReadAllText(path);
+                    StringAssert.Contains(JsonUtility.ToJson(review.Local), json);
+                    StringAssert.Contains(JsonUtility.ToJson(review.Cloud), json);
+                }
+                Assert.IsTrue(review.Matches());
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+                Directory.Delete(folder);
+                Directory.Delete(root);
+            }
+        }
+
+        [TestCase(GameMode.Magnate)]
+        [TestCase(GameMode.Classic)]
+        [TestCase(GameMode.Coop)]
+        public void TrainingComparisonUsesActualOutcomesAndIndependentTasks(GameMode mode)
+        {
+            var device = new PlayerProfile();
+            var cloud = new PlayerProfile();
+            Assert.IsTrue(ModeAccess.Solve(device, mode, 0));
+            Assert.IsTrue(ModeAccess.Solve(cloud, mode, 1));
+            Assert.AreEqual(1, CloudProfileReview.MissingSteps(device, cloud).Count);
+            Assert.AreEqual(1, CloudProfileReview.MissingSteps(cloud, device).Count);
+            Assert.AreNotEqual(CloudProfileReview.MissingSteps(device, cloud)[0],
+                CloudProfileReview.MissingSteps(cloud, device)[0]);
+            var review = new CloudProfiles.Review(device, cloud);
+            Assert.IsTrue(ModeAccess.Ready(review.CloudPreview, mode));
+            Assert.IsFalse(ModeAccess.Open(review.CloudPreview, mode));
+            Assert.IsEmpty(CloudProfileReview.MissingSteps(review.DevicePreview, review.CloudPreview));
+            Assert.AreEqual(1, CloudProfileReview.MissingSteps(review.CloudPreview, review.DevicePreview).Count);
+            Assert.IsTrue(ModeAccess.Solve(cloud, mode, 0));
+            Assert.IsTrue(ModeAccess.Finish(cloud, mode, true));
+            review = new CloudProfiles.Review(device, cloud);
+            var missing = CloudProfileReview.MissingSteps(review.CloudPreview, review.DevicePreview);
+            Assert.AreEqual(1, missing.Count);
+            StringAssert.Contains(ModeTabs.Title(mode), missing[0]);
+            Assert.IsEmpty(CloudProfileReview.MissingSteps(review.DevicePreview, review.CloudPreview));
+        }
+
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void MasteryComparisonFindsDifferentGoalsWithEqualCountsAndNeverWritesToPreviews(string language)
+        {
+            string original = LocalizationService.Language;
+            try
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                var left = new PlayerProfile();
+                var right = new PlayerProfile();
+                left.masteryDone.AddRange(new[] { "Foreman.1", "Foreman.1", "<b>private</b>" });
+                right.masteryDone.AddRange(new[] { "Bridger.1", "hidden" });
+                right.characterProgress.Add(new CharacterProgress { kind = "Lucky", games = 2, metric = 3 });
+                string before = JsonUtility.ToJson(left) + JsonUtility.ToJson(right);
+                var labels = CloudProfileReview.Exclusive(left, right, 4);
+                Assert.AreEqual(2, labels.Count);
+                StringAssert.Contains(CharacterLocalization.Title(Core.CharacterKind.Foreman), labels[0]);
+                StringAssert.DoesNotContain("private", string.Join(" ", labels));
+                StringAssert.DoesNotContain("hidden", string.Join(" ", CloudProfileReview.Exclusive(right, left, 4)));
+                Assert.IsTrue(CloudProfileReview.RoleDiffers(left, right, Core.CharacterKind.Foreman));
+                Assert.IsTrue(CloudProfileReview.RoleDiffers(left, right, Core.CharacterKind.Lucky));
+                Assert.IsFalse(CloudProfileReview.RoleDiffers(left, right, Core.CharacterKind.Insurer));
+                Assert.AreEqual(before, JsonUtility.ToJson(left) + JsonUtility.ToJson(right));
+            }
+            finally { LocalizationService.SetLanguage(original, savePreference: false); }
+        }
+
         [Test]
         public void EqualInventorySizesStillRevealDifferentUnlocksWithoutRawIdentifiers()
         {

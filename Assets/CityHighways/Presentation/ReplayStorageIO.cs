@@ -101,8 +101,18 @@ namespace CityHighways.Presentation
                 throw new InvalidDataException("Replay JSON exceeds permitted byte size.");
         }
 
+        // A conflict backup is the last copy of both choices before the
+        // active profile changes. Read the final path, not the staging file.
+        internal static void VerifyProfileBackup(string path, string expected)
+        {
+            int bytes = Encoding.UTF8.GetByteCount(expected);
+            if (!string.Equals(ReadBoundedUtf8(path, bytes), expected, StringComparison.Ordinal))
+                throw new InvalidDataException("Profile backup verification failed.");
+        }
+
         /// <summary>
         /// Write a new temporary sibling and atomically move/replace it.
+        /// Top-level profile backups require a successful read-back before returning.
         /// If replacement is unavailable, fail without truncating the old file.
         /// </summary>
         public static void WriteAtomic(string path, string content)
@@ -119,6 +129,12 @@ namespace CityHighways.Presentation
                     File.Replace(pending, path, null);
                 else
                     File.Move(pending, path);
+
+                // Rolling snapshots in profile-backups/rolling have their own
+                // verification. Ordinary saves and replays need no extra read.
+                if (string.Equals(Path.GetFileName(folder), "profile-backups", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+                    VerifyProfileBackup(path, content);
             }
             finally
             {

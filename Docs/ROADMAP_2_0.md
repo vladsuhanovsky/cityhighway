@@ -832,6 +832,14 @@ Only verified Steam sessions may receive the matching verified remote profile. L
 
 Staging acceptance before rollout — exercise both choices and cancel, switch accounts during review, simulate disk failure and concurrent update, inspect backups and verify the next sync. No live deployment or schema changes.
 
+### Stage 12 — comparing the outcomes of a profile choice
+
+The Modes tab shows both exercises and the training match for each mode. The cloud choice keeps completed steps from this device. The device choice keeps its own progress. Check the warning before replacing cloud-only access or partially completed exercises. The existing per-mode prerequisites still apply.
+
+The Mastery tab pairs changed roles in the same order on both sides. Compare games, wins, role metrics and goals, including different unlocks with identical totals. Unknown identifiers are counted without displaying their raw values. Reviewing or cancelling does not create character progress or award items.
+
+The client reads the local backup of both versions back before replacing the active profile. An unreadable, incomplete or different copy stops the choice. Staging acceptance still requires two devices with the same Steam account, a changed cloud revision during review and a follow-up sync after each choice. Check cancellation, storage failure, English and Russian, narrow screens and controller navigation. No server schema or protocol changes.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.
