@@ -13,6 +13,94 @@ namespace CityHighways.PlayModeTests
     public sealed class OnlineLinkTests
     {
         [UnityTest]
+        public IEnumerator GuestExitIsExplicitResponsiveAndRejectsLateSubmits()
+        {
+            string language = LocalizationService.Language;
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Guest exit");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            try
+            {
+                owner.SetActive(true);
+                var root = document.rootVisualElement;
+                foreach (string code in new[] { "ru", "en" })
+                foreach (int width in new[] { 320, 620 })
+                {
+                    root.style.width = width;
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    bool current = true, canSave = true;
+                    int kept = 0, left = 0, stayed = 0;
+                    OnlineGuestExit Open()
+                    {
+                        root.Clear();
+                        var choice = new OnlineGuestExit(1, width == 320, () => current,
+                            () => { kept++; return canSave; }, () => left++, () => stayed++);
+                        root.Add(choice);
+                        return choice;
+                    }
+                    void Submit(Button target)
+                    {
+                        using var submit = NavigationSubmitEvent.GetPooled();
+                        submit.target = target;
+                        target.SendEvent(submit);
+                    }
+                    var box = Open();
+                    yield return null;
+                    yield return null;
+                    var keep = box.Q<Button>("gamepad-guest-step-away");
+                    var leave = box.Q<Button>("gamepad-guest-leave");
+                    StringAssert.Contains(code == "ru" ? "с возвратом" : "and rejoin", keep.text);
+                    Assert.AreEqual(width == 320 ? DisplayStyle.Flex : DisplayStyle.None,
+                        box.Q<Label>("online-guest-exit-warning").style.display.value);
+                    Assert.LessOrEqual(box.worldBound.xMax, root.worldBound.xMax + 1);
+                    Assert.IsFalse(box.Stay.worldBound.Overlaps(keep.worldBound));
+                    Assert.IsFalse(leave.worldBound.Overlaps(keep.worldBound));
+                    Assert.IsTrue(Ui.GoBack(box));
+                    Submit(keep);
+                    Assert.AreEqual(1, stayed);
+                    Assert.AreEqual(0, kept);
+
+                    box = Open();
+                    Submit(box.Q<Button>("gamepad-guest-step-away"));
+                    Submit(box.Q<Button>("gamepad-guest-leave"));
+                    Assert.AreEqual(1, kept);
+                    Assert.AreEqual(0, left);
+
+                    canSave = false;
+                    box = Open();
+                    keep = box.Q<Button>("gamepad-guest-step-away");
+                    Submit(keep);
+                    Assert.IsFalse(keep.enabledSelf);
+                    Assert.AreEqual(DisplayStyle.Flex, box.Q<Label>("online-guest-exit-warning").style.display.value);
+                    Submit(box.Stay);
+                    Assert.AreEqual(2, stayed);
+                    Assert.AreEqual(0, left);
+
+                    box = Open();
+                    Submit(box.Q<Button>("gamepad-guest-leave"));
+                    Assert.AreEqual(1, left);
+                    box = Open();
+                    current = false;
+                    Submit(box.Q<Button>("gamepad-guest-step-away"));
+                    Submit(box.Q<Button>("gamepad-guest-leave"));
+                    Assert.AreEqual(2, kept);
+                    Assert.AreEqual(1, left);
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(theme);
+                Object.Destroy(settings);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RecoveryRoadsReviewOnlyTheMissingActionsWithoutPlayingAMove()
         {
             string language = LocalizationService.Language;
@@ -233,7 +321,8 @@ namespace CityHighways.PlayModeTests
                 {
                     LocalizationService.SetLanguage(code, savePreference: false);
                     bool ru = code == "ru";
-                    var panel = offer.Panel(() => { }, () => { });
+                    int dismissed = 0;
+                    var panel = offer.Panel(() => { }, () => dismissed++);
                     root.Add(panel);
                     yield return null;
                     yield return null;
@@ -257,6 +346,23 @@ namespace CityHighways.PlayModeTests
                         StringAssert.DoesNotContain(value, copy + accepted + missing + unknown);
                     Assert.IsFalse(panel.Q<Button>("gamepad-return-match").worldBound
                         .Overlaps(panel.Q<Button>("gamepad-dismiss-return").worldBound));
+                    void Press(string id)
+                    {
+                        var target = panel.Q<Button>(id);
+                        using var submit = NavigationSubmitEvent.GetPooled();
+                        submit.target = target;
+                        target.SendEvent(submit);
+                    }
+                    Press("gamepad-dismiss-return");
+                    yield return null;
+                    Assert.AreEqual(0, dismissed);
+                    Press("gamepad-keep-return");
+                    yield return null;
+                    Assert.IsNull(panel.Q("online-forget-confirm"));
+                    Press("gamepad-dismiss-return");
+                    yield return null;
+                    Press("gamepad-forget-return");
+                    Assert.AreEqual(1, dismissed);
                     panel.RemoveFromHierarchy();
                 }
             }

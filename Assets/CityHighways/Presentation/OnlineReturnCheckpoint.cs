@@ -106,9 +106,11 @@ namespace CityHighways.Presentation
         readonly ReconnectCredentialCache _keys;
         readonly Func<long> _now;
         OnlineMatchReturn.Route _active;
+        ClientSession _client;
+        bool _canStore;
         int _savedCount;
-        bool _verified;
-        internal bool Verified => _active != null && _verified;
+        DateTime? _expires;
+        internal bool Verified => _active != null && _expires.HasValue;
         bool _pending;
         string _pendingMoveId;
         double _next;
@@ -162,30 +164,33 @@ namespace CityHighways.Presentation
         internal void Begin(OnlineMatchReturn.Route route, ClientSession client, float seconds, double realtime,
             bool seatStored = true)
         {
-            _active = null;
-            _verified = false;
+            _client = client;
+            _active = route;
+            _expires = null;
+            _canStore = false;
             if (_store == null || route == null || client == null) return;
             Remove(route.Owner, route.Account);
             if (!seatStored || _keys.SavedSeat(route.Owner, route.Account, route.Destination) == null) return;
-            _active = route;
+            _canStore = true;
             Update(client, seconds, realtime, true);
         }
 
         internal void Update(ClientSession client, float seconds, double realtime, bool force = false)
         {
-            if (_active == null || client?.Game == null) return;
+            if (_active == null || client != _client || client?.Game == null) return;
             if (client.Game.Phase == GamePhase.GameOver || client.HostEndedMatch)
             {
                 End(false);
                 return;
             }
+            if (!_canStore) return;
             // A missing write must be retried even if nobody moved. Throttle retries
             // just like ordinary changes and never treat a previous room as saved.
             // A disconnect or application quit flushes the latest confirmed prefix immediately.
-            if (!force && (realtime < _next || (_verified && client.Game.History.Count == _savedCount &&
+            if (!force && (realtime < _next || (Verified && client.Game.History.Count == _savedCount &&
                 client.HasUnconfirmedMove == _pending && client.PendingMoveId == _pendingMoveId))) return;
             _next = realtime + 30;
-            _verified = false;
+            _expires = null;
             try
             {
                 var card = OnlineReturnCheckpoint.Create(_active, client, seconds, _now());
@@ -195,7 +200,7 @@ namespace CityHighways.Presentation
                 // The optional platform store may silently reject a write.
                 if (_store.ReadCard(card.scope) != json ||
                     _keys.SavedSeat(_active.Owner, _active.Account, _active.Destination) == null) return;
-                _verified = true;
+                _expires = card.ExpiresLocal;
                 _savedCount = card.count;
                 _pending = card.unconfirmed;
                 _pendingMoveId = card.pendingMoveId;
@@ -203,10 +208,36 @@ namespace CityHighways.Presentation
             catch (Exception) { }
         }
 
+        // Only a live guest whose original identity is still available can
+        // hand the seat to the bot voluntarily. Never generate a replacement key.
+        internal bool CanStepAway(ClientSession client, PlayerProfile profile, string account) =>
+            client != null && ReferenceEquals(client, _client) && !client.IsClosed &&
+            client.InGame && !client.HostEndedMatch && client.LocalSeat > 0 &&
+            client.Game?.StartInfo != null && client.Game.Phase != GamePhase.GameOver &&
+            _active != null && _active.Matches(profile, account) &&
+            _keys.ActiveSeat(profile, _active.Owner, account, _active.Destination) != null;
+
+        internal OnlineMatchReturn StepAway(ClientSession client, PlayerProfile profile, string account,
+            float seconds, double realtime)
+        {
+            if (!CanStepAway(client, profile, account)) return null;
+            Update(client, seconds, realtime, true);
+            // The OS store can be unavailable or replaced during a game. In that
+            // case keep the live offer, but do not advertise a restart option.
+            bool persistent = Verified && _keys.SavedSeat(_active.Owner, account, _active.Destination) ==
+                _keys.ActiveSeat(profile, _active.Owner, account, _active.Destination);
+            var offer = OnlineMatchReturn.BeforeExit(_active, client, seconds, persistent ? _expires : null);
+            End(persistent);
+            return offer;
+        }
+
         internal void End(bool keep)
         {
             if (!keep && _active != null) Remove(_active.Owner, _active.Account);
             _active = null;
+            _client = null;
+            _expires = null;
+            _canStore = false;
         }
     }
 }

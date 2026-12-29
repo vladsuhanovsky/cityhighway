@@ -90,6 +90,8 @@ namespace CityHighways.Presentation
         readonly bool _coop;
         internal readonly bool Unconfirmed;
         internal bool SessionOnly { get; private set; }
+        internal bool SteppedAway { get; private set; }
+        internal DateTime? RestartUntil { get; private set; }
         readonly string _pendingMoveId;
         readonly int _pendingMoveCount;
         readonly GameCommand[] _confirmed;
@@ -134,6 +136,14 @@ namespace CityHighways.Presentation
             _opening = JsonUtility.ToJson(previous.Game.StartInfo);
             _confirmed = previous.Game.History.ToArray();
         }
+
+        // The shelf has validated this live client. Snapshot before Dispose
+        // fences incoming replies, preserving any unconfirmed submission.
+        internal static OnlineMatchReturn BeforeExit(Route route, ClientSession client, float played, DateTime? until) =>
+            new OnlineMatchReturn(route, client, played)
+            {
+                SteppedAway = true, RestartUntil = until, SessionOnly = !until.HasValue
+            };
 
         internal static OnlineMatchReturn Capture(Route target, ClientSession previous, float played, bool sessionOnly = false)
         {
@@ -291,7 +301,20 @@ namespace CityHighways.Presentation
                 details += T($" · Rejoin card expires {stamp}", $" · Карточка действует до {stamp}");
             }
             Line(details, 15, Theme.Text, true);
-            if (SessionOnly)
+            if (SteppedAway)
+            {
+                Line(T("A bot is playing for you. Rejoin while the host is still playing.",
+                    "За вас играет бот. Вернитесь, пока ведущий не завершил партию."), 14, Theme.Gold, true);
+                if (RestartUntil.HasValue && RestartUntil.Value > DateTime.Now)
+                {
+                    string until = RestartUntil.Value.ToString("dd.MM HH:mm");
+                    Line(T($"After restarting the game, rejoin by {until} in the same Windows session.",
+                        $"После перезапуска игры можно вернуться до {until}, если не выходить из Windows."), 14, MenuSkin.Muted);
+                }
+                else Line(T("Rejoin before closing the game. The return card is only in memory.",
+                    "Карточка хранится в памяти. Вернитесь до закрытия игры."), 14, Theme.Gold);
+            }
+            else if (SessionOnly)
                 Line(T("Couldn’t verify the return card. Rejoin before closing the game.",
                     "Не удалось проверить карточку возврата. Вернитесь в партию до закрытия игры."), 14, Theme.Gold);
             if (Unconfirmed)
@@ -304,6 +327,9 @@ namespace CityHighways.Presentation
                 Line(T("This invitation matches a previous room. Joining a new lobby keeps your old return card until the next game starts.",
                     "По этому приглашению вы уже играли. Если войдёте в новое лобби, карточка возврата сохранится до начала новой партии."),
                     14, MenuSkin.Muted);
+            else if (SteppedAway)
+                Line(T("Check the journal for changes when you return.",
+                    "После возвращения проверьте изменения в журнале."), 14, MenuSkin.Muted);
             else Line(!string.IsNullOrEmpty(MatchId)
                 ? T("We’ll check the match before requesting your seat. A bot may have played for you. Check the log on return.",
                     "Сначала сверим партию, затем запросим ваше место. За вас мог сходить бот. После возврата проверьте журнал.")
@@ -327,7 +353,43 @@ namespace CityHighways.Presentation
             }
             if (dismiss != null)
             {
-                var hide = MenuSkin.Button(joinNew != null ? T("Cancel", "Отмена") : Restored ? T("Forget match", "Забыть партию") : T("Dismiss", "Скрыть"), dismiss, ButtonKind.Ghost, 14);
+                // Dismissing a return card also removes the stored copy. Keep the
+                // invitation's Cancel action separate from permanent removal.
+                Button hide = null;
+                hide = MenuSkin.Button(joinNew != null ? T("Cancel", "Отмена") : T("Forget match", "Забыть партию"),
+                    joinNew != null ? dismiss : ConfirmForget, ButtonKind.Ghost, 14);
+                void ConfirmForget()
+                {
+                    if (row.panel == null || !row.enabledInHierarchy || row.style.display.value == DisplayStyle.None) return;
+                    Ui.Show(row, false);
+                    var confirm = Ui.Column();
+                    confirm.name = "online-forget-confirm";
+                    var message = Ui.Text(T("Forget this match? You won’t be able to reclaim this seat.",
+                        "Забыть партию? Вернуться на это место больше не получится."), 14, Theme.Gold, true);
+                    message.style.whiteSpace = WhiteSpace.Normal;
+                    confirm.Add(message);
+                    void Cancel()
+                    {
+                        if (confirm.panel == null) return;
+                        confirm.RemoveFromHierarchy();
+                        Ui.Show(row, true);
+                        hide.Focus();
+                    }
+                    var cancel = MenuSkin.Button(T("Keep return card", "Оставить карточку"), Cancel);
+                    cancel.name = "gamepad-keep-return";
+                    Ui.MarkBack(cancel, Cancel);
+                    confirm.Add(cancel);
+                    var forget = MenuSkin.Button(T("Forget match", "Забыть партию"), () =>
+                    {
+                        if (confirm.panel == null || !confirm.enabledInHierarchy) return;
+                        confirm.SetEnabled(false);
+                        dismiss();
+                    }, ButtonKind.Ghost, 14);
+                    forget.name = "gamepad-forget-return";
+                    confirm.Add(forget);
+                    card.Add(confirm);
+                    cancel.Focus();
+                }
                 hide.name = joinNew == null ? "gamepad-dismiss-return" : "gamepad-cancel-join-choice";
                 hide.style.flexGrow = 1;
                 hide.style.flexBasis = 120;

@@ -28,10 +28,13 @@ namespace CityHighways.Tests
             public void RemoveCard(string target) { if (target == _scope) _card = null; }
         }
 
-        [TestCase("moscow")]
-        [TestCase("amsterdam")]
-        [TestCase("chongqing")]
-        public void TcpObserversSeeBotAndReturnBeforeTheFirstMove(string city)
+        [TestCase("moscow", false)]
+        [TestCase("amsterdam", false)]
+        [TestCase("chongqing", false)]
+        [TestCase("moscow", true)]
+        [TestCase("amsterdam", true)]
+        [TestCase("chongqing", true)]
+        public void TcpObserversSeeBotAndReturnBeforeTheFirstMove(string city, bool stepAway)
         {
             string path = "CityHighways/Maps/" + city;
             var wire = TcpTransport.HostLoopback();
@@ -66,7 +69,7 @@ namespace CityHighways.Tests
             var route = new OnlineMatchReturn.Route(profile, "local:" + profile.campaignId, "", "lan:" + address);
             var store = new TestStore { Drop = true };
             var keys = new ReconnectCredentialCache(store);
-            keys.Remember(route.Owner, "", route.Destination, key);
+            Assert.IsTrue(keys.CommitStarted(profile, route.Owner, "", route.Destination, key));
             var shelf = new OnlineReturnShelf(store, keys);
             shelf.Begin(route, player, 0, 0);
             Assert.IsFalse(shelf.Verified);
@@ -78,14 +81,24 @@ namespace CityHighways.Tests
             Assert.IsTrue(shelf.Verified);
             shelf.Update(player, 61, 61);
             Assert.AreEqual(2, store.Writes);
-            shelf.End(true);
+            if (stepAway)
+            {
+                var carried = shelf.StepAway(player, profile, "", 65, 65);
+                Assert.NotNull(carried);
+                Assert.IsTrue(carried.SteppedAway);
+                Assert.IsFalse(carried.SessionOnly);
+                Assert.AreEqual(player.LocalSeat, carried.Seat);
+                shelf.End(false); // CloseNet after returning to the menu.
+            }
+            else shelf.End(true);
             var restarted = new OnlineReturnShelf(store, new ReconnectCredentialCache(store));
             var offer = restarted.Load(profile, "");
             Assert.NotNull(offer);
             var board = observer.Game;
             int events = 0;
             observer.SeatsChanged += () => events++;
-            player.Transport.Dispose();
+            if (stepAway) player.Dispose();
+            else player.Transport.Dispose();
             Until(() => OnlineSeatIndicator.Covered(observer.Seats[1]), observer);
             using var back = new ClientSession(TcpTransport.Connect(address), CityHighwaysApp.LoadMap, "Player",
                 reconnectKey: restarted.ResumeSeat(profile, "", offer), returnMatchId: offer.MatchId, returnSeat: offer.Seat) { Outfit = "hat=new" };

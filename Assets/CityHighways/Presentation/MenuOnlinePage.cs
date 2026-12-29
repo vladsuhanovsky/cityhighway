@@ -501,6 +501,17 @@ namespace CityHighways.Presentation
                 _connectScroll.scrollOffset = Vector2.zero;
                 UiGamepadFocus.EnsureFocus(_connectView);
             }));
+            if (offer.SteppedAway)
+            {
+                var resume = _returnArea.Q<Button>("gamepad-return-match");
+                resume.schedule.Execute(() =>
+                {
+                    if (_session != null || _app.Interrupted != offer ||
+                        !_returnArea.Contains(resume) || !UiGamepadFocus.IsEligible(resume, _connectView)) return;
+                    _connectScroll.ScrollTo(resume);
+                    resume.Focus();
+                });
+            }
         }
 
         void ClearJoinChoice()

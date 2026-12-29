@@ -63,6 +63,25 @@ namespace CityHighways.Presentation
             Interrupted = null;
         }
 
+        internal bool CanStepAway(ClientSession client) =>
+            _root != null && _game != null && Net == client && client != null &&
+            _returnShelf != null && _returnShelf.CanStepAway(client, Profiles.Active, OnlineMatchReturn.Route.CurrentAccount()) &&
+            ModeAccess.Open(Profiles.Active, client.Game.IsCooperative ? GameMode.Coop : GameMode.Classic);
+
+        internal bool StepAway(ClientSession client)
+        {
+            if (!CanStepAway(client)) return false;
+            var offer = ReturnShelf.StepAway(client, Profiles.Active, OnlineMatchReturn.Route.CurrentAccount(),
+                _game.OnlineSeconds, Time.realtimeSinceStartupAsDouble);
+            if (offer == null) return false;
+            Interrupted = offer;
+            // StepAway has already detached the card. ShowMenu now closes the
+            // transport normally, so the host can hand this seat to the bot.
+            ShowMenu();
+            _menu?.OpenPage("online");
+            return true;
+        }
+
         internal void ReturnFromTable(OnlineMatchReturn offer)
         {
             if (offer == null || Interrupted != offer || !offer.CanReturn || Net == null || !Net.IsClosed) return;

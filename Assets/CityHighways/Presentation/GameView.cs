@@ -4286,6 +4286,17 @@ namespace CityHighways.Presentation
 
         void ShowConfirmExit()
         {
+            if (_net is ClientSession guest && _app.CanStepAway(guest))
+            {
+                OnlineGuestExit choice = null;
+                bool Current() => _overlayKind == OverlayKind.ConfirmExit && _overlay.Contains(choice) &&
+                    _app.Net == guest && !guest.IsClosed;
+                choice = new OnlineGuestExit(guest.LocalSeat, guest.HasUnconfirmedMove,
+                    Current, () => _app.StepAway(guest), _app.ShowMenu, HideOverlay);
+                ShowOverlay(OverlayKind.ConfirmExit, Centered(choice), Theme.Shade);
+                choice.Stay.Focus();
+                return;
+            }
             if (_setup.IsCampaign && _checkpointFailed)
             {
                 var warning = DialogBox(520f);
