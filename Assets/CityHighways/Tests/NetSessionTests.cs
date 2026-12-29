@@ -232,6 +232,49 @@ namespace CityHighways.Tests
             }
         }
 
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void StoredReturnWindowUsesUtcAndExpiresAtTheExactBoundary(string language)
+        {
+            string original = Presentation.LocalizationService.Language;
+            try
+            {
+                Presentation.LocalizationService.SetLanguage(language, savePreference: false);
+                var now = new DateTime(2030, 3, 31, 0, 55, 0, DateTimeKind.Utc);
+                var checkpoint = new OnlineReturnCheckpoint { saved = now.Ticks };
+                var offer = new OnlineMatchReturn(null, checkpoint);
+                string text = offer.WindowText(now, out bool expired, out bool urgent);
+                StringAssert.Contains(language == "ru" ? "8 ч 00 мин" : "8 h 00 min", text);
+                Assert.IsFalse(urgent || expired);
+                Assert.AreEqual(now.AddHours(8), checkpoint.ExpiresUtc);
+                offer.WindowText(now.AddMinutes(465).AddTicks(-1), out expired, out urgent);
+                Assert.IsFalse(urgent || expired);
+                text = offer.WindowText(now.AddMinutes(465), out expired, out urgent);
+                Assert.IsTrue(urgent && !expired);
+                StringAssert.Contains("15", text);
+                text = offer.WindowText(now.AddHours(8).AddTicks(-1), out expired, out urgent);
+                StringAssert.Contains(language == "ru" ? "1 мин" : "1 min", text);
+                Assert.IsTrue(urgent && !expired);
+                text = offer.WindowText(now.AddHours(8), out expired, out urgent);
+                Assert.IsTrue(expired);
+                StringAssert.Contains(language == "ru" ? "истёк" : "expired", text);
+                offer.WindowText(now.AddSeconds(-1), out expired, out urgent);
+                Assert.IsTrue(expired);
+            }
+            finally { Presentation.LocalizationService.SetLanguage(original, savePreference: false); }
+        }
+
+        [TestCase(null, "Host")]
+        [TestCase("lan:server:27777", "SameRoom")]
+        [TestCase("lan:another", "OtherRoom")]
+        [TestCase("steam:42", "OtherRoom")]
+        public void RoomChoiceDistinguishesHostingFromTheOriginalInvitation(string destination, string expected)
+        {
+            var route = new OnlineMatchReturn.Route(new Profile(), "owner", "", "lan:server:27777");
+            var offer = new OnlineMatchReturn(route, new OnlineReturnCheckpoint());
+            Assert.AreEqual(expected, offer.RoomIntent(destination).ToString());
+        }
+
         [TestCase("lan:127.0.0.1:27777", false, false)]
         [TestCase("lan:127.0.0.1:27777", true, true)]
         [TestCase("steam:123456", true, false)]
@@ -275,6 +318,15 @@ namespace CityHighways.Tests
             Assert.IsTrue(offer.Unconfirmed);
             Assert.AreEqual(!persistent, offer.SessionOnly);
             Assert.AreEqual(persistent, offer.RestartUntil.HasValue);
+            if (persistent)
+            {
+                var end = offer.RestartUntil.Value;
+                Assert.AreEqual(DateTimeKind.Utc, end.Kind);
+                offer.WindowText(end.AddMinutes(-60), out bool expired, out bool urgent);
+                Assert.IsFalse(expired || urgent);
+                offer.WindowText(end, out expired, out urgent);
+                Assert.IsTrue(urgent && !expired, "The active client still has the seat in memory");
+            }
             Assert.AreEqual(17, offer.Played);
             Assert.IsTrue(offer.Before.HasValue);
             Assert.IsNull(shelf.StepAway(guest, profile, "A", 18, 3));
@@ -331,11 +383,18 @@ namespace CityHighways.Tests
             Pump(both);
             shelf.Begin(route, guest, 1, 0, keys.CommitStarted(profile, route.Owner, "", route.Destination, key));
             Assert.IsTrue(shelf.Verified);
+            Assert.IsNotNull(shelf.VerifiedDeadline(profile));
+            string original = store.Card;
+            store.Card = "{}";
+            Assert.IsNull(shelf.VerifiedDeadline(profile));
+            store.Card = original;
             if (change == "closed") guest.Dispose();
             if (change == "banned") profile.cloudBanned = true;
             if (change == "missing") store.Key = null;
             if (change == "replaced") store.Key = ReconnectCredentialCache.NewKey();
             if (change == "unavailable") store.Unavailable = true;
+            if (change == "missing" || change == "replaced" || change == "unavailable")
+                Assert.IsNull(shelf.VerifiedDeadline(profile));
             var offer = shelf.StepAway(guest, profile, "", 3, 2);
             if (change == "closed" || change == "banned")
             {

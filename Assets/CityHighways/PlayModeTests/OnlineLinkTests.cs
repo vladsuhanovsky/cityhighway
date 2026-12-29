@@ -425,6 +425,32 @@ namespace CityHighways.PlayModeTests
             }
         }
 
+        [TestCase("ru")]
+        [TestCase("en")]
+        public void HomeRejoinBadgeHasPriorityAndFallsBackToCurrentLobbyCounts(string language)
+        {
+            string original = LocalizationService.Language;
+            try
+            {
+                LocalizationService.SetLanguage(language, savePreference: false);
+                var badge = new Label();
+                MainMenuView.ApplyOnlineBadge(badge, "", false);
+                Assert.AreEqual(DisplayStyle.None, badge.style.display.value);
+                MainMenuView.ApplyOnlineBadge(badge, "", true);
+                Assert.AreEqual(DisplayStyle.Flex, badge.style.display.value);
+                string expected = language == "ru" ? "Вернуться" : "Rejoin";
+                Assert.AreEqual(expected, badge.text);
+                MainMenuView.ApplyOnlineBadge(badge, "42", true);
+                Assert.AreEqual(expected, badge.text, "A late lobby reply cannot hide a valid return");
+                MainMenuView.ApplyOnlineBadge(badge, "42", false);
+                Assert.AreEqual("42", badge.text);
+                Assert.IsFalse(badge.ClassListContains("home-return-ready"));
+                MainMenuView.ApplyOnlineBadge(badge, "", false);
+                Assert.AreEqual(DisplayStyle.None, badge.style.display.value);
+            }
+            finally { LocalizationService.SetLanguage(original, savePreference: false); }
+        }
+
         [UnityTest]
         public IEnumerator RepeatedInvitationSeparatesReturnFreshJoinAndCancellation()
         {
@@ -514,6 +540,62 @@ namespace CityHighways.PlayModeTests
                 Submit(detached.Q<Button>("gamepad-return-match"));
                 Assert.AreEqual(2, resumed);
                 Assert.AreEqual(2, joined);
+
+                root.Clear();
+                root.style.width = 320;
+                foreach (string code in new[] { "ru", "en" })
+                {
+                    bool ru = code == "ru";
+                    LocalizationService.SetLanguage(code, savePreference: false);
+                    foreach (var intent in new[] { OnlineMatchReturn.Intent.OtherRoom, OnlineMatchReturn.Intent.Host })
+                    {
+                        bool hosting = intent == OnlineMatchReturn.Intent.Host;
+                        int opens = 0, cancels = 0;
+                        VisualElement NewChoice() => offer.JoinChoice(() => true, () => Assert.Fail("Unexpected resume"),
+                            () => opens++, () => cancels++, intent);
+                        var choice = NewChoice();
+                        root.Add(choice);
+                        yield return null;
+                        yield return null;
+                        var fresh = choice.Q<Button>("gamepad-join-fresh");
+                        var cancel = choice.Q<Button>("gamepad-cancel-join-choice");
+                        var resume = choice.Q<Button>("gamepad-return-match");
+                        Assert.AreEqual(0, opens);
+                        Assert.IsTrue(resume.enabledInHierarchy);
+                        Assert.IsFalse(fresh.worldBound.Overlaps(cancel.worldBound));
+                        Assert.LessOrEqual(cancel.worldBound.yMax, choice.worldBound.yMax + 1);
+                        string copy = "";
+                        choice.Query<Label>().ForEach(label => copy += label.text);
+                        StringAssert.Contains(ru ? "карточка исчезнет" : "replace this return card", copy);
+                        StringAssert.Contains(hosting ? (ru ? "создать" : "host a new") :
+                            (ru ? "другую комнату" : "another room"), copy);
+                        StringAssert.DoesNotContain("PRIVATE", copy);
+                        StringAssert.DoesNotContain("private-account", copy);
+                        StringAssert.Contains(hosting ? (ru ? "Создать" : "Create") : (ru ? "новое" : "new"), fresh.text);
+                        Submit(cancel);
+                        Submit(fresh);
+                        Assert.AreEqual(1, cancels);
+                        Assert.AreEqual(0, opens);
+                        choice.RemoveFromHierarchy();
+                        choice = NewChoice();
+                        root.Add(choice);
+                        yield return null;
+                        Submit(choice.Q<Button>("gamepad-join-fresh"));
+                        Submit(choice.Q<Button>("gamepad-join-fresh"));
+                        Assert.AreEqual(1, opens);
+                        choice.RemoveFromHierarchy();
+                    }
+
+                    card.saved = System.DateTime.UtcNow.AddHours(-9).Ticks;
+                    var expired = offer.Panel(() => Assert.Fail("Expired card cannot rejoin"), () => { });
+                    root.Add(expired);
+                    yield return null;
+                    Assert.IsFalse(expired.Q<Button>("gamepad-return-match").enabledInHierarchy);
+                    Assert.IsTrue(expired.Q<Button>("gamepad-dismiss-return").enabledInHierarchy);
+                    StringAssert.Contains(ru ? "истёк" : "expired", expired.Q<Label>("online-return-window").text);
+                    expired.RemoveFromHierarchy();
+                    card.saved = System.DateTime.UtcNow.Ticks;
+                }
             }
             finally
             {

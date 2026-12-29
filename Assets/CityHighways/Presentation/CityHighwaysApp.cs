@@ -436,9 +436,10 @@ namespace CityHighways.Presentation
                     if (Net != client) return;
                     float seconds = _game?.OnlineSeconds ?? played;
                     ReturnShelf.Update(client, seconds, Time.realtimeSinceStartupAsDouble, true);
+                    var deadline = ReturnShelf.VerifiedDeadline(Profiles.Active);
                     if (route.Current) Interrupted = OnlineMatchReturn.Capture(route, client, seconds,
-                        sessionOnly: !ReturnShelf.Verified);
-                    ReturnShelf.End(Interrupted != null);
+                        sessionOnly: !deadline.HasValue, restartUntil: deadline);
+                    ReturnShelf.End(Interrupted != null && deadline.HasValue);
                 };
             }
             else ReturnShelf.Remove(CampaignStorage.Owner(Profiles.Active), OnlineMatchReturn.Route.CurrentAccount());

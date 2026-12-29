@@ -184,12 +184,13 @@ namespace CityHighways.Presentation
                 SteppedAway = true, RestartUntil = until, SessionOnly = !until.HasValue
             };
 
-        internal static OnlineMatchReturn Capture(Route target, ClientSession previous, float played, bool sessionOnly = false)
+        internal static OnlineMatchReturn Capture(Route target, ClientSession previous, float played, bool sessionOnly = false,
+            DateTime? restartUntil = null)
         {
             if (target == null || previous == null || previous.HostEndedMatch || !previous.IsClosed || !previous.InGame ||
                 previous.LocalSeat <= 0 || previous.Game?.StartInfo == null ||
                 previous.Game.Phase == GamePhase.GameOver) return null;
-            return new OnlineMatchReturn(target, previous, played) { SessionOnly = sessionOnly };
+            return new OnlineMatchReturn(target, previous, played) { SessionOnly = sessionOnly, RestartUntil = restartUntil };
         }
 
         internal bool CanReturn => Fresh && Target.Current &&
@@ -295,7 +296,41 @@ namespace CityHighways.Presentation
                 $"Место {seat + 1} · Действий {local} · Построено дорог {builds} · Улучшений {upgrades} · Взятий ресурсов {draws}");
         }
 
-        internal VisualElement JoinChoice(Func<bool> current, Action resume, Action joinNew, Action cancel)
+        // A stored checkpoint expires. A live return can still use the in-memory
+        // seat afterwards, but must stop advertising a restart window.
+        internal string WindowText(DateTime utcNow, out bool expired, out bool urgent)
+        {
+            expired = Restored && !_checkpoint.Fresh(utcNow.Ticks);
+            urgent = false;
+            if (expired)
+                return T("This return card has expired. Ask the host for a new invitation.",
+                    "Срок карточки истёк. Попросите новое приглашение у ведущего.");
+            DateTime? end = Restored ? _checkpoint.ExpiresUtc : RestartUntil;
+            if (SessionOnly || !end.HasValue || end.Value <= utcNow)
+            {
+                urgent = true;
+                return T("Rejoin before closing the game. The return card is only in memory.",
+                    "Карточка хранится в памяти. Вернитесь до закрытия игры.");
+            }
+            int minutes = (int)Math.Ceiling((end.Value - utcNow).TotalMinutes);
+            urgent = minutes <= 15;
+            string time = end.Value.ToLocalTime().ToString("dd.MM HH:mm");
+            string left = minutes >= 60
+                ? T($"{minutes / 60} h {minutes % 60:00} min", $"{minutes / 60} ч {minutes % 60:00} мин")
+                : T($"{minutes} min", $"{minutes} мин");
+            return Restored
+                ? T($"Card expires {time} · {left} left", $"Карточка до {time} · Осталось {left}")
+                : T($"After restarting the game, rejoin by {time} in this Windows session · {left} left",
+                    $"После перезапуска игры можно вернуться до {time} в этом сеансе Windows · Осталось {left}");
+        }
+
+        internal enum Intent { SameRoom, OtherRoom, Host }
+
+        internal Intent RoomIntent(string destination) => destination == null ? Intent.Host :
+            Target.SameDestination(destination) ? Intent.SameRoom : Intent.OtherRoom;
+
+        internal VisualElement JoinChoice(Func<bool> current, Action resume, Action joinNew, Action cancel,
+            Intent intent = Intent.SameRoom)
         {
             VisualElement card = null;
             bool consumed = false;
@@ -306,11 +341,11 @@ namespace CityHighways.Presentation
                 if (current()) action();
                 else cancel();
             }
-            card = Panel(() => Select(resume), () => Select(cancel), () => Select(joinNew));
+            card = Panel(() => Select(resume), () => Select(cancel), () => Select(joinNew), intent);
             return card;
         }
 
-        internal VisualElement Panel(Action retry, Action dismiss = null, Action joinNew = null)
+        internal VisualElement Panel(Action retry, Action dismiss = null, Action joinNew = null, Intent intent = Intent.SameRoom)
         {
             var card = MenuSkin.Card(12);
             card.name = joinNew == null ? "online-return" : "online-join-choice";
@@ -334,28 +369,15 @@ namespace CityHighways.Presentation
             string progress = Turn == 0 ? T("Choosing contracts", "Выбор контрактов") :
                 T($"Confirmed turn {Turn}", $"Подтверждённый ход {Turn}");
             string details = T($"Seat {Seat + 1}", $"Место {Seat + 1}") + " · " + progress;
-            if (Restored)
-            {
-                string stamp = _checkpoint.ExpiresLocal.ToString("dd.MM HH:mm");
-                details += T($" · Rejoin card expires {stamp}", $" · Карточка действует до {stamp}");
-            }
             Line(details, 15, Theme.Text, true);
             if (SteppedAway)
-            {
                 Line(T("A bot is playing for you. Rejoin while the host is still playing.",
                     "За вас играет бот. Вернитесь, пока ведущий не завершил партию."), 14, Theme.Gold, true);
-                if (RestartUntil.HasValue && RestartUntil.Value > DateTime.Now)
-                {
-                    string until = RestartUntil.Value.ToString("dd.MM HH:mm");
-                    Line(T($"After restarting the game, rejoin by {until} in the same Windows session.",
-                        $"После перезапуска игры можно вернуться до {until}, если не выходить из Windows."), 14, MenuSkin.Muted);
-                }
-                else Line(T("Rejoin before closing the game. The return card is only in memory.",
-                    "Карточка хранится в памяти. Вернитесь до закрытия игры."), 14, Theme.Gold);
-            }
-            else if (SessionOnly)
-                Line(T("Couldn’t verify the return card. Rejoin before closing the game.",
-                    "Не удалось проверить карточку возврата. Вернитесь в партию до закрытия игры."), 14, Theme.Gold);
+            var window = Ui.Text("", 14, MenuSkin.Muted);
+            window.name = "online-return-window";
+            window.style.whiteSpace = WhiteSpace.Normal;
+            window.style.marginBottom = 5;
+            card.Add(window);
             if (Unconfirmed)
                 Line(NetCodec.ValidMoveId(_pendingMoveId) && _pendingMoveCount > 0
                     ? T("We’ll check whether the host accepted your last move. It won’t be sent again.",
@@ -363,9 +385,16 @@ namespace CityHighways.Presentation
                     : T("Last move unconfirmed. It will not be sent again.",
                         "Последний ход не подтверждён. Повторно его не отправим."), 15, Theme.Gold, true);
             if (joinNew != null)
-                Line(T("This invitation matches a previous room. Joining a new lobby keeps your old return card until the next game starts.",
-                    "По этому приглашению вы уже играли. Если войдёте в новое лобби, карточка возврата сохранится до начала новой партии."),
-                    14, MenuSkin.Muted);
+            {
+                string reason = intent switch
+                {
+                    Intent.Host => T("You are about to host a new room.", "Вы собираетесь создать новую комнату."),
+                    Intent.OtherRoom => T("This invitation is for another room.", "Это приглашение в другую комнату."),
+                    _ => T("This invitation matches a previous room.", "По этому приглашению вы уже играли.")
+                };
+                Line(reason + T(" Starting a new match will replace this return card. You can leave the lobby before then.",
+                    " С началом новой партии эта карточка исчезнет. До этого можно выйти из лобби."), 14, Theme.Gold);
+            }
             else if (SteppedAway)
                 Line(T("Check the journal for changes when you return.",
                     "После возвращения проверьте изменения в журнале."), 14, MenuSkin.Muted);
@@ -382,9 +411,20 @@ namespace CityHighways.Presentation
             resume.style.flexGrow = 2;
             resume.style.flexBasis = 205;
             row.Add(resume);
+            void UpdateWindow()
+            {
+                string message = WindowText(DateTime.UtcNow, out bool expired, out bool urgent);
+                if (window.text == message) return;
+                window.text = message;
+                window.style.color = expired ? Theme.Danger : urgent ? Theme.Gold : MenuSkin.Muted;
+                resume.SetEnabled(!expired);
+            }
+            UpdateWindow();
+            card.schedule.Execute(UpdateWindow).Every(1000);
             if (joinNew != null)
             {
-                var fresh = MenuSkin.Button(T("Join new lobby", "Войти в новое лобби"), joinNew, ButtonKind.Secondary, 15);
+                var fresh = MenuSkin.Button(intent == Intent.Host ? T("Create room", "Создать комнату")
+                    : T("Join new lobby", "Войти в новое лобби"), joinNew, ButtonKind.Secondary, 15);
                 fresh.name = "gamepad-join-fresh";
                 fresh.style.flexGrow = 2;
                 fresh.style.flexBasis = 205;

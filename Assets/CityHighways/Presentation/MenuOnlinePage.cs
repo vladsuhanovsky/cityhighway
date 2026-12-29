@@ -484,7 +484,8 @@ namespace CityHighways.Presentation
 
         // ================================================================== Подключение
 
-        void HostLan() => Open(new HostSession(TcpTransport.Host(), CityHighwaysApp.LoadMap, PlayerName), LocalizationService.Get("menu.online.026"), HostLan);
+        void HostLan() => ChooseRoom(null, () => Open(new HostSession(TcpTransport.Host(),
+            CityHighwaysApp.LoadMap, PlayerName), LocalizationService.Get("menu.online.026"), HostLan));
 
         void RefreshReturn()
         {
@@ -501,17 +502,14 @@ namespace CityHighways.Presentation
                 _connectScroll.scrollOffset = Vector2.zero;
                 UiGamepadFocus.EnsureFocus(_connectView);
             }));
-            if (offer.SteppedAway)
+            var resume = _returnArea.Q<Button>("gamepad-return-match");
+            resume.schedule.Execute(() =>
             {
-                var resume = _returnArea.Q<Button>("gamepad-return-match");
-                resume.schedule.Execute(() =>
-                {
-                    if (_session != null || _app.Interrupted != offer ||
-                        !_returnArea.Contains(resume) || !UiGamepadFocus.IsEligible(resume, _connectView)) return;
-                    _connectScroll.ScrollTo(resume);
-                    resume.Focus();
-                });
-            }
+                if (_session != null || _joinChoice != null || _app.Interrupted != offer ||
+                    !_returnArea.Contains(resume) || !UiGamepadFocus.IsEligible(resume, _connectView)) return;
+                _connectScroll.scrollOffset = Vector2.zero;
+                resume.Focus();
+            });
         }
 
         void ClearJoinChoice()
@@ -532,8 +530,6 @@ namespace CityHighways.Presentation
         void JoinInvitation(string destination, Func<INetTransport> connect, string status,
             Action retry, string unavailable)
         {
-            if (_session != null) return;
-            ShowConnect("");
             void JoinNew()
             {
                 INetTransport transport;
@@ -543,18 +539,27 @@ namespace CityHighways.Presentation
                 OpenClient(transport, destination, status, retry);
             }
 
+            ChooseRoom(destination, JoinNew);
+        }
+
+        // Creating a room also replaces an existing return card once the game
+        // starts. Ask before opening any transport. An empty destination means host.
+        void ChooseRoom(string destination, Action open)
+        {
+            if (_session != null) return;
+            ShowConnect("");
             var offer = _app?.Interrupted;
-            if (offer == null || !offer.Target.SameDestination(destination) || !offer.CanReturn)
+            if (offer == null || !offer.CanReturn)
             {
-                JoinNew();
+                open();
                 return;
             }
-
+            var intent = offer.RoomIntent(destination);
             _joinChoice = offer.JoinChoice(
                 () => _session == null && _app.Interrupted == offer && offer.Target.Current,
                 () => { ClearJoinChoice(); ReturnToMatch(offer); },
-                () => { ClearJoinChoice(); JoinNew(); },
-                CancelJoinChoice);
+                () => { ClearJoinChoice(); open(); },
+                CancelJoinChoice, intent);
             Ui.Show(_returnArea, false);
             _connectScroll.Insert(0, _joinChoice);
             _connectScroll.scrollOffset = Vector2.zero;
@@ -649,7 +654,9 @@ namespace CityHighways.Presentation
                 CampaignText.T("Could not open the LAN connection.", "Не удалось подключиться по локальной сети."));
         }
 
-        void HostUgs()
+        void HostUgs() => ChooseRoom(null, CreateUgsRoom);
+
+        void CreateUgsRoom()
         {
             var transport = _ugs()?.CreateHost($"{PlayerName} · City Highways", NetSession.MaxSeats);
             if (transport == null)
@@ -921,7 +928,9 @@ namespace CityHighways.Presentation
             _applyLobbyFilters();
         }
 
-        void HostSteam()
+        void HostSteam() => ChooseRoom(null, CreateSteamRoom);
+
+        void CreateSteamRoom()
         {
             var transport = NetPlatforms.Steam?.CreateHost(NetSession.MaxSeats);
             if (transport == null)
