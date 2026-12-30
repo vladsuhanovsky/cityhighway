@@ -20,7 +20,10 @@ test("reject missing or ambiguous Unity settings", () => {
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
   const keys=[...files.keys()];
-  assert.equal(keys.filter(k=>k.endsWith(".sql")).length,4);
+  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,5);
+  assert.match(files.get("checks/preflight.sql"), /begin transaction read only/);
+  assert.ok(files.has("migrations/20261231_live_seats.sql"));
+  assert.ok(files.get("unity/SocialCloud.Presence.cs").startsWith("#define CITYHIGHWAYS_STAGE_PRESENCE\n"));
   assert.ok(keys.includes("functions/social/report-validator.mjs"));
   assert.ok(keys.includes("functions/player-sync/index.ts"));
   assert.ok(keys.every(k=>!k.includes(".test.")&&!k.includes("smoke")));
@@ -30,6 +33,6 @@ test("isolated package has matching targets, all dependencies and only public se
     assert.ok(!text.includes("SUPABASE_SERVICE_ROLE_KEY"));
   }
   assert.ok(!files.get("unity/CloudProfiles.cs").includes("previous"));
-  assert.equal(files.get("stage-flags.env"),"MATCH_JOURNAL=1\nALLOW_UNVERIFIED=0\n");
+  assert.equal(files.get("stage-flags.env"),"MATCH_JOURNAL=1\nLIVE_SEATS=1\nALLOW_UNVERIFIED=0\n");
   assert.ok(!files.get("admin/index.html").includes("const connection = null;"));
 });

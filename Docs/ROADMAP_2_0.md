@@ -898,7 +898,13 @@ Prepare a separate Russian staging deployment of self-hosted Supabase and a matc
 
 The operator console covers synced profiles, queued adjustments, bans, messages and per-player match submissions across all three modes. Enable MATCH_JOURNAL only after migrating. Preserve original scores, record administrator decisions separately and require reasons. This journal starts at activation and cannot reconstruct unreported local games.
 
-Next gates: provision the isolated Russian host, test backup restoration and Steam sign-in, exercise two-device conflicts and admin delivery, restrict legacy write paths, and define retention. Design live-session visibility and reconciliation of disputed scores with rankings and club rewards separately. Rehearse a write freeze, data parity checks and rollback before any cutover.
+Next gates: provision the isolated Russian host, test backup restoration and Steam sign-in, exercise two-device conflicts and admin delivery, restrict legacy write paths, and define retention. Reconcile disputed scores with rankings and club rewards separately. Rehearse a write freeze, data parity checks and rollback before any cutover.
+
+### Stage 12 — live Steam tables on the isolated deployment
+
+The staging package enables a separate client observer and LIVE_SEATS on the social function. The default game build does not send presence. The admin console groups visible participants by match in Classic and Coop. Clients send seat metadata every 30 seconds. The server hides silent connections after 90 seconds, ignores stale sequence numbers and separates reconnects. Presence does not establish a result or authorize rewards.
+
+Run the read-only database preflight after migration. Acceptance still needs a Russian host and two real Steam clients. Confirm reconnect, account changes, abrupt host shutdown and eventual cleanup. Decide player notice, retention and scheduled removal before a wider rollout.
 
 ### Stage 14 experiment — daily match v1
 

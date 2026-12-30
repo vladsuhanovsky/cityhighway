@@ -33,8 +33,11 @@ export function packageFiles(config, client) {
   if (ui.split("const connection = null;").length !== 2) throw Error("Invalid console template");
   files.set("admin/index.html", ui.replace("const connection = null;", "const connection = " + JSON.stringify(config) + ";"));
   files.set("unity/CloudProfiles.cs", clientFor(client, config));
+  const presence = read("Assets/CityHighways/Presentation/SocialCloud.Presence.cs");
+  if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
+  files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + presence);
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
-    "20261125_idempotent_social_records", "20261230_operations"]) {
+    "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats"]) {
     const path = "migrations/" + sql + ".sql";
     files.set(path, read("Server/supabase/" + path));
   }
@@ -49,7 +52,8 @@ export function packageFiles(config, client) {
   }
   addFunction("functions/player-sync/index.ts");
   addFunction("functions/social/index.ts");
-  files.set("stage-flags.env", "MATCH_JOURNAL=1\nALLOW_UNVERIFIED=0\n");
+  files.set("stage-flags.env", "MATCH_JOURNAL=1\nLIVE_SEATS=1\nALLOW_UNVERIFIED=0\n");
+  files.set("checks/preflight.sql",read("Server/operations/preflight.sql"));
   files.set("CHECKLIST.md",read("Server/operations/README.md"));
   return files;
 }

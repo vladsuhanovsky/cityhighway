@@ -9,6 +9,45 @@ namespace CityHighways.Tests
         const string SteamB = "76561198000000002";
 
         [Test]
+        public void LiveLeaseThrottlesUpdatesAndClosesExactlyOnce()
+        {
+            var lease = new SocialCloud.LiveLease(SteamA, 7, "table");
+            Assert.IsTrue(lease.Next(SteamA, 7, 0, false));
+            Assert.IsFalse(lease.Next(SteamA, 7, 29.99, false));
+            Assert.IsTrue(lease.Next(SteamA, 7, 30, false));
+            Assert.IsFalse(lease.CanSend(1, SteamA, 7));
+            Assert.IsTrue(lease.Next(SteamA, 7, 31, true));
+            Assert.IsTrue(lease.CanSend(3, SteamA, 7));
+            Assert.IsFalse(lease.CanSend(2, SteamA, 7));
+            Assert.IsFalse(lease.Next(SteamA, 7, 32, true));
+            Assert.IsFalse(lease.Next(SteamA, 7, 90, false));
+        }
+
+        [Test]
+        public void LiveLeaseNeverTransfersToAnotherAccountOrRejoinedTable()
+        {
+            var lease = new SocialCloud.LiveLease(SteamA, 1, "table");
+            Assert.IsTrue(lease.Next(SteamA, 1, 0, false));
+            Assert.IsFalse(lease.CanSend(1, SteamB, 2));
+            Assert.IsFalse(lease.CanSend(1, SteamA, 3));
+            Assert.IsFalse(lease.Next(SteamA, 3, 35, false));
+            Assert.IsFalse(lease.Next(SteamA, 1, 60, false));
+            var newer = new SocialCloud.LiveLease(SteamA, 3, "table");
+            Assert.AreNotEqual(newer.Connection, lease.Connection);
+            Assert.IsFalse(newer.Next(SteamA, 3, 1, true));
+        }
+
+        [Test]
+        public void LivePulseDoesNotIncludeGameContentOrInviteCredentials()
+        {
+            var json = UnityEngine.JsonUtility.ToJson(new SocialCloud.LivePulse { match = "table", commands = 15 });
+            StringAssert.Contains("\"action\":\"live_seat\"", json);
+            StringAssert.Contains("\"commands\":15", json);
+            foreach (string field in new[] { "reconnectKey", "history", "profile", "replay", "lobby", "invite", "players" })
+                StringAssert.DoesNotContain("\"" + field + "\"", json);
+        }
+
+        [Test]
         public void FirstOwnerBecomesActiveAndAnUnchangedOwnerDoesNotIncrementEpoch()
         {
             var scope = new SocialAccountScope();

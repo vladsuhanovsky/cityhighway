@@ -168,6 +168,8 @@ namespace CityHighways.Presentation
             _menu?.JoinSteamLobby(lobby);
         }
 
+        readonly SocialCloud.LiveTable _liveTable = new SocialCloud.LiveTable();
+
         void Update()
         {
             if (Music != null && Display != null)
@@ -194,6 +196,7 @@ namespace CityHighways.Presentation
             else if (_replay != null) _replay.Tick(Time.deltaTime);
             else _menu?.Tick(Time.unscaledDeltaTime);
             SocialCloud.Tick();
+            _liveTable.Tick(_game != null && _loading == null ? Net : null);
         }
 
         void OnApplicationQuit()
