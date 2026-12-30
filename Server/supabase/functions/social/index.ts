@@ -277,14 +277,14 @@ async function report(db: Db, me: string, body: any, journal = false) {
       }, { onConflict: "player_id,submission_hash", ignoreDuplicates: true });
       if (result.error !== null) throw new ReportStorageError();
     }
-    return await persistReport(db, me, body, mode, recordPath, score, gameFingerprint);
+    return await persistReport(db, me, body, mode, recordPath, score, gameFingerprint, journal);
   } catch {
     throw new ReportStorageError();
   }
 }
 
 async function persistReport(db: Db, me: string, body: any, mode: string,
-    recordPath: string, score: number, gameFingerprint: string | null) {
+    recordPath: string, score: number, gameFingerprint: string | null, journal: boolean) {
   const stats = body.stats ?? {};
   let improved = false, best = score;
 
@@ -297,6 +297,8 @@ async function persistReport(db: Db, me: string, body: any, mode: string,
       won: body.won,
       seats: body.seats,
       seed: body.seed,
+      // Only journal deployments have the replay pool and moderation RPC.
+      submission_hash: journal ? gameFingerprint : null,
       // Bounded/decoded/metadata-checked by validateReplayReport.
       // Preserve the complete original gzip stream.
       replay: body.replay,

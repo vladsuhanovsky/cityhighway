@@ -136,3 +136,17 @@ test("malformed fingerprints never hit the club database", async () => {
     assert.equal(db.calls.length, 0);
   }
 });
+
+test("journal recording uses one checked RPC without falling back on failure", async () => {
+  const row = {...best(),submission_hash:hash};
+  const db = dbWith({best:127,improved:false,suppressed:true});
+  assert.deepEqual(await upsertPersonalBest(db,club().playerId,row),{best:127,improved:false});
+  assert.equal(db.calls[0].method,"journal_best");
+  assert.equal(db.calls[0].params.p_submission_hash,hash);
+  assert.equal(db.calls[0].params.p_replay,row.replay);
+  await assert.rejects(upsertPersonalBest(db,club().playerId,{...row,submission_hash:"bad"}));
+  assert.equal(db.calls.length,1);
+  const failed = dbWith(null,{message:"no migration"});
+  await assert.rejects(upsertPersonalBest(failed,club().playerId,row));
+  assert.equal(failed.calls.length,1);
+});

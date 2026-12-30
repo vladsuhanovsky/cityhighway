@@ -14,6 +14,7 @@ grant usage on schema auth to authenticated;
 \ir ../supabase/migrations/20261125_idempotent_social_records.sql
 \ir ../supabase/migrations/20261230_operations.sql
 \ir ../supabase/migrations/20261231_live_seats.sql
+\ir ../supabase/migrations/20270101_result_review.sql
 
 -- Simulate the legacy Supabase read grants in an otherwise empty cluster.
 grant select on public.players, public.admins, public.admin_actions to authenticated;
@@ -142,4 +143,5 @@ begin
   if details is null or details->>'connected'<>'1' or details->>'has_host'<>'false'
     then raise exception 'expired host visible'; end if;
 end $$;
+\ir review-smoke.sql
 select 'operations smoke passed';
