@@ -548,6 +548,81 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CloudReviewWalletShowsDifferentHistoriesWithEqualBalancesAndPreservesPage()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Wallet comparison");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string original = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                var local = new PlayerProfile { steamId = "123456", wallet = 25, earnedTotal = 80, cityTeamMigrated = true };
+                var cloud = new PlayerProfile { steamId = local.steamId, wallet = 25, earnedTotal = 60,
+                    cityTeamMigrated = true, cloudRevision = System.Guid.NewGuid().ToString("N") };
+                for (int i = 1; i <= 6; i++)
+                    local.history.Add(new WalletEntry
+                    {
+                        time = "2026-03-05 13:15", amount = -i, source = "shop", note = "private-" + i
+                    });
+                cloud.history.Add(local.history[0]);
+                cloud.history.Add(new WalletEntry
+                {
+                    time = "private-time", amount = 25, source = "private-source", note = "<b>private-note</b>"
+                });
+                string before = JsonUtility.ToJson(local) + JsonUtility.ToJson(cloud);
+                foreach (string language in new[] { "ru", "en" })
+                {
+                    bool ru = language == "ru";
+                    LocalizationService.SetLanguage(language, savePreference: false);
+                    int calls = 0;
+                    var view = new CloudProfileReview(new CloudProfiles.Review(local, cloud), _ => calls++);
+                    view.style.width = ru ? 320 : 800;
+                    document.rootVisualElement.Add(view);
+                    void Submit(string name) => SubmitRuleControl(view, "gamepad-cloud-" + name);
+                    Submit("tab-6");
+                    yield return null;
+                    yield return null;
+                    var device = view.Q("device-copy");
+                    var remote = view.Q("cloud-copy");
+                    StringAssert.Contains(ru ? "Баланс" : "Balance", device.Q<Label>("cloud-wallet-balance").text);
+                    StringAssert.Contains("5", device.Q<Label>("cloud-wallet-count").text);
+                    StringAssert.Contains("1", remote.Q<Label>("cloud-wallet-count").text);
+                    Assert.AreEqual(4, device.Query<Label>("cloud-wallet-entry").ToList().Count);
+                    StringAssert.Contains("-6", device.Q<Label>("cloud-wallet-entry").text);
+                    StringAssert.Contains("+25", remote.Q<Label>("cloud-wallet-entry").text);
+                    foreach (var label in view.Query<Label>().ToList()) StringAssert.DoesNotContain("private", label.text);
+                    if (ru) Assert.GreaterOrEqual(remote.worldBound.yMin, device.worldBound.yMax - 1);
+                    else Assert.GreaterOrEqual(remote.worldBound.xMin, device.worldBound.xMax - 1);
+                    Submit("next");
+                    StringAssert.Contains("-2", view.Q("device-copy").Q<Label>("cloud-wallet-entry").text);
+                    Assert.IsNull(view.Q("cloud-copy").Q("cloud-wallet-entry"));
+                    Submit("remote");
+                    StringAssert.Contains("5", view.Q<Label>("cloud-wallet-warning").text);
+                    Submit("cancel");
+                    Assert.IsTrue(view.Q<Button>("gamepad-cloud-prev").enabledSelf);
+                    Submit("device");
+                    StringAssert.Contains("1", view.Q<Label>("cloud-wallet-warning").text);
+                    Submit("cancel");
+                    Assert.AreEqual(0, calls);
+                    Assert.AreEqual(before, JsonUtility.ToJson(local) + JsonUtility.ToJson(cloud));
+                    view.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(original, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CloudReviewCancelsWithoutWritingAndRejectsDetachedConfirmation()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

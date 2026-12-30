@@ -17,6 +17,77 @@ namespace CityHighways.Tests
                 revision = profile.pendingCloudRevision, actions = actions
             };
 
+        static string ConflictBody()
+        {
+            var profile = new PlayerProfile
+            {
+                steamId = "123456", wallet = 0, games = 8, wins = 3, earnedTotal = 15,
+                cloudRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", cityTeamMigrated = true
+            };
+            profile.owned.Add("item");
+            profile.appliedActions.Add(9007199254740991L);
+            profile.history.Add(new WalletEntry { amount = -15, source = "shop", time = "2026-01-02 13:15", note = "Знак" });
+            profile.characterProgress.Add(new CharacterProgress { kind = "Foreman", games = 3, wins = 1, metric = 2 });
+            return "{\"id\":\"steam:123456\",\"platformUserId\":\"123456\",\"verified\":true," +
+                "\"error\":\"profile_conflict\",\"remote\":" + JsonUtility.ToJson(profile) + "}";
+        }
+
+        [Test]
+        public void ConflictReaderPreservesZeroWalletHistoryAndExactActionIds()
+        {
+            var json = ConflictBody();
+            Assert.IsTrue(CloudProfileResponse.TryReadConflict(json, out var result));
+            Assert.AreEqual(0, result.remote.wallet);
+            Assert.AreEqual("Знак", result.remote.history[0].note);
+            Assert.AreEqual(9007199254740991L, result.remote.appliedActions[0]);
+            Assert.AreEqual(2, result.remote.characterProgress[0].metric);
+            Assert.IsTrue(CloudProfileResponse.TryReadConflict(json.Replace("\"citizenPresets\":[],", ""), out _));
+            Assert.IsFalse(CloudProfileResponse.TryReadConflict(json.PadRight(CloudProfileResponse.MaxCharacters + 1), out _));
+        }
+
+        [TestCase("\"wallet\":0,", "")]
+        [TestCase("\"wallet\":0", "\"wallet\":\"0\"")]
+        [TestCase("\"wallet\":0", "\"wallet\":0,\"wallet\":12")]
+        [TestCase("\"games\":8", "\"games\":2")]
+        [TestCase("\"verified\":true", "\"verified\":1")]
+        [TestCase("\"verified\":true", "\"verified\":false")]
+        [TestCase("\"platformUserId\":\"123456\"", "\"platformUserId\":\"123457\"")]
+        [TestCase("\"steamId\":\"123456\"", "\"steamId\":\"123457\"")]
+        [TestCase("\"error\":\"profile_conflict\"", "\"error\":\"partial\"")]
+        [TestCase("\"owned\":[\"item\"]", "\"owned\":[null]")]
+        [TestCase("\"amount\":-15", "\"amount\":false")]
+        [TestCase("\"amount\":-15,", "")]
+        [TestCase("\"metric\":2", "\"metric\":2147483648")]
+        [TestCase("\"earnedTotal\":15", "\"futureInventory\":[],\"earnedTotal\":15")]
+        [TestCase("[9007199254740991]", "[9007199254740992]")]
+        [TestCase("[9007199254740991]", "[12,12]")]
+        [TestCase("\"pendingCloudRevision\":\"\"", "\"pendingCloudRevision\":\"unfinished\"")]
+        public void InvalidConflictNeverOffersAnIncompleteReplacement(string field, string replacement)
+        {
+            string body = ConflictBody();
+            StringAssert.Contains(field, body);
+            Assert.IsFalse(CloudProfileResponse.TryReadConflict(body.Replace(field, replacement), out var result));
+            Assert.IsNull(result);
+        }
+
+        [Test]
+        public void WalletComparisonCountsRepeatedPurchasesAndNeverEditsEitherHistory()
+        {
+            var a = new PlayerProfile { wallet = 52 };
+            var b = new PlayerProfile { wallet = 52 };
+            WalletEntry Buy(string note) => new WalletEntry
+                { time = "2026-01-02 13:15", source = "shop", amount = -5, note = note };
+            a.history.AddRange(new[] { Buy("first"), Buy("first"), Buy("last") });
+            b.history.AddRange(new[] { Buy("first"), Buy("other") });
+            string before = JsonUtility.ToJson(a) + JsonUtility.ToJson(b);
+            var device = CloudProfileReview.WalletOnly(a, b);
+            var cloud = CloudProfileReview.WalletOnly(b, a);
+            CollectionAssert.AreEqual(new[] { "last", "first" }, device.Select(entry => entry.note));
+            CollectionAssert.AreEqual(new[] { "other" }, cloud.Select(entry => entry.note));
+            Assert.IsEmpty(CloudProfileReview.WalletOnly(a, a));
+            Assert.AreEqual(before, JsonUtility.ToJson(a) + JsonUtility.ToJson(b));
+        }
+
         static string SuccessBody(PlayerProfile profile, string actions, string receipts = "")
         {
             return "{\"id\":\"steam:" + profile.steamId + "\",\"platformUserId\":\"" + profile.steamId +

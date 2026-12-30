@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UnityEngine;
 using Fields = System.Collections.Generic.Dictionary<string, object>;
 
 namespace CityHighways.Presentation
@@ -53,6 +54,94 @@ namespace CityHighways.Presentation
                 actions = batch, acknowledged = receipts
             };
             return true;
+        }
+
+        // A conflict can replace the whole profile. Inspect the original JSON
+        // before Unity fills omitted counters with zero or skips unfamiliar data.
+        internal static bool TryReadConflict(string json, out CloudProfiles.SyncResponse conflict)
+        {
+            conflict = null;
+            if (!SocialReportAck.TryReadRoot(json, MaxCharacters, out var root, 8192) ||
+                !root.TryGetValue("error", out var error) || !Equals(error, "profile_conflict") ||
+                !root.TryGetValue("verified", out var verified) || !Equals(verified, true) ||
+                !root.TryGetValue("platformUserId", out var user) || !(user is string owner) ||
+                !SocialReportOutbox.ValidOwner(owner) ||
+                !root.TryGetValue("id", out var id) || !Equals(id, "steam:" + owner) ||
+                !root.TryGetValue("remote", out var raw) || !(raw is Fields fields) ||
+                !fields.TryGetValue("steamId", out var steam) || !Equals(steam, owner) ||
+                !fields.TryGetValue("cloudRevision", out var revision) || !(revision is string version) ||
+                !System.Guid.TryParseExact(version, "N", out _) || version != version.ToLowerInvariant() ||
+                !fields.TryGetValue("pendingCloudRevision", out var pending) || !Equals(pending, "") ||
+                !Counters(fields, "wallet", "earnedTotal", "games", "wins") ||
+                !Collections(fields)) return false;
+
+            try
+            {
+                var decoded = JsonUtility.FromJson<CloudProfiles.SyncResponse>(json);
+                if (decoded == null || decoded.error != "profile_conflict" || decoded.platformUserId != owner ||
+                    !CloudProfiles.ValidSnapshot(decoded.remote, owner) ||
+                    !SocialReportAck.TryReadRoot(JsonUtility.ToJson(decoded.remote), MaxCharacters, out var restored, 8192) ||
+                    !Preserved(fields, restored)) return false;
+                conflict = decoded;
+                return true;
+            }
+            catch (System.ArgumentException) { return false; }
+        }
+
+        static bool Counters(Fields fields, params string[] names)
+        {
+            foreach (string key in names)
+                if (!fields.TryGetValue(key, out var value) ||
+                    !SocialReportAck.ReadInt(value, 0, int.MaxValue, out _)) return false;
+            return true;
+        }
+
+        static bool Collections(Fields fields)
+        {
+            foreach (string key in new[] { "owned", "achievements", "marks", "masteryDone" })
+                if (!fields.TryGetValue(key, out var raw) || !(raw is List<object> values) ||
+                    values.Exists(value => !(value is string))) return false;
+
+            if (!fields.TryGetValue("appliedActions", out var ids) || !(ids is List<object> receipts) ||
+                !fields.TryGetValue("history", out var entries) || !(entries is List<object> history) ||
+                !fields.TryGetValue("characterProgress", out var stats) || !(stats is List<object> roles)) return false;
+            var seen = new HashSet<long>();
+            foreach (var value in receipts)
+                if (!SocialReportAck.ReadLong(value, 1, MaxId, out long action) || !seen.Add(action)) return false;
+            foreach (var entry in history)
+                if (!(entry is Fields row) || !row.TryGetValue("amount", out var amount) ||
+                    !SocialReportAck.ReadInt(amount, int.MinValue, int.MaxValue, out _) ||
+                    !row.TryGetValue("source", out var source) || !(source is string) ||
+                    !row.TryGetValue("time", out var time) || !(time is string)) return false;
+            foreach (var item in roles)
+                if (!(item is Fields role) || !role.TryGetValue("kind", out var kind) ||
+                    !(kind is string name) || string.IsNullOrWhiteSpace(name) ||
+                    !Counters(role, "games", "wins") ||
+                    !role.TryGetValue("metric", out var metric) ||
+                    !SocialReportAck.ReadInt(metric, int.MinValue, int.MaxValue, out _)) return false;
+            return true;
+        }
+
+        // Older profiles can omit optional fields. Every field actually sent
+        // must survive conversion, including nested transactions and long ids.
+        static bool Preserved(object source, object decoded)
+        {
+            if (source is Fields fields && decoded is Fields copy)
+            {
+                foreach (var field in fields)
+                    if (!copy.TryGetValue(field.Key, out var value) || !Preserved(field.Value, value)) return false;
+                return true;
+            }
+            if (source is List<object> list && decoded is List<object> other)
+            {
+                if (list.Count != other.Count) return false;
+                for (int i = 0; i < list.Count; i++)
+                    if (!Preserved(list[i], other[i])) return false;
+                return true;
+            }
+            if (SocialReportAck.ReadLong(source, long.MinValue, long.MaxValue, out long number))
+                return SocialReportAck.ReadLong(decoded, long.MinValue, long.MaxValue, out long actual) && number == actual;
+            return source != null && source.Equals(decoded);
         }
 
         static bool OptionalText(Fields fields, string name, out string text)
