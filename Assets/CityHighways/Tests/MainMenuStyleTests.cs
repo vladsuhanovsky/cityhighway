@@ -312,6 +312,79 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void RecordComparisonRefreshFollowsAccountsAcrossNewIdsAndChangedRanks()
+        {
+            SocialCloud.RecordInfo Record(string who, long id, int score) => new SocialCloud.RecordInfo
+            {
+                playerId = who, id = id, mode = "coop", mapPath = GameSetup.Maps[0].Path,
+                score = score, ruleCode = 5, name = "Same"
+            };
+            var a = Record("a", 1, 50);
+            var b = Record("b", 2, 70);
+            var c = Record("c", 3, 10);
+            var memory = new RecordStandings.Memory();
+            var initial = RecordStandings.Cloud(new[] { a, b, c }, false)[a];
+            var selection = memory.Open(initial);
+            selection.Opponent = new RecordStandings.Snapshot(initial.Rows[0]);
+            Assert.AreEqual("", selection.Original.Changes(initial.Rows[initial.Index]));
+
+            var newer = Record("a", 41, 90);
+            var rival = Record("b", 69, 82);
+            rival.name = "Renamed";
+            var refreshed = RecordStandings.Cloud(new[] { c, rival, newer }, false);
+            memory.Refresh(refreshed.Values);
+            var table = refreshed[newer];
+            Assert.AreSame(selection, memory.Get(table));
+            Assert.IsNull(memory.Get(refreshed[c]));
+            Assert.AreEqual(1, table.Rank);
+            Assert.AreEqual(1, selection.FindOpponent(table));
+            Assert.AreEqual(69, table.Rows[1].CreateGhost().RecordId);
+            StringAssert.Contains("+40", selection.Original.Changes(table.Rows[table.Index]));
+            StringAssert.Contains("+12", selection.Opponent.Value.Changes(table.Rows[1]));
+
+            // The replacement has the old record id and name but a different account.
+            var replacement = Record("d", 2, 82);
+            var changed = RecordStandings.Cloud(new[] { c, newer, replacement }, false);
+            memory.Refresh(changed.Values);
+            Assert.IsTrue(selection.Missing);
+            Assert.IsFalse(selection.Opponent.HasValue);
+            Assert.AreEqual(-1, selection.FindOpponent(changed[newer]));
+            memory.Refresh(refreshed.Values);
+            Assert.AreEqual(-1, selection.FindOpponent(table));
+            memory.Close(table);
+            Assert.IsNull(memory.Get(table));
+        }
+
+        [Test]
+        public void RecordComparisonRefreshKeepsEachModeBoardAndDifficultySeparate()
+        {
+            var memory = new RecordStandings.Memory();
+            RecordStandings Table(string mode, int scenario, int difficulty, int map)
+            {
+                Replays.Entry Record(string name) => new Replays.Entry
+                {
+                    author = name, mode = mode, scenarioCode = scenario + 1,
+                    coopDifficulty = difficulty, mapPath = GameSetup.Maps[map].Path
+                };
+                var a = Record("A");
+                return RecordStandings.Local(new[] { a, Record("B") })[a];
+            }
+            var original = Table("coop", 1, 0, 0);
+            var saved = memory.Open(original);
+            Assert.IsNull(memory.Get(Table("classic", 1, 0, 0)));
+            Assert.IsNull(memory.Get(Table("coop", 1, 1, 0)));
+            Assert.IsNull(memory.Get(Table("coop", 2, 0, 0)));
+            Assert.IsNull(memory.Get(Table("coop", 1, 0, 1)));
+            Assert.AreSame(saved, memory.Get(Table("coop", 1, 0, 0)));
+            var classic = memory.Open(Table("classic", 1, 0, 0));
+            Assert.AreSame(classic, memory.Get(Table("classic", 1, 2, 0)));
+            memory.Refresh(new[] { original });
+            Assert.IsNull(memory.Get(Table("classic", 1, 0, 0)));
+            memory.Clear();
+            Assert.IsNull(memory.Get(original));
+        }
+
+        [Test]
         public void RecordComparisonTargetsFirstHigherTierWithoutSkippingTiedScores()
         {
             Replays.Entry Result(string author, int points) => new Replays.Entry

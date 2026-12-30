@@ -32,6 +32,13 @@ namespace CityHighways.Presentation
         readonly RecordFilters _localRules = new RecordFilters();
         readonly RecordFilters _friendRules = new RecordFilters();
         readonly RecordFilters _clubRules = new RecordFilters();
+        readonly RecordStandings.Memory _localComparisons = new RecordStandings.Memory();
+        readonly RecordStandings.Memory _friendComparisons = new RecordStandings.Memory();
+        readonly RecordStandings.Memory _clubComparisons = new RecordStandings.Memory();
+        RecordStandings.Memory Comparisons => _tab == Tab.Local ? _localComparisons :
+            _tab == Tab.Club ? _clubComparisons : _friendComparisons;
+        string _comparisonClub;
+        PlayerProfile _comparisonProfile;
         string _clubRecordQuery = "";
         RecordFilters Rules => _tab == Tab.Local ? _localRules : _tab == Tab.Club ? _clubRules : _friendRules;
 
@@ -151,7 +158,22 @@ namespace CityHighways.Presentation
                 string account = _viewSteamAccount;
                 string uploadControl = _tab == Tab.Reports && focused is Button && _body.Contains(focused)
                     ? focused.name : null;
+                var profile = Profiles.Active;
+                var club = _comparisonClub;
+                string recordControl = _tab != Tab.Reports && focused is Button && _body.Contains(focused) &&
+                    focused.name?.StartsWith("gamepad-record-", StringComparison.Ordinal) == true ? focused.name : null;
                 Rebuild();
+                if (recordControl != null && generation == _viewSteamGeneration && account == _viewSteamAccount &&
+                    ReferenceEquals(profile, Profiles.Active) && (_tab != Tab.Club || club == _comparisonClub) &&
+                    Root.enabledInHierarchy && Root.resolvedStyle.display != DisplayStyle.None)
+                {
+                    // A positional pick button can now refer to a different person.
+                    int pick = recordControl.LastIndexOf("-pick-", StringComparison.Ordinal);
+                    if (pick >= 0) recordControl = recordControl.Substring(0, pick) + "-rival";
+                    var button = _body.Q<Button>(recordControl);
+                    if (button != null && button.enabledInHierarchy) button.Focus();
+                    else _tabButtons[(int)_tab].Focus();
+                }
                 if (!string.IsNullOrEmpty(uploadControl) && generation == _viewSteamGeneration &&
                     account == _viewSteamAccount && _tab == Tab.Reports)
                 {
@@ -221,10 +243,23 @@ namespace CityHighways.Presentation
         {
             string owner = SocialCloud.CurrentSteamAccount;
             int generation = SocialCloud.CurrentAccountGeneration;
-            if (_viewSteamGeneration != generation || _viewSteamAccount != owner)
+            string club = SocialCloud.Club?.club?.id;
+            if (club != _comparisonClub)
+            {
+                _clubComparisons.Clear();
+                _comparisonClub = club;
+                _clubRecordQuery = "";
+                _clubRules.Reset();
+            }
+            if (_viewSteamGeneration != generation || _viewSteamAccount != owner ||
+                !ReferenceEquals(_comparisonProfile, Profiles.Active))
             {
                 // Search results and invite codes are private to the session
                 // that fetched them. A -> B -> A must reset these too.
+                _comparisonProfile = Profiles.Active;
+                _localComparisons.Clear();
+                _friendComparisons.Clear();
+                _clubComparisons.Clear();
                 _viewSteamAccount = owner;
                 _viewSteamGeneration = generation;
                 unchecked { _searchRevision++; }
@@ -523,6 +558,7 @@ namespace CityHighways.Presentation
                 _body.Add(records);
                 BuildCloudRecords(records, state.records, true);
             }
+            else _clubComparisons.Clear();
         }
 
         void BuildNoClub()
@@ -886,6 +922,7 @@ namespace CityHighways.Presentation
             {
                 if (!_body.Contains(row) || (_tab != Tab.Local && !Current(row))) return;
                 CancelPendingRecord();
+                Comparisons.Clear();
                 apply();
                 Rules.Visible = 6;
                 if (_tab == Tab.Local) _localPage = 0;
@@ -936,6 +973,7 @@ namespace CityHighways.Presentation
             else if (_tab == Tab.Club) _clubRecordQuery = "";
             else _friendQuery = "";
             CancelPendingRecord();
+            Comparisons.Clear();
             Rules.Reset();
             Rebuild();
             _body.Q<Button>("gamepad-record-mode-all")?.Focus();
@@ -950,6 +988,7 @@ namespace CityHighways.Presentation
             _body.Add(card);
             if (records.Count == 0)
             {
+                _friendComparisons.Clear();
                 card.Add(SocialDirectory.Notice("friends-empty", SocialDirectory.Text("no_friends"),
                     LocalizationService.Get("menu.clubs.052") + LocalizationService.Get("menu.clubs.053"),
                     LocalizationService.Get("menu.clubs.003"), () =>
@@ -964,6 +1003,8 @@ namespace CityHighways.Presentation
         {
             var rules = Rules;
             var comparisons = RecordStandings.Cloud(records, rules.Wins, club, _viewSteamAccount);
+            var memory = club ? _clubComparisons : _friendComparisons;
+            memory.Refresh(comparisons.Values);
             string prefix = club ? "club-record" : "friend-record";
             RecordModes(card, records.Where(r => r != null).Select(r => r.mapPath),
                 records.Any(r => r?.ruleCode == 0));
@@ -981,6 +1022,7 @@ namespace CityHighways.Presentation
                 if (query != (club ? _clubRecordQuery : _friendQuery))
                 {
                     CancelPendingRecord();
+                    memory.Clear();
                     rules.Visible = 6;
                 }
                 if (club) _clubRecordQuery = query;
@@ -1004,6 +1046,10 @@ namespace CityHighways.Presentation
                 var ordered = filtered.GroupBy(r => (r.mode, r.mapPath, r.ruleCode))
                     .OrderBy(g => RecordTitle(g.First())).ThenBy(g => g.Key.mapPath, StringComparer.Ordinal)
                     .SelectMany(g => g.OrderByDescending(r => r.score).ThenBy(r => r.id)).ToList();
+                // A score change can move an expanded card below "Show more".
+                int lastOpen = ordered.FindLastIndex(r => comparisons.TryGetValue(r, out var table) &&
+                    memory.Get(table) != null);
+                if (lastOpen >= rules.Visible) rules.Visible = (lastOpen / 6 + 1) * 6;
                 var list = Ui.Column();
                 list.name = prefix + "-results";
                 results.Add(list);
@@ -1042,6 +1088,7 @@ namespace CityHighways.Presentation
             var all = RecordFilters.LocalLeaders(source, false);
             var entries = _winningRecords ? RecordFilters.LocalLeaders(source, true) : all;
             var comparisons = RecordStandings.Local(entries, me);
+            _localComparisons.Refresh(comparisons.Values);
             var overview = Card();
             overview.name = "local-overview";
             var heading = Ui.Row();
@@ -1083,6 +1130,7 @@ namespace CityHighways.Presentation
             var mine = MenuSkin.Button((_mineOnly ? "✓ " : "") + LocalizationService.Get("menu.clubs.mine"), () =>
             {
                 if (!_body.Contains(card)) return;
+                _localComparisons.Clear();
                 _mineOnly = !_mineOnly;
                 _localPage = 0;
                 Rebuild();
@@ -1097,6 +1145,7 @@ namespace CityHighways.Presentation
                 var sort = MenuSkin.Button(LocalizationService.Get(key), () =>
                 {
                     if (!_body.Contains(card) || _order == order) return;
+                    _localComparisons.Clear();
                     _order = order;
                     _localPage = 0;
                     Rebuild();
@@ -1121,6 +1170,7 @@ namespace CityHighways.Presentation
             const int pageSize = 6;
             var pager = new MenuPager("gamepad-local-page", pageSize, (start, end) =>
             {
+                if (_localPage != start / pageSize) _localComparisons.Clear();
                 _localPage = start / pageSize;
                 page.Clear();
                 for (int i = start; i < end; i++)
@@ -1156,7 +1206,11 @@ namespace CityHighways.Presentation
             void Filter(string query)
             {
                 if (!_body.Contains(card)) return;
-                if (_localQuery != query) _localPage = 0;
+                if (_localQuery != query)
+                {
+                    _localComparisons.Clear();
+                    _localPage = 0;
+                }
                 _localQuery = query;
                 var terms = MenuSearchBar.Terms(query);
                 matches.Clear();
@@ -1168,6 +1222,9 @@ namespace CityHighways.Presentation
                     matches.Select(m => m.entry.author).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                     matches.Select(m => m.entry.mapPath).Distinct().Count());
                 search.Count(matches.Count, all.Count);
+                int anchor = matches.FindIndex(item => comparisons.TryGetValue(item.entry, out var table) &&
+                    _localComparisons.Get(table) != null);
+                if (anchor >= 0) _localPage = anchor / pageSize;
                 pager.Show(matches.Count, _localPage);
                 Ui.Show(empty, matches.Count == 0);
             }
@@ -1217,7 +1274,9 @@ namespace CityHighways.Presentation
             watch.name = "gamepad-record-watch-" + recordKey;
             watch.style.marginLeft = 8f;
             row.Add(watch);
-            comparison?.Attach(row, recordKey, () => ghost.RecordId > 0 ? Current(row) : _body.Contains(row),
+            // Add restored panels only once all primary actions are present.
+            void AddComparison() => comparison?.Attach(row, recordKey, Comparisons,
+                () => ghost.RecordId > 0 ? Current(row) : _body.Contains(row),
                 (rival, caption) => GhostRow(rival, caption, null, recordKey + "-vs-"));
             // Viewing an old replay does not require mode access. Do not
             // offer training or start a download for an impossible raid.
@@ -1289,6 +1348,7 @@ namespace CityHighways.Presentation
                 watch.text = En ? "Watch replay" : "Смотреть повтор";
                 watch.tooltip = RecordRaid.Message(RecordRaid.Issue.Map);
                 watch.style.whiteSpace = WhiteSpace.Normal;
+                AddComparison();
                 return row;
             }
             raid = MenuSkin.Button(ghost.Source == "self" ? LocalizationService.Get("menu.clubs.061") :
@@ -1300,6 +1360,7 @@ namespace CityHighways.Presentation
             raid.style.minWidth = 175;
             raid.tooltip = locked ? ModeAccess.Step(Profiles.Active, mode) : En ? "Raid: play the same map, deck and opponents as the record holder, taking their seat." : "Рейд: та же карта, та же колода и те же соперники, что в партии рекордсмена. Вы садитесь на его место.";
             row.Add(raid);
+            AddComparison();
             return row;
         }
 

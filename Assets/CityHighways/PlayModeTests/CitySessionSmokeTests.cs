@@ -1289,6 +1289,107 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RecordComparisonSurvivesRefreshAndNeverReopensAReplacedReplay()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Live standings");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string original = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                foreach (string language in new[] { "ru", "en" })
+                {
+                    bool ru = language == "ru";
+                    LocalizationService.SetLanguage(language, savePreference: false);
+                    var entries = new System.Collections.Generic.List<Replays.Entry>();
+                    Replays.Entry Record(string name, string replay, int score) => new Replays.Entry
+                    {
+                        author = name, id = replay, authorScore = score, mode = "classic",
+                        scenarioCode = 1, mapPath = GameSetup.Maps[0].Path
+                    };
+                    for (int i = 0; i < 8; i++) entries.Add(Record("Guest" + i, "old" + i, 100 - 10 * i));
+                    var requests = new System.Collections.Generic.List<string>();
+                    System.Action<ReplayFile> finish = null;
+                    var view = new MenuClubPage(null, () => { }, null, () => entries, (ghost, done, failed) =>
+                    {
+                        requests.Add(ghost.ReplayId);
+                        finish = done;
+                    });
+                    var root = view.Root;
+                    root.style.width = ru ? 420 : 1160;
+                    root.style.height = 980;
+                    document.rootVisualElement.Add(root);
+                    yield return null;
+                    void Submit(string name) => SubmitRuleControl(root, name);
+                    const string old = "record-standings-local-old6";
+                    const string fresh = "record-standings-local-new6";
+                    const string watch = "gamepad-record-watch-local-new6-vs-local-new0";
+                    Submit("gamepad-clubs-tab-Local");
+                    Submit("gamepad-local-page-next");
+                    Submit("gamepad-record-compare-local-old6");
+                    Submit("gamepad-" + old + "-jump");
+                    Submit("gamepad-" + old + "-pick-0");
+                    Submit("gamepad-record-watch-local-old6-vs-local-old0");
+                    Assert.AreEqual(1, requests.Count);
+                    var late = finish;
+                    view.Rebuild();
+                    Assert.AreEqual(5, root.Q(old + "-rows").childCount);
+                    Assert.AreSame(root.Q(old), root.Q(old).parent[root.Q(old).parent.childCount - 1]);
+                    Assert.IsNull(root.Q(old + "-change"));
+                    Assert.IsNotNull(root.Q("gamepad-record-watch-local-old6-vs-local-old0"));
+
+                    // Both new high scores replace their old replays and swap positions.
+                    entries.Add(Record("guest6", "new6", 130));
+                    entries.Add(Record("Guest0", "new0", 120));
+                    view.Rebuild();
+                    late(new ReplayFile());
+                    yield return null;
+                    yield return null;
+                    Assert.IsNull(root.Q(old));
+                    Assert.AreEqual(1, requests.Count);
+                    Assert.AreEqual(6, root.Q("local-results").childCount);
+                    Assert.IsNotNull(root.Q(watch));
+                    StringAssert.Contains("+90", root.Q<Label>(fresh + "-change").text);
+                    StringAssert.Contains("+20", root.Q<Label>(fresh + "-rival-change").text);
+                    StringAssert.Contains(ru ? "Позади на 10" : "Behind by 10",
+                        root.Q(fresh + "-detail").Q<Label>("record-details").text);
+                    Assert.LessOrEqual(root.Q(fresh).worldBound.xMax, root.Q(fresh).parent.worldBound.xMax + 1);
+                    Submit("gamepad-clubs-tab-Friends");
+                    Submit("gamepad-clubs-tab-Local");
+                    Assert.AreEqual(1, requests.Count);
+                    Submit(watch);
+                    Assert.AreEqual("new0", requests[1]);
+                    entries.RemoveAll(e => e.author == "Guest0");
+                    view.Rebuild();
+                    Assert.IsNull(root.Q(watch));
+                    Assert.IsNotNull(root.Q(fresh + "-missing"));
+                    Submit("gamepad-" + fresh + "-rival");
+                    Assert.IsNull(root.Q(fresh + "-missing"));
+                    Assert.IsNotNull(root.Q("gamepad-record-watch-local-new6-vs-local-old1"));
+                    Submit("gamepad-" + fresh + "-close");
+                    view.Rebuild();
+                    Assert.AreEqual(0, root.Q(fresh + "-detail").childCount);
+                    Submit("gamepad-record-compare-local-new6");
+                    view.Rebuild();
+                    Assert.IsNull(root.Q(fresh));
+                    root.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(original, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RecordComparisonSelectsHiddenOpponentsAndKeepsTheOriginalSearch()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
