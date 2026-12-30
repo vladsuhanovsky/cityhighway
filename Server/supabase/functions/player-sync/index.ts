@@ -44,6 +44,32 @@ const int = (v: unknown) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) 
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.slice(0, max) : "");
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 2000) : []);
 
+// Match the Unity profile reader. A partial upload must not turn a missing
+// balance into zero, discard inventory or make a later conflict unreadable.
+const signed = (v: unknown) => typeof v === "number" && Number.isInteger(v) &&
+  v >= -2147483648 && v <= 2147483647;
+const counter = (v: unknown) => signed(v) && Number(v) >= 0;
+const receipt = (id: unknown): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+const array = (v: unknown): v is unknown[] => Array.isArray(v) && v.length <= 8192;
+const textList = (v: unknown) => array(v) && v.every(item => typeof item === "string");
+
+function validUpload(p: any) {
+  if (!p || typeof p !== "object" || Array.isArray(p) ||
+      !counter(p.wallet) || !counter(p.earnedTotal) || !counter(p.games) || !counter(p.wins) ||
+      p.wins > p.games || !counter(p.dailyTotal) || !counter(p.containersOpened)) return false;
+  if (![p.owned, p.achievements, p.marks, p.masteryDone].every(textList)) return false;
+  for (const key of ["citizenPresets", "favoriteCitizens", "citizenPaints"])
+    if (key in p && !textList(p[key])) return false;
+  if (!array(p.appliedActions) || !p.appliedActions.every(receipt) ||
+      new Set(p.appliedActions).size !== p.appliedActions.length) return false;
+  if (!array(p.history) || !p.history.every((row: any) => row && signed(row.amount) &&
+      typeof row.source === "string" && typeof row.time === "string" &&
+      (row.note === undefined || typeof row.note === "string"))) return false;
+  return array(p.characterProgress) && p.characterProgress.every((role: any) =>
+    role && typeof role.kind === "string" && role.kind.trim().length > 0 &&
+    counter(role.games) && counter(role.wins) && role.wins <= role.games && signed(role.metric));
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -97,6 +123,9 @@ Deno.serve(async (req: Request) => {
   const base = p?.cloudRevision ?? "";
   if (!valid(revision) || (base !== "" && !valid(base)) || base === revision)
     return json({ error: "profile client update required" }, 426);
+  if (body.claimedId !== who.userId || p.steamId !== who.userId)
+    return json({ error: "profile account mismatch" }, 401);
+  if (!validUpload(p)) return json({ error: "invalid profile data" }, 422);
   const conflict = async () => {
     const unavailable = () => json({ error: "profile_conflict" }, 409);
     // Never return private profile data on the development identity fallback.
@@ -118,6 +147,8 @@ Deno.serve(async (req: Request) => {
     .select("profile, verified").eq("id", id).maybeSingle();
   if (readError) return json({ error: "profile lookup failed" }, 503);
   if (!who.verified && current?.verified) return json({ error: "profile is verified; ticket required" }, 401);
+  if (current?.profile?.steamId && current.profile.steamId !== who.userId)
+    return json({ error: "profile_conflict" }, 409);
   const previous = current?.profile?.cloudRevision ?? "";
   const repeated = previous === revision;
   if (!repeated && (previous !== base || (!current && base !== ""))) return conflict();
@@ -174,7 +205,12 @@ Deno.serve(async (req: Request) => {
   }
 
   // Действия, которые игра уже применила, — отмечаем; остальные отдаём.
-  const applied = Array.isArray(body.applied) ? body.applied.filter((n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0).slice(0, 500) : [];
+  // A retry can carry newer local progress under the same pending revision.
+  // Only confirm receipts present in the copy actually committed to storage.
+  const committed = repeated || unchanged ? current?.profile : row.profile;
+  const saved = new Set<number>(Array.isArray(committed?.appliedActions) ? committed.appliedActions : []);
+  const requested: unknown[] = Array.isArray(body.applied) ? body.applied : [];
+  const applied = [...new Set(requested.filter(receipt).filter(n => saved.has(n)))].slice(0, 500);
   if (applied.length > 0) {
     const { error: ackError } = await db.from("admin_actions").update({ applied_at: new Date().toISOString() })
       .eq("player_id", id).is("applied_at", null).in("id", applied);

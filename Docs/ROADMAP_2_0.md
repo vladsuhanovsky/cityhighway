@@ -882,6 +882,16 @@ Deploy the updated player-sync function before rolling out this control. A pre-r
 
 For staging, create a conflict on two devices with the same account. Select a comparison tab and open confirmation. Save on the second device, recheck on the first and confirm that the old choice is gone. Check an unchanged revision, ticket timeout, account switch during HTTP and another save before final upload. Verify that only an explicit final choice makes a backup and that a newer revision still causes a conflict.
 
+### Stage 12 — validate uploads and confirm stored actions
+
+The player-sync function checks the Steam owner, progress counters, inventory lists, action IDs, wallet entries and character records before writing. A missing balance cannot become an implicit zero. A valid zero is still accepted.
+
+Unity checks the same character records, cosmetic lists and history on both conflict and review reads. Missing optional fields in older saves remain valid. Signed wallet entries and character metrics are preserved.
+
+A repeated revision can include local changes that never reached the server. Confirm only requested action IDs in the committed profile. The client keeps outstanding receipts, skips rewards it has already applied and uploads the newer state under a fresh revision.
+
+Deploy the updated player-sync function to staging alongside the client. No schema change or live deployment in this batch. With two Steam clients, interrupt a reply after the server saves a profile, retry with a new receipt and verify the wallet changes once. Check rejection of partial saves, account switching and a concurrent save from the second device.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

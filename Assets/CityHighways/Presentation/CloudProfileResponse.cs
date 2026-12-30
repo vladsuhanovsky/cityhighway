@@ -56,6 +56,10 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        static bool ValidRecord(Fields fields) =>
+            fields.TryGetValue("games", out var games) && SocialReportAck.ReadInt(games, 0, int.MaxValue, out int played) &&
+            fields.TryGetValue("wins", out var wins) && SocialReportAck.ReadInt(wins, 0, played, out _);
+
         // A conflict can replace the whole profile. Inspect the original JSON
         // before Unity fills omitted counters with zero or skips unfamiliar data.
         internal static bool TryReadConflict(string json, out CloudProfiles.SyncResponse conflict) =>
@@ -85,7 +89,7 @@ namespace CityHighways.Presentation
                 !fields.TryGetValue("cloudRevision", out var revision) || !(revision is string version) ||
                 !System.Guid.TryParseExact(version, "N", out _) || version != version.ToLowerInvariant() ||
                 !fields.TryGetValue("pendingCloudRevision", out var pending) || !Equals(pending, "") ||
-                !Counters(fields, "wallet", "earnedTotal", "games", "wins") ||
+                !Counters(fields, "wallet", "earnedTotal") || !ValidRecord(fields) ||
                 !Collections(fields)) return false;
 
             try
@@ -109,11 +113,21 @@ namespace CityHighways.Presentation
             return true;
         }
 
+        static bool TextList(object value) =>
+            value is List<object> entries && entries.TrueForAll(entry => entry is string);
+
         static bool Collections(Fields fields)
         {
             foreach (string key in new[] { "owned", "achievements", "marks", "masteryDone" })
-                if (!fields.TryGetValue(key, out var raw) || !(raw is List<object> values) ||
-                    values.Exists(value => !(value is string))) return false;
+                if (!fields.TryGetValue(key, out var raw) || !TextList(raw)) return false;
+
+            // Legacy profiles may lack cosmetic lists. Reject malformed entries
+            // when supplied, even if JsonUtility would coerce or skip them.
+            foreach (string key in new[] { "citizenPresets", "favoriteCitizens", "citizenPaints" })
+                if (fields.TryGetValue(key, out var optional) && !TextList(optional)) return false;
+            foreach (string key in new[] { "dailyTotal", "containersOpened" })
+                if (fields.TryGetValue(key, out var count) &&
+                    !SocialReportAck.ReadInt(count, 0, int.MaxValue, out _)) return false;
 
             if (!fields.TryGetValue("appliedActions", out var ids) || !(ids is List<object> receipts) ||
                 !fields.TryGetValue("history", out var entries) || !(entries is List<object> history) ||
@@ -125,11 +139,12 @@ namespace CityHighways.Presentation
                 if (!(entry is Fields row) || !row.TryGetValue("amount", out var amount) ||
                     !SocialReportAck.ReadInt(amount, int.MinValue, int.MaxValue, out _) ||
                     !row.TryGetValue("source", out var source) || !(source is string) ||
+                    (row.TryGetValue("note", out var note) && !(note is string)) ||
                     !row.TryGetValue("time", out var time) || !(time is string)) return false;
             foreach (var item in roles)
                 if (!(item is Fields role) || !role.TryGetValue("kind", out var kind) ||
                     !(kind is string name) || string.IsNullOrWhiteSpace(name) ||
-                    !Counters(role, "games", "wins") ||
+                    !ValidRecord(role) ||
                     !role.TryGetValue("metric", out var metric) ||
                     !SocialReportAck.ReadInt(metric, int.MinValue, int.MaxValue, out _)) return false;
             return true;
