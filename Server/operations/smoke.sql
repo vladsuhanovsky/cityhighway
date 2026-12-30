@@ -13,6 +13,11 @@ grant usage on schema auth to authenticated;
 \ir ../supabase/migrations/20261120_social_records_clubs.sql
 \ir ../supabase/migrations/20261125_idempotent_social_records.sql
 \ir ../supabase/migrations/20261230_operations.sql
+\ir ../supabase/migrations/20261231_live_seats.sql
+
+-- Simulate the legacy Supabase read grants in an otherwise empty cluster.
+grant select on public.players, public.admins, public.admin_actions to authenticated;
+\ir preflight.sql
 
 insert into auth.users values ('11111111-1111-4111-8111-111111111111');
 insert into public.admins(user_id) select id from auth.users;
@@ -74,5 +79,67 @@ begin
   if (select wallet from public.players where id='steam:123456') <> 12 then raise exception 'balance overwritten'; end if;
   perform public.ops_apply(gen_random_uuid(),'steam:123456',null,stamp,'ban','visible reason','private reason');
   if not exists(select from public.players where banned and ban_reason='visible reason') then raise exception 'ban failed'; end if;
+end $$;
+-- Observe grouped tables under the same admin identity, without granting
+-- direct access to private rows. Delayed pulses cannot reopen a closed seat.
+insert into public.players(id,platform,platform_user_id,name,verified) values
+ ('steam:111111','steam','111111','Blue',true),('steam:222222','steam','222222','Red',true);
+set role service_role;
+do $$
+declare
+  a uuid := gen_random_uuid();
+  b uuid := gen_random_uuid();
+  c uuid := gen_random_uuid();
+  m uuid := gen_random_uuid();
+begin
+  if not public.live_pulse('steam:111111',a,m,1,'classic','City',3,0,true,9,false)
+    or not public.live_pulse('steam:222222',b,m,2,'classic','City',3,1,false,8,false)
+    then raise exception 'missing seat'; end if;
+  if public.live_pulse('steam:222222',b,m,1,'classic','City',3,1,false,1,false)
+    then raise exception 'accepted stale sequence'; end if;
+  if not public.live_pulse('steam:222222',c,m,1,'classic','City',3,1,false,10,false)
+    then raise exception 'rejoin failed'; end if;
+  if public.live_pulse('steam:222222',b,m,4,'classic','City',3,1,false,12,true)
+    then raise exception 'late exit'; end if;
+  if public.live_pulse('steam:123456',gen_random_uuid(),m,1,'classic','City',3,2,false,12,false)
+    then raise exception 'blocked player visible'; end if;
+  b := gen_random_uuid();
+  perform public.live_pulse('steam:222222',b,m,2,'classic','City',3,1,false,3,true);
+  if public.live_pulse('steam:222222',b,m,1,'classic','City',3,1,false,3,false)
+    then raise exception 'exit before first pulse'; end if;
+end $$;
+reset role;
+set role authenticated;
+do $$
+declare details jsonb;
+begin
+  select * into details from public.ops_live('blue','classic',0);
+  if details is null or details->>'connected'<>'2' or details#>>'{members,1,commands}'<>'10'
+    then raise exception 'participant or grouping lost'; end if;
+  if exists(select from public.ops_live('','coop',0)) then raise exception 'mode filter failed'; end if;
+  begin
+    perform public.live_pulse('steam:111111',gen_random_uuid(),gen_random_uuid(),1,'coop','City',2,0,true,0,false);
+    raise exception 'admin fabricated a pulse';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';
+do $$
+begin
+  begin
+    perform public.ops_live();
+    raise exception 'non-admin read live tables';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+update private.live_seats set seen_at=now()-interval '91 seconds' where host;
+do $$
+declare details jsonb;
+begin
+  select * into details from public.ops_live('steam:222222','all',0);
+  if details is null or details->>'connected'<>'1' or details->>'has_host'<>'false'
+    then raise exception 'expired host visible'; end if;
 end $$;
 select 'operations smoke passed';

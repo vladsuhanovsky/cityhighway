@@ -1,0 +1,51 @@
+-- Run as the database operator on the isolated target after all migrations.
+-- Catalog checks only. No user identifiers, tickets or application data are read.
+begin transaction read only;
+do $$
+declare
+  rel text;
+  fn regprocedure;
+  pulse regprocedure := 'public.live_pulse(text,uuid,uuid,integer,text,text,integer,integer,boolean,integer,boolean)'::regprocedure;
+  live regprocedure := 'public.ops_live(text,text,integer)'::regprocedure;
+  apply_op regprocedure := 'public.ops_apply(uuid,text,uuid,timestamptz,text,text,text)'::regprocedure;
+begin
+  foreach rel in array array['public.players','public.admins','public.admin_actions',
+      'public.records','public.club_report_receipts','public.match_reports',
+      'public.operation_log','private.live_seats'] loop
+    if not exists (select from pg_catalog.pg_class where oid=to_regclass(rel) and relrowsecurity) then
+      raise exception 'missing table or row security disabled on %', rel;
+    end if;
+  end loop;
+  foreach rel in array array['public.players','public.admins','public.admin_actions',
+      'public.match_reports','public.operation_log'] loop
+    if not has_table_privilege('authenticated',rel,'SELECT') then
+      raise exception 'missing read permission for the operator console on %', rel;
+    end if;
+  end loop;
+  if has_table_privilege('authenticated','private.live_seats','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+    or has_table_privilege('anon','private.live_seats','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then
+    raise exception 'live seats must be accessible only through the RPCs';
+  end if;
+  foreach rel in array array['public.operation_log','public.match_reports'] loop
+    if has_table_privilege('authenticated',rel,'INSERT,UPDATE,DELETE,TRUNCATE') or
+       has_table_privilege('anon',rel,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then
+      raise exception 'unexpected direct grant on %', rel;
+    end if;
+  end loop;
+  foreach fn in array array[pulse,live,apply_op] loop
+    if has_function_privilege('anon',fn,'EXECUTE') or
+       has_function_privilege('authenticated',fn,'EXECUTE') <> (fn<>pulse) then
+      raise exception 'unexpected client access to %',fn;
+    end if;
+    if not exists(select from pg_catalog.pg_proc where oid=fn and prosecdef) then
+      raise exception 'expected security definer function %',fn;
+    end if;
+  end loop;
+  if not has_function_privilege('service_role',pulse,'EXECUTE') or
+     not has_table_privilege('service_role','public.match_reports','INSERT') or
+     not has_table_privilege('service_role','public.match_reports','SELECT') then
+    raise exception 'missing server privileges';
+  end if;
+end $$;
+select 'operations preflight passed' as result;
+commit;

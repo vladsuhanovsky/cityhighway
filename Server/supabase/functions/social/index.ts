@@ -157,6 +157,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: "bad json" }, 400);
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "bad request" }, 400);
   const platform = str(body.platform, 16);
   if (platform !== "steam") return json({ error: "unsupported platform" }, 400);
   const who = await verifySteam(str(body.ticket, 4096), str(body.claimedId, 32));
@@ -174,6 +175,31 @@ Deno.serve(async (req: Request) => {
     if (!who.verified && player.verified) return json({ error: "profile is verified; ticket required" }, 401);
 
     switch (action) {
+      case "live_seat": {
+        if (Deno.env.get("LIVE_SEATS") !== "1") return json({ error: "disabled" }, 404);
+        if (!who.verified || player.verified !== true || body.claimedId !== who.userId)
+          return json({ error: "verified account required" }, 403);
+        const id = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v) && !/^0+$/.test(v);
+        if (!id(body.match) || !id(body.connection) ||
+            !Number.isInteger(body.sequence) || body.sequence < 1 || body.sequence > 2147483647 ||
+            (body.mode !== "classic" && body.mode !== "coop") ||
+            typeof body.mapName !== "string" || !body.mapName.trim() || body.mapName.length > 64 ||
+            /[\x00-\x1f\x7f]/.test(body.mapName) ||
+            !Number.isInteger(body.seats) || body.seats < 1 || body.seats > 8 ||
+            !Number.isInteger(body.seat) || body.seat < 0 || body.seat >= body.seats ||
+            !Number.isInteger(body.commands) || body.commands < 0 || body.commands > 1000000 ||
+            typeof body.host !== "boolean" || typeof body.leaving !== "boolean")
+          return json({ error: "invalid seat" }, 400);
+        try {
+          const result = await db.rpc("live_pulse", {
+            p_player: me, p_match: body.match, p_connection: body.connection, p_sequence: body.sequence,
+            p_mode: body.mode, p_map: body.mapName, p_seats: body.seats, p_seat: body.seat,
+            p_host: body.host, p_commands: body.commands, p_leaving: body.leaving,
+          });
+          if (result.error !== null || typeof result.data !== "boolean") throw new ReportStorageError();
+          return json({ accepted: result.data });
+        } catch { throw new ReportStorageError(); }
+      }
       case "report_rules":
       case "report": return json(await report(db, me, body, Deno.env.get("MATCH_JOURNAL") === "1"));
       case "friends": return json(await friends(db, body));

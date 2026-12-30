@@ -34,7 +34,7 @@ function coop(tier = 0) {
     replay: gzipSync(JSON.stringify(game)).toString("base64") };
 }
 
-function fixture(overrides = {}, closes = false, journal = false) {
+function fixture(overrides = {}, closes = false, journal = false, live = false) {
   const calls = [], receipts = new Set(), warnings = [];
   const state = { calls, receipts, warnings, best: -101, progress: 0, improvements: 0 };
   function answer(key, normal) {
@@ -50,7 +50,7 @@ function fixture(overrides = {}, closes = false, journal = false) {
         select(column) { key = table + "." + column.split(",")[0]; return this; },
         eq() { return this; },
         maybeSingle() {
-          if (table === "players") return answer(key, { data: { id: player, banned: false, verified: false } });
+          if (table === "players") return answer(key, { data: { id: player, banned: false, verified: live } });
           if (table === "club_members") return answer(key, { data: { club_id: club } });
           return answer(key, { data: { goal_kind: "wins", goal_target: 10 } });
         },
@@ -69,6 +69,10 @@ function fixture(overrides = {}, closes = false, journal = false) {
       };
     },
     rpc(name, args) {
+      if (name === "live_pulse") {
+        state.pulse = args;
+        return answer(name, { data: true });
+      }
       if (name === "record_upsert_best") {
         const improved = args.p_score > state.best;
         if (improved) { state.best = args.p_score; state.improvements++; }
@@ -84,7 +88,10 @@ function fixture(overrides = {}, closes = false, journal = false) {
   };
   let serve;
   const bindings = {
-    Deno: { env: { get: key => key === "ALLOW_UNVERIFIED" || (journal && key === "MATCH_JOURNAL") ? "1" : undefined }, serve: fn => { serve = fn; } },
+    Deno: { env: { get: key => key === "ALLOW_UNVERIFIED" || (journal && key === "MATCH_JOURNAL") ||
+      (live && ["STEAM_WEB_API_KEY","STEAM_APP_ID","LIVE_SEATS"].includes(key)) ? "1" : undefined },
+      serve: fn => { serve = fn; } },
+    fetch: async () => Response.json({response:{params:{result:"OK",steamid:"123456"}}}),
     createClient: () => db, console: { warn: line => warnings.push(line) },
     readBoundedBody, RequestTooLargeError, validateReplayReport, recordScope, replayFingerprint,
     magnateReportFingerprint, upsertPersonalBest, creditClubGameOnce,
@@ -230,4 +237,31 @@ test("rejected submissions produce no journal entry and journal storage failures
   const legacy = fixture();
   assert.equal((await legacy.post()).status, 200);
   assert.equal(legacy.calls.includes("journal"), false);
+});
+
+const pulse = { action: "live_seat", ticket:"fake", match:"a".repeat(32), connection:"b".repeat(32),
+  sequence:1, mode:"coop", mapName:"Moscow", seats:3, seat:1, commands:12, host:false, leaving:false };
+
+test("live pulse is optional, requires verified identity and only transmits seat metadata", async () => {
+  assert.equal((await fixture().post(pulse)).status,404);
+  const state=fixture({},false,false,true);
+  assert.equal((await state.post({...pulse,claimedId:"654321"})).status,403);
+  assert.equal((await state.post({...pulse,ticket:""})).status,401);
+  assert.equal(state.pulse,undefined);
+  assert.deepEqual(await state.post({...pulse,profile:{},reconnectKey:"private"}),{status:200,body:{accepted:true}});
+  assert.deepEqual(state.pulse,{p_player:player,p_match:pulse.match,p_connection:pulse.connection,
+    p_sequence:1,p_mode:"coop",p_map:"Moscow",p_seats:3,p_seat:1,p_commands:12,p_host:false,p_leaving:false});
+  assert.equal(state.improvements,0);
+  assert.equal(state.progress,0);
+});
+
+test("invalid seats fail before writes and storage details stay private", async () => {
+  const state=fixture({live_pulse:failure},false,false,true);
+  for(const field of [{seat:3},{seat:-1},{seats:9},{commands:1.5},{host:0},{leaving:null},{match:"bad"},
+    {connection:"0".repeat(32)},{sequence:0},{mode:"magnate"},{mapName:" "},{mapName:"x".repeat(65)}])
+    assert.equal((await state.post({...pulse,...field})).status,400);
+  assert.equal(state.pulse,undefined);
+  assert.deepEqual(await state.post(pulse),retry);
+  const stale=fixture({live_pulse:{error:null,data:false}},false,false,true);
+  assert.deepEqual(await stale.post({...pulse,leaving:true}),{status:200,body:{accepted:false}});
 });
