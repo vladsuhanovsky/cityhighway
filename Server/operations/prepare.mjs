@@ -37,7 +37,7 @@ export function packageFiles(config, client) {
   if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
   files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + presence);
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
-    "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats"]) {
+    "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review"]) {
     const path = "migrations/" + sql + ".sql";
     files.set(path, read("Server/supabase/" + path));
   }

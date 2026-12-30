@@ -7,7 +7,11 @@ function throwRpc(error, fallback) {
 }
 
 export async function upsertPersonalBest(db, playerId, row) {
-  const { data, error } = await db.rpc("record_upsert_best", {
+  const journal = row.submission_hash != null;
+  if (journal && !/^[0-9a-f]{64}$/.test(row.submission_hash))
+    throw new Error("invalid replay journal reference");
+  const { data, error } = await db.rpc(journal ? "journal_best" : "record_upsert_best", {
+    ...(journal ? { p_submission_hash: row.submission_hash } : {}),
     p_player: playerId,
     p_mode: row.mode,
     p_map_path: row.map_path,

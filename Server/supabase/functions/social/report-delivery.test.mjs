@@ -73,7 +73,8 @@ function fixture(overrides = {}, closes = false, journal = false, live = false) 
         state.pulse = args;
         return answer(name, { data: true });
       }
-      if (name === "record_upsert_best") {
+      if (name === "journal_best" || name === "record_upsert_best") {
+        if (name === "journal_best") assert.ok(state.reports.has(args.p_submission_hash));
         const improved = args.p_score > state.best;
         if (improved) { state.best = args.p_score; state.improvements++; }
         return answer(name, { data: { improved, best: state.best } });
@@ -264,4 +265,15 @@ test("invalid seats fail before writes and storage details stay private", async 
   assert.deepEqual(await state.post(pulse),retry);
   const stale=fixture({live_pulse:{error:null,data:false}},false,false,true);
   assert.deepEqual(await stale.post({...pulse,leaving:true}),{status:200,body:{accepted:false}});
+});
+
+test("journal pins a replay to the validated report before any club contribution", async () => {
+  const state = fixture({journal_best:failure},false,true);
+  assert.deepEqual(await state.post(coop()),retry);
+  assert.equal(state.progress,0);
+  assert.ok(state.calls.indexOf("journal_best") > state.calls.indexOf("journal"));
+  assert.equal(state.calls.includes("record_upsert_best"),false);
+  const legacy = fixture();
+  assert.equal((await legacy.post(coop())).status,200);
+  assert.equal(legacy.calls.includes("journal_best"),false);
 });
