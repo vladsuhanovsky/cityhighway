@@ -52,6 +52,14 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 #info{margin:18px 0 38px;max-width:860px}
 .entry{border-bottom:1px solid var(--line);padding:10px 0}
 @media(max-width:900px){.grid{grid-template-columns:1fr}nav{gap:15px}h1{font-size:24px}header{padding-bottom:6px}.logo{font-size:17px}td,th{padding:10px}}
+#liveTools{margin-bottom:16px;justify-content:space-between}
+#liveTools label{margin:0;cursor:pointer}
+#liveTools input{vertical-align:middle;accent-color:var(--gold)}
+.liveSeat{border-top:1px solid var(--line);margin-top:13px;padding-top:12px}
+.liveSeat button{margin:0;padding:7px 10px;font-size:13px}
+.liveSeat .flex{justify-content:space-between}
+.liveSeat small{margin-top:6px}
+#detail .sessionId{font:12px/1.5 Consolas,monospace;color:var(--muted)}
 </style>
 <header>
 <div class="flex logo"><svg aria-hidden="true" width="50" height="38" viewBox="0 0 50 38" shape-rendering="crispEdges">
@@ -69,10 +77,14 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <p><br><button class="primary">Войти</button></p></form>
 <div id="workspace" hidden>
 <div class="title"><h1>Диспетчерская</h1><button id="refresh">↻ Обновить</button></div>
-<nav><button data-tab="players">Профили</button><button data-tab="match_reports">Партии</button><button data-tab="operation_log">Журнал действий</button></nav>
+<nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="operation_log">Журнал действий</button></nav>
 <form id="filters" class="tools">
 <input type="search" id="query" aria-label="Поиск" maxlength="64">
 <select id="filter" aria-label="Фильтр"></select><button>Найти</button></form>
+<div id="liveTools" class="flex" hidden>
+<span class="muted" id="liveStamp" role="status"></span>
+<label><input id="auto" type="checkbox" checked> Обновлять каждые 15 секунд</label>
+</div>
 <div class="grid"><section><div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev">← Назад</button><small id="page"></small><button id="next">Далее →</button></div></section>
 <aside id="detail"></aside></div>
@@ -112,17 +124,28 @@ const demo = { players,operation_log:[],admin_actions:[],match_reports:Array.fro
   id:"demo-"+(31-i),player_id:players[i%7].id,mode:Object.keys(modes)[i%3],score:128-i,won:i%3===0,
   map_name:["Москва","Казань","Тула"][i%3],created_at:stamp(i),updated_at:stamp(i),
   review_state:i===2?"review":"received",game_version:"1.0",seats:i%3===2?null:3 })) };
+demo.live = ["Москва","Казань","Тула","Москва"].map((map_name,i)=>{
+  const members=players.filter(p=>p.verified&&!p.banned).slice(i*2,i*2+2).map((player,j)=>({
+    id:player.id,name:player.name,seat:j+(i===2?1:0),host:j===0&&i!==2,
+    age:[5,12,16,56,19,24,7,9][i*2+j],commands:74-i*11-j
+  }));
+  return {id:"00000000-0000-4000-8000-00000000000"+(i+1),map_name,mode:i%2?"coop":"classic",
+    seats:i%2?2:4,connected:members.length,has_host:i!==2,members};
+});
 const date = value=>new Date(value).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"});
 const tag = (text,c="")=>el("span",text,"tag "+c);
 let token="",tab="players",page=0,generation=0,selection=0,busy=false,active=null;
 const size=10;
 async function api(path, body) {
+  const currentToken=token;
   const headers={apikey:connection.key,"Content-Type":"application/json"};
   if(token) headers.Authorization="Bearer "+token;
   const r=await fetch(connection.url+path,{method:body?"POST":"GET",headers,
     body:body?JSON.stringify(body):undefined,redirect:"error",cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(15000)});
   if(!r.ok){
-    if(r.status===401 && token) reset();
+    if(r.status===401 && token && token===currentToken){
+      reset();$("notice").textContent="Сеанс завершён. Войдите снова.";
+    }
     const error=await r.json().catch(()=>({}));
     if(error.message==="wallet change pending")throw Error("У игрока уже есть изменение баланса в очереди.");
     if(error.message==="stale selection")throw Error("Данные изменились. Обновите список перед правкой.");
@@ -150,23 +173,79 @@ $("login").onsubmit=async e=>{
   finally{$("pass").value="";button.disabled=false}
 };
 $("leave").onclick=()=>{api("/auth/v1/logout",{}).catch(()=>{});reset();$("notice").textContent=""};
-const columns={players:["Игрок","Влияние","Партии","Статус","Активность"],
+let liveId="",loadingLive=false;
+const columns={live:["Карта · ID стола","Режим","На связи","Ведущий","Сигнал"],players:["Игрок","Влияние","Партии","Статус","Активность"],
  match_reports:["Карта · игрок","Режим","Очки","Статус","Получено"],operation_log:["Действие · игрок","Причина","Время"]};
 function switchTab(next,player=""){
-  tab=next;page=0;$("query").value=player;
+  tab=next;page=0;liveId="";loadingLive=false;
+  $("liveTools").hidden=tab!=="live";$("query").value=player;
   document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.tab===tab));
-  $("query").placeholder=tab==="players"?"Ник или Steam ID":"Steam ID игрока";
-  const options=tab==="players"?{all:"Все профили",banned:"Заблокированы",unverified:"Без проверки"}:
+  $("query").placeholder=tab==="live"?"Ник, Steam ID или ID стола":tab==="players"?"Ник или Steam ID":"Steam ID игрока";
+  const options=tab==="live"?{all:"Оба режима",classic:modes.classic,coop:modes.coop}:tab==="players"?{all:"Все профили",banned:"Заблокированы",unverified:"Без проверки"}:
     tab==="match_reports"?{all:"Все партии",...modes,...states}:{all:"Все действия",...names};
   $("filter").replaceChildren(...Object.entries(options).map(([v,k])=>new Option(k,v)));
   const header=el("tr");columns[tab].forEach(t=>header.append(el("th",t)));$("head").replaceChildren(header);
-  $("info").textContent=tab==="match_reports"?"Одна строка на отчёт игрока. Повторные отправки объединяются. В журнале только отправленные результаты с момента включения сбора.":
+  $("info").textContent=tab==="live"?"Сетевые столы Steam. Учитываются участники с откликом за последние 90 секунд. Боты и клиенты без мониторинга не видны. Нет сигнала ведущего — не обязательно конец партии.":tab==="match_reports"?"Одна строка на отчёт игрока. Повторные отправки объединяются. В журнале только отправленные результаты с момента включения сбора.":
     tab==="players"?"Показаны синхронизированные профили. Изменения баланса и предметов применяются при следующей синхронизации.":"Здесь показаны действия из этой панели. Дата и время указаны по местному времени.";
   load();
 }
-async function load(message=""){
+function showLive(r,tr){
+  liveId=r.id;
+  for(const other of $("rows").children)other.dataset.selected=String(other===tr);
+  const d=$("detail");
+  d.replaceChildren(el("h2",r.map_name+" · "+modes[r.mode]),el("p",r.id,"sessionId"));
+  const stats=el("div",null,"stat");
+  const latest=Math.min(...r.members.map(m=>m.age));
+  for(const [label,value] of [["На связи",r.connected],["Мест",r.seats],["Сигнал",latest+" с"]]){
+    const cell=el("div");cell.append(el("small",label),el("b",value));stats.append(cell);
+  }
+  d.append(stats);
+  if(!r.has_host)d.append(tag("Нет сигнала ведущего","warn"));
+  if(r.connected>r.seats||new Set(r.members.map(m=>m.seat)).size<r.members.length||
+    r.members.filter(m=>m.host).length>1)d.append(tag("Данные о местах расходятся","bad"));
+  for(const m of r.members){
+    const row=el("div",null,"liveSeat"),bar=el("div",null,"flex");
+    bar.append(el("b",(m.seat+1)+". "+(m.name||"Без имени")),
+      actionButton("Профиль →",()=>switchTab("players",m.id)));
+    row.append(bar,el("small",m.id,"sessionId"),el("small",(m.host?"Ведущий":"Участник")+
+      " · Команд "+m.commands+" · Сигнал "+m.age+" с назад",m.age>=45?"tag warn":"muted"));
+    d.append(row);
+  }
+  if(r.connected>8)d.append(el("small","Показаны первые восемь подключений."));
+  d.append(el("hr"),actionButton("Найти по ID стола",()=>switchTab("live",r.id)));
+}
+function renderLive(rows){
+  $("liveStamp").textContent=(connection?"Снимок":"Демо")+" · "+new Date().toLocaleTimeString("ru-RU")+
+    " · Столов на странице "+Math.min(rows.length,size);
+  const visible=rows.slice(0,size);
+  const pick=visible.find(r=>r.id===liveId)||visible[0];
+  if(liveId&&pick?.id!==liveId)$("notice").textContent="Выбранного стола больше нет на этой странице.";
+  liveId=pick?.id||"";
+  if(!pick){$("detail").textContent="Нет активных столов по этим условиям.";return}
+  for(const r of visible){
+    const tr=el("tr"),first=el("td"),btn=el("button",r.map_name);
+    first.append(btn,el("small",r.id.slice(-8)));tr.append(first);
+    for(const v of [modes[r.mode],r.connected+" / "+r.seats,r.has_host?tag("В игре"):tag("Нет связи","warn"),
+      Math.min(...r.members.map(m=>m.age))+" с"]){
+      const td=el("td");td.append(v);tr.append(td);
+    }
+    tr.onclick=()=>{showLive(r,tr);if(innerWidth<901)$("detail").scrollIntoView({behavior:"smooth"})};
+    $("rows").append(tr);
+  }
+  showLive(pick,$("rows").children[visible.indexOf(pick)]);
+}
+setInterval(()=>{
+  if(tab==="live"&&!loadingLive&&!$("workspace").hidden&&!document.hidden&&$("auto").checked&&
+    !document.activeElement?.matches("#query,#filter"))load("",true);
+},15000);
+async function load(message="",silent=false){
   const turn=++generation;selection++;active=null;
-  $("rows").replaceChildren();$("detail").textContent="Загружаем данные…";$("notice").textContent=message;
+  loadingLive=tab==="live";
+  if(!silent){
+    $("rows").replaceChildren();$("detail").textContent="Загружаем данные…";
+    if(loadingLive)$("liveStamp").textContent="Обновляем список…";
+  }
+  $("notice").textContent=message;
   $("prev").disabled=$("next").disabled=true;
   const q=$("query").value.trim(),f=$("filter").value,offset=page*size;
   const id=/^\d+$/.test(q)?"steam:"+q:q;
@@ -177,7 +256,11 @@ async function load(message=""){
   const value=tab==="players"?f==="banned":f;
   try{
     let rows;
-    if(connection){
+    if(tab==="live"){
+      rows=connection?await api("/rest/v1/rpc/ops_live",{p_query:id,p_mode:f,p_page:page}):
+        demo.live.filter(r=>(f==="all"||f===r.mode)&&(!q||r.id===q||
+          r.members.some(m=>m.id===id||m.name.toLowerCase().includes(q.toLowerCase())))).slice(offset,offset+size+1);
+    }else if(connection){
       const params=new URLSearchParams({select:tab==="players"?"id,name,wallet,games,wins,banned,verified,last_seen,updated_at,game_version,ban_reason":"*",
         limit:size+1,offset,order:order+".desc,"+(tab==="operation_log"?"request_id":"id")+".asc"});
       if(byName)params.set("name","ilike.*"+q.replace(/[\\%_*]/g,"\\$&")+"*");
@@ -191,6 +274,12 @@ async function load(message=""){
     if(turn!==generation)return;
     $("page").textContent="Страница "+(page+1);
     $("prev").disabled=!page;$("next").disabled=rows.length<=size;
+    if(tab==="live"){
+      const focused=silent&&$("rows").contains(document.activeElement);
+      $("rows").replaceChildren();renderLive(rows);
+      if(focused)$("rows").querySelector('[data-selected="true"] button')?.focus({preventScroll:true});
+      return;
+    }
     if(!rows.length){$("detail").textContent="Ничего не найдено. Измените условия поиска.";return}
     rows.slice(0,size).forEach((r,i)=>{
       const tr=el("tr"),first=el("td"),btn=el("button",tab==="players"?r.name||"Без имени":tab==="match_reports"?r.map_name:names[r.kind]||r.kind);
@@ -202,7 +291,12 @@ async function load(message=""){
       tr.onclick=()=>{show(r,tr);if(innerWidth<901)$("detail").scrollIntoView({behavior:"smooth"})};
       $("rows").append(tr);if(!i)show(r,tr);
     });
-  }catch{$("detail").textContent="Нет данных";if(turn===generation||!token)$("notice").textContent="Не удалось прочитать данные. Проверьте доступ и подключение."}
+  }catch{
+    if(turn!==generation)return;
+    $("rows").replaceChildren();$("detail").textContent="Нет данных";
+    $("liveStamp").textContent="Обновление не удалось";
+    $("notice").textContent="Не удалось прочитать данные. Проверьте доступ и подключение.";
+  }finally{if(turn===generation)loadingLive=false}
 }
 function actionButton(text,fn){
   const b=el("button",text);b.onclick=fn;return b;
@@ -228,7 +322,8 @@ async function show(r,tr){
   d.append(stats);
   if(profile){
     if(r.banned)line("Причина блокировки",r.ban_reason||"—");
-    d.append(actionButton("Партии игрока",()=>switchTab("match_reports",id)));
+    d.append(actionButton("Партии игрока",()=>switchTab("match_reports",id)),
+      actionButton("Сейчас в игре",()=>switchTab("live",id)));
   }else{
     line(modes[r.mode],(r.won?"Победа":"Без победы")+" · "+states[r.review_state]);
     line("Отчёт",r.id);d.append(actionButton("Профиль",()=>switchTab("players",id)));
@@ -317,9 +412,9 @@ $("change").onsubmit=async e=>{
   }finally{$("cancel").disabled=$("apply").disabled=busy=false}
 };
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
-$("prev").onclick=()=>{page--;load()};$("next").onclick=()=>{page++;load()};
-$("filters").onsubmit=e=>{e.preventDefault();page=0;load()};
-$("filter").onchange=()=>{page=0;load()};
+$("prev").onclick=()=>{page--;liveId="";load()};$("next").onclick=()=>{page++;liveId="";load()};
+$("filters").onsubmit=e=>{e.preventDefault();page=0;liveId="";$("query").blur();load()};
+$("filter").onchange=()=>{page=0;liveId="";$("filter").blur();load()};
 $("refresh").onclick=()=>load();
 $("env").textContent=connection?"Стенд · "+new URL(connection.url).hostname:"ДЕМО · Вымышленные данные";
 if(connection)reset();else{$("workspace").hidden=false;switchTab("players")}
