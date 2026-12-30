@@ -13,12 +13,13 @@ function fixture(failure, initial = null, verified = false) {
   let player = initial;
   let handler;
   const applied = new Set();
+  const writes = [];
   const db = {
     from(table) {
       return {
         eq(k, v) { if (k === "profile->>cloudRevision") this.expected = v; return this; },
         is(k, v) { return this.eq(k, v); }, select() { return this; },
-        update(row) { this.row = row; return this; },
+        update(row) { writes.push(table); this.row = row; return this; },
         maybeSingle() {
           if (failure === "lookup") return { error: true };
           if (!this.row) return { data: player };
@@ -27,6 +28,7 @@ function fixture(failure, initial = null, verified = false) {
           return { data: { id: player.id } };
         },
         insert(row) {
+          writes.push(table);
           if (player || failure === "duplicate") return { error: { code: "23505" } };
           player = row;
           return {};
@@ -52,9 +54,60 @@ function fixture(failure, initial = null, verified = false) {
   const sync = (applied, base = "", revision = a, wallet = 10) => handler(new Request("https://example.invalid", {
     method: "POST", body: JSON.stringify({ platform: "steam", ticket: "mock", claimedId: "123456", applied, profile: { steamId: "123456", wallet, cloudRevision: base, pendingCloudRevision: revision } }),
   }));
+  sync.review = (overrides = {}) => handler(new Request("https://example.invalid", {
+    method: "POST", body: JSON.stringify({ platform: "steam", action: "review", ticket: "mock", claimedId: "123456", ...overrides }),
+  }));
+  sync.writes = writes;
   sync.player = () => player;
   return sync;
 }
+
+test("review reads the latest committed profile without applying or acknowledging anything", async () => {
+  const sync = fixture(null, null, true);
+  await sync([]);
+  await sync([], a, b, 73);
+  const before = JSON.stringify(sync.player());
+  sync.writes.length = 0;
+  const response = await sync.review();
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result, { action: "review", id: "steam:123456", platformUserId: "123456",
+    verified: true, remote: { steamId: "123456", cloudRevision: b, pendingCloudRevision: "", wallet: 73 } });
+  assert.equal(JSON.stringify(sync.player()), before);
+  assert.deepEqual(sync.writes, []);
+  assert.equal((await (await sync([], b, c, 74)).json()).actions[0].id, 7);
+});
+
+for (const [title, verified, stored, overrides, status] of [
+  ["development session", false, {}, {}, 401],
+  ["different ticket owner", true, {}, { claimedId: "999999" }, 401],
+  ["different stored owner", true, { steamId: "999999" }, {}, 409],
+  ["unversioned profile", true, { cloudRevision: null }, {}, 409],
+  ["uncommitted profile", true, { pendingCloudRevision: b }, {}, 409],
+  ["mixed upload", true, {}, { profile: { wallet: 9 } }, 400],
+  ["mixed receipts", true, {}, { applied: [7] }, 400],
+  ["unknown action", true, {}, { action: "refresh" }, 400],
+]) {
+  test("review rejects " + title + " without a snapshot or writes", async () => {
+    const profile = { steamId: "123456", cloudRevision: a, pendingCloudRevision: "", ...stored };
+    const sync = fixture(null, { verified: true, profile }, verified);
+    const response = await sync.review(overrides);
+    assert.equal(response.status, status);
+    assert.equal((await response.json()).remote, undefined);
+    assert.deepEqual(sync.writes, []);
+  });
+}
+
+test("missing, unverified and unreadable rows never yield a review", async () => {
+  for (const [failure, row, expected] of [[null, null, 409], ["lookup", null, 503],
+    [null, { verified: false, profile: { steamId: "123456", cloudRevision: a, pendingCloudRevision: "" } }, 409]]) {
+    const sync = fixture(failure, row, true);
+    const response = await sync.review();
+    assert.equal(response.status, expected);
+    assert.equal((await response.json()).remote, undefined);
+    assert.deepEqual(sync.writes, []);
+  }
+});
 
 for (const stage of ["lookup", "ack", "status", "actions"]) {
   test("no successful sync on failed " + stage, async () => {

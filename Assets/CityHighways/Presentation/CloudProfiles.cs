@@ -66,6 +66,22 @@ namespace CityHighways.Presentation
             public string error;
         }
 
+        [Serializable]
+        sealed class ReviewRequest
+        {
+            public string platform = "steam";
+            public string action = "review";
+            public string ticket;
+            public string claimedId;
+        }
+
+        // Separate wire type. A read carries neither a profile nor admin receipts.
+        internal static string ReviewBody(string steamId, string ticket) =>
+            JsonUtility.ToJson(new ReviewRequest { claimedId = steamId, ticket = ticket });
+
+        internal enum CheckState { Idle, Checking, Current, Updated, Failed, TimedOut, Unsupported }
+        internal static CheckState LastCheck { get; private set; }
+
         static bool _started;
         static readonly CloudProfileSyncSchedule Schedule = new CloudProfileSyncSchedule();
         static string _observedSteamId;
@@ -161,13 +177,25 @@ namespace CityHighways.Presentation
             catch (Exception) { return ChoiceResult.SaveFailed; }
         }
 
+        static bool CurrentReview(Review review) =>
+            ReferenceEquals(ConflictFor(review.Local), review.Cloud) && ReferenceEquals(Target, review.Local) &&
+            ReferenceEquals(Profiles.Active, review.Local);
+
+        internal static CheckState CompareReview(Review review, PlayerProfile latest)
+        {
+            if (!ValidSnapshot(latest, review.Local.steamId)) return CheckState.Failed;
+            if (latest.cloudRevision != review.Cloud.cloudRevision) return CheckState.Updated;
+            // A committed revision must always describe the same profile.
+            if (JsonUtility.ToJson(latest) != JsonUtility.ToJson(review.Cloud)) return CheckState.Failed;
+            return review.Matches() ? CheckState.Current : CheckState.Updated;
+        }
+
         internal static ChoiceResult Resolve(Review review, bool useCloud)
         {
             EnsureSteamAccount();
             if (Schedule.Busy) return ChoiceResult.Busy;
             var local = review.Local;
-            bool CurrentChoice() => !Schedule.Busy && ReferenceEquals(ConflictFor(local), review.Cloud) &&
-                ReferenceEquals(Target, local) && ReferenceEquals(Profiles.Active, local);
+            bool CurrentChoice() => !Schedule.Busy && CurrentReview(review);
             var result = ApplyReviewed(review, useCloud, CurrentChoice, json =>
             {
                 string path = System.IO.Path.Combine(Application.persistentDataPath, "profile-backups",
@@ -178,6 +206,7 @@ namespace CityHighways.Presentation
             _conflict = false;
             _remote = null;
             _conflictedLocal = null;
+            LastCheck = CheckState.Idle;
             Messages.Remove(Problem);
             Problem = "";
             LastIssue = Issue.None;
@@ -228,6 +257,7 @@ namespace CityHighways.Presentation
             if (string.Equals(_observedSteamId, owner, StringComparison.Ordinal)) return;
 
             _observedSteamId = owner;
+            LastCheck = CheckState.Idle;
             _conflict = false;
             _remote = null;
             _conflictedLocal = null;
@@ -302,15 +332,41 @@ namespace CityHighways.Presentation
         static void Fail(int token, string problem, Issue issue = Issue.Network)
         {
             if (!Schedule.Fail(token, Now)) return;
+            if (LastCheck == CheckState.Checking)
+            {
+                LastCheck = issue == Issue.Update ? CheckState.Unsupported :
+                    issue == Issue.Timeout ? CheckState.TimedOut : CheckState.Failed;
+                // Keep the conflict, its notification and both original copies.
+                Changed?.Invoke();
+                return;
+            }
             LastIssue = issue;
             Problem = problem;
             Changed?.Invoke();
         }
 
-        public static void SyncNow()
+        public static void SyncNow() => Begin(null);
+
+        internal static void RefreshReview(Review review)
+        {
+            if (review != null) Begin(review);
+        }
+
+        static void Begin(Review review)
         {
             EnsureSteamAccount();
-            if (_conflict) return;
+            if (Schedule.Busy) return;
+            if (review == null)
+            {
+                if (_conflict) return;
+            }
+            else
+            {
+                if (!CurrentReview(review)) return;
+                // The rejected upload has its own backoff. Checking a conflict
+                // is manual and cannot resume writes or send a second request.
+                Schedule.Reset(Now);
+            }
             var profile = Target;
             var steam = NetPlatforms.Steam;
             if (profile == null || steam == null || _observedSteamId == null)
@@ -319,6 +375,7 @@ namespace CityHighways.Presentation
                 return;
             }
             if (!Schedule.TryBegin(Now, out int token)) return;
+            if (review != null) LastCheck = CheckState.Checking;
             string owner = _observedSteamId;
             int epoch = _accountEpoch;
             try
@@ -342,20 +399,35 @@ namespace CityHighways.Presentation
                         Fail(token, "Steam profile changed during sync.", Issue.Account);
                         return;
                     }
-                    if (string.IsNullOrEmpty(profile.pendingCloudRevision))
-                        profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
-                    // Persist all pending receipts and progress before sending them.
-                    if (!Profiles.TrySaveLocal())
+                    if (review != null)
                     {
-                        Fail(token, "Local profile could not be saved.", Issue.Storage);
-                        return;
+                        if (!CurrentReview(review))
+                        {
+                            Fail(token, "Profile changed during review.", Issue.Account);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        if (string.IsNullOrEmpty(profile.pendingCloudRevision))
+                            profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
+                        // Persist all pending receipts and progress before sending them.
+                        if (!Profiles.TrySaveLocal())
+                        {
+                            Fail(token, "Local profile could not be saved.", Issue.Storage);
+                            return;
+                        }
                     }
                     if (!Schedule.BeginHttp(token, Now))
                     {
                         Fail(token, "Steam auth ticket timed out.", Issue.Timeout);
                         return;
                     }
-                    try { Send(profile, owner, ticket, epoch, token); }
+                    try
+                    {
+                        if (review == null) Send(profile, owner, ticket, epoch, token);
+                        else Send(profile, owner, ticket, epoch, token, review);
+                    }
                     catch (Exception e) { Fail(token, e.Message); }
                 });
             }
@@ -365,10 +437,10 @@ namespace CityHighways.Presentation
             }
         }
 
-        static void Send(PlayerProfile profile, string steamId, string ticket, int epoch, int token)
+        static void Send(PlayerProfile profile, string steamId, string ticket, int epoch, int token, Review review = null)
         {
             string revision = profile.pendingCloudRevision;
-            var request = new SyncRequest
+            var request = review != null ? null : new SyncRequest
             {
                 platform = "steam",
                 ticket = ticket,
@@ -377,7 +449,8 @@ namespace CityHighways.Presentation
                 applied = CloudActionReceipts.Batch(profile.appliedActions),
                 profile = profile
             };
-            var body = System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
+            var body = System.Text.Encoding.UTF8.GetBytes(review == null
+                ? JsonUtility.ToJson(request) : ReviewBody(steamId, ticket));
             var web = new UnityWebRequest(Url + Function, UnityWebRequest.kHttpVerbPOST)
             {
                 uploadHandler = new UploadHandlerRaw(body),
@@ -416,6 +489,22 @@ namespace CityHighways.Presentation
                         return;
                     }
                     var text = web.downloadHandler?.text ?? "";
+                    if (review != null)
+                    {
+                        if (!CurrentReview(review) || web.responseCode != 200 ||
+                            web.result != UnityWebRequest.Result.Success ||
+                            !CloudProfileResponse.TryReadReview(text, steamId, out var latest))
+                        {
+                            Fail(token, "Profile review unavailable.", web.responseCode == 426 ? Issue.Update : Issue.Invalid);
+                            return;
+                        }
+                        var result = CompareReview(review, latest);
+                        if (result == CheckState.Updated) _remote = latest;
+                        LastCheck = result;
+                        Schedule.Complete(token, Now);
+                        Changed?.Invoke();
+                        return;
+                    }
                     if (web.responseCode == 409)
                     {
                         if (!CloudProfileResponse.TryReadConflict(text, out var conflict) ||
@@ -429,6 +518,7 @@ namespace CityHighways.Presentation
                         string message = LocalizationService.Language == "en"
                             ? "Cloud profile differs. Progress is saved on this device. Cloud upload paused."
                             : "Облачный профиль отличается. Прогресс сохранён на этом устройстве. Загрузка в облако приостановлена.";
+                        LastCheck = CheckState.Idle;
                         _conflictedLocal = profile;
                         _remote = conflict.remote;
                         _conflict = true;

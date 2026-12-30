@@ -32,6 +32,63 @@ namespace CityHighways.Tests
                 "\"error\":\"profile_conflict\",\"remote\":" + JsonUtility.ToJson(profile) + "}";
         }
 
+        static string ReviewResponse() =>
+            ConflictBody().Replace("\"error\":\"profile_conflict\"", "\"action\":\"review\"");
+
+        [Test]
+        public void ReviewRequestContainsOnlyAuthenticationAndReadIntent()
+        {
+            string json = CloudProfiles.ReviewBody("123456", "test-ticket");
+            Assert.IsTrue(SocialReportAck.TryReadRoot(json, 1024, out var fields));
+            CollectionAssert.AreEquivalent(new[] { "platform", "action", "claimedId", "ticket" }, fields.Keys);
+            Assert.AreEqual("review", fields["action"]);
+            Assert.AreEqual("steam", fields["platform"]);
+            Assert.AreEqual("123456", fields["claimedId"]);
+            Assert.AreEqual("test-ticket", fields["ticket"]);
+        }
+
+        [TestCase("\"action\":\"review\"", "\"action\":\"report\"")]
+        [TestCase("\"action\":\"review\"", "\"error\":\"profile_conflict\"")]
+        [TestCase("\"action\":\"review\"", "\"action\":\"review\",\"actions\":[]")]
+        [TestCase("\"action\":\"review\"", "\"action\":\"review\",\"acknowledged\":[1]")]
+        [TestCase("\"action\":\"review\"", "\"action\":\"review\",\"error\":\"partial\"")]
+        [TestCase("\"verified\":true", "\"verified\":false")]
+        [TestCase("\"wallet\":0,", "")]
+        [TestCase("\"steamId\":\"123456\"", "\"steamId\":\"789456\"")]
+        public void ReviewRequiresAnExplicitVerifiedReadAndCompleteProfile(string field, string change)
+        {
+            string body = ReviewResponse();
+            StringAssert.Contains(field, body);
+            Assert.IsFalse(CloudProfileResponse.TryReadReview(body.Replace(field, change), "123456", out var remote));
+            Assert.IsNull(remote);
+        }
+
+        [Test]
+        public void ReviewRejectsAnotherOwnerAndSameRevisionWithDifferentProgress()
+        {
+            string body = ReviewResponse();
+            Assert.IsFalse(CloudProfileResponse.TryReadReview(body, "654321", out _));
+            Assert.IsFalse(CloudProfileResponse.TryReadConflict(body, out _));
+            Assert.IsFalse(CloudProfileResponse.TryRead(body, out _));
+            Assert.IsTrue(CloudProfileResponse.TryReadReview(body, "123456", out var cloud));
+            var local = new PlayerProfile { steamId = "123456", wallet = 99, pendingCloudRevision = "pending" };
+            var review = new CloudProfiles.Review(local, cloud);
+            Assert.IsTrue(CloudProfileResponse.TryReadReview(body, "123456", out var latest));
+            Assert.AreEqual(CloudProfiles.CheckState.Current, CloudProfiles.CompareReview(review, latest));
+            latest.wallet = 15;
+            Assert.AreEqual(CloudProfiles.CheckState.Failed, CloudProfiles.CompareReview(review, latest));
+            latest.cloudRevision = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+            Assert.AreEqual(CloudProfiles.CheckState.Updated, CloudProfiles.CompareReview(review, latest));
+            latest.steamId = "999999";
+            Assert.AreEqual(CloudProfiles.CheckState.Failed, CloudProfiles.CompareReview(review, latest));
+            Assert.IsTrue(review.Matches());
+            Assert.AreEqual(99, local.wallet);
+            Assert.AreEqual("pending", local.pendingCloudRevision);
+            Assert.AreEqual(0, cloud.wallet);
+            local.wallet++;
+            Assert.AreEqual(CloudProfiles.CheckState.Updated, CloudProfiles.CompareReview(review, cloud));
+        }
+
         [Test]
         public void ConflictReaderPreservesZeroWalletHistoryAndExactActionIds()
         {
