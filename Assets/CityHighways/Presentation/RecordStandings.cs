@@ -15,11 +15,16 @@ namespace CityHighways.Presentation
             internal readonly string Name;
             internal readonly int Rank, Score;
 
-            internal Row(string name, int rank, int score)
+            // Make a fresh ghost for each card. A pending download and a loaded
+            // replay belong to that view, never to another open comparison.
+            internal readonly Func<Ghost> CreateGhost;
+
+            internal Row(string name, int rank, int score, Func<Ghost> createGhost)
             {
                 Name = name;
                 Rank = rank;
                 Score = score;
+                CreateGhost = createGhost;
             }
         }
 
@@ -31,6 +36,11 @@ namespace CityHighways.Presentation
         // before the first tied player, regardless of the selected row.
         internal long? NextGap => Rank == 1 ? (long?)null : (long)Rows[Rank - 2].Score - Rows[Index].Score;
 
+        // The first player at the next higher score. A leader can compare
+        // with another joint leader or the first runner-up instead.
+        internal int RivalIndex => Rank > 1 ? Rows[Rank - 2].Rank - 1 : Index == 0 ? 1 : 0;
+        internal long Difference(int index) => (long)Rows[index].Score - Rows[Index].Score;
+
         RecordStandings(Row[] rows, int index)
         {
             Rows = rows;
@@ -38,19 +48,24 @@ namespace CityHighways.Presentation
         }
 
         // LocalLeaders has already validated each scenario and co-op tier.
-        internal static Dictionary<Replays.Entry, RecordStandings> Local(IEnumerable<Replays.Entry> leaders) =>
+        internal static Dictionary<Replays.Entry, RecordStandings> Local(IEnumerable<Replays.Entry> leaders, string me = null) =>
             Build(leaders, e => (e.mode, e.mapPath, e.ScenarioId, e.mode == "coop" ? e.coopDifficulty : -1),
-                e => e.author, e => e.author, e => e.authorScore, StringComparer.OrdinalIgnoreCase);
+                e => e.author, e => e.author, e => e.authorScore, StringComparer.OrdinalIgnoreCase,
+                e => Ghost.FromEntry(e, string.Equals(e.author, me, StringComparison.OrdinalIgnoreCase)));
+
+        internal static Ghost CloudGhost(SocialCloud.RecordInfo record, bool club, string account) =>
+            Ghost.FromRecord(record, !club ? "friend" : RecordFilters.IsMine(record, account) ? "self" : "club");
 
         internal static Dictionary<SocialCloud.RecordInfo, RecordStandings> Cloud(
-            IEnumerable<SocialCloud.RecordInfo> records, bool wins) =>
+            IEnumerable<SocialCloud.RecordInfo> records, bool wins, bool club = false, string account = null) =>
             Build(records.Where(r => SocialReplayMatch.TryRules(r, out _, out _) && (!wins || r.won)),
-                r => (r.mode, r.mapPath, r.ruleCode, 0), r => r.playerId, r => r.name, r => r.score, StringComparer.Ordinal);
+                r => (r.mode, r.mapPath, r.ruleCode, 0), r => r.playerId, r => r.name, r => r.score, StringComparer.Ordinal,
+                r => CloudGhost(r, club, account));
 
         static Dictionary<TRecord, RecordStandings> Build<TRecord>(IEnumerable<TRecord> source,
             Func<TRecord, (string mode, string path, int rules, int tier)> key,
             Func<TRecord, string> owner, Func<TRecord, string> name, Func<TRecord, int> score,
-            StringComparer identity) where TRecord : class
+            StringComparer identity, Func<TRecord, Ghost> create) where TRecord : class
         {
             var result = new Dictionary<TRecord, RecordStandings>();
             foreach (var group in source.Where(r => !string.IsNullOrWhiteSpace(owner(r))).GroupBy(key))
@@ -64,14 +79,16 @@ namespace CityHighways.Presentation
                 {
                     int points = score(best[i]);
                     int rank = i > 0 && rows[i - 1].Score == points ? rows[i - 1].Rank : i + 1;
-                    rows[i] = new Row(name(best[i]), rank, points);
+                    var record = best[i];
+                    rows[i] = new Row(name(record), rank, points, () => create(record));
                     result.Add(best[i], new RecordStandings(rows, i));
                 }
             }
             return result;
         }
 
-        internal void Attach(VisualElement row, string key, Func<bool> current)
+        internal void Attach(VisualElement row, string key, Func<bool> current,
+            Func<Ghost, string, VisualElement> render)
         {
             var toggle = MenuSkin.Button(T("Compare", "Сравнить"), null, ButtonKind.Secondary, 14);
             toggle.name = "gamepad-record-compare-" + key;
@@ -88,13 +105,13 @@ namespace CityHighways.Presentation
                     toggle.text = T("Compare", "Сравнить");
                     return;
                 }
-                panel = Panel(key);
+                panel = Panel(key, current, render);
                 row.Add(panel);
                 toggle.text = T("Collapse", "Свернуть");
             };
         }
 
-        VisualElement Panel(string key)
+        VisualElement Panel(string key, Func<bool> current, Func<Ghost, string, VisualElement> render)
         {
             const int size = 5;
             string id = "record-standings-" + key;
@@ -119,6 +136,15 @@ namespace CityHighways.Presentation
                 "Лучший результат каждого игрока на этой вкладке с той же картой и правилами."), 14, MenuSkin.Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             panel.Add(hint);
+            var shortcut = MenuSkin.Button(Rank > 1 ? T("Next higher score", "Ближайший результат выше") :
+                Rows[RivalIndex].Rank == 1 ? T("Joint leader", "Другой лидер") : T("Runner-up", "Второе место"),
+                null, ButtonKind.Secondary, 14);
+            shortcut.name = "gamepad-" + id + "-rival";
+            shortcut.style.marginTop = 6;
+            shortcut.style.whiteSpace = WhiteSpace.Normal;
+            panel.Add(shortcut);
+            var detail = Ui.Column();
+            detail.name = id + "-detail";
             var list = Ui.Column();
             list.name = id + "-rows";
             panel.Add(list);
@@ -152,6 +178,16 @@ namespace CityHighways.Presentation
                     points.style.marginLeft = 8;
                     points.style.flexShrink = 0;
                     line.Add(points);
+                    if (!selected)
+                    {
+                        int target = i;
+                        var pick = MenuSkin.Button(T("Select", "Выбрать"), null, ButtonKind.Secondary, 13);
+                        pick.name = "gamepad-" + id + "-pick-" + target;
+                        pick.style.marginLeft = 8;
+                        pick.style.flexShrink = 0;
+                        pick.clicked += () => Select(target, pick);
+                        line.Add(pick);
+                    }
                     list.Add(line);
                 }
             });
@@ -163,8 +199,50 @@ namespace CityHighways.Presentation
                 jump.clicked += () => pager.Show(Rows.Count, pager.Page == 0 ? Index / size : 0);
                 panel.Add(jump);
             }
+            panel.Add(detail);
+            shortcut.clicked += () => Select(RivalIndex, shortcut);
             pager.Show(Rows.Count, Index / size);
             return panel;
+
+            void Select(int target, Button origin)
+            {
+                if (!current() || panel.panel == null || !panel.Contains(origin) || !origin.enabledInHierarchy) return;
+                var rival = Rows[target].CreateGhost();
+                long delta = Difference(target);
+                string gap = delta == 0 ? T("Equal scores", "Очки поровну") :
+                    delta > 0 ? T($"Ahead by {delta} pts", $"Впереди на {delta} очк.") :
+                    T($"Behind by {-delta} pts", $"Позади на {-delta} очк.");
+                string outcome = rival.Won ? T("Win", "Победа") : T("Loss", "Поражение");
+                string caption = $"#{Rows[target].Rank} · {gap} · {outcome}";
+                if (rival.Seats > 0) caption += T($" · {rival.Seats} players", $" · Игроков {rival.Seats}");
+                detail.Clear();
+                var reference = Rows[Index];
+                var baseline = Ui.Text(T($"Compared with {reference.Name} · {reference.Score} pts",
+                    $"Сравнение с {reference.Name} · {reference.Score} очк."), 14, Theme.Gold, true);
+                baseline.enableRichText = false;
+                baseline.style.whiteSpace = WhiteSpace.Normal;
+                baseline.style.marginTop = 6;
+                detail.Add(baseline);
+                var card = render(rival, caption);
+                detail.Add(card);
+                var close = MenuSkin.Button(T("Back to standings", "К таблице"), () =>
+                {
+                    if (!current() || !detail.Contains(card)) return;
+                    detail.Clear();
+                    var back = panel.Contains(origin) ? origin : shortcut;
+                    back.Focus();
+                    back.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(back);
+                }, ButtonKind.Ghost, 14);
+                close.name = "gamepad-" + id + "-close";
+                detail.Add(close);
+                var watch = card.Q<Button>();
+                watch?.Focus();
+                detail.schedule.Execute(() =>
+                {
+                    if (current() && detail.Contains(card) && watch != null && panel.panel?.focusController?.focusedElement == watch)
+                        detail.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(detail);
+                });
+            }
         }
     }
 }
