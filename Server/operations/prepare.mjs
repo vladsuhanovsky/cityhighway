@@ -29,7 +29,13 @@ export function clientFor(source, config) {
 
 export function packageFiles(config, client) {
   const files = new Map();
-  const ui = read("Server/operations/index.html");
+  const transfer = read("Server/operations/transfer.js");
+  const tag = '<script src="transfer.js"></script>';
+  const template = read("Server/operations/index.html");
+  if (template.split(tag).length !== 2 || /<\/script/i.test(transfer)) throw Error("Invalid transfer script");
+  const ui = template.replace(tag, () => "<script>" + transfer + "</script>");
+  files.set("checks/transfer.js", transfer);
+  files.set("checks/transfer.sql", read("Server/operations/transfer.sql"));
   if (ui.split("const connection = null;").length !== 2) throw Error("Invalid console template");
   files.set("admin/index.html", ui.replace("const connection = null;", "const connection = " + JSON.stringify(config) + ";"));
   files.set("unity/CloudProfiles.cs", clientFor(client, config));

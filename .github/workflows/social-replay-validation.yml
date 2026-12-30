@@ -104,7 +104,7 @@ jobs:
         with:
           node-version: "22"
       - name: Validate staging package
-        run: node --test Server/operations/prepare.test.mjs
+        run: node --test Server/operations/*.test.mjs
       - name: Validate profile action acknowledgements
         run: node --test Server/supabase/functions/player-sync/*.test.mjs
       - name: Validate replay consistency and decompression bounds
@@ -127,7 +127,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Test migrations in a disposable PostgreSQL cluster
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test migrations and restore in a disposable PostgreSQL cluster
         shell: bash
         run: |
           set -eu
@@ -137,3 +140,25 @@ jobs:
           pg_ctl -D "$cluster/data" -o "-h '' -k $cluster" -w start
           trap 'pg_ctl -D "$cluster/data" -m fast stop' EXIT
           psql -X -h "$cluster" -d postgres -v ON_ERROR_STOP=1 -f Server/operations/smoke.sql
+          export PGHOST="$cluster"
+          snapshot() {
+            psql -X -qAt -v ON_ERROR_STOP=1 -d "$1" -f Server/operations/transfer.sql -o "$cluster/$2.json"
+          }
+          snapshot postgres before
+          pg_dump -Fc -d postgres --exclude-table-data=private.live_seats -f "$cluster/fixture.dump"
+          createdb rehearsal
+          pg_restore --exit-on-error --single-transaction -d rehearsal "$cluster/fixture.dump"
+          psql -X -v ON_ERROR_STOP=1 -d rehearsal -f Server/operations/preflight.sql
+          snapshot rehearsal after
+          node Server/operations/transfer.js "$cluster/before.json" "$cluster/after.json"
+          expect_difference() {
+            snapshot rehearsal changed
+            status=0
+            node Server/operations/transfer.js "$cluster/before.json" "$cluster/changed.json" || status=$?
+            test "$status" = 1
+          }
+          psql -X -v ON_ERROR_STOP=1 -d rehearsal -c "update public.players set wallet=wallet+1 where id='steam:555555'"
+          expect_difference
+          snapshot rehearsal before
+          psql -X -v ON_ERROR_STOP=1 -d rehearsal -c "select setval('public.records_id_seq',1,false)"
+          expect_difference

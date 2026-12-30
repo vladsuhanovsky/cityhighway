@@ -23,6 +23,9 @@ test("isolated package has matching targets, all dependencies and only public se
   assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,6);
   assert.ok(files.has("migrations/20270101_result_review.sql"));
   assert.match(files.get("checks/preflight.sql"), /begin transaction read only/);
+  assert.match(files.get("checks/transfer.sql"), /repeatable read read only/);
+  assert.ok(files.get("admin/index.html").includes(files.get("checks/transfer.js")));
+  assert.ok(!files.get("admin/index.html").includes("<script src="));
   assert.ok(files.has("migrations/20261231_live_seats.sql"));
   assert.ok(files.get("unity/SocialCloud.Presence.cs").startsWith("#define CITYHIGHWAYS_STAGE_PRESENCE\n"));
   assert.ok(keys.includes("functions/social/report-validator.mjs"));

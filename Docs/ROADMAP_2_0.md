@@ -912,6 +912,12 @@ The sixth migration adds a private pool of validated replays for journal-enabled
 
 Staging gates include replay playback after fallback, retained receipts on retries, disk budgeting and retention for the private pool, and preventing old ingestion paths from bypassing decisions during rollback. Local SQL and browser tests do not replace these checks.
 
+### Stage 12 — rehearse database recovery
+
+The staging kit includes a read-only snapshot and an offline comparison in the operator console and CLI. CI restores a synthetic PostgreSQL dump into a second database, repeats the permissions check, compares 13 durable tables and two identity sequences, then changes a balance and a sequence to verify rejection. Temporary seats are discarded. Auth, provider configuration, external storage and production traffic are outside this rehearsal.
+
+Before cutover, measure restore time and temporary disk usage on a representative anonymized copy. Verify Auth mapping, login, pending actions, accepted and excluded replays in Unity, and a rollback drill with writes paused. Do not switch clients on a comparison alone.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

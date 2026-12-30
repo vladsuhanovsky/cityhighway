@@ -68,6 +68,32 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 .review{padding:13px;background:#0d1b2e;border-left:3px solid var(--gold);margin-top:14px}
 .review button{width:100%;margin-right:0}
 #edit{max-height:92vh;overflow:auto}
+#transfer{padding:22px;margin-bottom:32px}
+#transfer h2{margin-bottom:5px}
+#transfer .files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:17px 0}
+#transfer .files label{font-size:14px;color:var(--text);margin:0}
+.files input{width:100%;margin-top:7px;display:block;font-size:13px}
+.files input::file-selector-button{background:#274765;color:var(--text);border:0;border-radius:3px;padding:7px 10px;cursor:pointer;margin-right:10px}
+#verdict{margin:18px 0 6px;font-weight:650;padding:10px 14px;border-left:3px solid currentColor}
+#verdict:empty{display:none}
+#transfer .scroll{margin-top:14px}
+#transfer tbody tr{cursor:default}
+#transfer td:nth-child(2),#transfer td:nth-child(3){font-variant-numeric:tabular-nums}
+#transfer .badRow{background:#321f31}
+#transfer label[for=issuesOnly]{margin:0 0 0 auto;cursor:pointer}
+#issuesOnly{accent-color:var(--gold);vertical-align:middle}
+@media(max-width:650px){
+  #transfer{padding:12px}
+  #transfer .files{grid-template-columns:1fr}
+  #transfer label[for=issuesOnly]{margin:0;width:100%}
+  #transfer thead{display:none}
+  #transfer tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--line);padding:8px}
+  #transfer td{border:0;max-width:none;white-space:normal;overflow-wrap:anywhere;padding:4px}
+  #transfer td:last-child{grid-row:1;grid-column:2}
+  #transfer td:nth-child(2),#transfer td:nth-child(3){grid-column:1/-1;color:var(--muted)}
+  #transfer td:nth-child(2)::before{content:"Источник · "}
+  #transfer td:nth-child(3)::before{content:"Копия · "}
+}
 </style>
 <header>
 <div class="flex logo"><svg aria-hidden="true" width="50" height="38" viewBox="0 0 50 38" shape-rendering="crispEdges">
@@ -85,7 +111,27 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <p><br><button class="primary">Войти</button></p></form>
 <div id="workspace" hidden>
 <div class="title"><h1>Диспетчерская</h1><button id="refresh">↻ Обновить</button></div>
-<nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="operation_log">Журнал действий</button></nav>
+<nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="operation_log">Журнал действий</button><button data-tab="transfer">Перенос</button></nav>
+<section id="transfer" hidden>
+<h2>Проверка восстановления</h2>
+<p class="muted">Выберите два отчёта transfer.sql. Браузер сверит 13 таблиц и 2 счётчика на этом устройстве. Файлы никуда не отправляются.</p>
+<div class="files">
+<label>01 · Исходная база<input id="originFile" type="file" accept=".json"></label>
+<label>02 · Восстановленная копия<input id="copyFile" type="file" accept=".json"></label>
+</div>
+<div class="flex">
+<button id="compare" class="primary" disabled>Сверить</button>
+<button id="clearFiles">Очистить</button>
+<button id="sample">Пример с расхождением</button>
+<label for="issuesOnly" hidden><input type="checkbox" id="issuesOnly"> Только расхождения</label>
+</div>
+<p id="verdict" role="status"></p>
+<p id="timing" class="muted"></p>
+<div class="scroll" id="comparisons" hidden><table>
+<thead><tr><th>Проверка</th><th>Источник</th><th>Копия</th><th>Результат</th></tr></thead>
+<tbody id="findings"></tbody></table></div>
+<hr><p class="muted">Для точной сверки остановите запись на время переноса. При расхождениях оставьте приём партий выключенным и проверьте указанные разделы. Вход, права доступа и подключение игры проверяются отдельно.</p>
+</section>
 <form id="filters" class="tools">
 <input type="search" id="query" aria-label="Поиск" maxlength="64">
 <select id="filter" aria-label="Фильтр"></select><button>Найти</button></form>
@@ -93,7 +139,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <span class="muted" id="liveStamp" role="status"></span>
 <label><input id="auto" type="checkbox" checked> Обновлять каждые 15 секунд</label>
 </div>
-<div class="grid"><section><div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<div class="grid" id="browse"><section><div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev">← Назад</button><small id="page"></small><button id="next">Далее →</button></div></section>
 <aside id="detail"></aside></div>
 <p class="muted" id="info"></p>
@@ -108,6 +154,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <button type="button" id="cancel">Отмена</button><button class="primary" id="apply">Подтвердить</button>
 </form></dialog>
 </main>
+<script src="transfer.js"></script>
 <script>
 "use strict";
 const connection = null;
@@ -169,6 +216,7 @@ async function api(path, body) {
   return r.status===204?null:r.json();
 }
 function reset(){
+  clearTransfer();
   generation++;selection++;token="";active=null;
   $("workspace").hidden=$("leave").hidden=true;$("login").hidden=false;
   $("pass").value=$("query").value=$("reason").value=$("value").value="";
@@ -191,10 +239,74 @@ $("leave").onclick=()=>{api("/auth/v1/logout",{}).catch(()=>{});reset();$("notic
 let liveId="",loadingLive=false;
 const columns={live:["Карта · ID стола","Режим","На связи","Ведущий","Сигнал"],players:["Игрок","Влияние","Партии","Статус","Активность"],
  match_reports:["Карта · игрок","Режим","Очки","Статус","Получено"],operation_log:["Действие · игрок","Причина","Время"]};
+let transferRequest=0;
+function clearTransfer(dropFiles=true){
+  transferRequest++;
+  if(dropFiles)$("originFile").value=$("copyFile").value="";
+  $("compare").disabled=!$("originFile").files.length||!$("copyFile").files.length;
+  $("issuesOnly").checked=false;
+  $("issuesOnly").parentElement.hidden=$("comparisons").hidden=true;
+  $("findings").replaceChildren();
+  $("verdict").textContent=$("timing").textContent="";
+}
+function showComparison(result,demo=false){
+  const count=result.issues.length;
+  const items=[...result.issues,...result.rows.filter(r=>!r.problem)];
+  $("verdict").className=count?"bad":"tag";
+  $("verdict").textContent=(demo?"Пример · ":"")+(count?
+    "Расхождений — "+count+" из "+items.length+". Проверьте копию до переключения.":
+    "Совпали все "+items.length+" показателей.");
+  const date=value=>new Date(value).toLocaleString("ru-RU",{timeZone:"UTC"});
+  $("timing").textContent="Источник · "+date(result.before)+" UTC     /     Копия · "+date(result.after)+" UTC";
+  $("issuesOnly").parentElement.hidden=!count;
+  for(const item of items){
+    const row=el("tr",null,item.problem?"badRow":"");
+    const status=el("td");
+    status.append(el("span",item.problem||"Совпадает",item.problem?"tag bad":"tag"));
+    row.append(el("td",item.label),el("td",item.left),el("td",item.right),status);
+    $("findings").append(row);
+  }
+  $("comparisons").hidden=false;
+}
+$("issuesOnly").onchange=()=>{
+  for(const row of $("findings").rows)row.hidden=$("issuesOnly").checked&&!row.classList.contains("badRow");
+};
+$("originFile").onchange=$("copyFile").onchange=()=>clearTransfer(false);
+$("clearFiles").onclick=()=>clearTransfer();
+$("sample").onclick=()=>{clearTransfer();showComparison(Transfer.sample(),true)};
+$("compare").onclick=async()=>{
+  clearTransfer(false);
+  const request=transferRequest;
+  const files=[$("originFile").files[0],$("copyFile").files[0]];
+  $("compare").disabled=true;
+  try{
+    if(files.some(file=>!file||file.size>Transfer.limit))throw Error();
+    const texts=await Promise.all(files.map(file=>file.text()));
+    if(request!==transferRequest)return;
+    if(texts[0]===texts[1]){
+      $("verdict").className="warn";
+      $("verdict").textContent="Выбран один и тот же отчёт. Снимите новый отчёт с копии.";
+      return;
+    }
+    showComparison(Transfer.compare(...texts));
+  }catch{
+    if(request!==transferRequest)return;
+    $("verdict").className="warn";
+    $("verdict").textContent="Проверьте оба файла. Нужны два разных отчёта transfer.sql в формате JSON до 32 КБ каждый.";
+  }finally{if(request===transferRequest)$("compare").disabled=false}
+};
 function switchTab(next,player=""){
   tab=next;page=0;liveId="";loadingLive=false;
   $("liveTools").hidden=tab!=="live";$("query").value=player;
   document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.tab===tab));
+  $("filters").hidden=$("refresh").hidden=$("browse").hidden=$("info").hidden=tab==="transfer";
+  $("transfer").hidden=tab!=="transfer";
+  clearTransfer();
+  if(tab==="transfer"){
+    generation++;selection++;active=null;
+    $("notice").textContent="";
+    return;
+  }
   $("query").placeholder=tab==="live"?"Ник, Steam ID или ID стола":tab==="match_reports"?"Steam ID или ID отчёта":tab==="players"?"Ник или Steam ID":"Steam ID игрока";
   const options=tab==="live"?{all:"Оба режима",classic:modes.classic,coop:modes.coop}:tab==="players"?{all:"Все профили",banned:"Заблокированы",unverified:"Без проверки"}:
     tab==="match_reports"?{all:"Все партии",removed:"Вне зачёта",...modes,...states}:{all:"Все действия",...names};
