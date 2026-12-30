@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { connectionFor, clientFor, packageFiles } from "./prepare.mjs";
+
+const env = { CH_STAGE_URL:"https://stage.example.invalid", CH_STAGE_PUBLISHABLE_KEY:"sb_publishable_"+"x".repeat(26) };
+const config = connectionFor(env);
+const source = 'public const string Url = "original";\npublic const string PublishableKey = "previous";';
+
+test("reject non-stage origins and server tokens", () => {
+  for (const url of ["http://stage.example.invalid","https://prod.supabase.co","https://a.example/path",
+    "https://a.example?key=1","https://a.example#b","https://user@stage.example",""])
+    assert.throws(()=>connectionFor({...env,CH_STAGE_URL:url}));
+  for (const key of ["", "service_role", "sb_secret_"+"x".repeat(26), "sb_publishable_</script>"])
+    assert.throws(()=>connectionFor({...env,CH_STAGE_PUBLISHABLE_KEY:key}));
+});
+test("reject missing or ambiguous Unity settings", () => {
+  assert.throws(()=>clientFor("",config));
+  assert.throws(()=>clientFor(source+source,config));
+});
+test("isolated package has matching targets, all dependencies and only public settings",()=>{
+  const files=packageFiles(config,source);
+  const keys=[...files.keys()];
+  assert.equal(keys.filter(k=>k.endsWith(".sql")).length,4);
+  assert.ok(keys.includes("functions/social/report-validator.mjs"));
+  assert.ok(keys.includes("functions/player-sync/index.ts"));
+  assert.ok(keys.every(k=>!k.includes(".test.")&&!k.includes("smoke")));
+  for(const path of ["admin/index.html","unity/CloudProfiles.cs"]){
+    const text=files.get(path);
+    assert.ok(text.includes(config.url)&&text.includes(config.key));
+    assert.ok(!text.includes("SUPABASE_SERVICE_ROLE_KEY"));
+  }
+  assert.ok(!files.get("unity/CloudProfiles.cs").includes("previous"));
+  assert.equal(files.get("stage-flags.env"),"MATCH_JOURNAL=1\nALLOW_UNVERIFIED=0\n");
+  assert.ok(!files.get("admin/index.html").includes("const connection = null;"));
+});

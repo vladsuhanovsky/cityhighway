@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>City Highways · Диспетчерская</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0b1525;--card:#13243a;--line:#2b415b;--muted:#a6bad1;--text:#f2f6ff;--gold:#ffbf48;--green:#57dfbd}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.48 "Segoe UI",Arial,sans-serif}
+main,header{width:min(1460px,94%);margin:auto}
+header,.flex,nav,.tools,.pager,.title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:21px 0;justify-content:space-between}
+.logo{font-size:20px;letter-spacing:1px;font-weight:900}
+.logo span{color:var(--gold)}
+h1,h2,p{margin:0}h1{font-size:29px;letter-spacing:-.7px}h2{font-size:20px;overflow-wrap:anywhere}
+small,.muted,label{color:var(--muted);font-size:13px}
+b{font-weight:650}button,input,select,textarea{font:inherit;background:#0d1b2e;border:1px solid #3c526e;color:inherit;padding:10px 13px;border-radius:4px;max-width:100%}
+button{cursor:pointer;background:#213b59;font-weight:650;box-shadow:inset 0 -3px #0002}
+button:hover{background:#315476}button:disabled{opacity:.42;cursor:default}
+.primary,.primary:hover{color:#152339;background:var(--gold)}.primary:hover{filter:brightness(1.09)}
+button:focus-visible,input:focus,select:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:2px}
+.tag{display:inline-block;font-size:12px;font-weight:700;color:var(--green);background:#143c3f;padding:4px 9px;border-radius:3px}
+.warn{color:var(--gold);background:#453426}.bad{color:#ff9ea9;background:#4f2636}
+section,aside,dialog{background:var(--card);border:1px solid var(--line);border-radius:7px;min-width:0}
+.title{justify-content:space-between;margin:16px 0 20px}
+nav{border-bottom:1px solid var(--line);gap:24px;margin-bottom:18px}
+nav button,nav button:hover{border:none;background:none;box-shadow:none;border-radius:0;padding:12px 3px;color:var(--muted);border-bottom:3px solid transparent}
+nav [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+.tools{margin-bottom:16px}#query{flex:1;min-width:220px}
+.grid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(330px,1fr);gap:16px;align-items:start}
+aside,dialog,#login{padding:22px;border-top:3px solid var(--gold)}
+aside{overflow-wrap:anywhere}aside small{display:block;margin:9px 0 2px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left;white-space:nowrap}
+td,th{padding:13px 15px;border-bottom:1px solid var(--line);max-width:280px;overflow:hidden;text-overflow:ellipsis}
+th{font-size:12px;font-weight:600;letter-spacing:.35px;color:var(--muted);background:#192d46}
+tr[data-selected=true]{background:#1d3955;box-shadow:inset 3px 0 var(--gold)}
+tbody tr{cursor:pointer}tbody tr:hover{background:#203e5c}
+td button{background:none;border:0;padding:0;box-shadow:none;text-align:left;max-width:245px;overflow:hidden;text-overflow:ellipsis}
+td small{display:block;font:12px/1.7 Consolas,monospace}
+.pager{padding:14px;justify-content:space-between}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:18px 0}
+.stat div{background:#0d1b2e;padding:10px}.stat b{display:block;color:var(--gold);font-size:21px}
+hr{border:none;border-top:1px solid var(--line);margin:18px 0}
+label{display:block;margin:12px 0 6px}
+aside button,dialog button{margin-top:12px;margin-right:6px}
+aside select,dialog input,dialog textarea,#login input{width:100%}
+dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{background:#020811bf}
+#notice{color:var(--gold);margin:12px 0;overflow-wrap:anywhere}
+#notice:empty,[hidden]{display:none!important}
+#target{border-left:3px solid var(--gold);padding-left:12px;margin:14px 0;overflow-wrap:anywhere}
+#info{margin:18px 0 38px;max-width:860px}
+.entry{border-bottom:1px solid var(--line);padding:10px 0}
+@media(max-width:900px){.grid{grid-template-columns:1fr}nav{gap:15px}h1{font-size:24px}header{padding-bottom:6px}.logo{font-size:17px}td,th{padding:10px}}
+</style>
+<header>
+<div class="flex logo"><svg aria-hidden="true" width="50" height="38" viewBox="0 0 50 38" shape-rendering="crispEdges">
+<path fill="#447ab0" d="M1 30V13H11V4H23V18H28V8H38V15H48V30Z"/>
+<path stroke="#ffe0a2" stroke-width="3" stroke-dasharray="4 3" d="M14 9h7M14 15h7M31 13h5M4 18h6M39 20h6"/>
+<path fill="#0b1525" d="M23 18H27L41 38H9Z"/><path fill="#ffbf48" d="M18 29H32V32H18ZM23 22H27V24H23ZM0 32H10V35H0ZM40 32H50V35H40Z"/>
+</svg><div>CITY <span>HIGHWAYS</span></div></div>
+<div class="flex"><span id="env" class="tag warn"></span><button id="leave" hidden>Выйти</button></div>
+</header>
+<main>
+<p id="notice" role="status"></p>
+<form id="login" hidden><h2>Вход администратора</h2>
+<label for="mail">Почта</label><input id="mail" type="email" autocomplete="username" required>
+<label for="pass">Пароль</label><input id="pass" type="password" autocomplete="current-password" required>
+<p><br><button class="primary">Войти</button></p></form>
+<div id="workspace" hidden>
+<div class="title"><h1>Диспетчерская</h1><button id="refresh">↻ Обновить</button></div>
+<nav><button data-tab="players">Профили</button><button data-tab="match_reports">Партии</button><button data-tab="operation_log">Журнал действий</button></nav>
+<form id="filters" class="tools">
+<input type="search" id="query" aria-label="Поиск" maxlength="64">
+<select id="filter" aria-label="Фильтр"></select><button>Найти</button></form>
+<div class="grid"><section><div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<div class="pager"><button id="prev">← Назад</button><small id="page"></small><button id="next">Далее →</button></div></section>
+<aside id="detail"></aside></div>
+<p class="muted" id="info"></p>
+</div>
+<dialog id="edit"><form id="change">
+<h2 id="operation"></h2><p id="target"></p><p id="hint" class="muted"></p>
+<div id="field"><label id="valueLabel" for="value"></label><input id="value" maxlength="400"></div>
+<label for="reason">Причина для журнала · видна администраторам</label>
+<textarea id="reason" minlength="4" maxlength="400" rows="3" required></textarea>
+<p id="invalid" role="alert" style="color:#ffafae"></p>
+<button type="button" id="cancel">Отмена</button><button class="primary" id="apply">Подтвердить</button>
+</form></dialog>
+</main>
+<script>
+"use strict";
+const connection = null;
+const $ = id => document.getElementById(id);
+function el(tag, text, cls) {
+  const x = document.createElement(tag);
+  if (text != null) x.textContent = text;
+  if (cls) x.className = cls;
+  return x;
+}
+const names = { grant_influence:"Начислить или списать",set_wallet:"Задать баланс",grant_item:"Выдать предмет",
+  revoke_item:"Забрать предмет",message:"Отправить сообщение",ban:"Заблокировать",unban:"Снять блокировку",
+  review:"Взять на проверку",cleared:"Подтвердить исходный результат",corrected:"Исправить счёт в журнале",excluded:"Отклонить отчёт" };
+const states = {received:"Получен",review:"На проверке",cleared:"Подтверждён",excluded:"Отклонён",corrected:"Исправлен"};
+const modes = {classic:"Соревнование",coop:"Кооператив",magnate:"Магнат"};
+const fields = {grant_influence:"Изменение влияния со знаком",set_wallet:"Новый баланс",grant_item:"ID предмета",
+  revoke_item:"ID предмета",message:"Сообщение игроку",ban:"Причина для игрока",corrected:"Счёт от −100 до 1000"};
+const examples = ["Строитель","Маяк","Север","Федя","Искра","Трасса","Лена","Клевер","Роман","Тайга","Мост","Вега","Пилот"];
+const stamp = i => new Date(Date.now()-i*2730000).toISOString();
+const players = examples.map((name,i)=>({name,id:"steam:10000"+(10+i),wallet:82+i*13,games:31+i,wins:17-i,
+  last_seen:stamp(i),updated_at:stamp(i),banned:i===4,verified:i!==3,owned:["helmet","camera"],game_version:"1.0"}));
+const demo = { players,operation_log:[],admin_actions:[],match_reports:Array.from({length:31},(_,i)=>({
+  id:"demo-"+(31-i),player_id:players[i%7].id,mode:Object.keys(modes)[i%3],score:128-i,won:i%3===0,
+  map_name:["Москва","Казань","Тула"][i%3],created_at:stamp(i),updated_at:stamp(i),
+  review_state:i===2?"review":"received",game_version:"1.0",seats:i%3===2?null:3 })) };
+const date = value=>new Date(value).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"});
+const tag = (text,c="")=>el("span",text,"tag "+c);
+let token="",tab="players",page=0,generation=0,selection=0,busy=false,active=null;
+const size=10;
+async function api(path, body) {
+  const headers={apikey:connection.key,"Content-Type":"application/json"};
+  if(token) headers.Authorization="Bearer "+token;
+  const r=await fetch(connection.url+path,{method:body?"POST":"GET",headers,
+    body:body?JSON.stringify(body):undefined,redirect:"error",cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(15000)});
+  if(!r.ok){
+    if(r.status===401 && token) reset();
+    const error=await r.json().catch(()=>({}));
+    if(error.message==="wallet change pending")throw Error("У игрока уже есть изменение баланса в очереди.");
+    if(error.message==="stale selection")throw Error("Данные изменились. Обновите список перед правкой.");
+    throw Error("Запрос не подтверждён. Проверьте доступ и журнал действий.");
+  }
+  return r.status===204?null:r.json();
+}
+function reset(){
+  generation++;selection++;token="";active=null;
+  $("workspace").hidden=$("leave").hidden=true;$("login").hidden=false;
+  $("pass").value=$("query").value=$("reason").value=$("value").value="";
+  $("detail").replaceChildren();$("rows").replaceChildren();$("edit").close();
+}
+$("login").onsubmit=async e=>{
+  e.preventDefault();
+  const button=e.target.querySelector("button");
+  button.disabled=true;
+  try{
+    const session=await api("/auth/v1/token?grant_type=password",{email:$("mail").value,password:$("pass").value});
+    token=session.access_token;
+    if(!token || !(await api("/rest/v1/admins?select=user_id&limit=1")).length)throw Error();
+    $("login").hidden=true;
+    $("workspace").hidden=$("leave").hidden=false; switchTab("players");
+  }catch{reset();$("notice").textContent="Не удалось войти. Проверьте учётную запись и права администратора."}
+  finally{$("pass").value="";button.disabled=false}
+};
+$("leave").onclick=()=>{api("/auth/v1/logout",{}).catch(()=>{});reset();$("notice").textContent=""};
+const columns={players:["Игрок","Влияние","Партии","Статус","Активность"],
+ match_reports:["Карта · игрок","Режим","Очки","Статус","Получено"],operation_log:["Действие · игрок","Причина","Время"]};
+function switchTab(next,player=""){
+  tab=next;page=0;$("query").value=player;
+  document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.tab===tab));
+  $("query").placeholder=tab==="players"?"Ник или Steam ID":"Steam ID игрока";
+  const options=tab==="players"?{all:"Все профили",banned:"Заблокированы",unverified:"Без проверки"}:
+    tab==="match_reports"?{all:"Все партии",...modes,...states}:{all:"Все действия",...names};
+  $("filter").replaceChildren(...Object.entries(options).map(([v,k])=>new Option(k,v)));
+  const header=el("tr");columns[tab].forEach(t=>header.append(el("th",t)));$("head").replaceChildren(header);
+  $("info").textContent=tab==="match_reports"?"Одна строка на отчёт игрока. Повторные отправки объединяются. В журнале только отправленные результаты с момента включения сбора.":
+    tab==="players"?"Показаны синхронизированные профили. Изменения баланса и предметов применяются при следующей синхронизации.":"Здесь показаны действия из этой панели. Дата и время указаны по местному времени.";
+  load();
+}
+async function load(message=""){
+  const turn=++generation;selection++;active=null;
+  $("rows").replaceChildren();$("detail").textContent="Загружаем данные…";$("notice").textContent=message;
+  $("prev").disabled=$("next").disabled=true;
+  const q=$("query").value.trim(),f=$("filter").value,offset=page*size;
+  const id=/^\d+$/.test(q)?"steam:"+q:q;
+  const byName=tab==="players"&&q&&!/^(steam|epic):/.test(id);
+  const order=tab==="players"?"last_seen":"created_at";
+  const key=tab==="players"?"id":"player_id";
+  const column=tab==="players"?(f==="banned"?"banned":"verified"):tab==="match_reports"?(Object.hasOwn(modes,f)?"mode":"review_state"):"kind";
+  const value=tab==="players"?f==="banned":f;
+  try{
+    let rows;
+    if(connection){
+      const params=new URLSearchParams({select:tab==="players"?"id,name,wallet,games,wins,banned,verified,last_seen,updated_at,game_version,ban_reason":"*",
+        limit:size+1,offset,order:order+".desc,"+(tab==="operation_log"?"request_id":"id")+".asc"});
+      if(byName)params.set("name","ilike.*"+q.replace(/[\\%_*]/g,"\\$&")+"*");
+      else if(q)params.set(key,"eq."+id);
+      if(f!=="all")params.set(column,"eq."+value);
+      rows=await api("/rest/v1/"+tab+"?"+params);
+    }else{
+      rows=demo[tab].filter(r=>(!q||(byName?r.name.toLowerCase().includes(q.toLowerCase()):r[key]===id))
+        &&(f==="all"||r[column]===value)).slice(offset,offset+size+1);
+    }
+    if(turn!==generation)return;
+    $("page").textContent="Страница "+(page+1);
+    $("prev").disabled=!page;$("next").disabled=rows.length<=size;
+    if(!rows.length){$("detail").textContent="Ничего не найдено. Измените условия поиска.";return}
+    rows.slice(0,size).forEach((r,i)=>{
+      const tr=el("tr"),first=el("td"),btn=el("button",tab==="players"?r.name||"Без имени":tab==="match_reports"?r.map_name:names[r.kind]||r.kind);
+      first.append(btn,el("small",r[key]));tr.append(first);
+      const values=tab==="players"?[r.wallet,r.games,r.banned?tag("Блокировка","bad"):r.verified?tag("Проверен"):tag("Без проверки","warn"),date(r.last_seen)]:
+        tab==="match_reports"?[modes[r.mode],r.reviewed_score??r.score,tag(states[r.review_state],r.review_state==="excluded"?"bad":r.review_state==="review"?"warn":""),date(r.created_at)]:
+        [r.reason,date(r.created_at)];
+      for(const v of values){const td=el("td");td.append(v);tr.append(td)}
+      tr.onclick=()=>{show(r,tr);if(innerWidth<901)$("detail").scrollIntoView({behavior:"smooth"})};
+      $("rows").append(tr);if(!i)show(r,tr);
+    });
+  }catch{$("detail").textContent="Нет данных";if(turn===generation||!token)$("notice").textContent="Не удалось прочитать данные. Проверьте доступ и подключение."}
+}
+function actionButton(text,fn){
+  const b=el("button",text);b.onclick=fn;return b;
+}
+async function show(r,tr){
+  const turn=++selection;
+  for(const other of $("rows").children)other.dataset.selected=String(other===tr);
+  const d=$("detail"),id=tab==="players"?r.id:r.player_id;
+  d.replaceChildren(el("h2",tab==="players"?r.name||"Без имени":tab==="match_reports"?r.map_name:names[r.kind]),el("p",id,"muted"));
+  const line=(k,v)=>{d.append(el("small",k),el("p",v,"entry"))};
+  if(tab==="operation_log"){
+    line("Причина",r.reason);line("Администратор",r.actor);line("Время",date(r.created_at));
+    if(r.report_id)line("Отчёт",r.report_id);
+    line("До",describe(r.before_data));line("После",describe(r.after_data));line("Номер операции",r.request_id);
+    d.append(actionButton("Профиль",()=>switchTab("players",id)));return;
+  }
+  const profile=tab==="players";
+  const stats=el("div",null,"stat");
+  for(const [k,v] of profile?[["Влияние",r.wallet],["Партии",r.games],["Победы",r.wins]]:
+    [["Исходный",r.score],["Решение",r.reviewed_score??"—"],["Мест",r.seats??"—"]]){
+    const cell=el("div");cell.append(el("small",k),el("b",v));stats.append(cell);
+  }
+  d.append(stats);
+  if(profile){
+    if(r.banned)line("Причина блокировки",r.ban_reason||"—");
+    d.append(actionButton("Партии игрока",()=>switchTab("match_reports",id)));
+  }else{
+    line(modes[r.mode],(r.won?"Победа":"Без победы")+" · "+states[r.review_state]);
+    line("Отчёт",r.id);d.append(actionButton("Профиль",()=>switchTab("players",id)));
+  }
+  d.append(actionButton("История",()=>switchTab("operation_log",id)),el("hr"));
+  const choices=profile?["grant_influence","set_wallet","grant_item","revoke_item","message",r.banned?"unban":"ban"]:
+    ["review","corrected","excluded","cleared"];
+  const select=el("select");select.id="kind";select.setAttribute("aria-label","Действие");
+  choices.forEach(k=>select.add(new Option(names[k],k)));
+  const open=actionButton("Продолжить →",()=>{if(turn===selection)openEdit(r,select.value,profile)});
+  open.className="primary";
+  d.append(el("label","Действие администратора"),select,open,el("hr"),el("small","Версия игры · "+(r.game_version||"—")));
+  if(!profile)return;
+  try{
+    const [items,queue]=connection?await Promise.all([
+      api("/rest/v1/players?select=owned&id=eq."+encodeURIComponent(id)),
+      api("/rest/v1/admin_actions?select=id,kind,amount,item_id&applied_at=is.null&order=id.desc&limit=20&player_id=eq."+encodeURIComponent(id))
+    ]):[[r],demo.admin_actions.filter(a=>a.player_id===id)];
+    if(turn!==selection)return;
+    line("Предметы",(items[0]?.owned||[]).join(", ")||"Нет");
+    line("Ожидают синхронизации · до 20 последних",queue.map(a=>[names[a.kind],a.item_id||(a.kind==="set_wallet"||a.kind==="grant_influence"?a.amount:"")].join(" ")).join(" · ")||"Нет");
+  }catch{if(turn===selection)d.append(el("p","Не удалось загрузить очередь.","muted"))}
+}
+function describe(data){
+  const titles={state:"Статус",score:"Счёт",original:"Исходный счёт",wallet:"Баланс",banned:"Блокировка",reason:"Причина",queued:"В очереди",value:"Значение"};
+  return Object.entries(data).map(([k,v])=>(titles[k]||k)+" · "+(k==="state"?states[v]:v===true?"Да":v===false?"Нет":v??"—")).join(" / ");
+}
+function openEdit(r,kind,profile){
+  active={r,kind,profile,request:crypto.randomUUID()};
+  $("operation").textContent=names[kind];
+  $("target").textContent=profile?(r.name||"Без имени")+" · "+r.id+" · "+r.wallet+" влияния":
+    r.map_name+" · "+r.player_id+" · "+r.id+" · "+r.score+" очков · "+date(r.created_at);
+  $("hint").textContent=(!connection?"Демо. Изменения исчезнут после перезагрузки. ":"")+
+    (!profile?"Решение изменит только журнал. Рекорды, исходный отчёт и клубные награды сохранятся.":
+    ["ban","unban"].includes(kind)?"Изменение доступа к сетевым функциям вступит в силу на сервере сразу.":"Действие попадёт в очередь синхронизации игрока.");
+  $("field").hidden=!fields[kind];$("value").required=!!fields[kind];
+  $("valueLabel").textContent=fields[kind]||"";
+  $("value").value=$("reason").value=$("invalid").textContent="";
+  $("edit").showModal();
+}
+function simulate({r,kind,profile,request},value,reason){
+  const player=profile?r.id:r.player_id;
+  let before={wallet:r.wallet},after={value},action_id=null;
+  if(!profile){
+    before={state:r.review_state,score:r.reviewed_score,original:r.score};
+    r.review_state=kind;r.reviewed_score=kind==="corrected"?Number(value):null;
+    after={state:kind,score:r.reviewed_score};
+  }else if(kind==="ban"||kind==="unban"){
+    before={banned:r.banned};r.banned=kind==="ban";r.ban_reason=value;after={banned:r.banned};
+  }else{
+    if(["set_wallet","grant_influence"].includes(kind)&&demo.admin_actions.some(a=>a.player_id===player&&["set_wallet","grant_influence"].includes(a.kind)))throw Error("Изменение баланса уже в очереди.");
+    action_id=demo.admin_actions.length+1;
+    demo.admin_actions.unshift({player_id:player,kind,amount:Number(value)||0,item_id:kind.endsWith("_item")?value:""});
+    after.queued=action_id;
+  }
+  r.updated_at=stamp(0);
+  demo.operation_log.unshift({actor:"Демо",kind,reason,request_id:request,player_id:player,report_id:profile?null:r.id,
+    before_data:before,after_data:after,action_id,created_at:stamp(0)});
+}
+$("cancel").onclick=()=>$("edit").close();
+$("edit").oncancel=e=>{if(busy)e.preventDefault()};
+$("change").onsubmit=async e=>{
+  e.preventDefault();if(busy||!active)return;
+  const {r,kind,profile,request}=active,reason=$("reason").value.trim(),v=$("value").value.trim();
+  const fail=text=>$("invalid").textContent=text;
+  if(reason.length<4||fields[kind]&&!v)return fail("Заполните значение и укажите причину.");
+  if(["set_wallet","grant_influence","corrected"].includes(kind)){
+    const n=Number(v);
+    if(!/^-?[0-9]{1,7}$/.test(v)||(kind==="corrected"?(n< -100||n>1000||v.replace("-","").length>4):
+      Math.abs(n)>1000000||(kind==="set_wallet"?n<0:n===0||n+r.wallet<0)))return fail("Проверьте диапазон и целое значение.");
+  }
+  if(kind.endsWith("_item")&&!/^[A-Za-z0-9_./:-]{1,96}$/.test(v))return fail("Нужен ID предмета из каталога.");
+  if(kind==="ban"&&v.length>200)return fail("Причина для игрока должна быть короче 201 символа.");
+  $("cancel").disabled=$("apply").disabled=busy=true;
+  try{
+    if(connection){
+      const result=await api("/rest/v1/rpc/ops_apply",{p_request:request,p_player:profile?r.id:r.player_id,
+        p_report:profile?null:r.id,p_expected:r.updated_at,p_kind:kind,p_value:v,p_reason:reason});
+      if(result!==request)throw Error("Нет подтверждения. Проверьте журнал.");
+    }else simulate(active,v,reason);
+    $("edit").close();active=null;
+    load(profile&&!["ban","unban"].includes(kind)?"Действие поставлено в очередь.":"Изменение сохранено в журнале.");
+  }catch(err){
+    if($("edit").open)fail(err instanceof TypeError||err.name==="TimeoutError"?"Нет ответа. Сначала проверьте журнал действий.":err.message);
+    else $("notice").textContent="Сеанс завершён. Войдите снова.";
+  }finally{$("cancel").disabled=$("apply").disabled=busy=false}
+};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+$("prev").onclick=()=>{page--;load()};$("next").onclick=()=>{page++;load()};
+$("filters").onsubmit=e=>{e.preventDefault();page=0;load()};
+$("filter").onchange=()=>{page=0;load()};
+$("refresh").onclick=()=>load();
+$("env").textContent=connection?"Стенд · "+new URL(connection.url).hostname:"ДЕМО · Вымышленные данные";
+if(connection)reset();else{$("workspace").hidden=false;switchTab("players")}
+</script>
+</html>

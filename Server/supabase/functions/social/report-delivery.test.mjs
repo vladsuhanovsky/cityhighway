@@ -34,7 +34,7 @@ function coop(tier = 0) {
     replay: gzipSync(JSON.stringify(game)).toString("base64") };
 }
 
-function fixture(overrides = {}, closes = false) {
+function fixture(overrides = {}, closes = false, journal = false) {
   const calls = [], receipts = new Set(), warnings = [];
   const state = { calls, receipts, warnings, best: -101, progress: 0, improvements: 0 };
   function answer(key, normal) {
@@ -56,6 +56,15 @@ function fixture(overrides = {}, closes = false) {
         },
         then(resolve) { resolve(answer(key, table === "club_members" ? { count: 8 } : { data: [] })); },
         not() { return answer(key, { count: 1 }); },
+        upsert(row, options) {
+          assert.equal(table, "match_reports");
+          assert.deepEqual(options, { onConflict: "player_id,submission_hash", ignoreDuplicates: true });
+          state.reports ??= new Map();
+          const result = answer("journal", {});
+          if (result.error === null && !state.reports.has(row.submission_hash))
+            state.reports.set(row.submission_hash, row);
+          return result;
+        },
         insert(row) { state.logo = row.logo; return answer("insert", {}); },
       };
     },
@@ -75,7 +84,7 @@ function fixture(overrides = {}, closes = false) {
   };
   let serve;
   const bindings = {
-    Deno: { env: { get: key => key === "ALLOW_UNVERIFIED" ? "1" : undefined }, serve: fn => { serve = fn; } },
+    Deno: { env: { get: key => key === "ALLOW_UNVERIFIED" || (journal && key === "MATCH_JOURNAL") ? "1" : undefined }, serve: fn => { serve = fn; } },
     createClient: () => db, console: { warn: line => warnings.push(line) },
     readBoundedBody, RequestTooLargeError, validateReplayReport, recordScope, replayFingerprint,
     magnateReportFingerprint, upsertPersonalBest, creditClubGameOnce,
@@ -189,3 +198,36 @@ for (const step of ["club_logos.logo", "club_weeks.week", "insert"]) {
     assert.ok(!f.warnings[0].includes(error.message));
   });
 }
+
+test("journal records personal-only and Magnate submissions once without tickets or replay blobs", async () => {
+  const state = fixture({}, false, true);
+  for (const body of [magnate, coop(1)]) {
+    assert.equal((await state.post(body)).status, 200);
+    assert.equal((await state.post(body)).status, 200);
+  }
+  assert.equal(state.reports.size, 2);
+  const [first, second] = state.reports.values();
+  assert.equal(first.score, 1000);
+  assert.equal(first.seats, null);
+  assert.equal(second.mode, "coop");
+  assert.equal(second.score, 90);
+  assert.equal(second.seats, 2);
+  for (const row of state.reports.values()) {
+    assert.equal(row.player_id, player);
+    assert.match(row.submission_hash, /^[0-9a-f]{64}$/);
+    assert.deepEqual(Object.keys(row).sort(), ["game_version","map_name","map_path","mode",
+      "player_id","score","seats","submission_hash","won"]);
+  }
+});
+
+test("rejected submissions produce no journal entry and journal storage failures are retryable", async () => {
+  const state = fixture({ journal: failure }, false, true);
+  assert.equal((await state.post({ ...magnate, runId: "" })).status, 400);
+  assert.equal(state.calls.includes("journal"), false);
+  assert.deepEqual(await state.post(coop()), retry);
+  assert.equal(state.improvements, 0);
+  assert.equal(state.progress, 0);
+  const legacy = fixture();
+  assert.equal((await legacy.post()).status, 200);
+  assert.equal(legacy.calls.includes("journal"), false);
+});

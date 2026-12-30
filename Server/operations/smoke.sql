@@ -1,0 +1,78 @@
+-- Disposable empty PostgreSQL database only. Simulate Supabase roles and auth.uid().
+\set ON_ERROR_STOP on
+create role anon;
+create role authenticated;
+create role service_role bypassrls;
+create schema auth;
+create table auth.users(id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid
+$$;
+grant usage on schema auth to authenticated;
+\ir ../supabase/migrations/20261119_players_admin.sql
+\ir ../supabase/migrations/20261120_social_records_clubs.sql
+\ir ../supabase/migrations/20261125_idempotent_social_records.sql
+\ir ../supabase/migrations/20261230_operations.sql
+
+insert into auth.users values ('11111111-1111-4111-8111-111111111111');
+insert into public.admins(user_id) select id from auth.users;
+insert into public.players(id,platform,platform_user_id,wallet,updated_at)
+  values ('steam:123456','steam','123456',12,'2026-01-01');
+set role service_role;
+insert into public.match_reports(id,player_id,submission_hash,mode,map_name,map_path,score,won,game_version,updated_at)
+  values ('22222222-2222-4222-8222-222222222222','steam:123456',repeat('a',64),'classic','Moscow','moscow',40,true,'1','2026-01-01')
+  on conflict (player_id,submission_hash) do nothing;
+reset role;
+set role authenticated;
+set request.jwt.claim.sub='33333333-3333-4333-8333-333333333333';
+do $$
+begin
+  if exists(select from public.match_reports) then raise exception 'non-admin read'; end if;
+  begin
+    perform public.ops_apply(gen_random_uuid(),'steam:123456',null,'2026-01-01','ban','public','private');
+    raise exception 'non-admin write';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+set request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+select public.ops_apply('44444444-4444-4444-8444-444444444444','steam:123456',null,'2026-01-01','grant_influence','6','internal only');
+select public.ops_apply(gen_random_uuid(),'steam:123456','22222222-2222-4222-8222-222222222222','2026-01-01','corrected','55','score review');
+do $$
+begin
+  if (select count(*) from public.operation_log) <> 2 then raise exception 'audit missing'; end if;
+  if not exists(select from public.match_reports where score=40 and reviewed_score=55) then raise exception 'original lost'; end if;
+  begin
+    update public.operation_log set reason='tampered';
+    raise exception 'audit mutable';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.ops_apply(gen_random_uuid(),'steam:123456',null,'2026-01-01','message','hi','stale row');
+    raise exception 'accepted stale version';
+  exception when raise_exception then if sqlerrm <> 'stale selection' then raise; end if;
+  end;
+end $$;
+reset role;
+do $$
+declare stamp timestamptz;
+begin
+  select updated_at into stamp from public.players where id='steam:123456';
+  begin
+    perform public.ops_apply('44444444-4444-4444-8444-444444444444','steam:123456',null,stamp,'message','hi','duplicate');
+    raise exception 'accepted duplicate';
+  exception when unique_violation then null;
+  end;
+  begin
+    perform public.ops_apply(gen_random_uuid(),'steam:123456',null,stamp,'set_wallet','0','double adjustment');
+    raise exception 'accepted pending adjustment';
+  exception when raise_exception then if sqlerrm <> 'wallet change pending' then raise; end if;
+  end;
+  if (select count(*) from public.admin_actions) <> 1 or not exists(
+    select from public.admin_actions where amount=6 and note='' and created_by=auth.uid())
+    then raise exception 'queue mismatch'; end if;
+  if (select wallet from public.players where id='steam:123456') <> 12 then raise exception 'balance overwritten'; end if;
+  perform public.ops_apply(gen_random_uuid(),'steam:123456',null,stamp,'ban','visible reason','private reason');
+  if not exists(select from public.players where banned and ban_reason='visible reason') then raise exception 'ban failed'; end if;
+end $$;
+select 'operations smoke passed';
