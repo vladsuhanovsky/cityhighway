@@ -856,6 +856,14 @@ Only a deliberate watch or raid action reads a replay. Both actions reuse the ex
 
 For live acceptance, test two Steam accounts with matching display names, a slow replay download, a change of rival before completion and a session switch. Verify that returning from playback preserves the search and restores focus when the originating card still exists. No backend changes.
 
+### Stage 12 — keeping comparisons during a records refresh
+
+Keep expanded comparisons, the standings page and the chosen rival in memory for each tab. Bind fresh records by cloud account or local author and exact board rules. Recalculate both ranks and the gap, show earlier values when they change and use the latest replay for the next deliberate action. A missing rival clears the selection. Automatic restoration never requests a replay or starts a raid.
+
+Manual changes to search or filters clear the comparison for that tab. A different profile or Steam generation clears all comparisons. Membership changes clear the club view. No new profile data is stored.
+
+Live acceptance still needs two Steam accounts. Improve a record while another player has the comparison open, then refresh during playback, check focus on return and verify a membership change clears old controls. Test identical display names and a delayed response for the superseded replay.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.
