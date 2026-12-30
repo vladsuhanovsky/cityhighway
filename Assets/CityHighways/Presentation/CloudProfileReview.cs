@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using static CityHighways.Presentation.CampaignText;
 using SyncState = CityHighways.Presentation.CloudProfiles.SyncState;
+using CheckState = CityHighways.Presentation.CloudProfiles.CheckState;
 
 namespace CityHighways.Presentation
 {
@@ -22,8 +23,13 @@ namespace CityHighways.Presentation
         readonly VisualElement _pages = Ui.Row();
         readonly VisualElement _actions = Ui.Row();
         int _tab, _page;
+        readonly Label _checkHint;
+        readonly Button _check;
+        CheckState? _state;
+        internal int SelectedTab => _tab;
 
-        internal CloudProfileReview(CloudProfiles.Review review, Action<bool> apply)
+        internal CloudProfileReview(CloudProfiles.Review review, Action<bool> apply,
+            Func<CheckState> check = null, int initialTab = 0)
         {
             _review = review;
             _apply = apply;
@@ -36,6 +42,30 @@ namespace CityHighways.Presentation
             panel.Add(Line(T("Two versions of your profile", "Две версии профиля"), Theme.Gold, 19, true));
             panel.Add(Line(T("Sync paused. Choose one version. Influence and items cannot be combined.",
                 "Синхронизация приостановлена. Выберите одну версию. Влияние и предметы не суммируются."), Theme.Text));
+            if (check != null)
+            {
+                var bar = Row();
+                bar.style.marginBottom = 6;
+                _checkHint = Line("", MenuSkin.Muted);
+                _checkHint.name = "cloud-check-hint";
+                _checkHint.style.flexBasis = 285;
+                _checkHint.style.flexShrink = 1;
+                _checkHint.style.flexGrow = 2;
+                _checkHint.style.marginRight = 6;
+                bar.Add(_checkHint);
+                _check = Control("check", T("Check cloud", "Проверить облако"), () =>
+                {
+                    if (_state == CheckState.Checking) return;
+                    // A confirmation always belongs to the reviewed pair.
+                    // Starting another read must discard the previous confirmation.
+                    if (_body.Q("cloud-confirmation") != null) Render();
+                    ShowCheck(check());
+                });
+                _check.style.flexBasis = 180;
+                bar.Add(_check);
+                panel.Add(bar);
+                ShowCheck(CheckState.Idle);
+            }
             var tabs = Row();
             panel.Add(tabs);
             foreach (string title in new[] { T("Progress", "Прогресс"), T("Characters", "Персонажи"),
@@ -58,7 +88,34 @@ namespace CityHighways.Presentation
             panel.Add(_pages);
             _actions.style.flexWrap = Wrap.Wrap;
             panel.Add(_actions);
+            _tab = Mathf.Clamp(initialTab, 0, _tabs.Count - 1);
             Render();
+        }
+
+        internal void ShowCheck(CheckState state)
+        {
+            if (_check == null || state == _state) return;
+            _state = state;
+            bool busy = state == CheckState.Checking;
+            Ui.SetEnabled(_check, !busy);
+            Ui.SetEnabled(_actions, !busy);
+            _checkHint.text = state switch
+            {
+                CheckState.Checking => T("Checking the saved cloud copy…", "Проверяем облачную копию…"),
+                CheckState.Current => T("Checked. The cloud copy is unchanged.", "Проверено. Облачная копия не изменилась."),
+                CheckState.Updated => T("The comparison has changed. Review it before choosing.",
+                    "Данные обновились. Сравните копии ещё раз перед выбором."),
+                CheckState.TimedOut => T("No response in time. The previous comparison is still shown.",
+                    "Время ожидания истекло. Показаны прежние данные."),
+                CheckState.Unsupported => T("The server does not support this check yet. The previous comparison is still shown.",
+                    "Сервер пока не поддерживает проверку. Показаны прежние данные."),
+                CheckState.Failed => T("Could not check the cloud copy. The previous comparison is still shown.",
+                    "Не удалось проверить облачную копию. Показаны прежние данные."),
+                _ => T("Check for changes from another device without uploading progress.",
+                    "Проверьте изменения с другого устройства без отправки своего прогресса.")
+            };
+            _checkHint.style.color = state == CheckState.Current ? GameColors.Success :
+                state == CheckState.Idle || busy ? MenuSkin.Muted : Theme.Gold;
         }
 
         static Label Line(string text, Color color, int size = 14, bool bold = false)

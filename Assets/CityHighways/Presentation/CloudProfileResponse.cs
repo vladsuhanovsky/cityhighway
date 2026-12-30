@@ -58,11 +58,24 @@ namespace CityHighways.Presentation
 
         // A conflict can replace the whole profile. Inspect the original JSON
         // before Unity fills omitted counters with zero or skips unfamiliar data.
-        internal static bool TryReadConflict(string json, out CloudProfiles.SyncResponse conflict)
+        internal static bool TryReadConflict(string json, out CloudProfiles.SyncResponse conflict) =>
+            TryReadSnapshot(json, false, out conflict);
+
+        internal static bool TryReadReview(string json, string owner, out PlayerProfile remote)
+        {
+            remote = null;
+            if (!TryReadSnapshot(json, true, out var response) || response.platformUserId != owner) return false;
+            remote = response.remote;
+            return true;
+        }
+
+        static bool TryReadSnapshot(string json, bool review, out CloudProfiles.SyncResponse conflict)
         {
             conflict = null;
             if (!SocialReportAck.TryReadRoot(json, MaxCharacters, out var root, 8192) ||
-                !root.TryGetValue("error", out var error) || !Equals(error, "profile_conflict") ||
+                (review ? root.ContainsKey("error") || root.ContainsKey("actions") || root.ContainsKey("acknowledged") ||
+                    !root.TryGetValue("action", out var action) || !Equals(action, "review") :
+                    !root.TryGetValue("error", out var error) || !Equals(error, "profile_conflict")) ||
                 !root.TryGetValue("verified", out var verified) || !Equals(verified, true) ||
                 !root.TryGetValue("platformUserId", out var user) || !(user is string owner) ||
                 !SocialReportOutbox.ValidOwner(owner) ||
@@ -78,7 +91,7 @@ namespace CityHighways.Presentation
             try
             {
                 var decoded = JsonUtility.FromJson<CloudProfiles.SyncResponse>(json);
-                if (decoded == null || decoded.error != "profile_conflict" || decoded.platformUserId != owner ||
+                if (decoded == null || (!review && decoded.error != "profile_conflict") || decoded.platformUserId != owner ||
                     !CloudProfiles.ValidSnapshot(decoded.remote, owner) ||
                     !SocialReportAck.TryReadRoot(JsonUtility.ToJson(decoded.remote), MaxCharacters, out var restored, 8192) ||
                     !Preserved(fields, restored)) return false;

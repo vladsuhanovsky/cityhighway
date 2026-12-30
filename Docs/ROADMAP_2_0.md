@@ -872,6 +872,16 @@ The client checks the conflict envelope, required counters, receipts and nested 
 
 For staging, create a conflict on two devices with the same Steam account, equal balances and different purchases. Check both choices, the warning and cancellation. Verify the backup and the next sync. Confirm that a partial conflict response leaves the device copy intact.
 
+### Stage 12 — recheck a cloud conflict before choosing a copy
+
+The profile comparison can request an up-to-date snapshot while automatic upload is paused. The client sends a Steam ticket and claimed account with the review action. It sends no profile, revision or admin receipts. Checking dismisses any unconfirmed choice and prevents applying either version during the request. The player can still browse the comparison.
+
+Only a verified owner can read a matching verified profile with a committed revision. The read path never stamps legacy records, updates last seen, processes actions or writes to storage. The client validates the snapshot, rejects inconsistent data with the same revision and uses the existing timeout and session guards. A changed snapshot reopens the selected comparison tab with fresh data. Failure leaves the previous comparison available. A subsequent write still uses the normal revision check.
+
+Deploy the updated player-sync function before rolling out this control. A pre-review server returning 426 leaves the old comparison in place. No schema change or live deployment in this batch.
+
+For staging, create a conflict on two devices with the same account. Select a comparison tab and open confirmation. Save on the second device, recheck on the first and confirm that the old choice is gone. Check an unchanged revision, ticket timeout, account switch during HTTP and another save before final upload. Verify that only an explicit final choice makes a backup and that a newer revision still causes a conflict.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

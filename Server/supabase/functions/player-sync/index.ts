@@ -56,6 +56,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: "bad json" }, 400);
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "bad request" }, 400);
   const platform = str(body.platform, 16);
   if (platform !== "steam") return json({ error: "unsupported platform" }, 400);
   const who = await verifySteam(str(body.ticket, 4096), str(body.claimedId, 32));
@@ -65,6 +66,24 @@ Deno.serve(async (req: Request) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false },
   });
+
+  const valid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+
+  // A review is a read, even when the stored profile predates revision tracking.
+  // Never run the upload path, stamp a legacy profile or acknowledge receipts here.
+  if (body.action !== undefined) {
+    if (body.action !== "review" || "profile" in body || "applied" in body)
+      return json({ error: "invalid review request" }, 400);
+    if (!who.verified || body.claimedId !== who.userId)
+      return json({ error: "verified account required" }, 401);
+    const { data, error } = await db.from("players").select("profile, verified").eq("id", id).maybeSingle();
+    if (error) return json({ error: "profile lookup failed" }, 503);
+    const remote = data?.profile;
+    if (data?.verified !== true || remote?.steamId !== who.userId ||
+        !valid(remote.cloudRevision) || remote.pendingCloudRevision !== "")
+      return json({ error: "profile unavailable" }, 409);
+    return json({ action: "review", id, platformUserId: who.userId, verified: true, remote });
+  }
 
   // Без проверки (режим разработки) нельзя перезаписать профиль, который уже входил с настоящим билетом.
   if (!who.verified) {
@@ -76,7 +95,6 @@ Deno.serve(async (req: Request) => {
   const p = body.profile;
   const revision = p?.pendingCloudRevision;
   const base = p?.cloudRevision ?? "";
-  const valid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
   if (!valid(revision) || (base !== "" && !valid(base)) || base === revision)
     return json({ error: "profile client update required" }, 426);
   const conflict = async () => {

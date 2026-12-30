@@ -336,6 +336,7 @@ namespace CityHighways.Presentation
             StyleTabs();
             _walkingPreview = _comparisonPreview = null;
             _streetPreview = _districtArt = null;
+            _comparison = null;
             _content.Clear();
             _frames.Clear();
             _pulsing.Clear();
@@ -381,9 +382,14 @@ namespace CityHighways.Presentation
             }
             if (_tab == Tab.Overview && !ReferenceEquals(_visibleConflict, CloudProfiles.ConflictFor(_shownProfile)))
             {
+                int tab = _comparison?.SelectedTab ?? 0;
+                bool updated = _comparison != null && CloudProfiles.LastCheck == CloudProfiles.CheckState.Updated;
+                _nextComparisonTab = updated ? tab : 0;
                 Rebuild();
                 if (_visibleConflict != null) _scroll.scrollOffset = Vector2.zero;
+                if (updated) _comparison?.Q<Button>("gamepad-cloud-tab-" + tab)?.Focus();
             }
+            _comparison?.ShowCheck(CloudProfiles.LastCheck);
             if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             _time += dt;
             TickStreet(dt);
@@ -1401,6 +1407,8 @@ namespace CityHighways.Presentation
         }
 
         PlayerProfile _visibleConflict;
+        CloudProfileReview _comparison;
+        int _nextComparisonTab;
 
         void ConflictCard(PlayerProfile local, PlayerProfile cloud)
         {
@@ -1418,7 +1426,15 @@ namespace CityHighways.Presentation
                 }
                 Rebuild();
                 _scroll.scrollOffset = Vector2.zero;
-            });
+            }, () =>
+            {
+                if (_content.Contains(panel) && _tab == Tab.Overview && _shownProfile == local)
+                    CloudProfiles.RefreshReview(review);
+                return CloudProfiles.LastCheck;
+            }, _nextComparisonTab);
+            _nextComparisonTab = 0;
+            _comparison = panel;
+            panel.ShowCheck(CloudProfiles.LastCheck);
             _content.Add(panel);
         }
 

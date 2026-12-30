@@ -548,6 +548,92 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CloudReviewRefreshCancelsOldConfirmationAndKeepsTheComparisonUsable()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Cloud review check");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string original = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                foreach (string language in new[] { "ru", "en" })
+                {
+                    bool ru = language == "ru";
+                    LocalizationService.SetLanguage(language, savePreference: false);
+                    var local = new PlayerProfile { steamId = "123456", wallet = 25 };
+                    var cloud = new PlayerProfile { steamId = local.steamId, wallet = 90,
+                        cloudRevision = System.Guid.NewGuid().ToString("N") };
+                    var review = new CloudProfiles.Review(local, cloud);
+                    int checks = 0, writes = 0;
+                    CloudProfiles.CheckState Check()
+                    {
+                        checks++;
+                        return CloudProfiles.CheckState.Checking;
+                    }
+                    var panel = new CloudProfileReview(review, _ => writes++, Check);
+                    panel.style.width = ru ? 320 : 800;
+                    document.rootVisualElement.Add(panel);
+                    yield return null;
+                    yield return null;
+                    var button = panel.Q<Button>("gamepad-cloud-check");
+                    var hint = panel.Q<Label>("cloud-check-hint");
+                    Assert.IsFalse(hint.worldBound.Overlaps(button.worldBound));
+                    StringAssert.Contains(ru ? "Проверить" : "Check", button.text);
+                    SubmitRuleControl(panel, "gamepad-cloud-tab-6");
+                    SubmitRuleControl(panel, "gamepad-cloud-remote");
+                    var old = panel.Q<Button>("gamepad-cloud-apply");
+                    Assert.IsNotNull(old);
+                    SubmitRuleControl(panel, "gamepad-cloud-check");
+                    Assert.AreEqual(1, checks);
+                    Assert.IsNull(old.panel);
+                    Assert.IsNull(panel.Q("cloud-confirmation"));
+                    Assert.IsFalse(button.enabledInHierarchy);
+                    Assert.IsFalse(panel.Q<Button>("gamepad-cloud-remote").enabledInHierarchy);
+                    Assert.IsFalse(panel.Q<Button>("gamepad-cloud-device").enabledInHierarchy);
+                    StringAssert.Contains(ru ? "Проверяем" : "Checking", hint.text);
+                    Assert.AreEqual(6, panel.SelectedTab);
+                    foreach (var state in new[] { CloudProfiles.CheckState.TimedOut, CloudProfiles.CheckState.Unsupported,
+                        CloudProfiles.CheckState.Failed, CloudProfiles.CheckState.Current })
+                    {
+                        panel.ShowCheck(state);
+                        Assert.IsTrue(button.enabledInHierarchy);
+                        Assert.IsTrue(panel.Q<Button>("gamepad-cloud-remote").enabledInHierarchy);
+                        Assert.IsNotEmpty(hint.text);
+                        Assert.AreEqual(0, writes);
+                        StringAssert.Contains("90", panel.Q("cloud-copy").Q<Label>("cloud-wallet-balance").text);
+                    }
+                    SubmitRuleControl(panel, "gamepad-cloud-check");
+                    Assert.AreEqual(2, checks);
+                    panel.RemoveFromHierarchy();
+                    var fresh = new PlayerProfile { steamId = local.steamId, wallet = 107,
+                        cloudRevision = System.Guid.NewGuid().ToString("N") };
+                    var updated = new CloudProfileReview(new CloudProfiles.Review(local, fresh),
+                        _ => writes++, Check, panel.SelectedTab);
+                    document.rootVisualElement.Add(updated);
+                    updated.ShowCheck(CloudProfiles.CheckState.Updated);
+                    Assert.AreEqual(6, updated.SelectedTab);
+                    StringAssert.Contains("107", updated.Q("cloud-copy").Q<Label>("cloud-wallet-balance").text);
+                    Assert.IsNull(updated.Q("gamepad-cloud-apply"));
+                    Assert.AreEqual(0, writes);
+                    Assert.IsTrue(review.Matches());
+                    updated.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(original, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CloudReviewWalletShowsDifferentHistoriesWithEqualBalancesAndPreservesPage()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
