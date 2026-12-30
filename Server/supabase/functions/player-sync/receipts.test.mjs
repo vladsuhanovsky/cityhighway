@@ -9,6 +9,12 @@ const source = stripTypeScriptTypes(readFileSync(new URL("./index.ts", import.me
   .replace(/^import .*$/gm, ""));
 
 const a = "a".repeat(32), b = "b".repeat(32), c = "c".repeat(32);
+function profileFields(wallet = 10) {
+  return { steamId: "123456", wallet, earnedTotal: 20, games: 4, wins: 1, dailyTotal: 0,
+    containersOpened: 0, owned: [], achievements: [], marks: [], masteryDone: [],
+    history: [], appliedActions: [], characterProgress: [] };
+}
+
 function fixture(failure, initial = null, verified = false) {
   let player = initial;
   let handler;
@@ -51,8 +57,10 @@ function fixture(failure, initial = null, verified = false) {
     createClient: () => db,
     Deno: { env: { get: key => verified ? "test" : key === "ALLOW_UNVERIFIED" ? "1" : "" }, serve: fn => { handler = fn; } },
   });
-  const sync = (applied, base = "", revision = a, wallet = 10) => handler(new Request("https://example.invalid", {
-    method: "POST", body: JSON.stringify({ platform: "steam", ticket: "mock", claimedId: "123456", applied, profile: { steamId: "123456", wallet, cloudRevision: base, pendingCloudRevision: revision } }),
+  const sync = (applied, base = "", revision = a, wallet = 10, fields = {}, claimedId = "123456") => handler(new Request("https://example.invalid", {
+    method: "POST", body: JSON.stringify({ platform: "steam", ticket: "mock", claimedId, applied,
+      profile: { ...profileFields(wallet), cloudRevision: base, pendingCloudRevision: revision,
+        appliedActions: [...new Set(applied.filter(id => Number.isSafeInteger(id) && id > 0))], ...fields } }),
   }));
   sync.review = (overrides = {}) => handler(new Request("https://example.invalid", {
     method: "POST", body: JSON.stringify({ platform: "steam", action: "review", ticket: "mock", claimedId: "123456", ...overrides }),
@@ -72,7 +80,7 @@ test("review reads the latest committed profile without applying or acknowledgin
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.deepEqual(result, { action: "review", id: "steam:123456", platformUserId: "123456",
-    verified: true, remote: { steamId: "123456", cloudRevision: b, pendingCloudRevision: "", wallet: 73 } });
+    verified: true, remote: { ...profileFields(73), cloudRevision: b, pendingCloudRevision: "" } });
   assert.equal(JSON.stringify(sync.player()), before);
   assert.deepEqual(sync.writes, []);
   assert.equal((await (await sync([], b, c, 74)).json()).actions[0].id, 7);
@@ -123,8 +131,8 @@ for (const stage of ["lookup", "ack", "status", "actions"]) {
 test("retry after lost response acknowledges the same receipt without redelivery", async () => {
   const sync = fixture();
   assert.equal((await (await sync([])).json()).actions[0].id, 7);
-  await sync([7]);
-  const result = await (await sync([7])).json();
+  await sync([7], a, b, 20);
+  const result = await (await sync([7], a, b, 20)).json();
   assert.deepEqual(result.acknowledged, [7]);
   assert.deepEqual(result.actions, []);
   assert.equal(result.banned, true);
@@ -156,6 +164,96 @@ test("lost response survives restart without replacing the committed snapshot", 
   assert.equal(sync.player().wallet, 55);
 });
 
+test("a retry cannot acknowledge a receipt that exists only on the device", async () => {
+  const sync = fixture();
+  await sync([]);
+  sync.writes.length = 0;
+  const retry = await (await sync([7], "", a, 20)).json();
+  assert.equal(retry.repeated, true);
+  assert.deepEqual(retry.acknowledged, []);
+  assert.equal(retry.actions[0].id, 7);
+  assert.deepEqual(sync.writes, []);
+  assert.equal(sync.player().wallet, 10);
+  const next = await (await sync([7], a, b, 20)).json();
+  assert.deepEqual(next.acknowledged, [7]);
+  assert.deepEqual(next.actions, []);
+  assert.equal(sync.player().wallet, 20);
+});
+
+test("acknowledgements are distinct and limited to the committed profile", async () => {
+  const sync = fixture();
+  const result = await (await sync([9, 7, 7, 9], "", a, 0, { appliedActions: [9] })).json();
+  assert.deepEqual(result.acknowledged, [9]);
+  assert.equal(result.actions[0].id, 7);
+  assert.equal(sync.player().profile.wallet, 0);
+});
+
+for (const [label, fields] of [
+  ["missing wallet", { wallet: undefined }], ["negative wallet", { wallet: -1 }],
+  ["truncated balance", { wallet: 3.5 }], ["text balance", { wallet: "0" }],
+  ["counter overflow", { earnedTotal: 2147483648 }], ["wins above games", { wins: 5 }],
+  ["missing items", { owned: null }], ["invalid item", { owned: [false] }],
+  ["bad paints", { citizenPaints: [null] }], ["missing history", { history: undefined }],
+  ["bad entry", { history: [{ amount: false, time: "", source: "game" }] }],
+  ["invalid role", { characterProgress: [{ kind: "Lucky", games: 1, wins: 2, metric: 0 }] }],
+  ["duplicate receipt", { appliedActions: [7, 7] }], ["unsafe receipt", { appliedActions: [2 ** 53] }],
+]) {
+  test("invalid upload leaves cloud and receipts intact: " + label, async () => {
+    const sync = fixture(null, null, true);
+    await sync([]);
+    sync.writes.length = 0;
+    const response = await sync([7], a, b, 20, fields);
+    assert.equal(response.status, 422);
+    assert.deepEqual(sync.writes, []);
+    assert.equal(sync.player().wallet, 10);
+    assert.equal(sync.player().profile.cloudRevision, a);
+    assert.equal((await (await sync([], a, c, 30)).json()).actions[0].id, 7);
+  });
+}
+
+test("both account fields must match the verified owner before any write", async () => {
+  const sync = fixture(null, null, true);
+  assert.equal((await sync([7], "", a, 15, { steamId: "999999" })).status, 401);
+  assert.equal((await sync([7], "", a, 15, {}, "999999")).status, 401);
+  assert.equal(sync.player(), null);
+  assert.deepEqual(sync.writes, []);
+});
+
+test("a conflicting stored account cannot be overwritten or exposed", async () => {
+  const prior = { verified: true, profile: { ...profileFields(), steamId: "999999", cloudRevision: a } };
+  const sync = fixture(null, prior, true);
+  const response = await sync([7], a, b, 50);
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "profile_conflict" });
+  assert.deepEqual(sync.writes, []);
+  assert.equal(sync.player(), prior);
+});
+
+test("valid zero wallet, signed entries and role metrics remain intact", async () => {
+  const sync = fixture(null, null, true);
+  const fields = {
+    history: [{ amount: -10, time: "12:30", source: "shop", note: "Знак" }],
+    characterProgress: [{ kind: "Foreman", games: 1, wins: 1, metric: -3 }],
+    citizenPresets: ["helmet"], citizenPaints: ["blue"], favoriteCitizens: ["mechanic"],
+  };
+  const response = await sync([7], "", a, 0, fields);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).acknowledged, [7]);
+  const stored = JSON.parse(JSON.stringify(sync.player().profile));
+  assert.equal(stored.wallet, 0);
+  for (const [key, value] of Object.entries(fields)) assert.deepEqual(stored[key], value);
+});
+
+test("oversize body and too many inventory rows do not create a player", async () => {
+  const sync = fixture(null, null, true);
+  const large = await sync([7], "", a, 10, { name: "x".repeat(512 * 1024) });
+  assert.equal(large.status, 413);
+  const overflow = await sync([7], "", a, 10, { owned: Array(8193).fill("a") });
+  assert.equal(overflow.status, 422);
+  assert.deepEqual(sync.writes, []);
+  assert.equal(sync.player(), null);
+});
+
 test("atomic update and first insert reject simultaneous writers", async () => {
   assert.equal((await fixture("duplicate")([])).status, 409);
   const sync = fixture("race");
@@ -167,7 +265,7 @@ test("atomic update and first insert reject simultaneous writers", async () => {
 test("unknown base, invalid revision and divergent legacy data fail closed", async () => {
   assert.equal((await fixture()([], b, a)).status, 409);
   assert.equal((await fixture()([], "", "bad")).status, 426);
-  const sync = fixture(null, { profile: { steamId: "123456", wallet: 15 } });
+  const sync = fixture(null, { profile: profileFields(15) });
   assert.equal((await sync([])).status, 409);
   assert.equal((await sync([], "", a, 15)).status, 200);
 });
