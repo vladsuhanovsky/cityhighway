@@ -892,6 +892,14 @@ A repeated revision can include local changes that never reached the server. Con
 
 Deploy the updated player-sync function to staging alongside the client. No schema change or live deployment in this batch. With two Steam clients, interrupt a reply after the server saves a profile, retry with a new receipt and verify the wallet changes once. Check rejection of partial saves, account switching and a concurrent save from the second device.
 
+### Stage 12 — Russian hosting and operator console
+
+Prepare a separate Russian staging deployment of self-hosted Supabase and a matching test client. The offline packager, runbook, demo console and SQL rehearsal are in [Server/operations](../Server/operations/README.md). Production endpoint and saved data stay unchanged.
+
+The operator console covers synced profiles, queued adjustments, bans, messages and per-player match submissions across all three modes. Enable MATCH_JOURNAL only after migrating. Preserve original scores, record administrator decisions separately and require reasons. This journal starts at activation and cannot reconstruct unreported local games.
+
+Next gates: provision the isolated Russian host, test backup restoration and Steam sign-in, exercise two-device conflicts and admin delivery, restrict legacy write paths, and define retention. Design live-session visibility and reconciliation of disputed scores with rankings and club rewards separately. Rehearse a write freeze, data parity checks and rollback before any cutover.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

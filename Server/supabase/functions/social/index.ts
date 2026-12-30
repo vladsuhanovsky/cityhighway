@@ -175,7 +175,7 @@ Deno.serve(async (req: Request) => {
 
     switch (action) {
       case "report_rules":
-      case "report": return json(await report(db, me, body));
+      case "report": return json(await report(db, me, body, Deno.env.get("MATCH_JOURNAL") === "1"));
       case "friends": return json(await friends(db, body));
       case "replay": return json(await replay(db, body));
       case "club": return json(await clubInfo(db, me, body));
@@ -211,7 +211,7 @@ async function loadSocialPlayer(db: Db, me: string) {
   }
 }
 
-async function report(db: Db, me: string, body: any) {
+async function report(db: Db, me: string, body: any, journal = false) {
   const mode = str(body.mode, 16);
   const mapPath = str(body.mapPath, 200);
   // A client-provided score is not authoritative. Reject malformed
@@ -240,6 +240,17 @@ async function report(db: Db, me: string, body: any) {
   // Only persistence failures are retryable. Keep client validation above
   // outside this boundary so invalid replays never trigger a database write.
   try {
+    // A validated submission is distinct from a best score or club credit.
+    // Keep retries idempotent and do not overwrite a moderator's decision.
+    if (journal) {
+      const result = await db.from("match_reports").upsert({
+        player_id: me, submission_hash: gameFingerprint, mode,
+        map_name: body.mapName, map_path: mode === "magnate" ? "" : recordPath,
+        score, won: body.won, seats: mode === "magnate" ? null : body.seats,
+        game_version: str(body.version, 32),
+      }, { onConflict: "player_id,submission_hash", ignoreDuplicates: true });
+      if (result.error !== null) throw new ReportStorageError();
+    }
     return await persistReport(db, me, body, mode, recordPath, score, gameFingerprint);
   } catch {
     throw new ReportStorageError();

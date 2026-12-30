@@ -1,0 +1,76 @@
+// Offline packaging only. Does not connect to either database or deploy anything.
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { dirname, join, resolve, relative, sep, isAbsolute } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const read = path => readFileSync(join(root, path), "utf8");
+
+export function connectionFor(env) {
+  const url = env.CH_STAGE_URL || "";
+  const key = env.CH_STAGE_PUBLISHABLE_KEY || "";
+  if (!/^https:\/\/[a-z0-9.-]+$/.test(url) || new URL(url).origin !== url ||
+      !url.includes(".") || /\.supabase\.co$/.test(url) || url.endsWith("."))
+    throw Error("Set CH_STAGE_URL to a dedicated HTTPS origin without a path");
+  if (!/^sb_publishable_[a-zA-Z0-9_-]{20,180}$/.test(key))
+    throw Error("Only a staging publishable key is allowed");
+  return { url, key };
+}
+
+export function clientFor(source, config) {
+  for (const [field, value] of [["Url", config.url], ["PublishableKey", config.key]]) {
+    const pattern = new RegExp('(public const string ' + field + ' = )"[^"]*";', 'g');
+    if ((source.match(pattern) || []).length !== 1) throw Error("Unexpected Unity configuration layout");
+    source = source.replace(pattern, (_, prefix) => prefix + JSON.stringify(value) + ";");
+  }
+  return source;
+}
+
+export function packageFiles(config, client) {
+  const files = new Map();
+  const ui = read("Server/operations/index.html");
+  if (ui.split("const connection = null;").length !== 2) throw Error("Invalid console template");
+  files.set("admin/index.html", ui.replace("const connection = null;", "const connection = " + JSON.stringify(config) + ";"));
+  files.set("unity/CloudProfiles.cs", clientFor(client, config));
+  for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
+    "20261125_idempotent_social_records", "20261230_operations"]) {
+    const path = "migrations/" + sql + ".sql";
+    files.set(path, read("Server/supabase/" + path));
+  }
+  // Include only local function dependencies. No test fixtures, .env files or database dumps.
+  function addFunction(path) {
+    if (files.has(path)) return;
+    if (!/^functions\/(social|player-sync)\/[a-z0-9-]+\.(mjs|ts)$/.test(path)) throw Error("Unexpected import");
+    const source = read("Server/supabase/" + path);
+    files.set(path,source);
+    for (const [,dep] of source.matchAll(/from\s+["']\.\/([^"']+)["']/g))
+      addFunction(path.slice(0,path.lastIndexOf("/")+1) + dep);
+  }
+  addFunction("functions/player-sync/index.ts");
+  addFunction("functions/social/index.ts");
+  files.set("stage-flags.env", "MATCH_JOURNAL=1\nALLOW_UNVERIFIED=0\n");
+  files.set("CHECKLIST.md",read("Server/operations/README.md"));
+  return files;
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const destination = process.argv[2] && resolve(process.argv[2]);
+  if (!destination || existsSync(destination)) throw Error("Specify a new, empty output path outside the repository");
+  const config = connectionFor(process.env);
+  const files = packageFiles(config, read("Assets/CityHighways/Presentation/CloudProfiles.cs"));
+  if (process.argv[2] === "--check") {
+    console.log("Verified staging inputs and", files.size, "files. No output written.");
+  } else {
+    const rel = relative(root,destination);
+    if (!rel.startsWith(".."+sep) && !isAbsolute(rel))
+      throw Error("Keep the staging build outside the repository");
+    mkdirSync(destination);
+    for (const [name, text] of files) {
+      const file = join(destination,name);
+      mkdirSync(dirname(file),{recursive:true});
+      writeFileSync(file,text,{flag:"wx"});
+    }
+    console.log("Prepared",files.size,"files for",config.url,"without any deployment.");
+  }
+}

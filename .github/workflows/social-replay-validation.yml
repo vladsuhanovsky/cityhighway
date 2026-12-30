@@ -41,7 +41,8 @@ on:
       - "Assets/CityHighways/Presentation/RecordRaid.cs"
       - "Assets/CityHighways/Tests/SocialAccountScopeTests.cs"
       - "Assets/CityHighways/Tests/SocialReportAckTests.cs"
-      - "Server/supabase/migrations/20261125_idempotent_social_records.sql"
+      - "Server/supabase/migrations/**"
+      - "Server/operations/**"
       - ".github/workflows/social-replay-validation.yml"
   push:
     branches: [main]
@@ -84,7 +85,8 @@ on:
       - "Assets/CityHighways/Presentation/RecordRaid.cs"
       - "Assets/CityHighways/Tests/SocialAccountScopeTests.cs"
       - "Assets/CityHighways/Tests/SocialReportAckTests.cs"
-      - "Server/supabase/migrations/20261125_idempotent_social_records.sql"
+      - "Server/supabase/migrations/**"
+      - "Server/operations/**"
       - ".github/workflows/social-replay-validation.yml"
   workflow_dispatch:
 
@@ -101,6 +103,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Validate staging package
+        run: node --test Server/operations/prepare.test.mjs
       - name: Validate profile action acknowledgements
         run: node --test Server/supabase/functions/player-sync/*.test.mjs
       - name: Validate replay consistency and decompression bounds
@@ -116,3 +120,20 @@ jobs:
           grep -q 'await magnateReportFingerprint(body)' Server/supabase/functions/social/index.ts
           grep -q 'runId = game.ReportRunId' Assets/CityHighways/Presentation/SocialCloud.cs
           grep -q 'club.amount' Server/README.md
+
+  operations-sql:
+    name: Operations permissions and atomic changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test migrations in a disposable PostgreSQL cluster
+        shell: bash
+        run: |
+          set -eu
+          export PATH="$(pg_config --bindir):$PATH"
+          cluster="$(mktemp -d)"
+          initdb -D "$cluster/data" --auth-local=trust --auth-host=reject --encoding=UTF8 --no-locale
+          pg_ctl -D "$cluster/data" -o "-h '' -k $cluster" -w start
+          trap 'pg_ctl -D "$cluster/data" -m fast stop' EXIT
+          psql -X -h "$cluster" -d postgres -v ON_ERROR_STOP=1 -f Server/operations/smoke.sql
