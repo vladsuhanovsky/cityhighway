@@ -17,6 +17,55 @@ namespace CityHighways.Tests
                 revision = profile.pendingCloudRevision, actions = actions
             };
 
+        [Test]
+        public void RetryWithNewerReceiptWaitsForNextRevisionWithoutGrantingTwice()
+        {
+            var profile = MakeReview().Local;
+            profile.appliedActions.Add(7);
+            var sent = new long[] { 7 };
+            var messages = new List<string>();
+            var retry = Reply(profile, new CloudProfiles.AdminAction { id = 7, kind = "grant_influence", amount = 5 });
+            retry.repeated = true;
+            retry.acknowledged = Array.Empty<long>();
+            Assert.AreEqual(CloudProfileDelivery.Result.FollowUp,
+                CloudProfileDelivery.Commit(profile, retry, profile.steamId, retry.revision, sent, () => true, messages));
+            CollectionAssert.AreEqual(sent, profile.appliedActions);
+            Assert.AreEqual(22, profile.wallet);
+            profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
+            var next = Reply(profile);
+            next.acknowledged = sent;
+            Assert.AreEqual(CloudProfileDelivery.Result.Saved,
+                CloudProfileDelivery.Commit(profile, next, profile.steamId, next.revision, sent, () => true, messages));
+            Assert.IsEmpty(profile.appliedActions);
+            Assert.AreEqual(22, profile.wallet);
+            Assert.IsEmpty(messages);
+        }
+
+        [TestCase("\"wins\":1", "\"wins\":4")]
+        [TestCase("\"dailyTotal\":0", "\"dailyTotal\":-1")]
+        [TestCase("\"containersOpened\":0", "\"containersOpened\":2147483648")]
+        [TestCase("\"note\":\"Знак\"", "\"note\":false")]
+        [TestCase("\"citizenPresets\":[]", "\"citizenPresets\":[null]")]
+        [TestCase("\"citizenPaints\":[]", "\"citizenPaints\":[42]")]
+        [TestCase("\"favoriteCitizens\":[]", "\"favoriteCitizens\":\"mechanic\"")]
+        public void ReviewAndConflictRejectTheSameDamagedProgress(string field, string replacement)
+        {
+            StringAssert.Contains(field, ConflictBody());
+            Assert.IsFalse(CloudProfileResponse.TryReadConflict(ConflictBody().Replace(field, replacement), out _));
+            Assert.IsFalse(CloudProfileResponse.TryReadReview(ReviewResponse().Replace(field, replacement), "123456", out _));
+        }
+
+        [Test]
+        public void OlderCosmeticsRemainOptionalAndNegativeDeltasSurviveReview()
+        {
+            var json = ReviewResponse().Replace("\"citizenPresets\":[],", "")
+                .Replace("\"favoriteCitizens\":[],", "").Replace("\"citizenPaints\":[],", "")
+                .Replace("\"metric\":2", "\"metric\":-3");
+            Assert.IsTrue(CloudProfileResponse.TryReadReview(json, "123456", out var result));
+            Assert.AreEqual(-15, result.history.Single().amount);
+            Assert.AreEqual(-3, result.characterProgress.Single().metric);
+        }
+
         static string ConflictBody()
         {
             var profile = new PlayerProfile
