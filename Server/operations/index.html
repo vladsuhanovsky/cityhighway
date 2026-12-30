@@ -94,6 +94,16 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
   #transfer td:nth-child(2)::before{content:"Источник · "}
   #transfer td:nth-child(3)::before{content:"Копия · "}
 }
+@media(max-width:650px){
+  .deliveries table,.deliveries tbody{display:block;width:100%}
+  .deliveries thead{display:none}
+  .deliveries tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+    padding:11px 13px;gap:6px;border-bottom:1px solid var(--line)}
+  .deliveries td{padding:0;border:0;max-width:none;white-space:normal;overflow-wrap:anywhere}
+  .deliveries td:first-child{grid-column:1/-1}
+  .deliveries td button{max-width:100%}
+  .deliveries td:last-child{font-size:12px;color:var(--muted)}
+}
 </style>
 <header>
 <div class="flex logo"><svg aria-hidden="true" width="50" height="38" viewBox="0 0 50 38" shape-rendering="crispEdges">
@@ -111,7 +121,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <p><br><button class="primary">Войти</button></p></form>
 <div id="workspace" hidden>
 <div class="title"><h1>Диспетчерская</h1><button id="refresh">↻ Обновить</button></div>
-<nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="operation_log">Журнал действий</button><button data-tab="transfer">Перенос</button></nav>
+<nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="delivery">Доставка</button><button data-tab="operation_log">Журнал действий</button><button data-tab="transfer">Перенос</button></nav>
 <section id="transfer" hidden>
 <h2>Проверка восстановления</h2>
 <p class="muted">Выберите два отчёта transfer.sql. Браузер сверит 13 таблиц и 2 счётчика на этом устройстве. Файлы никуда не отправляются.</p>
@@ -155,6 +165,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 </form></dialog>
 </main>
 <script src="transfer.js"></script>
+<script src="delivery.js"></script>
 <script>
 "use strict";
 const connection = null;
@@ -192,6 +203,30 @@ const date = value=>new Date(value).toLocaleString("ru-RU",{day:"2-digit",month:
 const tag = (text,c="")=>el("span",text,"tag "+c);
 let token="",tab="players",page=0,generation=0,selection=0,busy=false,active=null;
 const size=10;
+const deliveryCursors=[];
+const deliveryFixtures=[
+  [1,"grant_influence",12,"waiting",39,"Компенсация за прерванную партию"],
+  [2,"grant_item","gear/camera","saved",4,"Награда за турнир"],
+  [4,"revoke_item","gear/satchel","waiting",27,"Проверка инвентаря"],
+  [5,"message","Награды уже доступны в профиле.","confirmed",6,"Ответ на обращение"],
+  [6,"set_wallet",80,"waiting",2,"Восстановление баланса"],
+  [7,"message","Проверьте сохранение игры.","waiting",1,"Помощь с синхронизацией"]
+];
+for(const [i,kind,value,state,hours,reason] of deliveryFixtures){
+  const created_at=new Date(Date.now()-hours*3600000).toISOString();
+  demo.admin_actions.push({id:String(100+demo.admin_actions.length),kind,state,reason,created_at,
+    player_id:players[i].id,amount:typeof value==="number"?value:0,item_id:kind.endsWith("_item")?value:"",
+    note:kind==="message"?value:"",applied_at:state==="confirmed"?stamp(1):null});
+}
+function demoDelivery(args){
+  return Delivery.page(demo.admin_actions.map(a=>{
+    const p=players.find(player=>player.id===a.player_id);
+    return {...a,name:p.name,last_seen:p.last_seen,banned:p.banned};
+  }),args,Date.now());
+}
+function deliveryTag(row){
+  return tag(Delivery.states[row.state],row.state==="confirmed"?"":row.late?"bad":"warn");
+}
 async function api(path, body) {
   const currentToken=token;
   const headers={apikey:connection.key,"Content-Type":"application/json"};
@@ -237,7 +272,7 @@ $("login").onsubmit=async e=>{
 };
 $("leave").onclick=()=>{api("/auth/v1/logout",{}).catch(()=>{});reset();$("notice").textContent=""};
 let liveId="",loadingLive=false;
-const columns={live:["Карта · ID стола","Режим","На связи","Ведущий","Сигнал"],players:["Игрок","Влияние","Партии","Статус","Активность"],
+const columns={delivery:["Назначение · игрок","Состояние","Создано"],live:["Карта · ID стола","Режим","На связи","Ведущий","Сигнал"],players:["Игрок","Влияние","Партии","Статус","Активность"],
  match_reports:["Карта · игрок","Режим","Очки","Статус","Получено"],operation_log:["Действие · игрок","Причина","Время"]};
 let transferRequest=0;
 function clearTransfer(dropFiles=true){
@@ -297,6 +332,8 @@ $("compare").onclick=async()=>{
 };
 function switchTab(next,player=""){
   tab=next;page=0;liveId="";loadingLive=false;
+  deliveryCursors.length=0;
+  $("browse").classList.toggle("deliveries",tab==="delivery");
   $("liveTools").hidden=tab!=="live";$("query").value=player;
   document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.tab===tab));
   $("filters").hidden=$("refresh").hidden=$("browse").hidden=$("info").hidden=tab==="transfer";
@@ -307,12 +344,13 @@ function switchTab(next,player=""){
     $("notice").textContent="";
     return;
   }
-  $("query").placeholder=tab==="live"?"Ник, Steam ID или ID стола":tab==="match_reports"?"Steam ID или ID отчёта":tab==="players"?"Ник или Steam ID":"Steam ID игрока";
-  const options=tab==="live"?{all:"Оба режима",classic:modes.classic,coop:modes.coop}:tab==="players"?{all:"Все профили",banned:"Заблокированы",unverified:"Без проверки"}:
+  $("query").placeholder=tab==="delivery"?"Ник, Steam ID или #номер назначения":tab==="live"?"Ник, Steam ID или ID стола":tab==="match_reports"?"Steam ID или ID отчёта":tab==="players"?"Ник или Steam ID":"Steam ID игрока";
+  const options=tab==="delivery"?Delivery.filters:tab==="live"?{all:"Оба режима",classic:modes.classic,coop:modes.coop}:tab==="players"?{all:"Все профили",banned:"Заблокированы",unverified:"Без проверки"}:
     tab==="match_reports"?{all:"Все партии",removed:"Вне зачёта",...modes,...states}:{all:"Все действия",...names};
   $("filter").replaceChildren(...Object.entries(options).map(([v,k])=>new Option(k,v)));
+  if(tab==="delivery"&&player)$("filter").value="all";
   const header=el("tr");columns[tab].forEach(t=>header.append(el("th",t)));$("head").replaceChildren(header);
-  $("info").textContent=tab==="live"?"Сетевые столы Steam. Учитываются участники с откликом за последние 90 секунд. Боты и клиенты без мониторинга не видны. Нет сигнала ведущего — не обязательно конец партии.":tab==="match_reports"?"Одна строка на отчёт игрока. Повторные отправки объединяются. В журнале только отправленные результаты с момента включения сбора.":
+  $("info").textContent=tab==="delivery"?"Здесь показаны назначения из очереди игры. По умолчанию видны все без подтверждения. Красным отмечены назначения, ожидающие от 24 часов. Время местное.":tab==="live"?"Сетевые столы Steam. Учитываются участники с откликом за последние 90 секунд. Боты и клиенты без мониторинга не видны. Нет сигнала ведущего — не обязательно конец партии.":tab==="match_reports"?"Одна строка на отчёт игрока. Повторные отправки объединяются. В журнале только отправленные результаты с момента включения сбора.":
     tab==="players"?"Показаны синхронизированные профили. Изменения баланса и предметов применяются при следующей синхронизации.":"Здесь показаны действия из этой панели. Дата и время указаны по местному времени.";
   load();
 }
@@ -384,7 +422,17 @@ async function load(message="",silent=false,keep=null){
   const value=tab==="players"?f==="banned":tab==="match_reports"&&f==="removed"?true:f;
   try{
     let rows;
-    if(tab==="live"){
+    if(tab==="delivery"){
+      let args;
+      try{args=Delivery.query(q,f,deliveryCursors[page])}
+      catch(error){$("detail").textContent=error.message;$("page").textContent="";return}
+      rows=connection?await api("/rest/v1/rpc/ops_deliveries",args):demoDelivery(args);
+      if(turn!==generation)return;
+      if(!Array.isArray(rows)||rows.some(r=>!Object.hasOwn(Delivery.states,r.state)||
+        typeof r.id!=="string"||!/^\d+$/.test(r.id)))throw Error();
+      deliveryCursors.length=page+1;
+      if(rows.length>size)deliveryCursors.push(rows[size-1].id);
+    }else if(tab==="live"){
       rows=connection?await api("/rest/v1/rpc/ops_live",{p_query:id,p_mode:f,p_page:page}):
         demo.live.filter(r=>(f==="all"||f===r.mode)&&(!q||r.id===q||
           r.members.some(m=>m.id===id||m.name.toLowerCase().includes(q.toLowerCase())))).slice(offset,offset+size+1);
@@ -412,8 +460,9 @@ async function load(message="",silent=false,keep=null){
     const chosen=rows.slice(0,size).findIndex(r=>r.id===keep);
     rows.slice(0,size).forEach((r,i)=>{
       const tr=el("tr"),first=el("td"),btn=el("button",tab==="players"?r.name||"Без имени":tab==="match_reports"?r.map_name:names[r.kind]||r.kind);
-      first.append(btn,el("small",tab==="players"?r.id:r.player_id));tr.append(first);
-      const values=tab==="players"?[r.wallet,r.games,r.banned?tag("Блокировка","bad"):r.verified?tag("Проверен"):tag("Без проверки","warn"),date(r.last_seen)]:
+      first.append(btn,el("small",tab==="players"?r.id:tab==="delivery"?
+        "#"+r.id+" · "+(r.name||r.player_id):r.player_id));tr.append(first);
+      const values=tab==="delivery"?[deliveryTag(r),date(r.created_at)]:tab==="players"?[r.wallet,r.games,r.banned?tag("Блокировка","bad"):r.verified?tag("Проверен"):tag("Без проверки","warn"),date(r.last_seen)]:
         tab==="match_reports"?[modes[r.mode],r.reviewed_score??r.score,tag(r.removed_from_results?"Вне зачёта":states[r.review_state],r.removed_from_results?"bad":["excluded","review"].includes(r.review_state)?"warn":""),date(r.created_at)]:
         [r.reason,date(r.created_at)];
       for(const v of values){const td=el("td");td.append(v);tr.append(td)}
@@ -436,7 +485,24 @@ async function show(r,tr){
   const d=$("detail"),id=tab==="players"?r.id:r.player_id;
   d.replaceChildren(el("h2",tab==="players"?r.name||"Без имени":tab==="match_reports"?r.map_name:names[r.kind]),el("p",id,"muted"));
   const line=(k,v)=>{d.append(el("small",k),el("p",v,"entry"))};
+  if(tab==="delivery"){
+    const panel=el("div",null,"review");
+    panel.append(deliveryTag(r),el("small",Delivery.advice(r)));
+    d.append(panel);
+    line("Игрок",r.name||id);
+    line("Назначение № "+r.id,Delivery.value(r));
+    line("Создано",date(r.created_at)+(r.late?" · от суток без подтверждения":""));
+    if(r.applied_at)line("Подтверждено игрой",date(r.applied_at));
+    line("Последняя активность профиля",r.last_seen?date(r.last_seen):"Нет данных");
+    if(r.banned)d.append(tag("Профиль заблокирован","bad"));
+    line("Причина для администратора",r.reason||"Нет записи в журнале");
+    if(r.request_id)line("Номер операции",r.request_id);
+    d.append(actionButton("Профиль",()=>switchTab("players",id)),
+      actionButton("История игрока",()=>switchTab("operation_log",id)));
+    return;
+  }
   if(tab==="operation_log"){
+    if(r.action_id)d.append(actionButton("Доставка № "+r.action_id,()=>switchTab("delivery","#"+r.action_id)));
     line("Причина",r.reason);line("Администратор",r.actor);line("Время",date(r.created_at));
     if(r.report_id){
       line("Отчёт",r.report_id);
@@ -455,7 +521,8 @@ async function show(r,tr){
   if(profile){
     if(r.banned)line("Причина блокировки",r.ban_reason||"—");
     d.append(actionButton("Партии игрока",()=>switchTab("match_reports",id)),
-      actionButton("Сейчас в игре",()=>switchTab("live",id)));
+      actionButton("Сейчас в игре",()=>switchTab("live",id)),
+      actionButton("Доставка",()=>switchTab("delivery",id)));
   }else{
     line(modes[r.mode],(r.won?"Победа":"Без победы")+" · "+states[r.review_state]);
     line("Отчёт",r.id);d.append(actionButton("Профиль",()=>switchTab("players",id)));
@@ -496,7 +563,7 @@ async function show(r,tr){
     const [items,queue]=connection?await Promise.all([
       api("/rest/v1/players?select=owned&id=eq."+encodeURIComponent(id)),
       api("/rest/v1/admin_actions?select=id,kind,amount,item_id&applied_at=is.null&order=id.desc&limit=20&player_id=eq."+encodeURIComponent(id))
-    ]):[[r],demo.admin_actions.filter(a=>a.player_id===id)];
+    ]):[[r],demo.admin_actions.filter(a=>a.player_id===id&&!a.applied_at).slice(0,20)];
     if(turn!==selection)return;
     line("Предметы",(items[0]?.owned||[]).join(", ")||"Нет");
     line("Ожидают синхронизации · до 20 последних",queue.map(a=>[names[a.kind],a.item_id||(a.kind==="set_wallet"||a.kind==="grant_influence"?a.amount:"")].join(" ")).join(" · ")||"Нет");
@@ -568,9 +635,11 @@ function simulate({r,kind,profile,request,impact},value,reason){
   }else if(kind==="ban"||kind==="unban"){
     before={banned:r.banned};r.banned=kind==="ban";r.ban_reason=value;after={banned:r.banned};
   }else{
-    if(["set_wallet","grant_influence"].includes(kind)&&demo.admin_actions.some(a=>a.player_id===player&&["set_wallet","grant_influence"].includes(a.kind)))throw Error("Изменение баланса уже в очереди.");
-    action_id=demo.admin_actions.length+1;
-    demo.admin_actions.unshift({player_id:player,kind,amount:Number(value)||0,item_id:kind.endsWith("_item")?value:""});
+    if(["set_wallet","grant_influence"].includes(kind)&&demo.admin_actions.some(a=>a.player_id===player&&!a.applied_at&&["set_wallet","grant_influence"].includes(a.kind)))throw Error("Изменение баланса уже в очереди.");
+    action_id=100+demo.admin_actions.length;
+    demo.admin_actions.unshift({id:String(action_id),player_id:player,kind,amount:Number(value)||0,
+      item_id:kind.endsWith("_item")?value:"",note:kind==="message"?value:"",state:"waiting",
+      reason,request_id:request,created_at:stamp(0),applied_at:null});
     after.queued=action_id;
   }
   r.updated_at=stamp(0);
@@ -614,7 +683,10 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>switchTab(b.dat
 $("prev").onclick=()=>{page--;liveId="";load()};$("next").onclick=()=>{page++;liveId="";load()};
 $("filters").onsubmit=e=>{e.preventDefault();page=0;liveId="";$("query").blur();load()};
 $("filter").onchange=()=>{page=0;liveId="";$("filter").blur();load()};
-$("refresh").onclick=()=>load();
+$("query").oninput=()=>{
+  if(tab==="delivery")$("prev").disabled=$("next").disabled=true;
+};
+$("refresh").onclick=()=>{if(tab==="delivery")page=0;load()};
 $("env").textContent=connection?"Стенд · "+new URL(connection.url).hostname:"ДЕМО · Вымышленные данные";
 if(connection)reset();else{$("workspace").hidden=false;switchTab("players")}
 </script>

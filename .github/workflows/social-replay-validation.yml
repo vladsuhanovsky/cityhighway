@@ -151,6 +151,10 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -d rehearsal -f Server/operations/preflight.sql
           snapshot rehearsal after
           node Server/operations/transfer.js "$cluster/before.json" "$cluster/after.json"
+          # Replay a pending grant on the restored copy and roll the fixture back.
+          psql -X -v ON_ERROR_STOP=1 -d rehearsal -f Server/operations/delivery-smoke.sql
+          snapshot rehearsal rolled_back
+          node Server/operations/transfer.js "$cluster/before.json" "$cluster/rolled_back.json"
           expect_difference() {
             snapshot rehearsal changed
             status=0

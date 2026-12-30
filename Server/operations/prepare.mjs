@@ -33,7 +33,11 @@ export function packageFiles(config, client) {
   const tag = '<script src="transfer.js"></script>';
   const template = read("Server/operations/index.html");
   if (template.split(tag).length !== 2 || /<\/script/i.test(transfer)) throw Error("Invalid transfer script");
-  const ui = template.replace(tag, () => "<script>" + transfer + "</script>");
+  const delivery = read("Server/operations/delivery.js");
+  const deliveryTag = '<script src="delivery.js"></script>';
+  if (template.split(deliveryTag).length !== 2 || /<\/script/i.test(delivery)) throw Error("Invalid delivery script");
+  const ui = template.replace(tag, () => "<script>" + transfer + "</script>")
+    .replace(deliveryTag, () => "<script>" + delivery + "</script>");
   files.set("checks/transfer.js", transfer);
   files.set("checks/transfer.sql", read("Server/operations/transfer.sql"));
   if (ui.split("const connection = null;").length !== 2) throw Error("Invalid console template");
@@ -43,7 +47,8 @@ export function packageFiles(config, client) {
   if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
   files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + presence);
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
-    "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review"]) {
+    "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review",
+    "20270102_delivery"]) {
     const path = "migrations/" + sql + ".sql";
     files.set(path, read("Server/supabase/" + path));
   }

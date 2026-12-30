@@ -5,6 +5,7 @@ do $$
 declare
   rel text;
   fn regprocedure;
+  deliveries regprocedure := 'public.ops_deliveries(text,text,bigint)'::regprocedure;
   journal regprocedure := 'public.journal_best(text,text,text,text,integer,boolean,integer,integer,text,text,text)'::regprocedure;
   reconcile regprocedure := 'public.ops_reconcile(uuid,timestamptz,jsonb,uuid,text)'::regprocedure;
   pulse regprocedure := 'public.live_pulse(text,uuid,uuid,integer,text,text,integer,integer,boolean,integer,boolean)'::regprocedure;
@@ -38,7 +39,25 @@ begin
     or has_table_privilege('anon','private.record_pool','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then
     raise exception 'unexpected access to private replay pool';
   end if;
-  foreach fn in array array[pulse,live,apply_op,journal,reconcile] loop
+  foreach rel in array array['public.players','public.admin_actions','public.admins'] loop
+    if has_table_privilege('authenticated',rel,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES') or
+       has_any_column_privilege('authenticated',rel,'INSERT,UPDATE,REFERENCES') or
+       has_table_privilege('anon',rel,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES') or
+       has_any_column_privilege('anon',rel,'SELECT,INSERT,UPDATE,REFERENCES') then
+      raise exception 'legacy profile or delivery access on %',rel;
+    end if;
+  end loop;
+  if not exists (select from pg_catalog.pg_trigger where tgrelid='public.admin_actions'::regclass
+      and tgname='require_delivery_receipt' and tgenabled in ('O','A')
+      and tgfoid='private.check_delivery_receipt()'::regprocedure)
+    or has_function_privilege('service_role',deliveries,'EXECUTE')
+    or not has_column_privilege('service_role','public.admin_actions','applied_at','UPDATE')
+    or not has_table_privilege('service_role','public.admin_actions','SELECT')
+    or has_table_privilege('service_role','public.admin_actions','INSERT,DELETE,TRUNCATE,UPDATE')
+    or has_column_privilege('service_role','public.admin_actions','amount','UPDATE') then
+    raise exception 'delivery permissions or receipt trigger missing';
+  end if;
+  foreach fn in array array[pulse,live,apply_op,journal,reconcile,deliveries] loop
     if has_function_privilege('anon',fn,'EXECUTE') or
        has_function_privilege('authenticated',fn,'EXECUTE') <> (fn not in (pulse,journal)) then
       raise exception 'unexpected client access to %',fn;
