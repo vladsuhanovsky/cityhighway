@@ -20,7 +20,8 @@ test("reject missing or ambiguous Unity settings", () => {
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
   const keys=[...files.keys()];
-  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,5);
+  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,6);
+  assert.ok(files.has("migrations/20270101_result_review.sql"));
   assert.match(files.get("checks/preflight.sql"), /begin transaction read only/);
   assert.ok(files.has("migrations/20261231_live_seats.sql"));
   assert.ok(files.get("unity/SocialCloud.Presence.cs").startsWith("#define CITYHIGHWAYS_STAGE_PRESENCE\n"));
