@@ -1289,6 +1289,121 @@ namespace CityHighways.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RecordComparisonSelectsHiddenOpponentsAndKeepsTheOriginalSearch()
+        {
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
+            var owner = new GameObject("Record rivals");
+            owner.SetActive(false);
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = settings;
+            string original = LocalizationService.Language;
+            try
+            {
+                owner.SetActive(true);
+                foreach (string language in new[] { "ru", "en" })
+                {
+                    bool ru = language == "ru";
+                    LocalizationService.SetLanguage(language, savePreference: false);
+                    var entries = new System.Collections.Generic.List<Replays.Entry>();
+                    for (int i = 0; i < 8; i++)
+                        entries.Add(new Replays.Entry
+                        {
+                            id = "target" + i, mode = "coop", mapPath = GameSetup.Maps[0].Path,
+                            scenarioCode = 2, coopDifficulty = 2, date = "2026-02-01",
+                            author = i == 6 ? "Baseline" : i == 5 ? "<b>Near</b>" : "Guest " + i,
+                            authorScore = 100 - 10 * i, won = i != 5
+                        });
+                    int requests = 0;
+                    System.Action<ReplayFile> finish = null;
+                    System.Action<string> fail = null;
+                    var view = new MenuClubPage(null, () => { }, null, () => entries, (ghost, done, error) =>
+                    {
+                        requests++;
+                        finish = done;
+                        fail = error;
+                    });
+                    var root = view.Root;
+                    root.style.width = ru ? 420 : 1160;
+                    root.style.height = 980;
+                    document.rootVisualElement.Add(root);
+                    yield return null;
+                    void Submit(string name) => SubmitRuleControl(root, name);
+                    Submit("gamepad-clubs-tab-Local");
+                    var search = root.Q<TextField>("local-record-search-input");
+                    search.value = "Baseline";
+                    const string id = "record-standings-local-target6";
+                    const string controls = "gamepad-" + id;
+                    const string watch = "gamepad-record-watch-local-target6-vs-local-target";
+                    const string toggle = "gamepad-record-compare-local-target6";
+                    VisualElement Detail() => root.Q(id + "-detail");
+                    Assert.AreEqual(1, root.Q("local-results").childCount);
+                    Submit(toggle);
+                    Assert.IsNull(root.Q(controls + "-pick-6"));
+                    Assert.AreEqual(0, Detail().childCount);
+                    Submit(controls + "-rival");
+                    yield return null;
+                    yield return null;
+                    var first = Detail().Q<Button>(watch + "5");
+                    Assert.IsNotNull(first);
+                    Assert.IsNotNull(Detail().Q<Button>("gamepad-record-raid-local-target6-vs-local-target5"));
+                    Assert.IsNull(Detail().Q<Button>("gamepad-record-compare-local-target5"));
+                    var nameLabel = Detail().Q<Label>("record-player");
+                    Assert.IsFalse(nameLabel.enableRichText);
+                    StringAssert.Contains("<b>Near</b>", nameLabel.text);
+                    var info = Detail().Q<Label>("record-details").text;
+                    StringAssert.Contains(ru ? "Впереди на 10" : "Ahead by 10", info);
+                    StringAssert.Contains(ru ? "Поражение" : "Loss", info);
+                    Assert.LessOrEqual(first.worldBound.xMax, Detail().worldBound.xMax + 1);
+                    Assert.LessOrEqual(root.Q(controls + "-pick-7").worldBound.xMax, root.Q(id).worldBound.xMax + 1);
+                    Assert.AreEqual(0, requests);
+                    Submit(watch + "5");
+                    Assert.AreEqual(1, requests);
+                    Assert.IsFalse(first.enabledSelf);
+                    Submit(controls + "-pick-7");
+                    // A late response must not call the missing application or open the first rival.
+                    finish(new ReplayFile());
+                    Assert.IsTrue(Detail().Q<Button>(watch + "7").enabledSelf);
+                    Assert.IsNull(first.panel);
+                    Assert.IsNotNull(Detail().Q(watch + "7"));
+                    StringAssert.Contains(ru ? "Позади на 10" : "Behind by 10", Detail().Q<Label>("record-details").text);
+                    Submit(controls + "-jump");
+                    Assert.IsNotNull(Detail().Q(watch + "7"));
+                    Submit(controls + "-pick-0");
+                    Assert.IsNotNull(Detail().Q(watch + "0"));
+                    Assert.IsNull(Detail().Q(watch + "7"));
+                    Submit(watch + "0");
+                    Assert.AreEqual(2, requests);
+                    Submit(controls + "-close");
+                    fail("Stale response");
+                    Assert.IsFalse(root.Query<Label>().ToList().Exists(label => label.text == "Stale response"));
+                    Assert.AreEqual(0, Detail().childCount);
+                    Assert.AreEqual("Baseline", search.value);
+                    Submit(controls + "-rival");
+                    Submit(toggle);
+                    Assert.IsNull(root.Q(id));
+                    foreach (var entry in entries) entry.mapPath = GameSetup.RetiredBerlin;
+                    view.Rebuild();
+                    Submit(toggle);
+                    Submit(controls + "-rival");
+                    Assert.IsNotNull(Detail().Q(watch + "5"));
+                    Assert.IsNull(Detail().Q("gamepad-record-raid-local-target6-vs-local-target5"));
+                    root.Q<TextField>("local-record-search-input").value = "Guest";
+                    Assert.IsNull(root.Q(id));
+                    root.RemoveFromHierarchy();
+                }
+            }
+            finally
+            {
+                LocalizationService.SetLanguage(original, savePreference: false);
+                Object.Destroy(owner);
+                Object.Destroy(settings);
+                Object.Destroy(theme);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RecordComparisonKeepsRanksAcrossSearchAndJumpsBetweenPages()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();

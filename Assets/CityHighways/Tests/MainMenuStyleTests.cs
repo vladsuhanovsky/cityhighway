@@ -312,6 +312,64 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void RecordComparisonTargetsFirstHigherTierWithoutSkippingTiedScores()
+        {
+            Replays.Entry Result(string author, int points) => new Replays.Entry
+            {
+                author = author, id = "game" + author, authorScore = points, scenarioCode = 1,
+                mode = "classic", mapPath = GameSetup.Maps[0].Path
+            };
+            var a = Result("A", int.MaxValue);
+            var b = Result("B", int.MaxValue);
+            var c = Result("C", 60);
+            var d = Result("D", 60);
+            var e = Result("E", int.MinValue);
+            var table = RecordStandings.Local(new[] { e, d, b, c, a }, "c");
+            Assert.AreEqual(1, table[a].RivalIndex);
+            Assert.AreEqual(0, table[b].RivalIndex);
+            Assert.AreEqual(0L, table[b].Difference(0));
+            Assert.AreEqual(0, table[d].RivalIndex);
+            Assert.AreEqual(2, table[e].RivalIndex);
+            Assert.AreEqual(4294967295L, table[e].Difference(0));
+            Assert.AreEqual(-4294967295L, table[a].Difference(4));
+            var selected = table[e].Rows[table[e].RivalIndex];
+            var ghost = selected.CreateGhost();
+            Assert.AreEqual("gameC", ghost.ReplayId);
+            Assert.AreEqual("self", ghost.Source);
+            Assert.AreEqual("local", table[c].Rows[0].CreateGhost().Source);
+            Assert.AreNotSame(ghost, selected.CreateGhost());
+            Assert.AreEqual(1, RecordStandings.Local(new[] { a, e })[a].RivalIndex);
+        }
+
+        [Test]
+        public void RecordComparisonKeepsCloudIdentityAndRulesWhenNamesAndScoresMatch()
+        {
+            SocialCloud.RecordInfo Result(string account, long id) => new SocialCloud.RecordInfo
+            {
+                playerId = account, id = id, name = "<b>Same</b>", mode = "coop", ruleCode = 6,
+                mapPath = GameSetup.Maps[0].Path, score = 73, seats = 4, won = true, date = "2026-02-01"
+            };
+            var first = Result("a", 19);
+            var other = Result("b", 117);
+            var input = new[] { other, first };
+            var club = RecordStandings.Cloud(input, false, true, "b");
+            var me = club[first].Rows[1].CreateGhost();
+            Assert.AreEqual(117, me.RecordId);
+            Assert.AreEqual("self", me.Source);
+            Assert.AreEqual(6, me.RuleCode);
+            Assert.AreEqual(4, me.Seats);
+            Assert.AreEqual(other.date, me.Date);
+            Assert.IsTrue(me.Won);
+            Assert.IsNull(me.Replay);
+            var member = club[other].Rows[0].CreateGhost();
+            Assert.AreEqual(19, member.RecordId);
+            Assert.AreEqual("club", member.Source);
+            var friend = RecordStandings.Cloud(input, false)[first].Rows[1].CreateGhost();
+            Assert.AreEqual("friend", friend.Source);
+            Assert.AreEqual(me.RecordId, friend.RecordId);
+        }
+
+        [Test]
         public void RecordComparisonRanksTiesAndCountsEachAccountOnce()
         {
             SocialCloud.RecordInfo Result(string owner, int points, bool win = true) => new SocialCloud.RecordInfo

@@ -848,6 +848,14 @@ Equal scores share a place. The gap to the leader and the next distinct score us
 
 Check both languages, narrow screens, controller navigation, duplicate display names, a later page and a return to the selected record. Live acceptance still needs two Steam accounts and a refresh after switching accounts. No server or storage changes.
 
+### Stage 12 — choosing a rival from the comparison
+
+The comparison keeps the original result visible as a reference. Pick any other row, including players outside the current search or page. The shortcut chooses the next higher distinct score, a joint leader or the runner-up. The selected card shows the signed gap in words, match outcome, date and available seat count. Table navigation keeps the card in place.
+
+Only a deliberate watch or raid action reads a replay. Both actions reuse the existing record screen, session checks and mode access. Archived maps stay watch-only. Replacing or closing a rival invalidates outstanding actions on that card. Late successes and failures must leave the new selection alone.
+
+For live acceptance, test two Steam accounts with matching display names, a slow replay download, a change of rival before completion and a session switch. Verify that returning from playback preserves the search and restores focus when the originating card still exists. No backend changes.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

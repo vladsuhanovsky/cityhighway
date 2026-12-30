@@ -25,6 +25,7 @@ namespace CityHighways.Presentation
         readonly Action _openStats;
         readonly Button _refresh;
         readonly Func<IReadOnlyList<Replays.Entry>> _localEntries;
+        readonly Action<Ghost, Action<ReplayFile>, Action<string>> _loadReplay;
         bool _mineOnly;
         int _localPage;
         RecordOrder _order;
@@ -86,11 +87,14 @@ namespace CityHighways.Presentation
         public MenuClubPage(CityHighwaysApp app, Action back, Action openStats = null)
             : this(app, back, openStats, () => Replays.Entries) { }
 
-        internal MenuClubPage(CityHighwaysApp app, Action back, Action openStats, Func<IReadOnlyList<Replays.Entry>> localEntries)
+        internal MenuClubPage(CityHighwaysApp app, Action back, Action openStats,
+            Func<IReadOnlyList<Replays.Entry>> localEntries,
+            Action<Ghost, Action<ReplayFile>, Action<string>> loadReplay = null)
         {
             _app = app;
             _openStats = openStats;
             _localEntries = localEntries;
+            _loadReplay = loadReplay ?? ((ghost, done, failed) => ghost.LoadReplay(done, failed));
             Root = Ui.Column();
 
             var backButton = MenuSkin.Button(LocalizationService.Get("menu.clubs.001"), back, ButtonKind.Ghost, 15f);
@@ -959,7 +963,7 @@ namespace CityHighways.Presentation
         internal void BuildCloudRecords(VisualElement card, IReadOnlyList<SocialCloud.RecordInfo> records, bool club)
         {
             var rules = Rules;
-            var comparisons = RecordStandings.Cloud(records, rules.Wins);
+            var comparisons = RecordStandings.Cloud(records, rules.Wins, club, _viewSteamAccount);
             string prefix = club ? "club-record" : "friend-record";
             RecordModes(card, records.Where(r => r != null).Select(r => r.mapPath),
                 records.Any(r => r?.ruleCode == 0));
@@ -1021,9 +1025,9 @@ namespace CityHighways.Presentation
                     while (shown < end)
                     {
                         var record = ordered[shown++];
-                        string source = !club ? "friend" : RecordFilters.IsMine(record, _viewSteamAccount) ? "self" : "club";
+                        var ghost = RecordStandings.CloudGhost(record, club, _viewSteamAccount);
                         comparisons.TryGetValue(record, out var comparison);
-                        list.Add(GhostRow(Ghost.FromRecord(record, source), RecordTitle(record), comparison));
+                        list.Add(GhostRow(ghost, RecordTitle(record), comparison));
                     }
                     Ui.Show(more, shown < ordered.Count);
                 }
@@ -1037,7 +1041,7 @@ namespace CityHighways.Presentation
             var source = _localEntries();
             var all = RecordFilters.LocalLeaders(source, false);
             var entries = _winningRecords ? RecordFilters.LocalLeaders(source, true) : all;
-            var comparisons = RecordStandings.Local(entries);
+            var comparisons = RecordStandings.Local(entries, me);
             var overview = Card();
             overview.name = "local-overview";
             var heading = Ui.Row();
@@ -1181,7 +1185,7 @@ namespace CityHighways.Presentation
             return $"{RecordFilters.BoardTitle(record.mapPath, record.mapName)} · {mode} · {rules}";
         }
 
-        VisualElement GhostRow(Ghost ghost, string where, RecordStandings comparison)
+        VisualElement GhostRow(Ghost ghost, string where, RecordStandings comparison, string prefix = "")
         {
             var row = Ui.Row();
             row.style.borderLeftWidth = 4;
@@ -1199,6 +1203,8 @@ namespace CityHighways.Presentation
             string points = En ? "pts" : "очк.";
             var result = Ui.Text($"{player} — {ghost.Score} {points}{(ghost.Won ? LocalizationService.Get("menu.clubs.058") : "")}", 15f, Theme.Text, true);
             var details = Ui.Text(where + (string.IsNullOrEmpty(ghost.Date) ? "" : " · " + ShortDate(ghost.Date)), 14f, MenuSkin.Muted);
+            result.name = "record-player";
+            details.name = "record-details";
             result.enableRichText = details.enableRichText = false;
             result.style.whiteSpace = details.style.whiteSpace = WhiteSpace.Normal;
             texts.Add(result);
@@ -1207,17 +1213,26 @@ namespace CityHighways.Presentation
             row.style.flexWrap = Wrap.Wrap;
             texts.style.flexBasis = 230;
             var watch = MenuSkin.Button(LocalizationService.Get("menu.clubs.059"), null, ButtonKind.Secondary, 14);
-            string recordKey = ghost.RecordId > 0 ? "cloud-" + ghost.RecordId : "local-" + ghost.ReplayId;
+            string recordKey = prefix + (ghost.RecordId > 0 ? "cloud-" + ghost.RecordId : "local-" + ghost.ReplayId);
             watch.name = "gamepad-record-watch-" + recordKey;
             watch.style.marginLeft = 8f;
             row.Add(watch);
-            comparison?.Attach(row, recordKey, () => ghost.RecordId > 0 ? Current(row) : _body.Contains(row));
+            comparison?.Attach(row, recordKey, () => ghost.RecordId > 0 ? Current(row) : _body.Contains(row),
+                (rival, caption) => GhostRow(rival, caption, null, recordKey + "-vs-"));
             // Viewing an old replay does not require mode access. Do not
             // offer training or start a download for an impossible raid.
             Button raid = null;
             var mode = ghost.IsCoop ? GameMode.Coop : GameMode.Classic;
             bool locked = !ModeAccess.Open(Profiles.Active, mode);
             bool loading = false;
+            int request = 0;
+            // Collapsing the comparison or choosing a different opponent
+            // must not open the old replay when a late response arrives.
+            if (prefix.Length > 0)
+                row.RegisterCallback<DetachFromPanelEvent>(_ =>
+                {
+                    if (loading && request == _recordRequest) CancelPendingRecord();
+                });
             void Load(bool challenge)
             {
                 bool local = ghost.RecordId == 0 && LocalRecord(ghost.Source);
@@ -1231,6 +1246,7 @@ namespace CityHighways.Presentation
                 }
                 var owner = Profiles.Active;
                 int ticket = ++_recordRequest;
+                request = ticket;
                 int generation = _viewSteamGeneration;
                 string account = _viewSteamAccount;
                 var tab = _tab;
@@ -1244,11 +1260,12 @@ namespace CityHighways.Presentation
                     Ui.SetEnabled(watch, true);
                     if (raid != null) Ui.SetEnabled(raid, true);
                     return ticket == _recordRequest && _tab == tab && Root.panel != null &&
+                        (prefix.Length == 0 || _body.Contains(row)) &&
                         ReferenceEquals(owner, Profiles.Active) &&
                         Root.resolvedStyle.display != DisplayStyle.None &&
                         (local || SocialCloud.BelongsToCurrentSession(account, generation));
                 }
-                ghost.LoadReplay(replay =>
+                _loadReplay(ghost, replay =>
                 {
                     if (!Complete()) return;
                     SetStatus("", MenuSkin.Muted);
