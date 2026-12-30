@@ -864,6 +864,14 @@ Manual changes to search or filters clear the comparison for that tab. A differe
 
 Live acceptance still needs two Steam accounts. Improve a record while another player has the comparison open, then refresh during playback, check focus on return and verify a membership change clears old controls. Test identical display names and a delayed response for the superseded replay.
 
+### Stage 12 — wallet history and cloud conflict validation
+
+When a verified Steam profile differs from this device, the wallet tab compares both balances, lifetime earnings and the saved transaction histories. Entries match one for one by time, source, signed amount and note. Show only unmatched entries, newest first. Show localized sources and validated dates without exposing raw notes. Each history covers at most 400 recent entries, so the comparison cannot reconstruct the balance. Confirming a choice keeps that copy's wallet and history.
+
+The client checks the conflict envelope, required counters, receipts and nested lists before offering either choice. Values supplied by the server must survive a round trip through the profile serializer. Unknown fields or incompatible data stop the replacement to avoid losing progress. Older optional fields may be absent. There is no change to the server or save format.
+
+For staging, create a conflict on two devices with the same Steam account, equal balances and different purchases. Check both choices, the warning and cancellation. Verify the backup and the next sync. Confirm that a partial conflict response leaves the device copy intact.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

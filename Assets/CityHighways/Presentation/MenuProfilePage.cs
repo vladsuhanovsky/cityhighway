@@ -780,7 +780,7 @@ namespace CityHighways.Presentation
             return included && MenuSearchBar.Matches($"{entry.time} {source} {note} {entry.amount}", terms);
         }
 
-        static string SourceTitle(string source)
+        internal static string SourceTitle(string source)
         {
             switch (source)
             {

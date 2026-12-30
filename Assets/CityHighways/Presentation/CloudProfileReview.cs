@@ -12,7 +12,7 @@ namespace CityHighways.Presentation
     internal sealed class CloudProfileReview : VisualElement
     {
         const int PerPage = 4;
-        const int MasteryTab = 4, ModesTab = 5;
+        const int MasteryTab = 4, ModesTab = 5, WalletTab = 6;
         static readonly GameMode[] Modes = { GameMode.Magnate, GameMode.Classic, GameMode.Coop };
         static readonly CharacterKind[] Roles = MasteryBranch.All.SelectMany(branch => branch.Roles).ToArray();
         readonly CloudProfiles.Review _review;
@@ -39,7 +39,8 @@ namespace CityHighways.Presentation
             var tabs = Row();
             panel.Add(tabs);
             foreach (string title in new[] { T("Progress", "Прогресс"), T("Characters", "Персонажи"),
-                T("Items", "Предметы"), T("Achievements", "Достижения"), T("Mastery", "Мастерство"), T("Modes", "Режимы") })
+                T("Items", "Предметы"), T("Achievements", "Достижения"), T("Mastery", "Мастерство"), T("Modes", "Режимы"),
+                T("Wallet", "Кошелёк") })
             {
                 int index = _tabs.Count;
                 var tab = Control("tab-" + index, title, () =>
@@ -198,6 +199,67 @@ namespace CityHighways.Presentation
             cell.Add(row);
         }
 
+        // Two purchases in the same minute can have identical fields. Match
+        // occurrences one for one, keeping unmatched entries in newest-first order.
+        internal static List<WalletEntry> WalletOnly(PlayerProfile here, PlayerProfile other)
+        {
+            static (string, string, int, string) Key(WalletEntry entry) =>
+                (entry.time ?? "", entry.source ?? "", entry.amount, entry.note ?? "");
+            var remaining = new Dictionary<(string, string, int, string), int>();
+            foreach (var entry in other.history ?? new List<WalletEntry>())
+            {
+                if (entry == null) continue;
+                var key = Key(entry);
+                remaining.TryGetValue(key, out int count);
+                remaining[key] = count + 1;
+            }
+            var result = new List<WalletEntry>();
+            foreach (var entry in here.history ?? new List<WalletEntry>())
+            {
+                if (entry == null) continue;
+                var key = Key(entry);
+                if (remaining.TryGetValue(key, out int count) && count > 0) remaining[key] = count - 1;
+                else result.Add(entry);
+            }
+            result.Reverse();
+            return result;
+        }
+
+        static void WalletRows(VisualElement cell, PlayerProfile profile, List<WalletEntry> entries, int page)
+        {
+            var balance = Line(T($"Balance · {profile.wallet}", $"Баланс · {profile.wallet}"), Theme.Gold, 16, true);
+            balance.name = "cloud-wallet-balance";
+            cell.Add(balance);
+            cell.Add(Line(T($"Lifetime earnings · {profile.earnedTotal}", $"Заработано всего · {profile.earnedTotal}"), Theme.Text));
+            var count = Line(T($"Only in this history · {entries.Count}", $"Только в этой истории · {entries.Count}"),
+                Theme.Text, 15, true);
+            count.name = "cloud-wallet-count";
+            cell.Add(count);
+            if (entries.Count == 0)
+            {
+                cell.Add(Line(T("No unique entries", "Нет отличающихся операций"), MenuSkin.Muted));
+                return;
+            }
+            if (page * PerPage >= entries.Count)
+            {
+                cell.Add(Line(T("End of list", "Конец списка"), MenuSkin.Muted));
+                return;
+            }
+            foreach (var entry in entries.Skip(page * PerPage).Take(PerPage))
+            {
+                string source = MenuProfilePage.SourceTitle(entry.source);
+                string date = DateTime.TryParseExact(entry.time, "yyyy-MM-dd HH:mm",
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var time)
+                    ? time.ToString("dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+                    : T("Date unknown", "Дата неизвестна");
+                var amount = Line($"{entry.amount:+0;-0;0} · {source}", entry.amount > 0 ? GameColors.Success : Theme.Gold, 15, true);
+                amount.name = "cloud-wallet-entry";
+                amount.style.marginTop = 5;
+                cell.Add(amount);
+                cell.Add(Line(date, MenuSkin.Muted));
+            }
+        }
+
         void Render()
         {
             for (int i = 0; i < _tabs.Count; i++) MenuSkin.SelectTab(_tabs[i], i == _tab);
@@ -212,6 +274,9 @@ namespace CityHighways.Presentation
             int largest = 0;
             int perPage = _tab == MasteryTab ? 2 : PerPage;
             var differences = _tab == MasteryTab ? Roles.Where(role => RoleDiffers(local, remote, role)).ToArray() : null;
+            if (_tab == WalletTab)
+                _body.Insert(0, Line(T("Each copy keeps up to 400 recent transactions. Only differences are shown, newest first. The selected balance is kept.",
+                    "В каждой копии хранится до 400 последних операций. Показаны только различия, сначала новые. Сохранится баланс выбранной копии."), MenuSkin.Muted));
             if (_tab == ModesTab)
                 _body.Insert(0, Line(T("These are the results of each choice. Completed tasks on this device are kept in both.",
                     "Показан результат каждого выбора. Задания, выполненные на устройстве, сохранятся в обоих случаях."), MenuSkin.Muted));
@@ -269,6 +334,12 @@ namespace CityHighways.Presentation
                     Metric(T("Mastery goals", "Цели мастерства"), Set(profile.masteryDone).Count, Set(other.masteryDone).Count,
                         !Set(profile.masteryDone).SetEquals(Set(other.masteryDone)));
                     Metric(T("Daily tasks", "Задания дня"), profile.dailyTotal, other.dailyTotal);
+                }
+                else if (_tab == WalletTab)
+                {
+                    var entries = WalletOnly(profile, other);
+                    largest = Math.Max(largest, entries.Count);
+                    WalletRows(cell, profile, entries, _page);
                 }
                 else if (_tab == ModesTab) ModeRows(cell, profile);
                 else if (_tab == MasteryTab)
@@ -344,6 +415,14 @@ namespace CityHighways.Presentation
                 : T("Replace cloud progress on the next sync?", "Заменить облачный прогресс при синхронизации?"), Theme.Gold, 17, true));
             note.Add(Line(T($"Influence {replaced.wallet} → {chosen.wallet} · Matches {replaced.games} → {chosen.games}",
                 $"Влияние {replaced.wallet} → {chosen.wallet} · Партии {replaced.games} → {chosen.games}"), Theme.Text, 16, true));
+            int transactions = WalletOnly(replaced, chosen).Count;
+            if (transactions > 0)
+            {
+                var history = Line(T($"Entries absent from the chosen wallet history · {transactions}",
+                    $"Операций, которых не будет в выбранной истории · {transactions}"), Theme.Gold);
+                history.name = "cloud-wallet-warning";
+                note.Add(history);
+            }
             int people = Exclusive(replaced, chosen, 1).Count;
             int items = Exclusive(replaced, chosen, 2).Count;
             int awards = Exclusive(replaced, chosen, 3).Count;

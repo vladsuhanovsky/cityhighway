@@ -78,6 +78,7 @@ namespace CityHighways.Presentation
             Guid.TryParseExact(remote.cloudRevision, "N", out _) &&
             string.IsNullOrEmpty(remote.pendingCloudRevision) &&
             remote.games >= 0 && remote.wins >= 0 && remote.wins <= remote.games && remote.wallet >= 0 &&
+            remote.earnedTotal >= 0 && remote.containersOpened >= 0 && remote.dailyTotal >= 0 &&
             remote.owned != null && remote.achievements != null && remote.history != null &&
             remote.appliedActions != null && remote.marks != null && remote.masteryDone != null &&
             remote.characterProgress != null;
@@ -417,8 +418,8 @@ namespace CityHighways.Presentation
                     var text = web.downloadHandler?.text ?? "";
                     if (web.responseCode == 409)
                     {
-                        var conflict = JsonUtility.FromJson<SyncResponse>(text);
-                        if (conflict?.error != "profile_conflict" || !conflict.verified ||
+                        if (!CloudProfileResponse.TryReadConflict(text, out var conflict) ||
+                            !conflict.verified ||
                             conflict.id != "steam:" + steamId || conflict.platformUserId != steamId ||
                             !ValidSnapshot(conflict.remote, steamId))
                         {
