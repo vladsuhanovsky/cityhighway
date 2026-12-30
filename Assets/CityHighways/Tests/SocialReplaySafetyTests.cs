@@ -109,6 +109,31 @@ namespace CityHighways.Tests
             Assert.IsTrue(SocialReplayMatch.Matches(Record(), decoded));
         }
 
+        [TestCase("classic")]
+        [TestCase("coop")]
+        public void ReconciledBestRejectsStaleReplayEvenWhenRecordIdIsReused(string mode)
+        {
+            var record = Record();
+            var winner = ValidReplay();
+            var fallback = ValidReplay();
+            record.mode = winner.mode = fallback.mode = mode;
+            fallback.id = "game-456";
+            fallback.scores[0] = fallback.authorScore = 81;
+            var original = Replays.UnpackCloud(Replays.Pack(winner));
+            var replacement = Replays.UnpackCloud(Replays.Pack(fallback));
+            Assert.IsNotNull(original);
+            Assert.IsNotNull(replacement);
+
+            record.score = 81;
+            Assert.IsFalse(SocialReplayMatch.Matches(record, original));
+            Assert.IsTrue(SocialReplayMatch.Matches(record, replacement));
+
+            // Appeal restores the original best at the same board address.
+            record.score = 97;
+            Assert.IsFalse(SocialReplayMatch.Matches(record, replacement));
+            Assert.IsTrue(SocialReplayMatch.Matches(record, original));
+        }
+
         [Test]
         public void LegacyUnpackEntryPointIsAlsoBounded()
         {
