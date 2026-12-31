@@ -1679,6 +1679,8 @@ namespace CityHighways.Presentation
                 if (_content.Contains(identity) && Profiles.Active == profile) _showExperience = value;
             }));
             right.Add(identity);
+            if (GuestProfiles.Eligible(profile) && !Profiles.ReadFailed)
+                right.Add(GuestCard(profile));
 
             var tiles = Ui.Row();
             tiles.style.flexWrap = Wrap.Wrap;
@@ -1909,6 +1911,65 @@ namespace CityHighways.Presentation
                 Rebuild();
             }, ButtonKind.Secondary, 14f));
             _content.Add(card);
+        }
+
+        VisualElement GuestCard(PlayerProfile profile)
+        {
+            var card = Card(14f);
+            card.name = "guest-profile";
+            bool en = IsEnglish;
+            bool shared = GuestProfiles.Enabled(profile);
+            card.Add(Ui.Text(en ? "Local profile · No Steam" : "Локальный профиль · Без Steam", 16, Theme.Gold, true));
+            var note = Caption(en
+                ? "Share your nickname, influence, matches, wins and game version with ViaTopia support. Your save stays on this device. Turning sharing off stops updates but keeps the last report."
+                : "Можно отправлять команде ViaTopia ник, влияние, число партий и побед, версию игры. Сохранение останется на устройстве. После отключения последняя сводка останется на сервере.", 14, Theme.TextDim, 0, 5);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(note);
+            var status = Caption("", 14, Theme.Text, 0, 6);
+            status.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(status);
+            void UpdateStatus()
+            {
+                if (!shared) { status.text = en ? "Sharing is off" : "Отправка выключена"; return; }
+                status.text = GuestProfiles.Status switch
+                {
+                    GuestProfiles.State.Current => en ? "Summary received" : "Сводка получена сервером",
+                    GuestProfiles.State.Sending => en ? "Sending…" : "Отправка…",
+                    GuestProfiles.State.Unavailable => en ? "Service unavailable" : "Служба недоступна",
+                    GuestProfiles.State.Retry => en ? "Could not send. Retrying automatically." : "Не удалось отправить. Игра попробует снова.",
+                    _ => en ? "Waiting to send" : "Ожидает отправки"
+                };
+            }
+            UpdateStatus();
+            if (shared) card.schedule.Execute(UpdateStatus).Every(1000);
+            var actions = Ui.Row();
+            actions.style.flexWrap = Wrap.Wrap;
+            actions.style.marginTop = 6;
+            var toggle = Btn(shared ? (en ? "Stop sharing" : "Отключить отправку") :
+                (en ? "Share summary" : "Отправлять сводку"), () =>
+            {
+                if (!_content.Contains(card) || Profiles.Active != profile) return;
+                if (GuestProfiles.SetEnabled(profile, !shared)) Rebuild();
+                else status.text = en ? "Could not save your choice" : "Не удалось сохранить выбор";
+            }, ButtonKind.Secondary, 14);
+            toggle.name = "gamepad-guest-share";
+            actions.Add(toggle);
+            if (shared)
+            {
+                var copy = Btn(en ? "Copy support ID" : "Скопировать ID", () =>
+                {
+                    if (!_content.Contains(card) || Profiles.Active != profile) return;
+                    string id = GuestProfiles.Id(profile);
+                    if (string.IsNullOrEmpty(id)) return;
+                    GUIUtility.systemCopyBuffer = id;
+                    _statusLabel.text = en ? "Support ID copied" : "ID для поддержки скопирован";
+                    Ui.Show(_statusLabel, true);
+                }, ButtonKind.Secondary, 14);
+                copy.name = "gamepad-guest-copy";
+                actions.Add(copy);
+            }
+            card.Add(actions);
+            return card;
         }
 
         void NicknameEditor(VisualElement card, PlayerProfile profile)

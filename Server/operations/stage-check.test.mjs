@@ -121,19 +121,19 @@ test("reject unsafe origins, private keys or unexpected routes before fetch",asy
   assert.equal(calls,0);
 });
 test("unknown write state is never treated as permission to edit",()=>{
-  const base={schema:11,paused:false,checked_at:"2026-12-31T12:00:00Z"};
-  const full={...base,pending:3,late:1,seats:4};
+  const base={schema:12,paused:false,checked_at:"2026-12-31T12:00:00Z"};
+  const full={...base,pending:3,late:1,seats:4,guests:2};
   assert.equal(Stage.status(base).paused,false);
   assert.equal(Stage.status({...full,paused:true},true).paused,true);
   for(const change of [{paused:0},{paused:null},{schema:10},{checked_at:"invalid"}])
     assert.throws(()=>Stage.status({...base,...change}));
-  for(const change of [{late:4},{pending:-1},{seats:1.5},{late:"1"}])
+  for(const change of [{late:4},{pending:-1},{guests:-1},{guests:undefined},{seats:1.5},{late:"1"}])
     assert.throws(()=>Stage.status({...full,...change},true));
   assert.throws(()=>Stage.status(base,true));
 });
 
 test("each Unity POST carries the optional kit marker before sending",()=>{
-  for(const name of ["CloudProfiles","SocialCloud","SocialCloud.Presence"]){
+  for(const name of ["CloudProfiles","SocialCloud","SocialCloud.Presence","GuestProfiles"]){
     const src=readFileSync(new URL("../../Assets/CityHighways/Presentation/"+name+".cs",import.meta.url),"utf8");
     assert.match(src,/web\.SetRequestHeader\("apikey", [^;]+;\s+CloudProfiles\.ApplyStageHeader\(web\);[\s\S]*?web\.SendWebRequest\(/);
     if(name==="CloudProfiles")assert.match(src,/if \(!string\.IsNullOrEmpty\(StageId\)\)\s+web\.SetRequestHeader\("X-ViaTopia-Stage", StageId\)/);

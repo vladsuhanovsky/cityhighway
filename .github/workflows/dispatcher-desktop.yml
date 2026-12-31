@@ -1,0 +1,47 @@
+name: ViaTopia Dispatcher for Windows
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Server/operations/**"
+      - ".github/workflows/dispatcher-desktop.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Server/operations/**"
+      - ".github/workflows/dispatcher-desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Build Windows x64 demo and test kit
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Create a disposable kit without deployment or credentials
+        shell: pwsh
+        run: |
+          $env:CH_STAGE_URL = 'https://stage.example.invalid'
+          $env:CH_STAGE_PUBLISHABLE_KEY = 'sb_publishable_' + ('x' * 26)
+          node Server/operations/prepare.mjs "$env:RUNNER_TEMP/kit"
+      - name: Compile both desktop variants and check startup
+        shell: pwsh
+        run: |
+          $webview = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
+          $runtime = Test-Path "$webview/*/msedgewebview2.exe"
+          if (!$runtime) { Write-Warning 'WebView2 Runtime not present on this runner. Only checking compilation.' }
+          $build = '.\Server\operations\desktop\build.ps1'
+          & $build -Destination "$env:RUNNER_TEMP/demo" -Smoke:$runtime
+          & $build -Destination "$env:RUNNER_TEMP/stand" -Kit "$env:RUNNER_TEMP/kit" -Smoke:$runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViaTopia-Dispatcher-Windows-x64-Demo
+          path: ${{ runner.temp }}/demo/
+          if-no-files-found: error
+          retention-days: 14

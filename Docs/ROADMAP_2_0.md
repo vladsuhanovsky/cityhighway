@@ -962,6 +962,16 @@ Migration eleven adds an owner-managed database binding and two read-only RPCs. 
 
 The offline kit includes the binding script and shared edge dependency. The disposable drill checks stale rotations, role restrictions, session overrides and a separate binding after restoring each database. Follow the [operator instructions](../Server/operations/README.md) to deploy the same kit versions together. A marker is public and does not identify a physical host or fence writes. Live checks still require an isolated Russian host, representative data, two real Steam clients and timed route changes.
 
+### Stage 12 — local players without Steam
+
+Migration twelve and GUEST_PROFILES=1 allow the primary local profile to opt into a small, read-only snapshot in the operator console. The public guest ID comes from a random device credential. It does not depend on the nickname, the Steam ID or the local statistics ID. Guest summaries intentionally have no inventory, cloud restore, social privileges or administrative delivery queue. The regular Steam authentication flow remains separate.
+
+The disposable database drill includes guest rows across restore, pause, cutover and recovery. Verify consent, name collisions, guest search, offline retry and revocation of future updates on two real devices. Configure gateway rate limits, disable body logging and define retention before exposing the service. See the [operator guide](../Server/operations/README.md).
+
+### Stage 12 — standalone Windows dispatcher
+
+The [x64 desktop app](../Server/operations/desktop/README.md) hosts the same embedded console and stopwatch in separate WebView2 windows. The Windows build workflow publishes only the offline demo. Build a separate copy for each prepared kit and check its login, gateway CORS and data on the isolated deployment. Signed distribution is still pending.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

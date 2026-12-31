@@ -71,6 +71,33 @@ function validUpload(p: any) {
     counter(role.games) && counter(role.wins) && role.wins <= role.games && signed(role.metric));
 }
 
+// Guests can publish a display-only summary. No player-selected ID or cloud state.
+async function guestSnapshot(body: any) {
+  if (Deno.env.get("GUEST_PROFILES") !== "1") return json({ error: "disabled" }, 404);
+  const fields = ["action","platform","credential","name","wallet","games","wins","version"];
+  const clean = (s: unknown, length: number) => typeof s === "string" && s.length <= length &&
+    !/[<>\u0000-\u001f\u007f-\u009f]/.test(s);
+  if (Object.keys(body).length !== fields.length || !fields.every(k => Object.hasOwn(body,k)) ||
+      body.action !== "guest_snapshot" || body.platform !== "guest" ||
+      typeof body.credential !== "string" || !/^[0-9a-f]{64}$/.test(body.credential) ||
+      /^0+$/.test(body.credential) || !clean(body.name,16) || !body.name.trim() ||
+      !clean(body.version,64) || !counter(body.wallet) || !counter(body.games) ||
+      !counter(body.wins) || body.wins > body.games) return json({ error: "invalid guest summary" }, 400);
+  try {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.credential));
+    const guest = Array.from(new Uint8Array(hash,0,16), b => b.toString(16).padStart(2,"0")).join("");
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+      auth: { persistSession: false },
+    });
+    const { data, error } = await db.rpc("save_guest_snapshot", {
+      p_guest: guest, p_name: body.name.trim(), p_wallet: body.wallet,
+      p_games: body.games, p_wins: body.wins, p_version: body.version
+    });
+    if (error === null && data === true) return json({ id: "guest:" + guest, verified: false });
+  } catch { /* Never echo a credential or include the submitted summary in an error. */ }
+  return json({ error: "guest service unavailable" }, 503);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -87,6 +114,10 @@ Deno.serve(async (req: Request) => {
   const blocked = await guardStage("player-sync", req, body,
     (key: string) => Deno.env.get(key) ?? "", createClient, json);
   if (blocked) return blocked;
+  if (body.platform === "guest" || body.action === "guest_snapshot") {
+    if (raw.length > 1024) return json({ error: "too large" }, 413);
+    return guestSnapshot(body);
+  }
   const platform = str(body.platform, 16);
   if (platform !== "steam") return json({ error: "unsupported platform" }, 400);
   const who = await verifySteam(str(body.ticket, 4096), str(body.claimedId, 32));

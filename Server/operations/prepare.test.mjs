@@ -26,7 +26,8 @@ test("reject missing or ambiguous Unity settings", () => {
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
   const keys=[...files.keys()];
-  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,11);
+  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,12);
+  assert.ok(files.has("migrations/20270107_guest_profiles.sql"));
   assert.ok(files.has("migrations/20270106_stage_binding.sql"));
   assert.ok(files.get("checks/bind-stage.sql").startsWith("\\set stage_id "+config.stage+"\n"));
   assert.match(files.get("functions/_shared/stage.mjs"), /stage_matches/);
@@ -73,7 +74,7 @@ test("isolated package has matching targets, all dependencies and only public se
     assert.ok(!text.includes("SUPABASE_SERVICE_ROLE_KEY"));
   }
   assert.ok(!files.get("unity/CloudProfiles.cs").includes("previous"));
-  assert.equal(files.get("stage-flags.env"),"CH_STAGE_ID="+config.stage+"\nMATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nALLOW_UNVERIFIED=0\n");
+  assert.equal(files.get("stage-flags.env"),"CH_STAGE_ID="+config.stage+"\nMATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nGUEST_PROFILES=1\nALLOW_UNVERIFIED=0\n");
   assert.ok(!files.get("admin/index.html").includes("const connection = null;"));
 });
 

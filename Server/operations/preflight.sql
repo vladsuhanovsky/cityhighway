@@ -5,6 +5,7 @@ do $$
 declare
   rel text;
   fn regprocedure;
+  guest_write regprocedure := 'public.save_guest_snapshot(text,text,integer,integer,integer,text)'::regprocedure;
   bound_status regprocedure := 'public.ops_bound_status(text,boolean)'::regprocedure;
   stage_matches regprocedure := 'public.stage_matches(text)'::regprocedure;
   stage_status regprocedure := 'public.ops_stage_status(boolean)'::regprocedure;
@@ -17,6 +18,16 @@ declare
   apply_op regprocedure := 'public.ops_apply(uuid,text,uuid,timestamptz,text,text,text)'::regprocedure;
 begin
   perform private.cutover_id();
+  if has_function_privilege('anon',guest_write,'EXECUTE')
+    or has_function_privilege('authenticated',guest_write,'EXECUTE')
+    or not has_function_privilege('service_role',guest_write,'EXECUTE')
+    or not exists(select from pg_catalog.pg_proc where oid=guest_write and prosecdef)
+    or not exists(select from pg_catalog.pg_constraint where conrelid='public.players'::regclass
+      and conname='guest_identity' and convalidated)
+    or not exists(select from pg_catalog.pg_constraint where conrelid='public.admin_actions'::regclass
+      and conname='no_guest_delivery' and convalidated) then
+    raise exception 'guest profile permissions or constraints missing';
+  end if;
   foreach fn in array array['private.bound_stage()'::regprocedure,'private.cutover_tables()'::regprocedure,
     'private.reject_cutover_write()'::regprocedure,'private.cutover_id()'::regprocedure,
     'private.change_cutover(text,uuid)'::regprocedure] loop

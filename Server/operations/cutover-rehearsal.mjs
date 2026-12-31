@@ -36,6 +36,7 @@ const restore = (name, dump) => {
   run("createdb",["-w",name]);
   run("pg_restore",["-w","--exit-on-error","--single-transaction","-d",name,dump]);
   file(name,"preflight");
+  assert.equal(sql(name,"select count(*) from public.players where platform='guest' and not verified"),"2");
 };
 function backup(name) {
   const dump=join(scratch,name+".dump");
@@ -73,6 +74,8 @@ try {
   const out = Drill.timer("cutover");
   const marker=pause(old);
   out.mark("pause");
+  db(old,["-c","set role service_role;select public.save_guest_snapshot(repeat('c',32),'Paused',0,0,0,'')"],1);
+  assert.equal(sql(old,"select wallet from public.players where id='guest:'||repeat('c',32)"),"9");
   assert.match(marker,/^[0-9a-f-]{36}$/);
   file(old,"pause",["-v","expected_database="+old],3);
   resume(old,"00000000-0000-4000-8000-000000000000",3);
