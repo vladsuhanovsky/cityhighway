@@ -19,13 +19,20 @@ export function connectionFor(env) {
   return { url, key, stage: randomUUID().replaceAll("-", "") };
 }
 
+function markStage(source, config) {
+  const marker = 'internal const string StageId = "";';
+  if (!/^[0-9a-f]{32}$/.test(config.stage) || source.split(marker).length !== 2)
+    throw Error("Unexpected Unity staging marker");
+  return source.replace(marker, 'internal const string StageId = "' + config.stage + '";');
+}
+
 export function clientFor(source, config) {
   for (const [field, value] of [["Url", config.url], ["PublishableKey", config.key]]) {
     const pattern = new RegExp('(public const string ' + field + ' = )"[^"]*";', 'g');
     if ((source.match(pattern) || []).length !== 1) throw Error("Unexpected Unity configuration layout");
     source = source.replace(pattern, (_, prefix) => prefix + JSON.stringify(value) + ";");
   }
-  return source;
+  return markStage(source, config);
 }
 
 export function packageFiles(config, client) {
@@ -54,7 +61,7 @@ export function packageFiles(config, client) {
   files.set("unity/CloudProfiles.cs", clientFor(client, config));
   const presence = read("Assets/CityHighways/Presentation/SocialCloud.Presence.cs");
   if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
-  files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + presence);
+  files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + markStage(presence, config));
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
     "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review",
     "20270102_delivery", "20270103_sync_finish", "20270104_cutover", "20270105_stage_status"]) {

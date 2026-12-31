@@ -1,4 +1,4 @@
-# City Highways — сервер профилей (Supabase)
+# ViaTopia — сервер профилей (Supabase)
 
 Проект Supabase: **cityhighways** (`nswqxnjyxlrtfzdlounk`, регион eu-central-1, Франкфурт).
 Адрес: https://nswqxnjyxlrtfzdlounk.supabase.co
