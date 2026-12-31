@@ -25,7 +25,7 @@ namespace CityHighways.Presentation
     /// </summary>
     public static class SaveSystem
     {
-        static string SavePath => Path.Combine(Application.persistentDataPath, "cityhighways_save.json");
+        static string SavePath => Path.Combine(GameIdentity.DataPath, "cityhighways_save.json");
 
         public static bool HasSave => File.Exists(SavePath);
 

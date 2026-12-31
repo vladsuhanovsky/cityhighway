@@ -308,7 +308,7 @@ namespace CityHighways.Presentation
 
         // Верхняя панель: логотип, ход, событие, ресурсы, меню и настройки
         readonly VisualElement _topBar;
-        readonly Label _logo;
+        readonly VisualElement _logo;
         readonly VisualElement _logoDivider;
         readonly Label _turnLabel;
         readonly VisualElement _eventPill;
@@ -841,9 +841,7 @@ namespace CityHighways.Presentation
             Ui.Shadow(_topBar, 0f, 12f, 0.5f);
             Root.Add(_topBar);
 
-            _logo = Ui.Text("City Highways", 20f, Theme.Text, true);
-            Fonts.Apply(_logo, Fonts.Weight.Logo);
-            _logo.style.whiteSpace = WhiteSpace.NoWrap;
+            _logo = MenuWordmark.Create(MenuWordmark.Texture, 106f);
             _logo.style.marginRight = 14f;
             _topBar.Add(_logo);
             _logoDivider = Ui.Box();

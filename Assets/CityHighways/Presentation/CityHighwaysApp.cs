@@ -11,7 +11,7 @@ using UnityEngine.UIElements;
 namespace CityHighways.Presentation
 {
     /// <summary>
-    /// Точка входа City Highways на UI Toolkit: главное меню → партия → итоги.
+    /// Точка входа ViaTopia на UI Toolkit: главное меню → партия → итоги.
     /// Весь интерфейс собирается кодом, поэтому достаточно повесить компонент
     /// на пустой объект в сцене и нажать Play.
     /// </summary>
@@ -94,6 +94,17 @@ namespace CityHighways.Presentation
         public ReconnectCredentialCache ReconnectCredentials { get; } = new ReconnectCredentialCache();
 #endif
 
+        void Awake()
+        {
+            if (!GameIdentity.Ready)
+            {
+                enabled = false;
+                Debug.LogError("ViaTopia: несогласованная сборка стенда. Установите оба файла из одного комплекта и настройте проект перед запуском.");
+                return;
+            }
+            LegacyPreferences.ImportOnce();
+        }
+
         IEnumerator Start()
         {
             // Настройки из инспектора копируем, чтобы не менять ассет в редакторе (тема ниже — объект времени выполнения).
@@ -101,7 +112,7 @@ namespace CityHighways.Presentation
             if (settings.themeStyleSheet == null) settings.themeStyleSheet = LoadTheme();
 
             // UIDocument создаём на выключенном объекте: при включении он сразу построит корень с нашими настройками.
-            var uiObject = new GameObject("City Highways UI");
+            var uiObject = new GameObject("ViaTopia UI");
             uiObject.SetActive(false);
             uiObject.transform.SetParent(transform, false);
             var document = uiObject.AddComponent<UIDocument>();
@@ -722,7 +733,7 @@ namespace CityHighways.Presentation
                 owner != MagnatePreviewPersistence.CurrentOwner())
                 throw new InvalidOperationException("The active profile or session changed.");
             if (!RequireMode(GameMode.Magnate)) return;
-            var loaded = MagnatePreviewPersistence.Read(Application.persistentDataPath, owner);
+            var loaded = MagnatePreviewPersistence.Read(GameIdentity.DataPath, owner);
             if (loaded == null) throw new InvalidDataException("No saved preview.");
             var setup = MagnatePreviewPersistence.RestoreSetup(loaded, GameSetup.Load());
             StartMagnate(setup, null, false, loaded, owner);
@@ -738,7 +749,7 @@ namespace CityHighways.Presentation
                 if (!CampaignStorage.ValidOwner(previewOwner) ||
                     previewOwner != MagnatePreviewPersistence.CurrentOwner())
                     throw new InvalidOperationException("A local or Steam profile is required for the preview.");
-                if (resumed == null && MagnatePreviewPersistence.HasSlot(Application.persistentDataPath, previewOwner))
+                if (resumed == null && MagnatePreviewPersistence.HasSlot(GameIdentity.DataPath, previewOwner))
                     throw new InvalidOperationException("Continue or discard the saved preview first.");
             }
             if (!setup.practice) setup.Save();
@@ -852,7 +863,7 @@ namespace CityHighways.Presentation
         static PanelSettings CreatePanelSettings()
         {
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
-            settings.name = "City Highways Panel Settings";
+            settings.name = "ViaTopia Panel Settings";
             settings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
             settings.referenceResolution = new Vector2Int(1920, 1080);
             settings.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
@@ -872,7 +883,7 @@ namespace CityHighways.Presentation
             var theme = Resources.Load<ThemeStyleSheet>("CityHighways/UI/CityHighwaysTheme");
             if (theme != null) return theme;
             theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
-            theme.name = "City Highways Theme";
+            theme.name = "ViaTopia Theme";
             theme.hideFlags = HideFlags.DontSave;
             return theme;
         }

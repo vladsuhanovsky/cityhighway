@@ -8,7 +8,7 @@ import { connectionFor, clientFor, packageFiles } from "./prepare.mjs";
 
 const env = { CH_STAGE_URL:"https://stage.example.invalid", CH_STAGE_PUBLISHABLE_KEY:"sb_publishable_"+"x".repeat(26) };
 const config = connectionFor(env);
-const source = 'public const string Url = "original";\npublic const string PublishableKey = "previous";';
+const source = 'public const string Url = "original";\npublic const string PublishableKey = "previous";\ninternal const string StageId = "";';
 
 test("reject non-stage origins and server tokens", () => {
   for (const url of ["http://stage.example.invalid","https://prod.supabase.co","https://a.example/path",
@@ -20,6 +20,8 @@ test("reject non-stage origins and server tokens", () => {
 test("reject missing or ambiguous Unity settings", () => {
   assert.throws(()=>clientFor("",config));
   assert.throws(()=>clientFor(source+source,config));
+  assert.throws(()=>clientFor(source.replace("StageId", "NoMarker"),config));
+  assert.throws(()=>clientFor(clientFor(source,config),config));
 });
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
@@ -47,6 +49,10 @@ test("isolated package has matching targets, all dependencies and only public se
   assert.match(files.get("admin/index.html"), /rpc\/ops_deliveries/);
   assert.ok(files.has("migrations/20261231_live_seats.sql"));
   assert.ok(files.get("unity/SocialCloud.Presence.cs").startsWith("#define CITYHIGHWAYS_STAGE_PRESENCE\n"));
+  for (const file of ["unity/CloudProfiles.cs", "unity/SocialCloud.Presence.cs"]) {
+    assert.ok(files.get(file).includes('internal const string StageId = "' + config.stage + '";'));
+  }
+  assert.ok(files.get("admin/index.html").includes("ViaTopia · Диспетчерская"));
   assert.ok(keys.includes("functions/social/report-validator.mjs"));
   assert.ok(keys.includes("functions/player-sync/index.ts"));
   assert.ok(keys.every(k=>!k.includes(".test.")&&!k.includes("smoke")));

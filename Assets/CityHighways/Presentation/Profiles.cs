@@ -180,7 +180,7 @@ namespace CityHighways.Presentation
     /// <summary>Профили и магазин оформления. Хранятся в JSON рядом со статистикой партий.</summary>
     public static class Profiles
     {
-        public static string FilePath => Path.Combine(Application.persistentDataPath, "cityhighways_profiles.json");
+        public static string FilePath => Path.Combine(GameIdentity.DataPath, "cityhighways_profiles.json");
 
         public static readonly ShopItem[] Catalog =
         {
@@ -344,7 +344,7 @@ namespace CityHighways.Presentation
             catch (Exception e)
             {
                 _readFailed = true;
-                Debug.LogWarning("City Highways: ошибка загрузки, запись профиля отключена. " + e.Message);
+                Debug.LogWarning("ViaTopia: ошибка загрузки, запись профиля отключена. " + e.Message);
                 return new ProfileBook();
             }
         }
@@ -386,13 +386,13 @@ namespace CityHighways.Presentation
                 {
                     // The primary write has committed. Do not roll back a purchase in memory.
                     BackupFailed = true;
-                    Debug.LogWarning("City Highways: резервная копия не создана. " + backupError.Message);
+                    Debug.LogWarning("ViaTopia: резервная копия не создана. " + backupError.Message);
                 }
                 return true;
             }
             catch (Exception e)
             {
-                Debug.LogWarning("City Highways: профили не сохранились. " + e.Message);
+                Debug.LogWarning("ViaTopia: профили не сохранились. " + e.Message);
                 return false;
             }
         }

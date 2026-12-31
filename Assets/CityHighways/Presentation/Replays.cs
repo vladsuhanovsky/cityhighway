@@ -87,7 +87,7 @@ namespace CityHighways.Presentation
 
         static Index _index;
 
-        public static string Folder => Path.Combine(Application.persistentDataPath, "replays");
+        public static string Folder => Path.Combine(GameIdentity.DataPath, "replays");
         static string IndexPath => Path.Combine(Folder, "index.json");
         static string FileOf(string id) => ReplayStorageIO.PathFor(Folder, id);
 

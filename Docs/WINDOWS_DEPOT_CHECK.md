@@ -1,9 +1,9 @@
 # Проверка Windows-сборки Steam
 
-Из корня репозитория запустите проверку распакованного пакета. Укажите каталог, содержащий CityHighways.exe.
+Из корня репозитория запустите проверку распакованного пакета. Укажите каталог, содержащий ViaTopia.exe и ViaTopia_Data. Запускаемый файл в Steamworks должен называться ViaTopia.exe. Проверьте прежние правила Steam Cloud с учётом обеих папок сохранений. Исключите файлы CityHighways.exe и ViaTopia-Stage.exe и соответствующие каталоги данных.
 
 ```powershell
-python scripts/steam_release_preflight.py --windows-build "Builds/CityHighways"
+python scripts/steam_release_preflight.py --windows-build "Builds/ViaTopia"
 ```
 
 Для релизной проверки добавьте `--release --app-id $env:STEAM_APP_ID`, предварительно задав реальный AppID игры в переменной окружения.

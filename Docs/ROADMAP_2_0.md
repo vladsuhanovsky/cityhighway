@@ -1,4 +1,4 @@
-# City Highways — development roadmap 2.0
+# ViaTopia — development roadmap 2.0
 
 Status: proposed product/engineering roadmap, agreed starting point for the stabilization batch on 2026-11-25. It supplements, does not silently close, the original roadmap issue #115 and visual issue #110.
 
@@ -943,6 +943,12 @@ The disposable drill checks blocked writes, wrong database and stale resume IDs,
 The tenth migration adds an administrator-only status read. The console checks the pause before sending a change or applying a match review. A pause or an unknown state stops submission. Database triggers remain authoritative. The new status page links active players, pending deliveries and deliveries waiting at least 24 hours to their respective lists.
 
 The prepared console and the Node checker probe both game routes with a public kit marker. They detect routing and configuration mismatches without sending operator credentials or starting a game. The marker cannot verify the deployed code, actual Steam login, database connectivity of either function or hosting location. The remaining gates include an isolated Russian host, two Steam clients and a timed failover drill. See the [operator checklist](../Server/operations/README.md).
+
+### Stage 12 — ViaTopia and isolated staging clients
+
+ViaTopia uses the selected pixel wordmark on the home screen and HUD. The Unity project, Windows executable, depot validation and operator console use the new title. Preserve the existing company, resource paths, Steam identity, save names and reconnect scope for regular players. Confirm an upgrade with a real Windows profile, an interrupted match and Steam Cloud before publishing. Update the Steamworks display name and launch path separately.
+
+Both Unity overlays contain the public kit marker. A staging client requires matching markers and its own company and product settings before startup. A production depot must exclude legacy and staging binaries. Follow the [operator checklist](../Server/operations/README.md) for a two-device test on the isolated Russian host. Host provisioning, timed failover and live cutover remain pending.
 
 ### Stage 14 experiment — daily match v1
 

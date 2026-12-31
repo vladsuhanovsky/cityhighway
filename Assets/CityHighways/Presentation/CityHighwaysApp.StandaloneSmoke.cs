@@ -47,10 +47,11 @@ namespace CityHighways.Presentation
         IEnumerator StandaloneSmokeSteps(bool fullMatches)
         {
             RequireSmoke(Application.companyName == "CityHighways Test" &&
-                Application.productName == "City Highways Standalone Smoke", "Данные сборки не изолированы.");
+                Application.productName == "ViaTopia Standalone Smoke", "Данные сборки не изолированы.");
             RequireSmoke(NetPlatforms.Steam == null && NetPlatforms.Ugs == null, "Сетевые службы активны.");
             yield return null;
             RequireSmoke(_menu?.Root.panel != null && _menu.CurrentPageName == "home", "Главное меню не открылось.");
+            RequireSmoke(_menu.Root.Q<Image>("home-viatopia")?.image != null, "Не загрузился логотип ViaTopia.");
             RequireSmoke(Screen.width == Display.width && Screen.height == Display.height, "Не применилось разрешение окна.");
 
             // The isolated benchmark times ordinary game startup with all lessons complete.

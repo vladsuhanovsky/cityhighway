@@ -2530,7 +2530,7 @@
     },
     {
       "key": "menu.online.014",
-      "value": "Друзья в лобби City Highways"
+      "value": "Друзья в лобби ViaTopia"
     },
     {
       "key": "menu.online.015",
@@ -5946,7 +5946,7 @@
     },
     {
       "key": "menu.main.legacy.046",
-      "value": "Выйти из City Highways?"
+      "value": "Выйти из ViaTopia?"
     },
     {
       "key": "menu.main.legacy.047",
@@ -8602,7 +8602,7 @@
     },
     {
       "key": "menu.player_book.heading",
-      "value": "CITY HIGHWAYS • КНИГА ИГРОКА"
+      "value": "ViaTopia • КНИГА ИГРОКА"
     },
     {
       "key": "menu.player_book.open",
@@ -8638,7 +8638,7 @@
     },
     {
       "key": "menu.player_book.welcome.title",
-      "value": "Добро пожаловать в City Highways"
+      "value": "Добро пожаловать в ViaTopia"
     },
     {
       "key": "menu.player_book.welcome.body",

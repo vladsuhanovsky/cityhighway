@@ -145,11 +145,14 @@ def check_win64(path):
 
 
 def validate_windows_build(folder):
-    """Read-only check of the unpacked CityHighways Steam depot."""
+    """Read-only check of the unpacked ViaTopia Steam depot."""
     if not folder.is_dir():
         return ["Windows build directory not found: " + str(folder)]
     errors = []
-    data = folder / "CityHighways_Data"
+    data = folder / "ViaTopia_Data"
+    for stale in ("CityHighways.exe", "CityHighways_Data", "ViaTopia-Stage.exe", "ViaTopia-Stage_Data"):
+        if (folder / stale).exists():
+            errors.append("Unexpected legacy or staging files in ViaTopia depot: " + stale)
 
     def require(path, native=False):
         try:
@@ -160,7 +163,7 @@ def validate_windows_build(folder):
         except OSError as exc:
             errors.append("Cannot inspect binary: " + str(exc))
 
-    for name in ("CityHighways.exe", "UnityPlayer.dll"):
+    for name in ("ViaTopia.exe", "UnityPlayer.dll"):
         require(folder / name, native=True)
     for name in ("boot.config", "globalgamemanagers"):
         require(data / name)
@@ -190,7 +193,7 @@ def validate_windows_build(folder):
     candidates = [folder / "steam_api64.dll", data / "Plugins/x86_64/steam_api64.dll"]
     found = [path for path in candidates if path.exists()]
     if not found:
-        errors.append("Missing steam_api64.dll in root or CityHighways_Data/Plugins/x86_64")
+        errors.append("Missing steam_api64.dll in root or ViaTopia_Data/Plugins/x86_64")
     if len(found) > 1:
         errors.append("Duplicate steam_api64.dll: keep only one copy in root or Plugins/x86_64")
     for path in found:

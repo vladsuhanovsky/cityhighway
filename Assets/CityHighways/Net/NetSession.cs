@@ -546,7 +546,7 @@ namespace CityHighways.Net
         {
             if (message.version != NetCodec.ProtocolVersion)
             {
-                Send(peer, new NetMessage { type = NetMessage.Reject, text = "Разные версии игры: обновите City Highways у всех игроков." });
+                Send(peer, new NetMessage { type = NetMessage.Reject, text = "Разные версии игры: обновите ViaTopia у всех игроков." });
                 return;
             }
             if (peer == 0 || peer == Transport.LocalId) return;

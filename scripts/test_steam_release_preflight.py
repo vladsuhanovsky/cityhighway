@@ -201,9 +201,9 @@ class WindowsDepotTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.data = self.root / "CityHighways_Data"
+        self.data = self.root / "ViaTopia_Data"
         self.pe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86"
-        for path in (self.root / "CityHighways.exe", self.root / "UnityPlayer.dll",
+        for path in (self.root / "ViaTopia.exe", self.root / "UnityPlayer.dll",
                      self.data / "boot.config", self.data / "globalgamemanagers",
                      self.data / "Plugins/x86_64/steam_api64.dll"):
             self.write(path)
@@ -253,6 +253,15 @@ class WindowsDepotTests(unittest.TestCase):
         self.mono()
         self.assertEqual(validate_windows_build(self.root), [])
 
+    def test_rejects_mixed_staging_and_legacy_depots(self):
+        self.mono()
+        self.write(self.root / "CityHighways.exe")
+        self.write(self.root / "ViaTopia-Stage_Data/boot.config")
+        errors = validate_windows_build(self.root)
+        self.assertEqual(len(errors), 2)
+        self.assertIn("CityHighways.exe", str(errors))
+        self.assertIn("ViaTopia-Stage_Data", str(errors))
+
     def test_il2cpp_requires_metadata(self):
         self.write(self.root / "GameAssembly.dll")
         self.assertIn("global-metadata.dat", str(validate_windows_build(self.root)))
@@ -267,7 +276,7 @@ class WindowsDepotTests(unittest.TestCase):
 
     def test_rejects_truncated_and_x86(self):
         self.mono()
-        (self.root / "CityHighways.exe").write_bytes(b"MZ")
+        (self.root / "ViaTopia.exe").write_bytes(b"MZ")
         (self.root / "UnityPlayer.dll").write_bytes(self.pe[:-2] + b"\x4c\x01")
         self.assertEqual(len(validate_windows_build(self.root)), 2)
 

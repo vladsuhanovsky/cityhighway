@@ -32,7 +32,7 @@ namespace CityHighways.Presentation
         {
             if (!ValidOwner(owner)) throw new ArgumentException("Invalid campaign owner.");
             using (var sha = SHA256.Create())
-                return Path.Combine(Application.persistentDataPath, "campaign", BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(owner))).Replace("-", "").ToLowerInvariant());
+                return Path.Combine(GameIdentity.DataPath, "campaign", BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(owner))).Replace("-", "").ToLowerInvariant());
         }
 
         public static string CheckpointPath(string owner) => Path.Combine(Folder(owner), "checkpoint.json");

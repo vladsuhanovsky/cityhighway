@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   archive:
-    name: Package City Highways source
+    name: Package ViaTopia source
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

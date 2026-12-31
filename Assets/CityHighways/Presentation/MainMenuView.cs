@@ -252,7 +252,7 @@ namespace CityHighways.Presentation
             panel.name = "nickname-dialog";
             panel.style.width = 520;
             panel.style.maxWidth = Length.Percent(94);
-            panel.Add(Ui.Text(en ? "Welcome to City Highways!" : "Добро пожаловать в City Highways!", 24, Theme.Gold, true));
+            panel.Add(Ui.Text((en ? "Welcome to " : "Добро пожаловать в ") + GameIdentity.Title + "!", 24, Theme.Gold, true));
             var hint = Ui.Text(en ? "Choose a nickname for local and online games. Change it in Profile → Account."
                 : "Выберите никнейм для обычных и сетевых партий. Позже его можно изменить в профиле на вкладке «Аккаунт».", 16, Theme.Text);
             hint.style.whiteSpace = WhiteSpace.Normal;
@@ -651,60 +651,7 @@ namespace CityHighways.Presentation
             var page = Ui.Column();
             page.style.alignItems = Align.Center;
 
-            // Заголовок между двумя силуэтами города.
-            var titleRow = Ui.Row();
-            titleRow.style.alignItems = Align.Center;
-            var leftCity = new MenuIcon(MenuIcon.Glyph.Skyline, 52f, new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.85f));
-            leftCity.style.marginRight = 18f;
-            titleRow.Add(leftCity);
-            var title = Ui.Text("City Highways", MenuHomeActionLayout.LogoFontSize, Theme.Gold, true);
-            Fonts.Apply(title, Fonts.Weight.Logo);
-            title.style.unityTextAlign = TextAnchor.MiddleCenter;
-            title.style.whiteSpace = WhiteSpace.NoWrap;
-            var mark = new VisualElement { pickingMode = PickingMode.Ignore };
-            titleRow.Add(mark);
-            mark.Add(title);
-            // Pixel extrusion and clipped gold bands use the actual logo font metrics.
-            Label Layer(Color color, float offset)
-            {
-                var copy = Ui.Text(title.text, MenuHomeActionLayout.LogoFontSize, color, true);
-                Fonts.Apply(copy, Fonts.Weight.Logo);
-                copy.style.unityTextAlign = TextAnchor.MiddleCenter;
-                copy.style.position = Position.Absolute;
-                copy.style.whiteSpace = WhiteSpace.NoWrap;
-                copy.style.left = offset;
-                copy.style.top = offset;
-                copy.pickingMode = PickingMode.Ignore;
-                return copy;
-            }
-            for (int i = 1; i <= 4; i++)
-                mark.Insert(0, Layer(Color.Lerp(new Color(.38f, .20f, .06f),
-                    new Color(.06f, .10f, .19f), i / 4f), i * 2));
-            mark.Insert(0, Layer(new Color(.04f, .07f, .14f, .65f), 10f));
-            for (int i = 0; i < 4; i++)
-            {
-                var band = new VisualElement { pickingMode = PickingMode.Ignore };
-                Ui.Fill(band);
-                band.style.bottom = StyleKeyword.Auto;
-                band.style.height = Length.Percent(66 - i * 10);
-                band.style.overflow = Overflow.Hidden;
-                band.Add(Layer(Color.Lerp(Theme.Gold, new Color(1f,.93f,.42f), (i+1)/4f), 0));
-                mark.Add(band);
-            }
-            var road = new VisualElement { pickingMode = PickingMode.Ignore };
-            road.style.position = Position.Absolute;
-            road.style.bottom = -13f;
-            road.style.left = Length.Percent(30);
-            road.style.width = Length.Percent(40);
-            road.style.height = 18f;
-            road.generateVisualContent += ctx => MenuButton.DrawLogoBridge(ctx, road.contentRect.width);
-            mark.Add(road);
-            var rightCity = new MenuIcon(MenuIcon.Glyph.Skyline, 52f, new Color(Theme.Gold.r, Theme.Gold.g, Theme.Gold.b, 0.85f));
-            rightCity.style.marginLeft = 18f;
-            titleRow.Add(rightCity);
-            // The bridge extends 13 px below the logo.
-            titleRow.style.marginBottom = 30f;
-            page.Add(titleRow);
+            page.Add(MenuWordmark.Home(MenuHomeActionLayout.Width, MenuHomeActionLayout.LogoFontSize));
 
             _newsBox = Ui.Column();
             _newsBox.style.width = BulletinWidth;

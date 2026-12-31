@@ -77,7 +77,7 @@ namespace CityHighways.Presentation
     /// <summary>Итоги каждой партии — по строке JSON в cityhighways_stats.jsonl (удобно смотреть баланс).</summary>
     public static class StatsLog
     {
-        public static string FilePath => Path.Combine(Application.persistentDataPath, "cityhighways_stats.jsonl");
+        public static string FilePath => Path.Combine(GameIdentity.DataPath, "cityhighways_stats.jsonl");
 
         /// <param name="achievementsByName">Открытые этой партией достижения по имени профиля (из Profiles.CreditAfterGame).</param>
         public static void Append(Game game, GameSetup setup, float seconds, bool online = false,

@@ -35,7 +35,7 @@ namespace CityHighways.Presentation
             {
                 if (_reportOutbox == null)
                 {
-                    string path = Path.Combine(Application.persistentDataPath,
+                    string path = Path.Combine(GameIdentity.DataPath,
                         "social", "pending-reports.json");
                     _reportOutbox = new SocialReportOutbox(path);
                 }
