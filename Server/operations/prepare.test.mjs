@@ -1,4 +1,8 @@
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { connectionFor, clientFor, packageFiles } from "./prepare.mjs";
 
@@ -20,7 +24,15 @@ test("reject missing or ambiguous Unity settings", () => {
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
   const keys=[...files.keys()];
-  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,9);
+  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,10);
+  assert.ok(files.has("migrations/20270105_stage_status.sql"));
+  assert.match(config.stage,/^[0-9a-f]{32}$/);
+  assert.notEqual(config.stage,connectionFor(env).stage);
+  assert.ok(files.get("admin/index.html").includes(files.get("checks/stage.js")));
+  for(const path of ["checks/stage-check.mjs","admin/index.html"]) {
+    assert.ok(files.get(path).includes(config.stage));
+    assert.ok(!files.get(path).includes("const connection = null;"));
+  }
   assert.ok(files.has("migrations/20270104_cutover.sql"));
   assert.match(files.get("checks/pause.sql"), /expected_database/);
   assert.match(files.get("checks/resume.sql"), /pause_id/);
@@ -44,6 +56,36 @@ test("isolated package has matching targets, all dependencies and only public se
     assert.ok(!text.includes("SUPABASE_SERVICE_ROLE_KEY"));
   }
   assert.ok(!files.get("unity/CloudProfiles.cs").includes("previous"));
-  assert.equal(files.get("stage-flags.env"),"MATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nALLOW_UNVERIFIED=0\n");
+  assert.equal(files.get("stage-flags.env"),"CH_STAGE_ID="+config.stage+"\nMATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nALLOW_UNVERIFIED=0\n");
   assert.ok(!files.get("admin/index.html").includes("const connection = null;"));
+});
+
+test("packaged checker requires both services and never prints credentials", () => {
+  const files = packageFiles(config, source);
+  const dir = mkdtempSync(join(tmpdir(), "cityhighways-check-"));
+  const checker = join(dir, "stage-check.mjs");
+  const shared = join(dir, "stage.js");
+  try {
+    writeFileSync(shared, files.get("checks/stage.js"));
+    writeFileSync(checker, files.get("checks/stage-check.mjs"));
+    for (const failed of ["", "social", "player-sync"]) {
+      const fixture = `
+        globalThis.fetch = async (url, options) => {
+          const service = new URL(url).pathname.split("/").pop();
+          const ready = service !== "${failed}" && JSON.parse(options.body).stage === "${config.stage}";
+          return Response.json({service, protocol:1, ready});
+        };`;
+      const run = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(fixture), checker],
+        { encoding: "utf8", timeout: 10000 });
+      assert.equal(run.status, failed ? 1 : 0, run.stderr);
+      assert.match(run.stdout, /^player-sync · /m);
+      assert.match(run.stdout, /^social · /m);
+      for (const value of Object.values(config)) assert.ok(!(run.stdout + run.stderr).includes(value));
+    }
+  } finally {
+    for (const path of [checker, shared]) {
+      try { unlinkSync(path); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    rmdirSync(dir);
+  }
 });

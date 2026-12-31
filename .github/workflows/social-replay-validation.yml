@@ -158,6 +158,7 @@ jobs:
           pg_restore --exit-on-error --single-transaction -d sync_race "$cluster/fixture.dump"
           PGDATABASE=sync_race node Server/operations/sync-race.mjs
           node Server/operations/cutover-rehearsal.mjs "$cluster/fixture.dump"
+          psql -X -v ON_ERROR_STOP=1 -d rehearsal -f Server/operations/stage-status-smoke.sql
           snapshot rehearsal rolled_back
           node Server/operations/transfer.js "$cluster/before.json" "$cluster/rolled_back.json"
           expect_difference() {

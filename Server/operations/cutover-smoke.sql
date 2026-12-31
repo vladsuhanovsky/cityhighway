@@ -40,6 +40,8 @@ set local request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
 do $$
 declare stamp timestamptz;
 begin
+  if public.ops_stage_status(false)->'paused' is distinct from 'true'::jsonb then
+    raise exception 'console missed pause'; end if;
   select updated_at into strict stamp from public.players where id='steam:123456';
   if not exists(select from public.ops_deliveries('steam:123456','pending')) then
     raise exception 'lost read access to queue'; end if;

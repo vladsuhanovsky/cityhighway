@@ -5,6 +5,7 @@ do $$
 declare
   rel text;
   fn regprocedure;
+  stage_status regprocedure := 'public.ops_stage_status(boolean)'::regprocedure;
   finish_sync regprocedure := 'public.finish_player_sync(text,text,bigint[])'::regprocedure;
   deliveries regprocedure := 'public.ops_deliveries(text,text,bigint)'::regprocedure;
   journal regprocedure := 'public.journal_best(text,text,text,text,integer,boolean,integer,integer,text,text,text)'::regprocedure;
@@ -75,7 +76,11 @@ begin
     or not exists(select from pg_catalog.pg_proc where oid=finish_sync and prosecdef) then
     raise exception 'unexpected access to profile finalization';
   end if;
-  foreach fn in array array[pulse,live,apply_op,journal,reconcile,deliveries] loop
+  if has_function_privilege('service_role',stage_status,'EXECUTE')
+    or not exists(select from pg_catalog.pg_proc where oid=stage_status and provolatile='s') then
+    raise exception 'unexpected stage status privileges or volatility';
+  end if;
+  foreach fn in array array[pulse,live,apply_op,journal,reconcile,deliveries,stage_status] loop
     if has_function_privilege('anon',fn,'EXECUTE') or
        has_function_privilege('authenticated',fn,'EXECUTE') <> (fn not in (pulse,journal)) then
       raise exception 'unexpected client access to %',fn;

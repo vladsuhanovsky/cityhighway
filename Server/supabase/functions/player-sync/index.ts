@@ -83,6 +83,18 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "bad request" }, 400);
+  // Opt-in deployment probe. No player, Auth, Steam or database requests.
+  // The package ID is public and deliberately grants no access to game data.
+  if (body.action === "stage_check") {
+    const env = (key: string) => Deno.env.get(key) ?? "";
+    if (Object.keys(body).length !== 2 || typeof body.stage !== "string" ||
+        !/^[0-9a-f]{32}$/.test(body.stage) || body.stage !== env("CH_STAGE_ID"))
+      return json({ error: "unavailable" }, 404);
+    const ready = env("ALLOW_UNVERIFIED") === "0" && env("SYNC_FINISH") === "1" &&
+      /^[1-9][0-9]*$/.test(env("STEAM_APP_ID")) && !!env("STEAM_WEB_API_KEY").trim() &&
+      !!env("SUPABASE_URL").trim() && !!env("SUPABASE_SERVICE_ROLE_KEY").trim();
+    return json({ service: "player-sync", protocol: 1, ready });
+  }
   const platform = str(body.platform, 16);
   if (platform !== "steam") return json({ error: "unsupported platform" }, 400);
   const who = await verifySteam(str(body.ticket, 4096), str(body.claimedId, 32));

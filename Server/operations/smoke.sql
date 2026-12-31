@@ -22,6 +22,7 @@ grant all on public.admin_actions to service_role;
 \ir ../supabase/migrations/20270102_delivery.sql
 \ir ../supabase/migrations/20270103_sync_finish.sql
 \ir ../supabase/migrations/20270104_cutover.sql
+\ir ../supabase/migrations/20270105_stage_status.sql
 \ir preflight.sql
 
 insert into auth.users values ('11111111-1111-4111-8111-111111111111');
@@ -150,4 +151,5 @@ end $$;
 \ir review-smoke.sql
 \ir delivery-smoke.sql
 \ir sync-smoke.sql
+\ir stage-status-smoke.sql
 select 'operations smoke passed';

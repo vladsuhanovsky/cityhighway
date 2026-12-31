@@ -113,6 +113,23 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 #assessment p{margin:6px 0 0;color:var(--text);font-size:14px}
 #assessment:not([hidden])+#verdict{font-size:14px;padding:0;background:none;color:var(--text);border:0}
 @media(max-width:650px){#purpose button{flex:1;padding:9px 5px;font-size:13px}}
+#writeBadge{font-size:13px;border:1px solid currentColor}
+#stage{padding:22px;margin-bottom:32px}
+.stageHeader{justify-content:space-between;margin-bottom:18px}
+.stageHeader label{margin:0}
+.stageHeader select{margin-left:6px}
+.stageColumns{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(295px,1fr);gap:22px}
+#stageVerdict{padding:14px 16px;border-left:4px solid currentColor;font-weight:650}
+#stageVerdict.good{color:var(--green);background:#143c3f}
+#stageServices>div{padding:15px 0;border-bottom:1px solid var(--line)}
+#stageServices>div:last-child{border:0}
+#stageServices p{margin-top:5px}
+#stageServices .flex{justify-content:space-between}
+#stageStats{padding:15px;background:#0d1b2e;border-radius:4px}
+#stageStats button{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:10px;text-align:left;gap:6px}
+#stageStats strong{font-size:19px;color:var(--gold)}
+#stageStats #stageTransfer{justify-content:center;color:var(--gold);background:transparent}
+@media(max-width:820px){.stageColumns{grid-template-columns:1fr;gap:10px}#stage{padding:14px}}
 </style>
 <header>
 <div class="flex logo"><svg aria-hidden="true" width="50" height="38" viewBox="0 0 50 38" shape-rendering="crispEdges">
@@ -129,8 +146,34 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <label for="pass">Пароль</label><input id="pass" type="password" autocomplete="current-password" required>
 <p><br><button class="primary">Войти</button></p></form>
 <div id="workspace" hidden>
-<div class="title"><h1>Диспетчерская</h1><button id="refresh">↻ Обновить</button></div>
-<nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="delivery">Доставка</button><button data-tab="operation_log">Журнал действий</button><button data-tab="transfer">Перенос</button></nav>
+<div class="title"><h1>Диспетчерская</h1><div class="flex">
+<button id="writeBadge" class="tag warn" title="Открыть проверку стенда">Запись · проверка</button>
+<button id="refresh">↻ Обновить</button></div></div>
+<nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="delivery">Доставка</button><button data-tab="operation_log">Журнал действий</button><button data-tab="transfer">Перенос</button><button data-tab="stage">Стенд</button></nav>
+<section id="stage" hidden>
+<div class="flex stageHeader">
+<div><h2>Состояние стенда</h2><p class="muted" id="stageStamp" role="status"></p></div>
+<label id="exampleLabel" hidden>Пример <select id="example">
+<option value="open">Рабочий режим</option><option value="pause">Пауза переноса</option>
+<option value="partial">Сбой службы</option><option value="unknown">База недоступна</option>
+</select></label>
+</div>
+<div class="stageColumns">
+<div>
+<div id="stageVerdict" role="status"></div>
+<div id="stageServices"></div>
+</div>
+<div id="stageStats">
+<h2>Сейчас на сервере</h2>
+<p class="muted">Нажмите на показатель, чтобы открыть список.</p>
+<button id="stagePlayers"><span>В сети за 90 секунд</span><strong>—</strong></button>
+<button id="stageQueue"><span>Без подтверждения</span><strong>—</strong></button>
+<button id="stageLate"><span>Ждут от 24 часов</span><strong>—</strong></button>
+<button id="stageTransfer">Проверить перенос →</button>
+</div>
+</div>
+<hr><p class="muted">Статус записи получен из базы. Перед изменением данных панель проверит его ещё раз. Проверка служб не запускает партию и не подтверждает вход через Steam или расположение сервера.</p>
+</section>
 <section id="transfer" hidden>
 <h2>Проверка переноса</h2>
 <div id="purpose" class="flex" role="group" aria-label="Цель сверки">
@@ -185,6 +228,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 </main>
 <script src="transfer.js"></script>
 <script src="delivery.js"></script>
+<script src="stage.js"></script>
 <script>
 "use strict";
 const connection = null;
@@ -271,7 +315,82 @@ async function api(path, body) {
   }
   return r.status===204?null:r.json();
 }
+let statusRequest=0;
+function writeBadge(paused){
+  const button=$("writeBadge");
+  button.className="tag"+(paused===false?"":" warn");
+  button.textContent=paused===false?"Запись открыта":paused?"Запись на паузе":"Запись не проверена";
+  button.title="Состояние на "+new Date().toLocaleTimeString("ru-RU")+" · Открыть стенд";
+}
+async function readStatus(summary=false){
+  const turn=++statusRequest;
+  try{
+    let info;
+    if(connection)info=await api("/rest/v1/rpc/ops_stage_status",{p_summary:summary});
+    else{
+      if($("example").value==="unknown")throw Error();
+      const waiting=demo.admin_actions.filter(a=>!a.applied_at);
+      info={schema:10,paused:$("example").value==="pause",checked_at:new Date().toISOString(),
+        seats:demo.live.reduce((n,r)=>n+r.connected,0),pending:waiting.length,
+        late:waiting.filter(a=>Date.now()-Date.parse(a.created_at)>=86400000).length};
+    }
+    if(turn!==statusRequest)return null;
+    Stage.status(info,summary);
+    writeBadge(info.paused);
+    return info;
+  }catch{
+    if(turn===statusRequest)writeBadge(null);
+    return null;
+  }
+}
+function serviceRow(title,badge,style,hint){
+  const block=el("div"),top=el("div",null,"flex");
+  top.append(el("b",title),tag(badge,style));
+  block.append(top,el("p",hint,"muted"));
+  $("stageServices").append(block);
+}
+function stageCounts(info){
+  for(const [id,key] of [["stagePlayers","seats"],["stageQueue","pending"],["stageLate","late"]]){
+    $(id).disabled=!info;
+    $(id).querySelector("strong").textContent=info?String(info[key]):"—";
+  }
+}
+async function checkStage(){
+  const turn=++generation;
+  $("stageStamp").textContent="Проверяем доступность…";
+  $("stageServices").replaceChildren();
+  $("stageVerdict").textContent="Запрашиваем состояние базы и служб";
+  $("stageVerdict").className="warn";
+  stageCounts(null);
+  const [info,...codes]=await Promise.all([readStatus(true),...Stage.services.map(service=>
+    connection?Stage.check(connection,service).catch(()=>"offline"):
+      $("example").value==="partial"&&service==="social"?"package":"ok")]);
+  if(turn!==generation||tab!=="stage")return;
+  $("stageStamp").textContent=(connection?"Проверено":"Демо")+" · "+new Date().toLocaleTimeString("ru-RU");
+  const broken=!info||codes.some(code=>code!=="ok");
+  $("stageVerdict").className=broken?"bad":info.paused?"warn":"good";
+  $("stageVerdict").textContent=!info?"Состояние базы неизвестно. Правки недоступны.":
+    info.paused?"Идёт перенос. Данные доступны для чтения.":
+    broken?"Проверьте службы перед подключением игроков.":"База и обе игровые службы отвечают.";
+  serviceRow("База данных",!info?"Нет статуса":info.paused?"Пауза":"Запись открыта",!info?"bad":info.paused?"warn":"",
+    info?"Схема 10 · Серверное время "+date(info.checked_at):"Проверьте подключение, миграции и права администратора.");
+  codes.forEach((code,i)=>serviceRow(i===0?"Синхронизация профилей":"Партии и клубы",
+    code==="ok"?"Доступна":"Проверить",code==="ok"?"":"bad",Stage.hints[code]));
+  stageCounts(info);
+}
+$("writeBadge").onclick=()=>switchTab("stage");
+$("exampleLabel").hidden=!!connection;
+$("example").onchange=checkStage;
+$("stagePlayers").onclick=()=>switchTab("live");
+$("stageQueue").onclick=()=>switchTab("delivery");
+$("stageLate").onclick=()=>switchTab("delivery","","late");
+$("stageTransfer").onclick=()=>switchTab("transfer");
 function reset(){
+  statusRequest++;
+  writeBadge(null);
+  $("stageServices").replaceChildren();
+  $("stageStamp").textContent=$("stageVerdict").textContent="";
+  stageCounts(null);
   clearTransfer();
   generation++;selection++;token="";active=null;
   $("workspace").hidden=$("leave").hidden=true;$("login").hidden=false;
@@ -287,7 +406,7 @@ $("login").onsubmit=async e=>{
     token=session.access_token;
     if(!token || !(await api("/rest/v1/admins?select=user_id&limit=1")).length)throw Error();
     $("login").hidden=true;
-    $("workspace").hidden=$("leave").hidden=false; switchTab("players");
+    $("workspace").hidden=$("leave").hidden=false; switchTab("players");readStatus();
   }catch{reset();$("notice").textContent="Не удалось войти. Проверьте учётную запись и права администратора."}
   finally{$("pass").value="";button.disabled=false}
 };
@@ -378,15 +497,20 @@ $("compare").onclick=async()=>{
     $("verdict").textContent="Проверьте оба файла. Нужны два разных отчёта transfer.sql в формате JSON до 32 КБ каждый.";
   }finally{if(request===transferRequest)$("compare").disabled=false}
 };
-function switchTab(next,player=""){
+function switchTab(next,player="",filter=""){
   tab=next;page=0;liveId="";loadingLive=false;
   deliveryCursors.length=0;
   $("browse").classList.toggle("deliveries",tab==="delivery");
   $("liveTools").hidden=tab!=="live";$("query").value=player;
   document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.tab===tab));
-  $("filters").hidden=$("refresh").hidden=$("browse").hidden=$("info").hidden=tab==="transfer";
+  $("filters").hidden=$("browse").hidden=$("info").hidden=tab==="transfer"||tab==="stage";
+  $("refresh").hidden=tab==="transfer";
+  $("stage").hidden=tab!=="stage";
   $("transfer").hidden=tab!=="transfer";
   clearTransfer();
+  if(tab==="stage"){
+    selection++;active=null;$("notice").textContent="";checkStage();return;
+  }
   if(tab==="transfer"){
     generation++;selection++;active=null;
     $("notice").textContent="";
@@ -397,6 +521,7 @@ function switchTab(next,player=""){
     tab==="match_reports"?{all:"Все партии",removed:"Вне зачёта",...modes,...states}:{all:"Все действия",...names};
   $("filter").replaceChildren(...Object.entries(options).map(([v,k])=>new Option(k,v)));
   if(tab==="delivery"&&player)$("filter").value="all";
+  if(tab==="delivery"&&filter)$("filter").value=filter;
   const header=el("tr");columns[tab].forEach(t=>header.append(el("th",t)));$("head").replaceChildren(header);
   $("info").textContent=tab==="delivery"?"Здесь показаны назначения из очереди игры. По умолчанию видны все без подтверждения. Красным отмечены назначения, ожидающие от 24 часов. Время местное.":tab==="live"?"Сетевые столы Steam. Учитываются участники с откликом за последние 90 секунд. Боты и клиенты без мониторинга не видны. Нет сигнала ведущего — не обязательно конец партии.":tab==="match_reports"?"Одна строка на отчёт игрока. Повторные отправки объединяются. В журнале только отправленные результаты с момента включения сбора.":
     tab==="players"?"Показаны синхронизированные профили. Изменения баланса и предметов применяются при следующей синхронизации.":"Здесь показаны действия из этой панели. Дата и время указаны по местному времени.";
@@ -710,6 +835,10 @@ $("change").onsubmit=async e=>{
   if(kind==="ban"&&v.length>200)return fail("Причина для игрока должна быть короче 201 символа.");
   $("cancel").disabled=$("apply").disabled=busy=true;
   try{
+    const status=await readStatus();
+    if(!$("edit").open||active?.request!==request)return;
+    if(!status)return fail("Не удалось проверить состояние записи. Изменения не отправлены.");
+    if(status.paused)return fail("Запись на паузе. Изменения не отправлены. Проверьте раздел «Стенд».");
     if(connection&&impact){
       const result=await api("/rest/v1/rpc/ops_reconcile",{p_report:r.id,p_expected:r.updated_at,
         p_preview:impact,p_request:request,p_reason:reason});
@@ -734,8 +863,8 @@ $("filter").onchange=()=>{page=0;liveId="";$("filter").blur();load()};
 $("query").oninput=()=>{
   if(tab==="delivery")$("prev").disabled=$("next").disabled=true;
 };
-$("refresh").onclick=()=>{if(tab==="delivery")page=0;load()};
+$("refresh").onclick=()=>{if(tab==="stage")return checkStage();readStatus();if(tab==="delivery")page=0;load()};
 $("env").textContent=connection?"Стенд · "+new URL(connection.url).hostname:"ДЕМО · Вымышленные данные";
-if(connection)reset();else{$("workspace").hidden=false;switchTab("players")}
+if(connection)reset();else{$("workspace").hidden=false;switchTab("players");readStatus()}
 </script>
 </html>
