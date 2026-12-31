@@ -118,6 +118,9 @@ Deno.serve(async (req: Request) => {
     if (existing?.verified) return json({ error: "profile is verified; ticket required" }, 401);
   }
 
+  const finishSync = Deno.env.get("SYNC_FINISH") === "1";
+  if (finishSync && !who.verified) return json({ error: "verified account required" }, 401);
+
   const p = body.profile;
   const revision = p?.pendingCloudRevision;
   const base = p?.cloudRevision ?? "";
@@ -211,6 +214,26 @@ Deno.serve(async (req: Request) => {
   const saved = new Set<number>(Array.isArray(committed?.appliedActions) ? committed.appliedActions : []);
   const requested: unknown[] = Array.isArray(body.applied) ? body.applied : [];
   const applied = [...new Set(requested.filter(receipt).filter(n => saved.has(n)))].slice(0, 500);
+  if (finishSync) {
+    // Unchanged uploads keep the stored base revision. Echo the request revision
+    // to Unity as usual, but lock and compare the actual committed version.
+    const { data: result, error } = await db.rpc("finish_player_sync", {
+      p_player: id, p_revision: committed.cloudRevision, p_receipts: applied,
+    });
+    if (error) return json({ error: "profile finalization failed" }, 503);
+    if (result?.stale === true) return conflict();
+    if (result?.stale !== false || typeof result.banned !== "boolean" ||
+        typeof result.banReason !== "string" || !Array.isArray(result.actions) ||
+        !Array.isArray(result.acknowledged) ||
+        !result.acknowledged.every((n: unknown) => receipt(n) && applied.includes(n)))
+      return json({ error: "invalid finalization response" }, 503);
+    return json({
+      id, platformUserId: who.userId, verified: true, revision, repeated, unchanged,
+      banned: result.banned, banReason: result.banReason,
+      acknowledged: result.acknowledged, actions: result.actions,
+    });
+  }
+
   if (applied.length > 0) {
     const { error: ackError } = await db.from("admin_actions").update({ applied_at: new Date().toISOString() })
       .eq("player_id", id).is("applied_at", null).in("id", applied);

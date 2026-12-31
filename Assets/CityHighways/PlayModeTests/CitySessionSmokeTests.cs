@@ -655,6 +655,8 @@ namespace CityHighways.PlayModeTests
                     {
                         time = "2026-03-05 13:15", amount = -i, source = "shop", note = "private-" + i
                     });
+                local.appliedActions.AddRange(new long[] { 914701, 914702, 914703 });
+                cloud.appliedActions.AddRange(new long[] { 914702, 914704 });
                 cloud.history.Add(local.history[0]);
                 cloud.history.Add(new WalletEntry
                 {
@@ -676,6 +678,8 @@ namespace CityHighways.PlayModeTests
                     var device = view.Q("device-copy");
                     var remote = view.Q("cloud-copy");
                     StringAssert.Contains(ru ? "Баланс" : "Balance", device.Q<Label>("cloud-wallet-balance").text);
+                    StringAssert.Contains("2", device.Q<Label>("cloud-receipts").text);
+                    StringAssert.Contains("1", remote.Q<Label>("cloud-receipts").text);
                     StringAssert.Contains("5", device.Q<Label>("cloud-wallet-count").text);
                     StringAssert.Contains("1", remote.Q<Label>("cloud-wallet-count").text);
                     Assert.AreEqual(4, device.Query<Label>("cloud-wallet-entry").ToList().Count);
@@ -689,10 +693,15 @@ namespace CityHighways.PlayModeTests
                     Assert.IsNull(view.Q("cloud-copy").Q("cloud-wallet-entry"));
                     Submit("remote");
                     StringAssert.Contains("5", view.Q<Label>("cloud-wallet-warning").text);
+                    string warning = view.Q<Label>("cloud-receipt-warning").text;
+                    StringAssert.Contains(ru ? "квитанций · 2" : "choice · 2", warning);
+                    StringAssert.DoesNotContain("91470", warning);
                     Submit("cancel");
                     Assert.IsTrue(view.Q<Button>("gamepad-cloud-prev").enabledSelf);
                     Submit("device");
                     StringAssert.Contains("1", view.Q<Label>("cloud-wallet-warning").text);
+                    StringAssert.Contains(ru ? "квитанций · 1" : "choice · 1",
+                        view.Q<Label>("cloud-receipt-warning").text);
                     Submit("cancel");
                     Assert.AreEqual(0, calls);
                     Assert.AreEqual(before, JsonUtility.ToJson(local) + JsonUtility.ToJson(cloud));
