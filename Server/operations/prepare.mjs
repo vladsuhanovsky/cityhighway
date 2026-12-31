@@ -48,7 +48,7 @@ export function packageFiles(config, client) {
   files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + presence);
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
     "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review",
-    "20270102_delivery"]) {
+    "20270102_delivery", "20270103_sync_finish"]) {
     const path = "migrations/" + sql + ".sql";
     files.set(path, read("Server/supabase/" + path));
   }
@@ -63,7 +63,7 @@ export function packageFiles(config, client) {
   }
   addFunction("functions/player-sync/index.ts");
   addFunction("functions/social/index.ts");
-  files.set("stage-flags.env", "MATCH_JOURNAL=1\nLIVE_SEATS=1\nALLOW_UNVERIFIED=0\n");
+  files.set("stage-flags.env", "MATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nALLOW_UNVERIFIED=0\n");
   files.set("checks/preflight.sql",read("Server/operations/preflight.sql"));
   files.set("CHECKLIST.md",read("Server/operations/README.md"));
   return files;

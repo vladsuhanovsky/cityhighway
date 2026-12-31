@@ -15,12 +15,17 @@ function profileFields(wallet = 10) {
     history: [], appliedActions: [], characterProgress: [] };
 }
 
-function fixture(failure, initial = null, verified = false) {
+function fixture(failure, initial = null, verified = false, finish = null) {
   let player = initial;
   let handler;
   const applied = new Set();
   const writes = [];
   const db = {
+    async rpc(name, args) {
+      assert.equal(name, "finish_player_sync");
+      assert.ok(finish);
+      return finish(JSON.parse(JSON.stringify(args)), player);
+    },
     from(table) {
       return {
         eq(k, v) { if (k === "profile->>cloudRevision") this.expected = v; return this; },
@@ -55,7 +60,8 @@ function fixture(failure, initial = null, verified = false) {
     Request, Response, crypto,
     fetch: async () => Response.json({ response: { params: { result: "OK", steamid: "123456" } } }),
     createClient: () => db,
-    Deno: { env: { get: key => verified ? "test" : key === "ALLOW_UNVERIFIED" ? "1" : "" }, serve: fn => { handler = fn; } },
+    Deno: { env: { get: key => key === "SYNC_FINISH" ? (finish ? "1" : "") :
+      verified ? "test" : key === "ALLOW_UNVERIFIED" ? "1" : "" }, serve: fn => { handler = fn; } },
   });
   const sync = (applied, base = "", revision = a, wallet = 10, fields = {}, claimedId = "123456") => handler(new Request("https://example.invalid", {
     method: "POST", body: JSON.stringify({ platform: "steam", ticket: "mock", claimedId, applied,
@@ -304,4 +310,74 @@ test("legacy preview stamps only the revision and preserves the remote wallet", 
   const result = await (await sync([])).json();
   assert.match(result.remote.cloudRevision, /^[a-f0-9]{32}$/);
   assert.equal(result.remote.wallet, 70);
+});
+
+const finished = (fields = {}) => ({ data: {
+  stale: false, banned: false, banReason: "", actions: [], acknowledged: [], ...fields
+} });
+
+test("staged sync checks the committed base on a no-op, not the temporary request ID", async () => {
+  const calls = [];
+  const sync = fixture(null, null, true, args => {
+    calls.push(args);
+    return finished({ banned: true, banReason: "visible" });
+  });
+  await sync([]);
+  const body = await (await sync([], a, b)).json();
+  assert.equal(body.unchanged, true);
+  assert.equal(body.revision, b);
+  assert.equal(body.banned, true);
+  assert.equal(body.banReason, "visible");
+  assert.deepEqual(calls.map(x => x.p_revision), [a, a]);
+  assert.deepEqual(sync.writes, ["players"]);
+  assert.equal((await sync.review()).status, 200);
+  assert.equal(calls.length, 2);
+});
+
+test("a second device winning before receipt confirmation returns the new comparison only", async () => {
+  const sync = fixture(null, null, true, (args, row) => {
+    assert.deepEqual(args, { p_player: "steam:123456", p_revision: a, p_receipts: [7] });
+    row.profile = { ...row.profile, wallet: 42, appliedActions: [], cloudRevision: b };
+    return { data: { stale: true } };
+  });
+  const reply = await sync([7]);
+  const body = await reply.json();
+  assert.equal(reply.status, 409);
+  assert.equal(body.remote.cloudRevision, b);
+  assert.equal(body.remote.wallet, 42);
+  assert.equal(body.acknowledged, undefined);
+  assert.equal(body.actions, undefined);
+  assert.deepEqual(sync.writes, ["players"]);
+});
+
+test("retry after a lost final response only sends receipts from the committed snapshot", async () => {
+  let count = 0;
+  const sync = fixture(null, null, true, args => {
+    assert.deepEqual(args.p_receipts, [7]);
+    return ++count === 1 ? { error: true } : finished({ acknowledged: [7] });
+  });
+  assert.equal((await sync([7])).status, 503);
+  const retry = await (await sync([7, 8], "", a, 87)).json();
+  assert.equal(retry.repeated, true);
+  assert.deepEqual(retry.acknowledged, [7]);
+  assert.equal(sync.player().wallet, 10);
+  assert.deepEqual(sync.writes, ["players"]);
+});
+
+test("staged mode refuses the development identity before creating a profile", async () => {
+  const sync = fixture(null, null, false, () => assert.fail("unexpected finalization"));
+  assert.equal((await sync([])).status, 401);
+  assert.deepEqual(sync.writes, []);
+});
+
+for (const [label, result] of [
+  ["missing response", { data: null }], ["missing status", finished({ banned: null })],
+  ["unexpected receipt", finished({ acknowledged: [99] })], ["missing queue", finished({ actions: null })],
+  ["database error", { error: true }]
+]) test("staged mode never falls back to legacy confirmation on " + label, async () => {
+  const sync = fixture(null, null, true, () => result);
+  const reply = await sync([7]);
+  assert.equal(reply.status, 503);
+  assert.equal((await reply.json()).actions, undefined);
+  assert.deepEqual(sync.writes, ["players"]);
 });

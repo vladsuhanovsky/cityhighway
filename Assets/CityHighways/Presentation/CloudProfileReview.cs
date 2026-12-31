@@ -149,6 +149,15 @@ namespace CityHighways.Presentation
             return button;
         }
 
+        // Compare sets. Equal counts can describe different deliveries on two devices.
+        internal static int UniqueReceipts(PlayerProfile here, PlayerProfile other)
+        {
+            if (here.appliedActions == null || here.appliedActions.Count == 0) return 0;
+            var ids = new HashSet<long>(here.appliedActions.Where(id => id > 0));
+            if (other.appliedActions != null) ids.ExceptWith(other.appliedActions);
+            return ids.Count;
+        }
+
         static HashSet<string> Set(List<string> ids) => new HashSet<string>(
             (ids ?? new List<string>()).Where(id => !string.IsNullOrEmpty(id)), StringComparer.Ordinal);
 
@@ -365,6 +374,17 @@ namespace CityHighways.Presentation
                 text.Add(Line(character.Title + " · " + T("Level ", "Уровень ") + PixelCitizen.Rank(profile), Theme.Text));
                 identity.Add(text);
                 cell.Add(identity);
+                if (_tab == 0 || _tab == WalletTab)
+                {
+                    int receipts = UniqueReceipts(profile, other);
+                    if (receipts > 0)
+                    {
+                        var hint = Line(T($"Action receipts only in this copy · {receipts}",
+                            $"Квитанции только в этой копии · {receipts}"), Theme.Gold, 14, true);
+                        hint.name = "cloud-receipts";
+                        cell.Add(hint);
+                    }
+                }
                 if (_tab == 0)
                 {
                     void Metric(string title, int value, int comparison, bool differentSet = false)
@@ -472,6 +492,16 @@ namespace CityHighways.Presentation
                 : T("Replace cloud progress on the next sync?", "Заменить облачный прогресс при синхронизации?"), Theme.Gold, 17, true));
             note.Add(Line(T($"Influence {replaced.wallet} → {chosen.wallet} · Matches {replaced.games} → {chosen.games}",
                 $"Влияние {replaced.wallet} → {chosen.wallet} · Партии {replaced.games} → {chosen.games}"), Theme.Text, 16, true));
+            int omitted = UniqueReceipts(replaced, chosen);
+            if (omitted > 0)
+            {
+                var warning = Line(T(
+                    $"Action receipts missing from this choice · {omitted}. Check the balance and items on both devices. A missing receipt does not mean the reward was lost.",
+                    $"В выбранной копии нет части квитанций · {omitted}. Сверьте баланс и предметы на обоих устройствах. Отсутствие квитанции само по себе не означает потерю награды."),
+                    Theme.Gold, 15, true);
+                warning.name = "cloud-receipt-warning";
+                note.Add(warning);
+            }
             int transactions = WalletOnly(replaced, chosen).Count;
             if (transactions > 0)
             {

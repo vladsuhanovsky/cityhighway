@@ -924,6 +924,14 @@ Migration seven closes direct client edits to profiles and the delivery queue. T
 
 The restore drill exercises a pending assignment and rolls the fixture back before comparing the restored snapshot again. Unity tests cover a local restart and a failed confirmation save for all five assignment kinds. On the isolated host, verify the existing sync endpoint with the narrowed database grants, two Steam clients, interrupted connectivity, pending deliveries after restore and operator access before retiring the legacy console.
 
+### Stage 12 — two-device delivery conflicts
+
+Migration eight and SYNC_FINISH=1 enable a final revision check on the isolated player-sync endpoint. After the conditional upload, a single transaction locks the player, compares the committed revision, confirms matching receipts and returns a bounded queue. If another device has already written a new version, the client gets a comparison instead of a stale delivery. Failed finalization can be retried under the existing revision.
+
+The Unity comparison shows receipts unique to each version on Progress and Wallet. A choice that omits receipts carries a warning. A missing receipt alone does not establish a lost reward. No receipt sets, inventories or balances are merged.
+
+The restore suite validates both commit and rollback with two concurrent PostgreSQL sessions. The remaining staging gates include two actual Steam clients, interrupted sync, failover timing and a rollback drill on an isolated Russian host. See the [operator checklist](../Server/operations/README.md).
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

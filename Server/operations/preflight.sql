@@ -5,6 +5,7 @@ do $$
 declare
   rel text;
   fn regprocedure;
+  finish_sync regprocedure := 'public.finish_player_sync(text,text,bigint[])'::regprocedure;
   deliveries regprocedure := 'public.ops_deliveries(text,text,bigint)'::regprocedure;
   journal regprocedure := 'public.journal_best(text,text,text,text,integer,boolean,integer,integer,text,text,text)'::regprocedure;
   reconcile regprocedure := 'public.ops_reconcile(uuid,timestamptz,jsonb,uuid,text)'::regprocedure;
@@ -56,6 +57,12 @@ begin
     or has_table_privilege('service_role','public.admin_actions','INSERT,DELETE,TRUNCATE,UPDATE')
     or has_column_privilege('service_role','public.admin_actions','amount','UPDATE') then
     raise exception 'delivery permissions or receipt trigger missing';
+  end if;
+  if has_function_privilege('anon',finish_sync,'EXECUTE')
+    or has_function_privilege('authenticated',finish_sync,'EXECUTE')
+    or not has_function_privilege('service_role',finish_sync,'EXECUTE')
+    or not exists(select from pg_catalog.pg_proc where oid=finish_sync and prosecdef) then
+    raise exception 'unexpected access to profile finalization';
   end if;
   foreach fn in array array[pulse,live,apply_op,journal,reconcile,deliveries] loop
     if has_function_privilege('anon',fn,'EXECUTE') or

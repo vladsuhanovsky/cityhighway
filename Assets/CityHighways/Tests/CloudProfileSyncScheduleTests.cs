@@ -459,6 +459,37 @@ namespace CityHighways.Tests
             CollectionAssert.AreEqual(inventory, profile.owned);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ChoicesKeepOnlyTheReviewedReceiptsAndNeverCombineGrants(bool useCloud)
+        {
+            var original = MakeReview();
+            original.Local.appliedActions.AddRange(new long[] { 47, 53 });
+            original.Cloud.appliedActions.AddRange(new long[] { 47, 62 });
+            var review = new CloudProfiles.Review(original.Local, original.Cloud);
+            Assert.AreEqual(1, CloudProfileReview.UniqueReceipts(review.DevicePreview, review.CloudPreview));
+            Assert.AreEqual(1, CloudProfileReview.UniqueReceipts(review.CloudPreview, review.DevicePreview));
+            PlayerProfile chosen = null;
+            var result = CloudProfiles.ApplyReviewed(review, useCloud, () => true,
+                _ => { }, selected => { chosen = selected; return true; });
+            Assert.AreEqual(CloudProfiles.ChoiceResult.Saved, result);
+            CollectionAssert.AreEqual(useCloud ? new long[] { 47, 62 } : new long[] { 47, 53 }, chosen.appliedActions);
+            Assert.AreEqual(useCloud ? 60 : 22, chosen.wallet);
+            Assert.IsTrue(review.Matches());
+        }
+
+        [Test]
+        public void ReceiptOrderAndInvalidLocalDuplicatesDoNotProduceExtraWarnings()
+        {
+            var review = MakeReview();
+            review.Local.appliedActions.AddRange(new long[] { 41, 42, 42, -1, 0 });
+            review.Cloud.appliedActions.AddRange(new long[] { 42, 41 });
+            Assert.Zero(CloudProfileReview.UniqueReceipts(review.Local, review.Cloud));
+            Assert.Zero(CloudProfileReview.UniqueReceipts(review.Cloud, review.Local));
+            review.Cloud.appliedActions.Clear();
+            Assert.AreEqual(2, CloudProfileReview.UniqueReceipts(review.Local, review.Cloud));
+        }
+
         [Test]
         public void NoChangeReceiptKeepsBaseAndEditsMadeDuringTheRequest()
         {
