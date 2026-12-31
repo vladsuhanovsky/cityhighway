@@ -918,6 +918,12 @@ The staging kit includes a read-only snapshot and an offline comparison in the o
 
 Before cutover, measure restore time and temporary disk usage on a representative anonymized copy. Verify Auth mapping, login, pending actions, accepted and excluded replays in Unity, and a rollback drill with writes paused. Do not switch clients on a comparison alone.
 
+### Stage 12 — delivery status and legacy operator access
+
+Migration seven closes direct client edits to profiles and the delivery queue. The console lists pending, saved and acknowledged assignments across players and links them to the audit trail. The 24-hour filter is advisory. Before confirming an assignment the database checks its numeric receipt in the current player's saved profile. A receipt records protocol progress, not the validity of game rewards.
+
+The restore drill exercises a pending assignment and rolls the fixture back before comparing the restored snapshot again. Unity tests cover a local restart and a failed confirmation save for all five assignment kinds. On the isolated host, verify the existing sync endpoint with the narrowed database grants, two Steam clients, interrupted connectivity, pending deliveries after restore and operator access before retiring the legacy console.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

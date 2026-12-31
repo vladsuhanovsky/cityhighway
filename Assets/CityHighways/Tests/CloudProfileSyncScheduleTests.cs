@@ -405,6 +405,60 @@ namespace CityHighways.Tests
             CollectionAssert.AreEqual(reply.acknowledged, profile.appliedActions);
         }
 
+        [TestCase("grant_influence", 28)]
+        [TestCase("set_wallet", 6)]
+        [TestCase("grant_item", 22)]
+        [TestCase("revoke_item", 22)]
+        [TestCase("message", 22)]
+        public void RestoredReceiptSurvivesFailedConfirmationWithoutReapplying(string kind, int expectedWallet)
+        {
+            var profile = MakeReview().Local;
+            var action = new CloudProfiles.AdminAction
+            {
+                id = 81, kind = kind, amount = 6, note = "Receipt test",
+                item = kind == "revoke_item" ? "gear/camera" : "gear/satchel"
+            };
+            var messages = new List<string>();
+            var first = Reply(profile, action);
+            first.acknowledged = Array.Empty<long>();
+            Assert.AreEqual(CloudProfileDelivery.Result.FollowUp,
+                CloudProfileDelivery.Commit(profile, first, profile.steamId, first.revision,
+                    Array.Empty<long>(), () => true, messages));
+            Assert.AreEqual(expectedWallet, profile.wallet);
+            if (kind == "grant_item") CollectionAssert.Contains(profile.owned, action.item);
+            if (kind == "revoke_item") CollectionAssert.DoesNotContain(profile.owned, action.item);
+            var historyCount = profile.history.Count;
+            var messageCount = messages.Count;
+            var inventory = profile.owned.ToArray();
+
+            // The restored server still has the action in its pending queue.
+            profile = JsonUtility.FromJson<PlayerProfile>(JsonUtility.ToJson(profile));
+            var sent = new long[] { 81 };
+            profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
+            var pending = Reply(profile, action);
+            pending.acknowledged = Array.Empty<long>();
+            Assert.AreEqual(CloudProfileDelivery.Result.Saved,
+                CloudProfileDelivery.Commit(profile, pending, profile.steamId, pending.revision,
+                    sent, () => true, messages));
+            CollectionAssert.AreEqual(sent, profile.appliedActions);
+
+            profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
+            var confirmed = Reply(profile);
+            confirmed.acknowledged = sent;
+            Assert.AreEqual(CloudProfileDelivery.Result.StorageFailed,
+                CloudProfileDelivery.Commit(profile, confirmed, profile.steamId, confirmed.revision,
+                    sent, () => false, messages));
+            CollectionAssert.AreEqual(sent, profile.appliedActions);
+            Assert.AreEqual(CloudProfileDelivery.Result.Saved,
+                CloudProfileDelivery.Commit(profile, confirmed, profile.steamId, confirmed.revision,
+                    sent, () => true, messages));
+            Assert.IsEmpty(profile.appliedActions);
+            Assert.AreEqual(expectedWallet, profile.wallet);
+            Assert.AreEqual(historyCount, profile.history.Count);
+            Assert.AreEqual(messageCount, messages.Count);
+            CollectionAssert.AreEqual(inventory, profile.owned);
+        }
+
         [Test]
         public void NoChangeReceiptKeepsBaseAndEditsMadeDuringTheRequest()
         {
