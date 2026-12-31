@@ -31,7 +31,7 @@ namespace CityHighways.Presentation
                         : "Сейчас сохранить нельзя. Дождитесь окончания движения или проверьте профиль.", 4f);
                     return false;
                 }
-                var path = MagnateCheckpointStorage.PathFor(Application.persistentDataPath, _previewOwner);
+                var path = MagnateCheckpointStorage.PathFor(GameIdentity.DataPath, _previewOwner);
                 var data = MagnateCheckpointStorage.Capture(_previewOwner, _game,
                     (MagnateBotRandom)_botRandom, _time, true);
                 MagnateCheckpointStorage.Write(path, _previewOwner, data);
@@ -67,7 +67,7 @@ namespace CityHighways.Presentation
             if (!_previewStorageReady || _previewOwner != MagnatePreviewPersistence.CurrentOwner()) return;
             try
             {
-                if (!MagnatePreviewPersistence.Finish(Application.persistentDataPath, _previewOwner, _game))
+                if (!MagnatePreviewPersistence.Finish(GameIdentity.DataPath, _previewOwner, _game))
                     Debug.LogWarning("Magnate preview checkpoint retained: it does not belong to this completed run.");
             }
             catch (Exception ex) { Debug.LogWarning("Magnate preview checkpoint retained: " + ex.Message); }

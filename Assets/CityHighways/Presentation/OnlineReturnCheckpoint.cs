@@ -39,7 +39,7 @@ namespace CityHighways.Presentation
         }
 
         internal static string Scope(string owner, string account) =>
-            Hash(Application.productName + "\n" + owner + "\n" + account);
+            Hash(GameIdentity.ReturnScope + "\n" + owner + "\n" + account);
 
         static string Fingerprint(Game game, int length) => Hash(JsonUtility.ToJson(new Prefix
         {

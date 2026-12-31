@@ -9,7 +9,7 @@ namespace CityHighways.Presentation
     public static class CharacterPhoto
     {
         public const int MaxDimension = 2048;
-        public static string Folder => Path.Combine(Application.persistentDataPath, "Photos");
+        public static string Folder => Path.Combine(GameIdentity.DataPath, "Photos");
 
         // A fresh file for each explicit capture; never overwrite existing photos.
         public static string WritePng(string folder, byte[] png)

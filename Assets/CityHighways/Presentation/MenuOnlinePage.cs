@@ -658,7 +658,7 @@ namespace CityHighways.Presentation
 
         void CreateUgsRoom()
         {
-            var transport = _ugs()?.CreateHost($"{PlayerName} · City Highways", NetSession.MaxSeats);
+            var transport = _ugs()?.CreateHost($"{PlayerName} · {GameIdentity.BuildProduct}", NetSession.MaxSeats);
             if (transport == null)
             {
                 ShowConnect(LocalizationService.Get("menu.online.028"));

@@ -1154,7 +1154,7 @@
     },
     {
       "key": "menu.news.highways",
-      "value": "City highways"
+      "value": "Urban highways"
     },
     {
       "key": "menu.news.highways.short",
@@ -2530,7 +2530,7 @@
     },
     {
       "key": "menu.online.014",
-      "value": "Friends in City Highways Lobby"
+      "value": "Friends in ViaTopia Lobby"
     },
     {
       "key": "menu.online.015",
@@ -5946,7 +5946,7 @@
     },
     {
       "key": "menu.main.legacy.046",
-      "value": "Exit City Highways?"
+      "value": "Exit ViaTopia?"
     },
     {
       "key": "menu.main.legacy.047",
@@ -8602,7 +8602,7 @@
     },
     {
       "key": "menu.player_book.heading",
-      "value": "CITY HIGHWAYS • PLAYER BOOK"
+      "value": "ViaTopia • PLAYER BOOK"
     },
     {
       "key": "menu.player_book.open",
@@ -8638,7 +8638,7 @@
     },
     {
       "key": "menu.player_book.welcome.title",
-      "value": "Welcome to City Highways"
+      "value": "Welcome to ViaTopia"
     },
     {
       "key": "menu.player_book.welcome.body",

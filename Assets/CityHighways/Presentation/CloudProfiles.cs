@@ -23,6 +23,7 @@ namespace CityHighways.Presentation
     /// </summary>
     public static class CloudProfiles
     {
+        internal const string StageId = "";
         public const string Url = "https://nswqxnjyxlrtfzdlounk.supabase.co";
         public const string PublishableKey = "sb_publishable_uawmnbX-MRpqMCeWBFZdCA_0yXpJ_qK";
         const string Function = "/functions/v1/player-sync";
@@ -198,7 +199,7 @@ namespace CityHighways.Presentation
             bool CurrentChoice() => !Schedule.Busy && CurrentReview(review);
             var result = ApplyReviewed(review, useCloud, CurrentChoice, json =>
             {
-                string path = System.IO.Path.Combine(Application.persistentDataPath, "profile-backups",
+                string path = System.IO.Path.Combine(GameIdentity.DataPath, "profile-backups",
                     Guid.NewGuid().ToString("N") + ".json");
                 ReplayStorageIO.WriteAtomic(path, json);
             }, chosen => CommitChoice(Profiles.Book, local, chosen, Profiles.TrySaveLocal));

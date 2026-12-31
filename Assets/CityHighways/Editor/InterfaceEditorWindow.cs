@@ -94,7 +94,7 @@ public sealed class InterfaceEditorWindow : EditorWindow
             }
         }
 
-        EditorGUILayout.LabelField("CITY HIGHWAYS / INTERFACE EDITOR",
+        EditorGUILayout.LabelField("ViaTopia / INTERFACE EDITOR",
             EditorStyles.boldLabel);
         EditorGUILayout.HelpBox(
             "Edit visual properties of existing screens. Preview is a style " +
@@ -205,13 +205,21 @@ public sealed class InterfaceEditorWindow : EditorWindow
         panelColor.a = Mathf.Clamp01(_theme.panelGlassOpacity);
         Rect(panel, panelColor);
 
-        string title = _tab == 1 ? "CITY HIGHWAYS" :
+        string title = _tab == 1 ? GameIdentity.Title :
             _tab == 2 ? "NEW GAME" : _tab == 3 ? "ONLINE" :
             _tab == 4 ? "RULES" : _tab == 5 ? "SETTINGS" :
             _tab == 6 ? "STATISTICS / PROFILE" :
             _tab == 7 ? "GAME HUD" : "DESIGN SYSTEM";
-        Text(new Rect(panel.x + 8f, panel.y + 12f, panel.width - 16f, 34f),
-            title, _theme.gold, 17, true);
+        var heading = new Rect(panel.x + 8f, panel.y + 12f, panel.width - 16f, 34f);
+        var logo = _tab == 1 ? MenuWordmark.Texture : null;
+        if (logo != null)
+        {
+            float height = Mathf.Clamp(_mainMenu.logoFontSize, 42f, 90f) * .52f;
+            float width = height * MenuWordmark.Aspect;
+            GUI.DrawTextureWithTexCoords(new Rect(panel.center.x - width * .5f, heading.center.y - height * .5f,
+                width, height), logo, MenuWordmark.UV);
+        }
+        else Text(heading, title, _theme.gold, 17, true);
 
         if (_tab == 1)
         {

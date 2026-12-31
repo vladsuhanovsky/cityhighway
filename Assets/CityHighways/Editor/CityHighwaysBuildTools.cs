@@ -9,15 +9,16 @@ using UnityEngine;
 /// <summary>
 /// Меню «City Highways» в редакторе:
 /// 1) настроить проект для сборки (название, иконка, окно, сцена);
-/// 2) собрать игру для Windows в папку Builds/Windows.
+/// 2) собрать игру для Windows в папку Builds/ViaTopia.
 /// </summary>
 public static class CityHighwaysBuildTools
 {
-    const string ProductName = "City Highways";
-    const string CompanyName = "CityHighways";
+    static string ProductName => GameIdentity.BuildProduct;
+    static string CompanyName => GameIdentity.BuildCompany;
     const string ScenePath = "Assets/CityHighways/Scenes/CityHighways.unity";
     const string IconPath = "Assets/CityHighways/Art/Icon.png";
-    const string WindowsBuildPath = "Builds/CityHighways/CityHighways.exe";
+    static string WindowsBuildPath => GameIdentity.Staging
+        ? "Builds/ViaTopia-Stage/ViaTopia-Stage.exe" : "Builds/ViaTopia/ViaTopia.exe";
     const string SmokeBuildPath = "Builds/StandaloneSmoke/CityHighwaysSmoke.exe";
 
     public static void BuildStandaloneSmoke()
@@ -27,7 +28,7 @@ public static class CityHighwaysBuildTools
         try
         {
             PlayerSettings.companyName = "CityHighways Test";
-            PlayerSettings.productName = "City Highways Standalone Smoke";
+            PlayerSettings.productName = "ViaTopia Standalone Smoke";
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
@@ -65,7 +66,7 @@ public static class CityHighwaysBuildTools
 
         if (!CreateOrOpenScene()) return;
 
-        EditorUtility.DisplayDialog("City Highways",
+        EditorUtility.DisplayDialog(ProductName,
             "Проект настроен:\n" +
             $"• название окна и игры — «{ProductName}»;\n" +
             "• иконка — " + IconPath + ";\n" +
@@ -77,9 +78,13 @@ public static class CityHighwaysBuildTools
     [MenuItem("City Highways/2. Собрать для Windows")]
     public static void BuildWindows()
     {
+        if (PlayerSettings.productName != ProductName || PlayerSettings.companyName != CompanyName || !GameIdentity.Ready)
+            throw new BuildFailedException("Проверьте комплект ViaTopia и выполните «City Highways → 1. Настроить проект для сборки».");
+        if (MenuWordmark.Texture == null)
+            throw new BuildFailedException("Не найден логотип ViaTopia.");
         if (!File.Exists(ScenePath))
         {
-            if (!EditorUtility.DisplayDialog("City Highways", "Сначала нужно настроить проект. Сделать это сейчас?", "Да", "Отмена")) return;
+            if (!EditorUtility.DisplayDialog(ProductName, "Сначала нужно настроить проект. Сделать это сейчас?", "Да", "Отмена")) return;
             SetupProject();
             if (!File.Exists(ScenePath)) return;
         }
@@ -100,15 +105,15 @@ public static class CityHighwaysBuildTools
             if (File.Exists("steam_appid.txt"))
                 File.Copy("steam_appid.txt", Path.Combine(Path.GetDirectoryName(WindowsBuildPath), "steam_appid.txt"), true);
             double megabytes = report.summary.totalSize / (1024.0 * 1024.0);
-            EditorUtility.DisplayDialog("City Highways",
+            EditorUtility.DisplayDialog(ProductName,
                 $"Готово! Сборка: {Path.GetFullPath(WindowsBuildPath)} ({megabytes:0} МБ).\n\n" +
-                "Чтобы отправить игру, заархивируйте всю папку Builds/CityHighways целиком — без соседних файлов .exe не запустится.",
+                "Для запуска нужна вся папка сборки вместе с .exe.",
                 "Открыть папку");
             EditorUtility.RevealInFinder(WindowsBuildPath);
         }
         else
         {
-            EditorUtility.DisplayDialog("City Highways",
+            EditorUtility.DisplayDialog(ProductName,
                 $"Сборка не удалась ({report.summary.result}). Подробности — в консоли.\n\n" +
                 "Частая причина: не установлен модуль Windows Build Support (Unity Hub → Installs → Add modules).",
                 "Понятно");

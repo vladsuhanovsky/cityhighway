@@ -25,6 +25,7 @@ namespace CityHighways.Presentation
         [Range(12f, 24f)] public float secondaryFontSize = 17f;
 
         [Header("2. Header and news")]
+        [Tooltip("Масштаб логотипа ViaTopia над кнопками меню")]
         [Range(42f, 90f)] public float logoFontSize = 72f;
         [Range(12f, 25f)] public float subtitleFontSize = 17f;
         [Range(450f, 1000f)] public float newsWidth = 780f;

@@ -10,7 +10,7 @@ public static class ClassicSaveRecoveryMenu
 
     [MenuItem(MenuPath, true)]
     static bool CanRecover() => !EditorApplication.isPlayingOrWillChangePlaymode &&
-        File.Exists(SaveFileStorage.BackupPath(Path.Combine(Application.persistentDataPath, "cityhighways_save.json")));
+        File.Exists(SaveFileStorage.BackupPath(Path.Combine(GameIdentity.DataPath, "cityhighways_save.json")));
 
     [MenuItem(MenuPath)]
     static void Recover()
@@ -22,7 +22,7 @@ public static class ClassicSaveRecoveryMenu
             "Restore backup", "Cancel")) return;
         try
         {
-            string path = Path.Combine(Application.persistentDataPath, "cityhighways_save.json");
+            string path = Path.Combine(GameIdentity.DataPath, "cityhighways_save.json");
             string archive = SaveFileStorage.RestoreBackup(path, null);
             EditorUtility.DisplayDialog("Save restored", archive == null ? "No previous primary file existed." :
                 "Original archived at:\n" + archive, "OK");
