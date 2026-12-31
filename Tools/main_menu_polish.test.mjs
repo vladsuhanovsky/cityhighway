@@ -1291,10 +1291,16 @@ const corner = view.slice(view.indexOf("VisualElement BuildProfileCorner()"),
 
 const translated = (entries, key) => entries.find(e => e.key === key)?.value;
 
-test("golden logo and pixel skyline remain the page's visual anchor", () => {
-  assert.match(home, /Ui\.Text\("City Highways", MenuHomeActionLayout\.LogoFontSize, Theme\.Gold, true\)/);
-  assert.match(home, /Fonts\.Weight\.Logo/);
-  assert.equal((home.match(/MenuIcon\.Glyph\.Skyline/g) || []).length, 2);
+const wordmark = get("Assets/CityHighways/Presentation/MenuWordmark.cs");
+test("home uses the ViaTopia texture and a readable fallback", () => {
+  assert.match(home, /page\.Add\(MenuWordmark\.Home\(/);
+  assert.match(wordmark, /Resource = "CityHighways\/UI\/ViaTopia"/);
+  assert.match(wordmark, /Resources\.Load<Texture2D>\(Resource\)/);
+  assert.match(wordmark, /new Image \{ image = texture, scaleMode = ScaleMode\.ScaleToFit, uv = UV \}/);
+  assert.match(wordmark, /Ui\.Text\(GameIdentity\.Title, .*Theme\.Gold, true\)/);
+  const png = readFileSync(new URL("../Assets/CityHighways/Resources/CityHighways/UI/ViaTopia.png", import.meta.url));
+  assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1774, 887]);
 });
 
 test("New Game is always the red highlighted primary tile", () => {
@@ -1608,9 +1614,11 @@ test("home layout reads style asset and retains a backwards-compatible fallback"
 });
 
 test("header and news sizes are editable without changing C# source", () => {
-  assert.match(home, /Ui\.Text\("City Highways", MenuHomeActionLayout\.LogoFontSize/);
+  assert.match(home, /MenuWordmark\.Home\(MenuHomeActionLayout\.Width, MenuHomeActionLayout\.LogoFontSize\)/);
+  assert.match(wordmark, /Create\(Texture, Mathf\.Min\(width \* [\d.]+f, size \* [\d.]+f\)\)/);
   assert.doesNotMatch(home, /menu\.home\.subtitle|SubtitleFontSize/);
-  assert.match(home, /titleRow\.style\.marginBottom = 30f/);
+  assert.match(wordmark, /title\.style\.marginBottom = 12f/);
+  assert.match(wordmark, /mark\.style\.height = width \/ Aspect/);
   assert.match(home, /_newsBox\.style\.width = BulletinWidth/);
   assert.match(view, /BulletinWidth => Mathf\.Clamp\(MenuHomeActionLayout\.NewsWidth/);
   assert.match(view, /tile\.style\.height = Mathf\.Max\(80f, MenuHomeActionLayout\.NewsMinHeight/);
@@ -1884,9 +1892,9 @@ test("menu tiles keep a static focus outline when motion is reduced", () => {
   assert.doesNotMatch(widgets, /UnityEngine\.Random\.value/);
 });
 
-test("logo bridge and portrait decorations never take input", () => {
-  assert.match(home, /road = new VisualElement \{ pickingMode = PickingMode\.Ignore \}/);
-  assert.match(home, /MenuButton\.DrawLogoBridge/);
+test("ViaTopia logo and portrait decorations never take input", () => {
+  assert.match(wordmark, /mark\.pickingMode = PickingMode\.Ignore/);
+  assert.doesNotMatch(home, /MenuButton\.DrawLogoBridge/);
   assert.match(widgets, /_figure\.pickingMode = PickingMode\.Ignore/);
   assert.match(widgets, /HatLift\(_time, Ui\.ReducedMotion\)/);
 });
