@@ -13,6 +13,17 @@ declare
   live regprocedure := 'public.ops_live(text,text,integer)'::regprocedure;
   apply_op regprocedure := 'public.ops_apply(uuid,text,uuid,timestamptz,text,text,text)'::regprocedure;
 begin
+  perform private.cutover_id();
+  foreach fn in array array['private.cutover_tables()'::regprocedure,
+    'private.reject_cutover_write()'::regprocedure,'private.cutover_id()'::regprocedure,
+    'private.change_cutover(text,uuid)'::regprocedure] loop
+    if has_function_privilege('anon',fn,'EXECUTE')
+      or has_function_privilege('authenticated',fn,'EXECUTE')
+      or has_function_privilege('service_role',fn,'EXECUTE')
+      or exists(select from pg_catalog.pg_proc where oid=fn and prosecdef) then
+      raise exception 'unexpected cutover access on %',fn;
+    end if;
+  end loop;
   foreach rel in array array['public.players','public.admins','public.admin_actions',
       'public.records','public.club_report_receipts','public.match_reports',
       'public.operation_log','private.live_seats','private.record_pool'] loop

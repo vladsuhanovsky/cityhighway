@@ -9,6 +9,8 @@ set local intervalstyle = 'postgres';
 set local extra_float_digits = 3;
 set local bytea_output = 'hex';
 
+-- Keep a pause/resume from crossing this snapshot.
+lock table public.players in access share mode;
 with fingerprints(area, fingerprint) as (
   select 'players', sha256(convert_to(to_jsonb(t)::text, 'UTF8')) from public.players t
   union all
@@ -53,7 +55,8 @@ with fingerprints(area, fingerprint) as (
   group by area
 )
 select jsonb_build_object(
-  'format', 'cityhighways-transfer-v1',
+  'format', 'cityhighways-transfer-v2',
+  'pause', private.cutover_id(),
   'capture', gen_random_uuid(),
   'capturedAt', to_char(transaction_timestamp(), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   'tables', (select jsonb_object_agg(area, jsonb_build_object('count', total, 'checksum', checksum)) from summary),

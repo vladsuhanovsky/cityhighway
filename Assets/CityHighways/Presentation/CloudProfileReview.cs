@@ -599,8 +599,8 @@ namespace CityHighways.Presentation
                     return T("Response timed out. The game will retry automatically.",
                         "Время ожидания истекло. Игра повторит запрос автоматически.");
                 default:
-                    return T("Service unavailable. Check your internet connection.",
-                        "Сервис недоступен. Проверьте подключение к интернету.");
+                    return T("The server is unavailable or the connection was interrupted. Sync will retry automatically.",
+                        "Сервер недоступен или связь прервалась. Игра повторит синхронизацию автоматически.");
             }
         }
 
@@ -669,7 +669,14 @@ namespace CityHighways.Presentation
                 _previous = current;
                 bool busy = state == SyncState.Connecting || state == SyncState.Sending;
                 string detail = "";
-                if (state == SyncState.Retry) detail = RetryHint(issue);
+                if (state == SyncState.Retry)
+                {
+                    detail = RetryHint(issue);
+                    if (!string.IsNullOrEmpty(success) && (issue == CloudProfiles.Issue.Network ||
+                        issue == CloudProfiles.Issue.Timeout))
+                        detail += T($" Last successful sync at {success}.",
+                            $" Последняя успешная синхронизация в {success}.");
+                }
                 else if (state == SyncState.Pending)
                     detail = T("Local changes will sync automatically.", "Локальные изменения отправятся автоматически.");
                 else if (busy)

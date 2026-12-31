@@ -33,9 +33,11 @@ const Transfer = (() => {
     check(typeof text === "string" && text.length <= limit);
     let doc;
     try { doc = JSON.parse(text); } catch { check(false); }
-    fields(doc, ["format", "capture", "capturedAt", "tables", "sequences"]);
-    check(doc.format === "cityhighways-transfer-v1" &&
-      typeof doc.capture === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(doc.capture));
+    const legacy = doc?.format === "cityhighways-transfer-v1";
+    const uuid = value => typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
+    fields(doc, ["format", "capture", "capturedAt", "tables", "sequences", ...(legacy ? [] : ["pause"])]);
+    check(uuid(doc.capture) && (legacy || (doc.format === "cityhighways-transfer-v2" &&
+      (doc.pause === null || uuid(doc.pause)))));
     check(typeof doc.capturedAt === "string" && Number.isFinite(Date.parse(doc.capturedAt)) &&
       new Date(doc.capturedAt).toISOString() === doc.capturedAt);
     fields(doc.tables, areas);
@@ -74,11 +76,31 @@ const Transfer = (() => {
         l.last !== r.last || l.called !== r.called || l.maximum !== r.maximum ? "Счётчик ID" : "";
       rows.push({ label: labels[key] + " · следующий ID", left: String(next(l)), right: String(next(r)), problem });
     }
-    return { before: a.capturedAt, after: b.capturedAt, rows, issues: rows.filter(r => r.problem) };
+    const issues = rows.filter(r => r.problem);
+    const paused = a.pause === undefined || b.pause === undefined ? "unknown" :
+      !a.pause || !b.pause ? "open" : a.pause === b.pause ? "shared" : "separate";
+    return { before: a.capturedAt, after: b.capturedAt, rows, issues, paused };
   }
-  function sample() {
+  function assess(result, mode) {
+    if (mode === "compare") return { ok: !result.issues.length, message: "Только сверка данных" };
+    check(mode === "cutover" || mode === "rollback");
+    if (result.paused === "unknown") return { ok: false, message: "Нужны новые отчёты с состоянием записи." };
+    if (result.paused === "open") return { ok: false, message: "Запись не остановлена на обеих базах. Проверьте паузу." };
+    if (mode === "cutover" && result.paused !== "shared")
+      return { ok: false, message: "Копия и источник относятся к разным паузам. Повторите восстановление." };
+    if (mode === "rollback" && result.paused !== "separate")
+      return { ok: false, message: "Для отката заново остановите запись на новом сервере и снимите свежие отчёты." };
+    if (result.issues.length) return { ok: false, message: mode === "rollback"
+      ? "Прямой возврат заблокирован. Перенесите новые данные и проверьте восстановление."
+      : "Устраните расхождения перед переключением." };
+    return { ok: true, message: mode === "rollback"
+      ? "Данные совпали после повторной паузы. Проверьте маршрутизацию и состояние серверов."
+      : "Данные и пауза совпали. До включения записи проверьте серверы, доступ и маршрутизацию." };
+  }
+  function sample(mode = "cutover") {
     const source = {
-      format: "cityhighways-transfer-v1",
+      format: "cityhighways-transfer-v2",
+      pause: "10000000-0000-4000-8000-000000000001",
       capture: "00000000-0000-4000-8000-000000000001",
       capturedAt: "2026-12-30T09:00:00.000Z",
       tables: Object.fromEntries(areas.map((key, i) =>
@@ -89,12 +111,13 @@ const Transfer = (() => {
     const copy = structuredClone(source);
     copy.capture = "00000000-0000-4000-8000-000000000002";
     copy.capturedAt = "2026-12-30T09:14:00.000Z";
+    if (mode === "rollback") copy.pause = "10000000-0000-4000-8000-000000000002";
     copy.tables.players.checksum = "b".repeat(64);
     copy.tables.record_pool.count = "1379";
     copy.tables.record_pool.checksum = "c".repeat(64);
     return compare(JSON.stringify(source), JSON.stringify(copy));
   }
-  return { limit, compare, sample };
+  return { limit, compare, assess, sample };
 })();
 
 if (typeof module !== "undefined" && module.exports) {
@@ -102,16 +125,21 @@ if (typeof module !== "undefined" && module.exports) {
   if (require.main === module) {
     const fs = require("node:fs");
     try {
-      if (process.argv.length !== 4) throw Error();
-      const inputs = process.argv.slice(2).map(path => {
+      const args = process.argv.slice(2);
+      const mode = args.length === 2 ? "compare" : args.shift()?.replace(/^--/, "");
+      if (args.length !== 2 || !["compare", "cutover", "rollback"].includes(mode)) throw Error();
+      const inputs = args.map(path => {
         const stat = fs.statSync(path);
         if (!stat.isFile() || stat.size > Transfer.limit) throw Error();
         return fs.readFileSync(path, "utf8");
       });
-      const { rows, issues } = Transfer.compare(...inputs);
+      const result = Transfer.compare(...inputs);
+      const { rows, issues } = result;
+      const decision = Transfer.assess(result, mode);
+      console.log(decision.message);
       console.log("Проверено", rows.length, "· расхождений", issues.length);
       for (const item of issues) console.error(item.label, "·", item.problem);
-      if (issues.length) process.exitCode = 1;
+      if (!decision.ok) process.exitCode = 1;
     } catch {
       console.error("Нужны два разных отчёта transfer.sql. Запустите node transfer.js before.json after.json");
       process.exitCode = 2;

@@ -960,6 +960,14 @@ namespace CityHighways.PlayModeTests
                 Assert.AreEqual(CloudProfileReview.RetryHint(CloudProfiles.Issue.Storage), detail.text);
                 panel.ShowStatus(CloudProfiles.SyncState.Retry, 49, CloudProfiles.Issue.Network, "", 0);
                 Assert.AreEqual(CloudProfileReview.RetryHint(CloudProfiles.Issue.Network), detail.text);
+                panel.ShowStatus(CloudProfiles.SyncState.Retry, 49, CloudProfiles.Issue.Network, "12:34", 7);
+                yield return null;
+                StringAssert.Contains("12:34", detail.text);
+                StringAssert.Contains("7", detail.text);
+                StringAssert.Contains("49", panel.Q<Label>("cloud-sync-caption").text);
+                Assert.AreEqual(DisplayStyle.None, sync.resolvedStyle.display);
+                panel.ShowStatus(CloudProfiles.SyncState.Retry, 25, CloudProfiles.Issue.Account, "12:34", 0);
+                StringAssert.DoesNotContain("12:34", detail.text);
                 panel.ShowStatus(CloudProfiles.SyncState.Current, 0, CloudProfiles.Issue.None, "12:34", 0);
                 StringAssert.Contains("12:34", detail.text);
                 panel.ShowStatus(CloudProfiles.SyncState.Offline, 0, CloudProfiles.Issue.None, "12:34", 7);

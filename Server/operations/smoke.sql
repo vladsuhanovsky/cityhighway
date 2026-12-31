@@ -21,6 +21,7 @@ grant all on public.players, public.admins, public.admin_actions to authenticate
 grant all on public.admin_actions to service_role;
 \ir ../supabase/migrations/20270102_delivery.sql
 \ir ../supabase/migrations/20270103_sync_finish.sql
+\ir ../supabase/migrations/20270104_cutover.sql
 \ir preflight.sql
 
 insert into auth.users values ('11111111-1111-4111-8111-111111111111');
