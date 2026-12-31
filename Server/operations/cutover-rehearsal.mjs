@@ -43,10 +43,30 @@ function backup(name) {
   return dump;
 }
 
+const stage = "a".repeat(32), other = "b".repeat(32);
+const bind = (name, id, previous = "none", expected = name, status = 0) =>
+  file(name,"bind-stage",["-v","expected_database="+expected,"-v","stage_id="+id,"-v","previous_stage="+previous],status);
+const matches = (name, id) => sql(name, "set role service_role; select public.stage_matches('"+id+"')");
+function bindRestored(name) {
+  // A logical restore must not silently activate the source kit.
+  assert.equal(matches(name,stage),"f");
+  bind(name,stage);
+  assert.equal(matches(name,stage),"t");
+}
 const old="cutover_source", next="cutover_target", back="cutover_recovered";
 try {
   restore(old,process.argv[2]);
   assert.equal(sql(old,"select count(*) from public.operation_log where request_id='44444444-4444-4444-8444-444444444444' and reason='internal only'"),"1");
+  bind(old,stage,"none",next,3);
+  bind(old,"bad","none",old,3);
+  bindRestored(old);
+  bind(old,other,"none",old,3);
+  assert.equal(matches(old,other),"f");
+  bind(old,other,stage);
+  assert.equal(matches(old,stage),"f");
+  assert.equal(matches(old,other),"t");
+  bind(old,stage,other);
+  file(old,"stage-binding-smoke");
   const baseline=snapshot(old,"baseline");
   file(old,"pause",["-v","expected_database="+next],3);
   const started = new Date().toISOString();
@@ -63,6 +83,7 @@ try {
   const initialDump = backup(old);
   out.mark("backup");
   restore(next,initialDump);
+  bindRestored(next);
   out.mark("restore");
   file(next,"cutover-smoke");
   const restored=snapshot(next,"restored");
@@ -103,6 +124,7 @@ try {
   const latestDump = backup(next);
   recovery.mark("backup");
   restore(back,latestDump);
+  bindRestored(back);
   recovery.mark("restore");
   compare("cutover",changed,snapshot(back,"recovered"),0);
   recovery.mark("compare");

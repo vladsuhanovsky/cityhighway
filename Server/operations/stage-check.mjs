@@ -1,4 +1,4 @@
-// Run from the prepared kit. Only the two packaged game routes are contacted.
+// Run from the prepared kit. The two routes verify their database binding without accessing profiles.
 import { createRequire } from "node:module";
 const Stage = createRequire(import.meta.url)("./stage.js");
 const connection = null;

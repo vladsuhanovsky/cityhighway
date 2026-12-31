@@ -24,6 +24,13 @@ namespace CityHighways.Presentation
     public static class CloudProfiles
     {
         internal const string StageId = "";
+
+        internal static void ApplyStageHeader(UnityWebRequest web)
+        {
+            if (!string.IsNullOrEmpty(StageId))
+                web.SetRequestHeader("X-ViaTopia-Stage", StageId);
+        }
+
         public const string Url = "https://nswqxnjyxlrtfzdlounk.supabase.co";
         public const string PublishableKey = "sb_publishable_uawmnbX-MRpqMCeWBFZdCA_0yXpJ_qK";
         const string Function = "/functions/v1/player-sync";
@@ -460,6 +467,7 @@ namespace CityHighways.Presentation
             };
             web.SetRequestHeader("Content-Type", "application/json");
             web.SetRequestHeader("apikey", PublishableKey);
+            CloudProfiles.ApplyStageHeader(web);
             UnityWebRequestAsyncOperation operation;
             try { operation = web.SendWebRequest(); }
             catch

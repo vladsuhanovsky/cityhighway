@@ -20,6 +20,11 @@ declare
   brief jsonb := public.ops_stage_status();
   awaiting bigint := (select count(*) from public.admin_actions where applied_at is null);
 begin
+  begin
+    perform public.ops_bound_status(repeat('a',32),true);
+    raise exception 'unbound copy accepted stage marker';
+  exception when insufficient_privilege then null;
+  end;
   if awaiting=0 or info->>'checked_at' is null or brief-'checked_at' <> '{"schema":10,"paused":false}'::jsonb
     or info-'checked_at' is distinct from jsonb_build_object('schema',10,'paused',false,
       'pending',awaiting,'late',awaiting,'seats',0) then

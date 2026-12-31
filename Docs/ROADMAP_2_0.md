@@ -956,6 +956,12 @@ The disposable PostgreSQL workflow now measures cutover, a direct return without
 
 Open the [operator stopwatch](../Server/operations/drill.html) from Transfer to inspect the fixture report or time a manual rehearsal offline. When reconciliation rules out a direct return, the operator can move to recovery without restarting the clock. See the [operator checklist](../Server/operations/README.md). Local fixture timings do not establish production downtime. Pending acceptance includes the isolated Russian host with representative anonymized data, two real Steam clients, route changes and end-to-end availability during recovery.
 
+### Stage 12 — verify the staging database behind each route
+
+Migration eleven adds an owner-managed database binding and two read-only RPCs. The packaged console checks its own binding before opening profiles and before edits. Both edge functions validate the kit header, required settings and their database marker before handling a staging player's request. Ordinary builds omit the header. Steam verification still applies.
+
+The offline kit includes the binding script and shared edge dependency. The disposable drill checks stale rotations, role restrictions, session overrides and a separate binding after restoring each database. Follow the [operator instructions](../Server/operations/README.md) to deploy the same kit versions together. A marker is public and does not identify a physical host or fence writes. Live checks still require an isolated Russian host, representative data, two real Steam clients and timed route changes.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

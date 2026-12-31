@@ -359,6 +359,7 @@ namespace CityHighways.Presentation
                     };
                     web.SetRequestHeader("Content-Type", "application/json");
                     web.SetRequestHeader("apikey", CloudProfiles.PublishableKey);
+                    CloudProfiles.ApplyStageHeader(web);
                     UnityWebRequestAsyncOperation operation;
                     try { operation = web.SendWebRequest(); }
                     catch

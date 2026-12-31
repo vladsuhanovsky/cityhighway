@@ -1,3 +1,4 @@
+import { guardStage } from "../_shared/stage.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -89,6 +90,7 @@ function fixture(overrides = {}, closes = false, journal = false, live = false) 
   };
   let serve;
   const bindings = {
+    guardStage,
     Deno: { env: { get: key => key === "ALLOW_UNVERIFIED" || (journal && key === "MATCH_JOURNAL") ||
       (live && ["STEAM_WEB_API_KEY","STEAM_APP_ID","LIVE_SEATS"].includes(key)) ? "1" : undefined },
       serve: fn => { serve = fn; } },

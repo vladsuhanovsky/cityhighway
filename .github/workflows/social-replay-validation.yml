@@ -3,6 +3,7 @@ name: Social replay submission guard
 on:
   pull_request:
     paths:
+      - "Server/supabase/functions/_shared/**"
       - "Server/supabase/functions/social/**"
       - "Server/supabase/functions/player-sync/**"
       - "Assets/CityHighways/Presentation/CloudProfileSyncSchedule.cs"
@@ -47,6 +48,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "Server/supabase/functions/_shared/**"
       - "Server/supabase/functions/social/**"
       - "Server/supabase/functions/player-sync/**"
       - "Assets/CityHighways/Presentation/CloudProfileSyncSchedule.cs"

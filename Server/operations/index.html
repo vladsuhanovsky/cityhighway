@@ -156,7 +156,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <div><h2>Состояние стенда</h2><p class="muted" id="stageStamp" role="status"></p></div>
 <label id="exampleLabel" hidden>Пример <select id="example">
 <option value="open">Рабочий режим</option><option value="pause">Пауза переноса</option>
-<option value="partial">Сбой службы</option><option value="unknown">База недоступна</option>
+<option value="partial">Сбой службы</option><option value="binding">Другая база</option><option value="unknown">База недоступна</option>
 </select></label>
 </div>
 <div class="stageColumns">
@@ -173,7 +173,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <button id="stageTransfer">Проверить перенос →</button>
 </div>
 </div>
-<hr><p class="muted">Статус записи получен из базы. Перед изменением данных панель проверит его ещё раз. Проверка служб не запускает партию и не подтверждает вход через Steam или расположение сервера.</p>
+<hr><p class="muted">Панель и обе службы сверяют метку комплекта с базой. Перед внесением изменений панель повторно проверит метку и статус записи. Проверка служб не запускает партию и не подтверждает вход через Steam или расположение сервера.</p>
 </section>
 <section id="transfer" hidden>
 <div class="flex" style="justify-content:space-between"><h2>Проверка переноса</h2>
@@ -328,11 +328,11 @@ async function readStatus(summary=false){
   const turn=++statusRequest;
   try{
     let info;
-    if(connection)info=await api("/rest/v1/rpc/ops_stage_status",{p_summary:summary});
+    if(connection)info=await api("/rest/v1/rpc/ops_bound_status",{p_stage:connection.stage,p_summary:summary});
     else{
       if($("example").value==="unknown")throw Error();
       const waiting=demo.admin_actions.filter(a=>!a.applied_at);
-      info={schema:10,paused:$("example").value==="pause",checked_at:new Date().toISOString(),
+      info={schema:11,paused:$("example").value==="pause",checked_at:new Date().toISOString(),
         seats:demo.live.reduce((n,r)=>n+r.connected,0),pending:waiting.length,
         late:waiting.filter(a=>Date.now()-Date.parse(a.created_at)>=86400000).length};
     }
@@ -366,16 +366,18 @@ async function checkStage(){
   stageCounts(null);
   const [info,...codes]=await Promise.all([readStatus(true),...Stage.services.map(service=>
     connection?Stage.check(connection,service).catch(()=>"offline"):
+      $("example").value==="binding"&&service==="player-sync"?"binding":
       $("example").value==="partial"&&service==="social"?"package":"ok")]);
   if(turn!==generation||tab!=="stage")return;
   $("stageStamp").textContent=(connection?"Проверено":"Демо")+" · "+new Date().toLocaleTimeString("ru-RU");
   const broken=!info||codes.some(code=>code!=="ok");
   $("stageVerdict").className=broken?"bad":info.paused?"warn":"good";
   $("stageVerdict").textContent=!info?"Состояние базы неизвестно. Правки недоступны.":
+    codes.includes("binding")?"Одна из служб не подтвердила привязку базы. Не подключайте игроков.":
     info.paused?"Идёт перенос. Данные доступны для чтения.":
     broken?"Проверьте службы перед подключением игроков.":"База и обе игровые службы отвечают.";
-  serviceRow("База данных",!info?"Нет статуса":info.paused?"Пауза":"Запись открыта",!info?"bad":info.paused?"warn":"",
-    info?"Схема 10 · Серверное время "+date(info.checked_at):"Проверьте подключение, миграции и права администратора.");
+  serviceRow("База диспетчерской",!info?"Нет статуса":info.paused?"Пауза":"Запись открыта",!info?"bad":info.paused?"warn":"",
+    info?"Схема 11 · Метка проверена · Время "+date(info.checked_at):"Проверьте привязку базы, миграции и права администратора.");
   codes.forEach((code,i)=>serviceRow(i===0?"Синхронизация профилей":"Партии и клубы",
     code==="ok"?"Доступна":"Проверить",code==="ok"?"":"bad",Stage.hints[code]));
   stageCounts(info);
@@ -407,8 +409,13 @@ $("login").onsubmit=async e=>{
     const session=await api("/auth/v1/token?grant_type=password",{email:$("mail").value,password:$("pass").value});
     token=session.access_token;
     if(!token || !(await api("/rest/v1/admins?select=user_id&limit=1")).length)throw Error();
+    if(!await readStatus()){
+      reset();
+      $("notice").textContent="Не удалось подтвердить привязку базы. Проверьте комплект стенда и доступ к статусу.";
+      return;
+    }
     $("login").hidden=true;
-    $("workspace").hidden=$("leave").hidden=false; switchTab("players");readStatus();
+    $("workspace").hidden=$("leave").hidden=false; switchTab("players");
   }catch{reset();$("notice").textContent="Не удалось войти. Проверьте учётную запись и права администратора."}
   finally{$("pass").value="";button.disabled=false}
 };
