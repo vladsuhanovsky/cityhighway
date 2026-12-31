@@ -2,7 +2,7 @@
 const Stage = (() => {
   const services = Object.freeze(["player-sync", "social"]);
   function status(value, summary = false) {
-    if (value?.schema !== 10 || typeof value.paused !== "boolean" ||
+    if (value?.schema !== 11 || typeof value.paused !== "boolean" ||
         typeof value.checked_at !== "string" || !Number.isFinite(Date.parse(value.checked_at)))
       throw Error("Нет достоверного ответа о состоянии записи.");
     if (summary && (["pending","late","seats"].some(k => !Number.isSafeInteger(value[k]) || value[k] < 0)
@@ -25,16 +25,21 @@ const Stage = (() => {
       if (response.status === 401 || response.status === 403) return "access";
       if (response.status !== 200) return "gateway";
       const result = await response.json();
-      if (result?.protocol !== 1 || result.service !== service || typeof result.ready !== "boolean")
+      if (result?.protocol !== 2 || result.service !== service || typeof result.ready !== "boolean")
         return "unexpected";
-      return result.ready ? "ok" : "settings";
+      if (!result.ready) return result.database === "unchecked" ? "settings" : "unexpected";
+      if (result.database === "match") return "ok";
+      if (result.database === "mismatch") return "binding";
+      return result.database === "unavailable" ? "database" : "unexpected";
     } catch (error) {
       return error?.name === "TimeoutError" ? "timeout" : "offline";
     }
   }
 
   const hints = Object.freeze({
-    ok: "Служба отвечает. Обязательные настройки заданы.",
+    ok: "Настройки и привязка базы к комплекту проверены.",
+    binding: "Метка базы не совпала. Проверьте адрес службы и привязку после восстановления.",
+    database: "База не ответила на проверку. Проверьте доступ службы, миграцию 11 и соединение.",
     package: "Проверьте маршрут и идентификатор комплекта.",
     access: "Шлюз отклонил запрос. Проверьте клиентский ключ и правила доступа.",
     gateway: "Проверьте маршрут шлюза и версию функции.",

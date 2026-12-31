@@ -23,6 +23,7 @@ grant all on public.admin_actions to service_role;
 \ir ../supabase/migrations/20270103_sync_finish.sql
 \ir ../supabase/migrations/20270104_cutover.sql
 \ir ../supabase/migrations/20270105_stage_status.sql
+\ir ../supabase/migrations/20270106_stage_binding.sql
 \ir preflight.sql
 
 insert into auth.users values ('11111111-1111-4111-8111-111111111111');

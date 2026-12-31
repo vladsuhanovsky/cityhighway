@@ -4,11 +4,26 @@ using CityHighways.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.UIElements;
+using UnityEngine.Networking;
 
 namespace CityHighways.Tests
 {
     public class ViaTopiaTests
     {
+        [Test]
+        public void UnityRequestsUseOnlyTheCurrentKitHeaderWithoutSending()
+        {
+            using (var request = new UnityWebRequest("https://example.invalid/", UnityWebRequest.kHttpVerbPOST))
+            {
+                request.SetRequestHeader("apikey", "local-test");
+                CloudProfiles.ApplyStageHeader(request);
+                Assert.AreEqual("local-test", request.GetRequestHeader("apikey"));
+                string actual = request.GetRequestHeader("X-ViaTopia-Stage");
+                Assert.AreEqual(CloudProfiles.StageId, actual ?? "");
+                Assert.AreEqual(SocialCloud.StageId, CloudProfiles.StageId);
+            }
+        }
+
         [Test]
         public void MenuLoadsTheRealTransparentTitleWithoutMipmaps()
         {

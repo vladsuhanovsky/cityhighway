@@ -26,7 +26,13 @@ test("reject missing or ambiguous Unity settings", () => {
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
   const keys=[...files.keys()];
-  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,10);
+  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,11);
+  assert.ok(files.has("migrations/20270106_stage_binding.sql"));
+  assert.ok(files.get("checks/bind-stage.sql").startsWith("\\set stage_id "+config.stage+"\n"));
+  assert.match(files.get("functions/_shared/stage.mjs"), /stage_matches/);
+  assert.match(files.get("admin/index.html"), /rpc\/ops_bound_status/);
+  for (const service of ["player-sync","social"])
+    assert.ok(files.get("functions/"+service+"/index.ts").includes("../_shared/stage.mjs"));
   assert.ok(files.has("migrations/20270105_stage_status.sql"));
   assert.match(config.stage,/^[0-9a-f]{32}$/);
   assert.notEqual(config.stage,connectionFor(env).stage);
@@ -84,7 +90,7 @@ test("packaged checker requires both services and never prints credentials", () 
         globalThis.fetch = async (url, options) => {
           const service = new URL(url).pathname.split("/").pop();
           const ready = service !== "${failed}" && JSON.parse(options.body).stage === "${config.stage}";
-          return Response.json({service, protocol:1, ready});
+          return Response.json({service, protocol:2, ready, database:ready?"match":"unchecked"});
         };`;
       const run = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(fixture), checker],
         { encoding: "utf8", timeout: 10000 });

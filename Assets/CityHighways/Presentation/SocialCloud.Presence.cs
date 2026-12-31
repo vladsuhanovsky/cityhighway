@@ -129,6 +129,7 @@ namespace CityHighways.Presentation
                         web.redirectLimit = 0;
                         web.SetRequestHeader("Content-Type", "application/json");
                         web.SetRequestHeader("apikey", CloudProfiles.PublishableKey);
+                        CloudProfiles.ApplyStageHeader(web);
                         web.SendWebRequest().completed += _ => web.Dispose();
                     }
                     catch (Exception) { web?.Dispose(); }

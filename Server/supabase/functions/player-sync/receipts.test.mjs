@@ -1,3 +1,4 @@
+import { guardStage } from "../_shared/stage.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -57,10 +58,10 @@ function fixture(failure, initial = null, verified = false, finish = null) {
     },
   };
   vm.runInNewContext(source, {
-    Request, Response, crypto,
+    Request, Response, crypto, guardStage,
     fetch: async () => Response.json({ response: { params: { result: "OK", steamid: "123456" } } }),
     createClient: () => db,
-    Deno: { env: { get: key => key === "SYNC_FINISH" ? (finish ? "1" : "") :
+    Deno: { env: { get: key => key === "CH_STAGE_ID" ? "" : key === "SYNC_FINISH" ? (finish ? "1" : "") :
       verified ? "test" : key === "ALLOW_UNVERIFIED" ? "1" : "" }, serve: fn => { handler = fn; } },
   });
   const sync = (applied, base = "", revision = a, wallet = 10, fields = {}, claimedId = "123456") => handler(new Request("https://example.invalid", {

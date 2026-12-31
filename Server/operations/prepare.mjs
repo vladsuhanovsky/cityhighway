@@ -69,10 +69,12 @@ export function packageFiles(config, client) {
   files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + markStage(presence, config));
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
     "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review",
-    "20270102_delivery", "20270103_sync_finish", "20270104_cutover", "20270105_stage_status"]) {
+    "20270102_delivery", "20270103_sync_finish", "20270104_cutover", "20270105_stage_status", "20270106_stage_binding"]) {
     const path = "migrations/" + sql + ".sql";
     files.set(path, read("Server/supabase/" + path));
   }
+  files.set("checks/bind-stage.sql", "\\set stage_id " + config.stage + "\n" + read("Server/operations/bind-stage.sql"));
+  files.set("functions/_shared/stage.mjs", read("Server/supabase/functions/_shared/stage.mjs"));
   // Include only local function dependencies. No test fixtures, .env files or database dumps.
   function addFunction(path) {
     if (files.has(path)) return;

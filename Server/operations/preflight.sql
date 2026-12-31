@@ -5,6 +5,8 @@ do $$
 declare
   rel text;
   fn regprocedure;
+  bound_status regprocedure := 'public.ops_bound_status(text,boolean)'::regprocedure;
+  stage_matches regprocedure := 'public.stage_matches(text)'::regprocedure;
   stage_status regprocedure := 'public.ops_stage_status(boolean)'::regprocedure;
   finish_sync regprocedure := 'public.finish_player_sync(text,text,bigint[])'::regprocedure;
   deliveries regprocedure := 'public.ops_deliveries(text,text,bigint)'::regprocedure;
@@ -15,7 +17,7 @@ declare
   apply_op regprocedure := 'public.ops_apply(uuid,text,uuid,timestamptz,text,text,text)'::regprocedure;
 begin
   perform private.cutover_id();
-  foreach fn in array array['private.cutover_tables()'::regprocedure,
+  foreach fn in array array['private.bound_stage()'::regprocedure,'private.cutover_tables()'::regprocedure,
     'private.reject_cutover_write()'::regprocedure,'private.cutover_id()'::regprocedure,
     'private.change_cutover(text,uuid)'::regprocedure] loop
     if has_function_privilege('anon',fn,'EXECUTE')
@@ -76,11 +78,19 @@ begin
     or not exists(select from pg_catalog.pg_proc where oid=finish_sync and prosecdef) then
     raise exception 'unexpected access to profile finalization';
   end if;
+  if has_function_privilege('anon',stage_matches,'EXECUTE')
+    or has_function_privilege('authenticated',stage_matches,'EXECUTE')
+    or not has_function_privilege('service_role',stage_matches,'EXECUTE')
+    or has_function_privilege('service_role',bound_status,'EXECUTE')
+    or (select count(*) from pg_catalog.pg_proc where oid in (bound_status,stage_matches)
+        and provolatile='s' and prosecdef) <> 2 then
+    raise exception 'unexpected stage binding permissions or volatility';
+  end if;
   if has_function_privilege('service_role',stage_status,'EXECUTE')
     or not exists(select from pg_catalog.pg_proc where oid=stage_status and provolatile='s') then
     raise exception 'unexpected stage status privileges or volatility';
   end if;
-  foreach fn in array array[pulse,live,apply_op,journal,reconcile,deliveries,stage_status] loop
+  foreach fn in array array[pulse,live,apply_op,journal,reconcile,deliveries,stage_status,bound_status] loop
     if has_function_privilege('anon',fn,'EXECUTE') or
        has_function_privilege('authenticated',fn,'EXECUTE') <> (fn not in (pulse,journal)) then
       raise exception 'unexpected client access to %',fn;
