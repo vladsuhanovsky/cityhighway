@@ -45,6 +45,11 @@ test("isolated package has matching targets, all dependencies and only public se
   assert.match(files.get("checks/transfer.sql"), /repeatable read read only/);
   assert.ok(files.get("admin/index.html").includes(files.get("checks/transfer.js")));
   assert.ok(!files.get("admin/index.html").includes("<script src="));
+  const drill = files.get("admin/drill.html");
+  assert.match(files.get("admin/index.html"), /href="drill\.html"/);
+  assert.match(drill, /const Drill =/);
+  assert.doesNotMatch(drill, /<script src=|fetch\(|XMLHttpRequest|localStorage|sessionStorage/);
+  assert.ok(!drill.includes(config.key) && !drill.includes(config.url) && !drill.includes(config.stage));
   assert.match(files.get("admin/index.html"), /const Delivery =/);
   assert.match(files.get("admin/index.html"), /rpc\/ops_deliveries/);
   assert.ok(files.has("migrations/20261231_live_seats.sql"));

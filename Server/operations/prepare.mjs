@@ -37,6 +37,11 @@ export function clientFor(source, config) {
 
 export function packageFiles(config, client) {
   const files = new Map();
+  const drill = read("Server/operations/drill.js");
+  const stopwatch = read("Server/operations/drill.html");
+  const drillTag = '<script src="drill.js"></script>';
+  if (stopwatch.split(drillTag).length !== 2 || /<\/script/i.test(drill)) throw Error("Invalid stopwatch");
+  files.set("admin/drill.html", stopwatch.replace(drillTag, () => "<script>" + drill + "</script>"));
   const transfer = read("Server/operations/transfer.js");
   const tag = '<script src="transfer.js"></script>';
   const template = read("Server/operations/index.html");

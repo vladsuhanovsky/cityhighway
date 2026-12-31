@@ -157,7 +157,7 @@ jobs:
           createdb sync_race
           pg_restore --exit-on-error --single-transaction -d sync_race "$cluster/fixture.dump"
           PGDATABASE=sync_race node Server/operations/sync-race.mjs
-          node Server/operations/cutover-rehearsal.mjs "$cluster/fixture.dump"
+          node Server/operations/cutover-rehearsal.mjs "$cluster/fixture.dump" "$RUNNER_TEMP/viatopia-drill.json"
           psql -X -v ON_ERROR_STOP=1 -d rehearsal -f Server/operations/stage-status-smoke.sql
           snapshot rehearsal rolled_back
           node Server/operations/transfer.js "$cluster/before.json" "$cluster/rolled_back.json"
@@ -172,3 +172,10 @@ jobs:
           snapshot rehearsal before
           psql -X -v ON_ERROR_STOP=1 -d rehearsal -c "select setval('public.records_id_seq',1,false)"
           expect_difference
+      - name: Save timings for the disposable fixture only
+        uses: actions/upload-artifact@v4
+        with:
+          name: viatopia-drill
+          path: ${{ runner.temp }}/viatopia-drill.json
+          if-no-files-found: error
+          retention-days: 7

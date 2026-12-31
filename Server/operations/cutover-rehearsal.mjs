@@ -1,7 +1,8 @@
 // CI only. Create disposable databases and restore only the smoke.sql fixture.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import Drill from "./drill.js";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,38 +49,78 @@ try {
   assert.equal(sql(old,"select count(*) from public.operation_log where request_id='44444444-4444-4444-8444-444444444444' and reason='internal only'"),"1");
   const baseline=snapshot(old,"baseline");
   file(old,"pause",["-v","expected_database="+next],3);
+  const started = new Date().toISOString();
+  const out = Drill.timer("cutover");
   const marker=pause(old);
+  out.mark("pause");
   assert.match(marker,/^[0-9a-f-]{36}$/);
   file(old,"pause",["-v","expected_database="+old],3);
   resume(old,"00000000-0000-4000-8000-000000000000",3);
   file(old,"cutover-smoke");
   const source=snapshot(old,"source");
   compare("cutover",baseline,source,1);
-  restore(next,backup(old));
+  out.mark("snapshot");
+  const initialDump = backup(old);
+  out.mark("backup");
+  restore(next,initialDump);
+  out.mark("restore");
   file(next,"cutover-smoke");
   const restored=snapshot(next,"restored");
   compare("cutover",source,restored,0);
   compare("rollback",source,restored,1);
+  out.mark("compare");
   resume(next,marker);
+  out.mark("resume");
   file(old,"cutover-smoke");
+
+  const direct = Drill.timer("rollback");
   const noChanges=pause(next);
-  compare("rollback",source,snapshot(next,"nochanges"),0);
+  direct.mark("pause");
+  const original = snapshot(old,"original"), quiet = snapshot(next,"nochanges");
+  direct.mark("snapshot");
+  compare("rollback",original,quiet,0);
   resume(next,marker,3);
+  direct.mark("compare");
+  resume(old,marker);
+  direct.mark("resume");
+  assert.equal(sql(old,"select private.cutover_id() is null"),"t");
+  file(next,"cutover-smoke");
+
+  // Re-arm the fixture, never leaving two writers open.
+  pause(old);
+  const frozen = snapshot(old,"frozen");
+  compare("rollback",frozen,snapshot(next,"return"),0);
   resume(next,noChanges);
   sql(next,"update public.players set wallet=wallet+1 where id='steam:555555'");
+  const recovery = Drill.timer("recovery");
   const newMarker=pause(next);
+  recovery.mark("pause");
   const changed=snapshot(next,"changed");
-  compare("rollback",source,changed,1);
+  compare("rollback",frozen,changed,1);
+  recovery.mark("snapshot");
   // A direct rollback would lose the accepted write. Restore into a fresh
   // database and verify the new state before turning on the returning writer.
-  restore(back,backup(next));
+  const latestDump = backup(next);
+  recovery.mark("backup");
+  restore(back,latestDump);
+  recovery.mark("restore");
   compare("cutover",changed,snapshot(back,"recovered"),0);
+  recovery.mark("compare");
   resume(back,newMarker);
+  recovery.mark("resume");
   assert.equal(sql(back,"select wallet from public.players where id='steam:555555'"),
     String(Number(sql(old,"select wallet from public.players where id='steam:555555'"))+1));
   assert.equal(sql(back,"select private.cutover_id() is null"),"t");
   file(next,"cutover-smoke");
   file(old,"cutover-smoke");
+  const report = Drill.report("fixture", started, [
+    out.finish(statSync(initialDump).size), direct.finish(), recovery.finish(statSync(latestDump).size)
+  ]);
+  if (process.argv[3]) writeFileSync(process.argv[3], JSON.stringify(report,null,2)+"\n", {flag:"wx"});
+  for (const run of report.runs) {
+    const { duration, longest } = Drill.summary(run,null);
+    console.log(run.scenario, duration, "ms · longest", longest, run.ms[longest], "ms · dump bytes", run.bytes ?? "n/a");
+  }
   console.log("cutover, stale resume, rollback and recovery with a new write passed");
 } finally {
   assert.equal(dirname(resolve(scratch)),resolve(tmpdir()));
