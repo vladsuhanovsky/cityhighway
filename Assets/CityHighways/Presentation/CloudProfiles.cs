@@ -17,8 +17,7 @@ namespace CityHighways.Presentation
     /// В ответ приходят бан и действия администратора (начислить влияние, выдать или забрать вещь, сообщение) —
     /// игра применяет их и в следующий раз сообщает, какие применила.
     ///
-    /// Синхронизация: при запуске, через 8 с после любого сохранения профиля и раз в 5 минут. Без Steam (запуск не
-    /// из магазина) — ничего не отправляется. Ключ в коде — публичный (publishable): он не даёт доступа к таблицам,
+    /// Синхронизация: при запуске, через 8 с после любого сохранения профиля и раз в 5 минут. Для локальной игры доступна отдельная добровольная отправка сводки. Ключ в коде — публичный (publishable): он не даёт доступа к таблицам,
     /// всё идёт через функцию.
     /// </summary>
     public static class CloudProfiles
@@ -302,11 +301,16 @@ namespace CityHighways.Presentation
         }
 
         /// <summary>Профиль изменился — отправить чуть позже (несколько сохранений подряд уйдут одним запросом).</summary>
-        public static void MarkDirty() => Schedule.MarkDirty(Now);
+        public static void MarkDirty()
+        {
+            Schedule.MarkDirty(Now);
+            GuestProfiles.MarkDirty();
+        }
 
         /// <summary>Каждый кадр из приложения: отложенная и периодическая синхронизация.</summary>
         public static void Tick()
         {
+            GuestProfiles.Tick();
             EnsureSteamAccount();
             float now = Now;
             if (!_started)

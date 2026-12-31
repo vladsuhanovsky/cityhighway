@@ -27,8 +27,11 @@ declare
   info jsonb := public.ops_bound_status(repeat('a',32),true);
 begin
   if info-'checked_at' is distinct from
-    (public.ops_stage_status(true)-'checked_at') || jsonb_build_object('schema',11) then
+    (public.ops_stage_status(true)-'checked_at') || jsonb_build_object('schema',12,'guests',2) then
     raise exception 'incorrect operator status';
+  end if;
+  if public.ops_bound_status(repeat('a',32),false) ? 'guests' then
+    raise exception 'brief check requested guest totals';
   end if;
   begin
     perform public.ops_bound_status(repeat('b',32));
