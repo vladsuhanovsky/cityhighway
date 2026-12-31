@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ViaTopia · Репетиция переноса</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--muted:#a9bfd5;--gold:#ffbf48;--mint:#57dfbd;--line:#304967}
+body{background:#0b1525;color:#f2f6ff;font:15px/1.45 "Segoe UI",sans-serif;margin:0}
+main{width:min(980px,92%);margin:32px auto}
+header,.row,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:16px}
+strong{font-size:21px;font-weight:900}strong span,#delta{color:var(--gold)}
+h1{font-size:clamp(23px,4vw,32px);letter-spacing:-.7px;margin:22px 0 2px}
+p{margin:0 0 16px}label,small,.muted{color:var(--muted)}
+small,label{font-size:13px}
+label{display:grid;gap:5px}
+button,input,select{font:600 15px "Segoe UI",sans-serif;min-height:44px;background:#102139;color:#eff4ff;
+ border:1px solid #456080;max-width:100%;padding:9px 13px;border-radius:4px;min-width:0}
+button{cursor:pointer;background:#213b59;box-shadow:inset 0 -3px #0003}
+button:hover{filter:brightness(1.16)}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+.primary{color:#102139;background:var(--gold);border-color:var(--gold)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+#budget{width:136px}
+.panel{padding:22px;background:#13243a;border:1px solid var(--line);border-radius:7px}
+.metrics{display:grid;grid-template-columns:1fr 1.4fr 1fr;border-block:1px solid var(--line);margin:18px 0}
+.metrics div{padding:14px 0}
+.metrics b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+#elapsed,.ok{color:var(--mint)!important}
+#line{margin-left:auto}
+#bars{list-style:none;padding:0;margin:20px 0}
+li{display:grid;grid-template-columns:minmax(235px,1fr) 2fr 95px;align-items:center;gap:10px;padding:8px 0}
+li b{text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+li div{background:#0b192c;height:10px}
+i{display:block;background:#518cc8;height:100%}
+.peak i{background:var(--gold)}
+.active{color:var(--mint)}
+.active i{background:var(--mint)}
+#hint{background:#0c1c31;border-left:3px solid #558ecc;margin:18px 0 0;padding:12px 14px}
+#error{color:#ffabb2;margin-top:12px}
+#error:empty{display:none}
+footer{padding-top:14px}
+@media(max-width:720px){
+ main{margin:16px auto}.panel{padding:14px}
+ .metrics{grid-template-columns:1fr 1fr}.metrics div:nth-child(2){grid-row:2;grid-column:1/-1;padding-top:0}
+ li{grid-template-columns:1fr auto;gap:5px}li div{grid-column:1/-1;grid-row:2}
+ #line{margin:0}.row label:first-child{width:100%;min-width:0}
+}
+</style>
+<main>
+<header><strong>Via<span>Topia</span> <small> / Диспетчерская</small></strong><button id="open">Открыть отчёт</button>
+<input hidden id="file" type="file" accept=".json,application/json"></header>
+<h1>Репетиция переноса</h1>
+<p class="muted">Секундомер работает локально. Он не подключается к серверу и не управляет записью.</p>
+<div class="panel">
+<div class="row">
+<label>Сценарий<select id="scenario"></select></label>
+<label>Лимит, сек.<input id="budget" type="number" min="1" max="86400" step="1" placeholder="Без лимита"></label>
+<small id="line">Ручной замер</small>
+</div>
+<div class="metrics">
+<div><small>Общее время</small><b id="elapsed">0 с</b></div>
+<div><small>Самый долгий этап</small><b id="peak">—</b></div>
+<div><small id="third">Лимит</small><b id="delta">Не задан</b></div>
+</div>
+<div class="bar"><b id="status" role="status"></b><small id="dump"></small></div>
+<ol id="bars"></ol>
+<div class="row">
+<button id="advance" class="primary">Начать замер</button>
+<button id="recover" hidden>Есть изменения · перейти к восстановлению</button>
+<button id="save" hidden>Скачать JSON</button>
+<button id="reset" hidden>Новый замер</button>
+</div>
+<div id="hint" role="status"></div>
+<div id="error" role="alert"></div>
+</div>
+<footer class="muted">Сверяйте данные и права отдельно. Даже при соблюдении лимита переключение требует проверки обеих баз, маршрутизации и клиентов.</footer>
+</main>
+<script src="drill.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const choice = $("scenario"), budget = $("budget");
+const fmt = new Intl.NumberFormat("ru-RU", {minimumFractionDigits: 3, maximumFractionDigits: 3});
+const seconds = ms => fmt.format(ms / 1000) + " с";
+const hints = {
+  pause:"Остановите запись на текущем сервере. Отметьте этап после подтверждения паузы.",
+  snapshot:"Получите свежие отчёты и проверьте состояние записи на серверах.",
+  backup:"Отметьте этап, когда свежая резервная копия будет готова.",
+  restore:"Дождитесь восстановления в отдельную чистую базу и проверки прав.",
+  compare:"Сверьте отчёты в диспетчерской. При расхождении прервите замер. Не открывайте запись.",
+  resume:"Отметьте завершение только после проверки маршрутизации и подтверждения записи на одном сервере."
+};
+let clock, started, doc, interval, generation = 0;
+function choices(values) {
+  choice.replaceChildren(...values.map(k => new Option(Drill.scenarios[k], k)));
+}
+function layout(){
+  $("bars").replaceChildren(...Drill.phases(choice.value).map((key,i) => {
+    const row = document.createElement("li"), track = document.createElement("div");
+    track.append(document.createElement("i"));
+    const label = document.createElement("span");
+    label.textContent = "0"+(i+1)+" · "+Drill.labels[key];
+    row.append(label,track,document.createElement("b"));
+    return row;
+  }));
+}
+function paint(){
+  const scenario = choice.value;
+  const run = doc?.runs.find(r => r.scenario === scenario) || { scenario, ms:clock?.progress() || {} };
+  const keys = Drill.phases(scenario);
+  const limit = budget.value && budget.validity.valid ? budget.valueAsNumber : null;
+  const { duration, longest, delta } = Drill.summary(run,limit);
+  $("elapsed").textContent = seconds(duration);
+  $("peak").textContent = duration ? Drill.labels[longest] : "—";
+  $("third").textContent = delta === null ? "Лимит" : delta > 0 ? "Превышение" : "Запас времени";
+  $("delta").textContent = !budget.validity.valid ? "От 1 до 86 400" : delta === null ? "Не задан" : seconds(Math.abs(delta));
+  $("delta").className = delta !== null && delta <= 0 ? "ok" : "";
+  $("dump").textContent = run.bytes ? "Копия · "+run.bytes.toLocaleString("ru-RU")+" байт" : "";
+  keys.forEach((key,i)=>{
+    const row = $("bars").children[i], ms = run.ms[key];
+    row.className = key === clock?.current ? "active" : duration && key === longest ? "peak" : "";
+    row.lastChild.textContent = ms == null ? "—" : seconds(ms);
+    row.querySelector("i").style.width = (duration && ms ? ms / run.ms[longest] * 100 : 0)+"%";
+  });
+}
+function display(){
+  choice.disabled = !!clock || !!doc && doc.runs.length === 1;
+  $("open").disabled = !!clock;
+  $("save").hidden = !doc;
+  $("recover").hidden = choice.value !== "rollback" || clock?.current !== "compare";
+  $("advance").hidden = !!doc;
+  $("advance").textContent = !clock ? "Начать замер" : clock.current === "resume" ? "Завершить замер" : "Этап выполнен →";
+  $("reset").hidden = !doc && !clock;
+  $("reset").textContent = clock ? "Прервать" : "Новый замер";
+  const fixture = doc?.source === "fixture";
+  $("line").textContent = (fixture ? "Тестовая база" : "Ручной замер") +
+    (doc ? " · "+new Date(doc.started).toLocaleString("ru-RU") : "");
+  $("status").textContent = doc ? "Замер завершён" : clock ? Drill.labels[clock.current] : "Этапы репетиции";
+  $("hint").textContent = fixture ? "Автоматическая проверка на вымышленных данных. Выберите сценарий выше. Время сети и клиентов не измерялось."
+    : doc ? "Сохраните отчёт до закрытия страницы. Лимит используется только для сравнения и в файл не попадает."
+    : !$("recover").hidden ? "Сверьте обе базы в режиме возврата. При новых записях оставьте обе базы на паузе и перейдите к восстановлению. Время проверки сохранится. Если причину расхождений установить не удалось, прервите замер."
+    : clock ? hints[clock.current]
+    : "Запустите секундомер перед остановкой записи. Отмечайте каждый этап вручную. Не закрывайте страницу и не переводите устройство в спящий режим.";
+  layout();
+  paint();
+}
+function reset(){
+  generation++;
+  clearInterval(interval);
+  clock = doc = null;
+  $("error").textContent = "";
+  choices(Object.keys(Drill.scenarios));
+  display();
+}
+function invalidTime(){
+  reset();
+  $("error").textContent = "Замер прерван. Проверьте часы и длительность до 24 часов.";
+}
+$("advance").onclick = e => {
+  if (e.detail > 1 || doc) return;
+  generation++;
+  $("error").textContent = "";
+  try {
+    if (!clock) {
+      started = new Date().toISOString();
+      clock = Drill.timer(choice.value);
+      interval = setInterval(()=>{try{paint()}catch{invalidTime()}},150);
+    } else {
+      clock.mark(clock.current);
+      if (!clock.current) {
+        clearInterval(interval);
+        doc = Drill.report("manual",started,[clock.finish()]);
+        clock = null;
+      }
+    }
+    display();
+  } catch { invalidTime(); }
+};
+$("recover").onclick = () => {
+  if (!clock || $("recover").hidden) return;
+  try {
+    clock.recover();
+    choice.value = "recovery";
+    display();
+  } catch { invalidTime(); }
+};
+$("reset").onclick = () => {
+  if (clock && !confirm("Прервать замер без сохранения? Состояние серверов не изменится.")) return;
+  const scenario = choice.value;
+  reset();
+  choice.value = scenario;
+  display();
+};
+choice.onchange = display;
+budget.oninput = () => { try { paint(); } catch { invalidTime(); } };
+$("open").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = "";
+  if (!file || clock) return;
+  const request = ++generation;
+  try {
+    if (file.size > Drill.limit) throw Error();
+    const parsed = Drill.parse(await file.text());
+    if (request !== generation) return;
+    doc = parsed;
+    $("error").textContent = "";
+    choices(doc.runs.map(r => r.scenario));
+    display();
+  } catch {
+    if (request === generation) $("error").textContent = "Файл отклонён. Нужен отчёт о репетиции до 8 КБ. Показанные данные не изменились.";
+  }
+};
+$("save").onclick = () => {
+  if (!doc) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}));
+  a.download = "viatopia-"+doc.source+"-"+doc.started.replace(/[:.]/g,"-")+".json";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+window.addEventListener("beforeunload", e => { if(clock){ e.preventDefault(); e.returnValue = true; } });
+reset();
+</script>
+</html>

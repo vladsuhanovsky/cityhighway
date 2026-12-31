@@ -950,6 +950,12 @@ ViaTopia uses the selected pixel wordmark on the home screen and HUD. The Unity 
 
 Both Unity overlays contain the public kit marker. A staging client requires matching markers and its own company and product settings before startup. A production depot must exclude legacy and staging binaries. Follow the [operator checklist](../Server/operations/README.md) for a two-device test on the isolated Russian host. Host provisioning, timed failover and live cutover remain pending.
 
+### Stage 12 — timed database drills
+
+The disposable PostgreSQL workflow now measures cutover, a direct return without writes and recovery after a wallet change. The direct return actually resumes the original writer under its own pause while the target remains frozen. The workflow saves only phase timings and dump sizes with the report metadata in the viatopia-drill artifact.
+
+Open the [operator stopwatch](../Server/operations/drill.html) from Transfer to inspect the fixture report or time a manual rehearsal offline. When reconciliation rules out a direct return, the operator can move to recovery without restarting the clock. See the [operator checklist](../Server/operations/README.md). Local fixture timings do not establish production downtime. Pending acceptance includes the isolated Russian host with representative anonymized data, two real Steam clients, route changes and end-to-end availability during recovery.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

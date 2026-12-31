@@ -70,6 +70,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 #edit{max-height:92vh;overflow:auto}
 #transfer{padding:22px;margin-bottom:32px}
 #transfer h2{margin-bottom:5px}
+#transfer a{color:var(--gold);font-weight:650;text-underline-offset:4px}
 #transfer .files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:17px 0}
 #transfer .files label{font-size:14px;color:var(--text);margin:0}
 .files input{width:100%;margin-top:7px;display:block;font-size:13px}
@@ -175,7 +176,8 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <hr><p class="muted">Статус записи получен из базы. Перед изменением данных панель проверит его ещё раз. Проверка служб не запускает партию и не подтверждает вход через Steam или расположение сервера.</p>
 </section>
 <section id="transfer" hidden>
-<h2>Проверка переноса</h2>
+<div class="flex" style="justify-content:space-between"><h2>Проверка переноса</h2>
+<a href="drill.html" rel="noopener noreferrer" target="_blank">Замерить время репетиции ↗</a></div>
 <div id="purpose" class="flex" role="group" aria-label="Цель сверки">
 <button data-purpose="compare" aria-pressed="false">Сверить данные</button>
 <button data-purpose="cutover" aria-pressed="true">Переключение</button>
