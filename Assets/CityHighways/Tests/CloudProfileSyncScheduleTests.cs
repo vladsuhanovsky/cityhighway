@@ -919,6 +919,40 @@ namespace CityHighways.Tests
         }
 
         [Test]
+        public void PauseAndReconnectKeepTheLocalRewardUntilTheServerConfirmsIt()
+        {
+            var profile = MakeReview().Local;
+            var reward = new CloudProfiles.AdminAction { id = 19, kind = "grant_influence", amount = 5 };
+            var initial = Reply(profile, reward);
+            var messages = new List<string>();
+            Assert.AreEqual(CloudProfileDelivery.Result.FollowUp,
+                CloudProfileDelivery.Commit(profile, initial, profile.steamId, initial.revision,
+                    Array.Empty<long>(), () => true, messages));
+            profile.pendingCloudRevision = Guid.NewGuid().ToString("N");
+            var schedule = new CloudProfileSyncSchedule();
+            Assert.IsTrue(schedule.TryBegin(0, out int first));
+            Assert.IsTrue(schedule.Fail(first, 1));
+            profile.games++;
+            schedule.MarkDirty(2, 1);
+            Assert.IsFalse(schedule.TryBegin(15, out _));
+
+            profile = JsonUtility.FromJson<PlayerProfile>(JsonUtility.ToJson(profile));
+            Assert.IsTrue(schedule.TryBegin(16, out int retry));
+            var sent = CloudActionReceipts.Batch(profile.appliedActions);
+            CollectionAssert.AreEqual(new long[] { 19 }, sent);
+            var response = Reply(profile);
+            response.acknowledged = sent;
+            Assert.AreEqual(CloudProfileDelivery.Result.Saved,
+                CloudProfileDelivery.Commit(profile, response, profile.steamId, response.revision,
+                    sent, () => true, messages));
+            Assert.IsTrue(schedule.Complete(retry, 17));
+            Assert.AreEqual(27, profile.wallet);
+            Assert.AreEqual(9, profile.games);
+            Assert.IsEmpty(profile.appliedActions);
+            Assert.AreEqual(1, messages.Count);
+        }
+
+        [Test]
         public void ChangesDuringFlightAreNotLost()
         {
             var schedule = new CloudProfileSyncSchedule();

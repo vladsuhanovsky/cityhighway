@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-const { compare, limit, sample } = createRequire(import.meta.url)("./transfer.js");
+const { compare, assess, limit, sample } = createRequire(import.meta.url)("./transfer.js");
 const names = ["players", "admins", "admin_actions", "records", "clubs", "club_members",
   "club_weeks", "club_contrib", "club_logos", "club_report_receipts", "match_reports",
   "operation_log", "record_pool"];
@@ -68,4 +68,35 @@ test("SQL covers the intended durable tables without Auth or temporary seats", (
   const sql = readFileSync(new URL("./transfer.sql", import.meta.url), "utf8");
   for (const key of names) assert.ok(sql.includes("from " + (key === "record_pool" ? "private." : "public.") + key + " t"));
   assert.doesNotMatch(sql, /auth\.users|private\.live_seats/i);
+});
+
+function reports(first, second, change = () => {}) {
+  const update = (d, pause) => { d.format = "cityhighways-transfer-v2"; d.pause = pause; };
+  const doc = structuredClone(base);
+  update(doc, first);
+  return compare(JSON.stringify(doc), copy(d => { update(d, second); change(d); }));
+}
+const marker = "90000000-0000-4000-9000-000000000001";
+const later = "80000000-0000-4000-9000-000000000002";
+test("matching data alone never authorizes switching or rollback", () => {
+  for (const result of [compare(source,copy()),reports(null,null),reports(marker,null),reports(null,marker)]) {
+    assert.equal(assess(result,"compare").ok, true);
+    for (const mode of ["cutover","rollback"]) assert.equal(assess(result,mode).ok, false);
+  }
+  assert.throws(() => reports("wrong",marker));
+  assert.throws(() => reports(marker,{}));
+});
+test("switch requires a common pause, rollback requires a fresh pause", () => {
+  assert.equal(assess(reports(marker,marker),"cutover").ok, true);
+  assert.equal(assess(reports(marker,marker),"rollback").ok, false);
+  assert.equal(assess(reports(marker,later),"cutover").ok, false);
+  assert.equal(assess(reports(marker,later),"rollback").ok, true);
+});
+test("never recommend a direct return after an accepted change or counter drift", () => {
+  for (const change of [d => { d.tables.players.checksum = "c".repeat(64); },
+    d => { d.sequences.records.called = true; }, d => { d.tables.operation_log.count = "1"; }]) {
+    assert.equal(assess(reports(marker,marker,change),"cutover").ok,false);
+    assert.equal(assess(reports(marker,later,change),"rollback").ok,false);
+  }
+  assert.match(assess(sample("rollback"), "rollback").message,/возврат заблокирован/);
 });

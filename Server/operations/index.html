@@ -104,6 +104,15 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
   .deliveries td button{max-width:100%}
   .deliveries td:last-child{font-size:12px;color:var(--muted)}
 }
+#purpose{margin:14px 0;gap:6px}
+#purpose button[aria-pressed=true]{background:#2b4662;color:var(--gold);box-shadow:inset 0 -3px var(--gold)}
+#guidance{margin:8px 0}
+#assessment{margin:20px 0 0;padding:14px 16px;border-left:4px solid currentColor}
+#assessment .flex{justify-content:space-between}
+#assessment.good{background:#113b3a;color:var(--green)}
+#assessment p{margin:6px 0 0;color:var(--text);font-size:14px}
+#assessment:not([hidden])+#verdict{font-size:14px;padding:0;background:none;color:var(--text);border:0}
+@media(max-width:650px){#purpose button{flex:1;padding:9px 5px;font-size:13px}}
 </style>
 <header>
 <div class="flex logo"><svg aria-hidden="true" width="50" height="38" viewBox="0 0 50 38" shape-rendering="crispEdges">
@@ -123,17 +132,27 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <div class="title"><h1>Диспетчерская</h1><button id="refresh">↻ Обновить</button></div>
 <nav><button data-tab="players">Профили</button><button data-tab="live">Сейчас в игре</button><button data-tab="match_reports">Партии</button><button data-tab="delivery">Доставка</button><button data-tab="operation_log">Журнал действий</button><button data-tab="transfer">Перенос</button></nav>
 <section id="transfer" hidden>
-<h2>Проверка восстановления</h2>
+<h2>Проверка переноса</h2>
+<div id="purpose" class="flex" role="group" aria-label="Цель сверки">
+<button data-purpose="compare" aria-pressed="false">Сверить данные</button>
+<button data-purpose="cutover" aria-pressed="true">Переключение</button>
+<button data-purpose="rollback" aria-pressed="false">Возврат</button>
+</div>
+<p id="guidance">Снимите отчёт после паузы на исходном сервере и второй отчёт после восстановления копии. Запись должна оставаться выключенной.</p>
 <p class="muted">Выберите два отчёта transfer.sql. Браузер сверит 13 таблиц и 2 счётчика на этом устройстве. Файлы никуда не отправляются.</p>
 <div class="files">
-<label>01 · Исходная база<input id="originFile" type="file" accept=".json"></label>
-<label>02 · Восстановленная копия<input id="copyFile" type="file" accept=".json"></label>
+<label><span id="originCaption">01 · Исходная база</span><input id="originFile" type="file" accept=".json"></label>
+<label><span id="copyCaption">02 · Восстановленная копия</span><input id="copyFile" type="file" accept=".json"></label>
 </div>
 <div class="flex">
 <button id="compare" class="primary" disabled>Сверить</button>
 <button id="clearFiles">Очистить</button>
 <button id="sample">Пример с расхождением</button>
 <label for="issuesOnly" hidden><input type="checkbox" id="issuesOnly"> Только расхождения</label>
+</div>
+<div id="assessment" hidden>
+<div class="flex"><b id="decision"></b><span id="pauseState" class="tag"></span></div>
+<p id="reasoning"></p>
 </div>
 <p id="verdict" role="status"></p>
 <p id="timing" class="muted"></p>
@@ -238,6 +257,8 @@ async function api(path, body) {
       reset();$("notice").textContent="Сеанс завершён. Войдите снова.";
     }
     const error=await r.json().catch(()=>({}));
+    if(error.message==="cityhighways_writes_paused")
+      throw Error("Запись приостановлена для переноса. Изменения не применены. После возобновления обновите список.");
     if(error.message==="wallet change pending")throw Error("У игрока уже есть изменение баланса в очереди.");
     if(error.message==="missing replay evidence"||error.message==="unknown board result")
       throw Error("Нет подтверждённого повтора для пересчёта. Результат сохранён.");
@@ -274,22 +295,49 @@ $("leave").onclick=()=>{api("/auth/v1/logout",{}).catch(()=>{});reset();$("notic
 let liveId="",loadingLive=false;
 const columns={delivery:["Назначение · игрок","Состояние","Создано"],live:["Карта · ID стола","Режим","На связи","Ведущий","Сигнал"],players:["Игрок","Влияние","Партии","Статус","Активность"],
  match_reports:["Карта · игрок","Режим","Очки","Статус","Получено"],operation_log:["Действие · игрок","Причина","Время"]};
-let transferRequest=0;
+let transferRequest=0, purpose="cutover";
+const guidance={
+  compare:"Сравните содержимое двух баз. Эта проверка не учитывает, приостановлена ли запись.",
+  cutover:$("guidance").textContent,
+  rollback:"Снова остановите запись на новом сервере. Сравните свежие отчёты обоих серверов перед возвратом."
+};
+for(const button of document.querySelectorAll("#purpose button"))button.onclick=()=>{
+  if(purpose===button.dataset.purpose)return;
+  purpose=button.dataset.purpose;
+  clearTransfer();
+  for(const item of document.querySelectorAll("#purpose button"))
+    item.setAttribute("aria-pressed",String(item===button));
+  $("guidance").textContent=guidance[purpose];
+  $("originCaption").textContent=purpose==="rollback"?"01 · Прежний сервер":"01 · Исходная база";
+  $("copyCaption").textContent=purpose==="rollback"?"02 · Новый сервер":purpose==="cutover"?"02 · Восстановленная копия":"02 · Вторая база";
+};
 function clearTransfer(dropFiles=true){
   transferRequest++;
   if(dropFiles)$("originFile").value=$("copyFile").value="";
   $("compare").disabled=!$("originFile").files.length||!$("copyFile").files.length;
   $("issuesOnly").checked=false;
   $("issuesOnly").parentElement.hidden=$("comparisons").hidden=true;
+  $("assessment").hidden=true;
   $("findings").replaceChildren();
   $("verdict").textContent=$("timing").textContent="";
 }
 function showComparison(result,demo=false){
   const count=result.issues.length;
   const items=[...result.issues,...result.rows.filter(r=>!r.problem)];
+  const check=Transfer.assess(result,purpose);
+  if(purpose!=="compare"){
+    const area=$("assessment");
+    area.hidden=false;
+    area.className=check.ok?"good":"bad";
+    $("decision").textContent=(demo?"Пример · ":"")+(check.ok?"Сверка пройдена":
+      purpose==="rollback"?"Не возвращайтесь на прежний сервер":"Не переключайте сервер");
+    $("pauseState").textContent=({shared:"Общая пауза",separate:"Разные паузы",open:"Запись открыта",unknown:"Пауза не проверена"})[result.paused];
+    $("pauseState").className="tag"+(check.ok?"":" warn");
+    $("reasoning").textContent=check.message;
+  }
   $("verdict").className=count?"bad":"tag";
   $("verdict").textContent=(demo?"Пример · ":"")+(count?
-    "Расхождений — "+count+" из "+items.length+". Проверьте копию до переключения.":
+    "Расхождений — "+count+" из "+items.length+".":
     "Совпали все "+items.length+" показателей.");
   const date=value=>new Date(value).toLocaleString("ru-RU",{timeZone:"UTC"});
   $("timing").textContent="Источник · "+date(result.before)+" UTC     /     Копия · "+date(result.after)+" UTC";
@@ -308,7 +356,7 @@ $("issuesOnly").onchange=()=>{
 };
 $("originFile").onchange=$("copyFile").onchange=()=>clearTransfer(false);
 $("clearFiles").onclick=()=>clearTransfer();
-$("sample").onclick=()=>{clearTransfer();showComparison(Transfer.sample(),true)};
+$("sample").onclick=()=>{clearTransfer();showComparison(Transfer.sample(purpose),true)};
 $("compare").onclick=async()=>{
   clearTransfer(false);
   const request=transferRequest;

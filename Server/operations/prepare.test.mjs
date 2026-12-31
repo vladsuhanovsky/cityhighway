@@ -20,7 +20,10 @@ test("reject missing or ambiguous Unity settings", () => {
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
   const keys=[...files.keys()];
-  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,8);
+  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,9);
+  assert.ok(files.has("migrations/20270104_cutover.sql"));
+  assert.match(files.get("checks/pause.sql"), /expected_database/);
+  assert.match(files.get("checks/resume.sql"), /pause_id/);
   assert.ok(files.has("migrations/20270103_sync_finish.sql"));
   assert.ok(files.has("migrations/20270102_delivery.sql"));
   assert.ok(files.has("migrations/20270101_result_review.sql"));

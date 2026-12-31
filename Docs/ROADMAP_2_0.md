@@ -932,6 +932,12 @@ The Unity comparison shows receipts unique to each version on Progress and Walle
 
 The restore suite validates both commit and rollback with two concurrent PostgreSQL sessions. The remaining staging gates include two actual Steam clients, interrupted sync, failover timing and a rollback drill on an isolated Russian host. See the [operator checklist](../Server/operations/README.md).
 
+### Stage 12 — write pause, cutover and return rehearsal
+
+Migration nine installs owner-only pause and resume tools. A pause puts statement triggers on 13 durable tables and transient seats. Restoring the complete dump copies the pause to the target. The operator console and CLI distinguish a data comparison, a cutover with a shared pause, and a return after the new server has been paused again. They never enable writes. Existing v1 reports remain usable for data comparison.
+
+The disposable drill checks blocked writes, wrong database and stale resume IDs, a return without changes and recovery after a new wallet adjustment. Live gates remain host and route verification, external services, sequence and background job controls, a timed drill on representative anonymized data and testing two Steam clients. Follow the [operator checklist](../Server/operations/README.md) before any deployment.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.
