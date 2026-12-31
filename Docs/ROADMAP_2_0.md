@@ -938,6 +938,12 @@ Migration nine installs owner-only pause and resume tools. A pause puts statemen
 
 The disposable drill checks blocked writes, wrong database and stale resume IDs, a return without changes and recovery after a new wallet adjustment. Live gates remain host and route verification, external services, sequence and background job controls, a timed drill on representative anonymized data and testing two Steam clients. Follow the [operator checklist](../Server/operations/README.md) before any deployment.
 
+### Stage 12 — staging diagnostics and operator write checks
+
+The tenth migration adds an administrator-only status read. The console checks the pause before sending a change or applying a match review. A pause or an unknown state stops submission. Database triggers remain authoritative. The new status page links active players, pending deliveries and deliveries waiting at least 24 hours to their respective lists.
+
+The prepared console and the Node checker probe both game routes with a public kit marker. They detect routing and configuration mismatches without sending operator credentials or starting a game. The marker cannot verify the deployed code, actual Steam login, database connectivity of either function or hosting location. The remaining gates include an isolated Russian host, two Steam clients and a timed failover drill. See the [operator checklist](../Server/operations/README.md).
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

@@ -1,4 +1,5 @@
 // Offline packaging only. Does not connect to either database or deploy anything.
+import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve, relative, sep, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -15,7 +16,7 @@ export function connectionFor(env) {
     throw Error("Set CH_STAGE_URL to a dedicated HTTPS origin without a path");
   if (!/^sb_publishable_[a-zA-Z0-9_-]{20,180}$/.test(key))
     throw Error("Only a staging publishable key is allowed");
-  return { url, key };
+  return { url, key, stage: randomUUID().replaceAll("-", "") };
 }
 
 export function clientFor(source, config) {
@@ -36,7 +37,14 @@ export function packageFiles(config, client) {
   const delivery = read("Server/operations/delivery.js");
   const deliveryTag = '<script src="delivery.js"></script>';
   if (template.split(deliveryTag).length !== 2 || /<\/script/i.test(delivery)) throw Error("Invalid delivery script");
-  const ui = template.replace(tag, () => "<script>" + transfer + "</script>")
+  const stage = read("Server/operations/stage.js");
+  const stageTag = '<script src="stage.js"></script>';
+  if (template.split(stageTag).length !== 2 || /<\/script/i.test(stage)) throw Error("Invalid stage script");
+  files.set("checks/stage.js",stage);
+  files.set("checks/stage-check.mjs",read("Server/operations/stage-check.mjs")
+    .replace("const connection = null;", "const connection = " + JSON.stringify(config) + ";"));
+  const ui = template.replace(stageTag, () => "<script>" + stage + "</script>")
+    .replace(tag, () => "<script>" + transfer + "</script>")
     .replace(deliveryTag, () => "<script>" + delivery + "</script>");
   files.set("checks/transfer.js", transfer);
   for (const check of ["transfer", "pause", "resume"])
@@ -49,7 +57,7 @@ export function packageFiles(config, client) {
   files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + presence);
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
     "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review",
-    "20270102_delivery", "20270103_sync_finish", "20270104_cutover"]) {
+    "20270102_delivery", "20270103_sync_finish", "20270104_cutover", "20270105_stage_status"]) {
     const path = "migrations/" + sql + ".sql";
     files.set(path, read("Server/supabase/" + path));
   }
@@ -64,7 +72,7 @@ export function packageFiles(config, client) {
   }
   addFunction("functions/player-sync/index.ts");
   addFunction("functions/social/index.ts");
-  files.set("stage-flags.env", "MATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nALLOW_UNVERIFIED=0\n");
+  files.set("stage-flags.env", "CH_STAGE_ID=" + config.stage + "\nMATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nALLOW_UNVERIFIED=0\n");
   files.set("checks/preflight.sql",read("Server/operations/preflight.sql"));
   files.set("CHECKLIST.md",read("Server/operations/README.md"));
   return files;
