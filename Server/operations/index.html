@@ -125,6 +125,9 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 #stageVerdict.good{color:var(--green);background:#143c3f}
 #stageServices>div{padding:15px 0;border-bottom:1px solid var(--line)}
 #stageServices>div:last-child{border:0}
+#stageReport{margin-top:10px}
+#stageReport summary{color:var(--text);cursor:pointer;font-weight:600}
+#stageCodes{box-sizing:border-box;width:100%;margin:10px 0;font:13px/1.5 monospace;resize:vertical}
 #stageServices p{margin-top:5px}
 #stageServices .flex{justify-content:space-between}
 #stageStats{padding:15px;background:#0d1b2e;border-radius:4px}
@@ -157,13 +160,20 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <div><h2>Состояние стенда</h2><p class="muted" id="stageStamp" role="status"></p></div>
 <label id="exampleLabel" hidden>Пример <select id="example">
 <option value="open">Рабочий режим</option><option value="pause">Пауза переноса</option>
-<option value="partial">Сбой службы</option><option value="binding">Другая база</option><option value="unknown">База недоступна</option>
+<option value="guest">Гости отключены</option><option value="partial">Сбой службы</option><option value="binding">Другая база</option><option value="unknown">База недоступна</option>
 </select></label>
 </div>
 <div class="stageColumns">
 <div>
 <div id="stageVerdict" role="status"></div>
 <div id="stageServices"></div>
+<details id="stageReport" hidden>
+<summary>Отчёт для поддержки</summary>
+<p class="muted">Только время и результаты проверки служб. Без адресов, ключей и данных игроков.</p>
+<textarea id="stageCodes" rows="8" readonly aria-label="Отчёт проверки служб" spellcheck="false"></textarea>
+<button id="copyReport" type="button">Скопировать отчёт</button>
+<span id="copyStatus" role="status" class="muted"></span>
+</details>
 </div>
 <div id="stageStats">
 <h2>Сейчас на сервере</h2>
@@ -370,24 +380,51 @@ async function checkStage(){
   $("stageVerdict").textContent="Запрашиваем состояние базы и служб";
   $("stageVerdict").className="warn";
   stageCounts(null);
-  const [info,...codes]=await Promise.all([readStatus(true),...Stage.services.map(service=>
-    connection?Stage.check(connection,service).catch(()=>"offline"):
-      $("example").value==="binding"&&service==="player-sync"?"binding":
-      $("example").value==="partial"&&service==="social"?"package":"ok")]);
+  clearReport();
+  const example=$("example").value;
+  const [info,result]=await Promise.all([readStatus(true),connection?
+    Stage.diagnose(connection).catch(()=>({sync:"offline",social:"offline",guest:"skipped"})):
+    {sync:example==="binding"?"binding":"ok",social:example==="partial"?"package":"ok",
+      guest:example==="binding"?"skipped":example==="guest"?"disabled":"ok"}]);
   if(turn!==generation||tab!=="stage")return;
+  const codes=[result.sync,result.social,result.guest];
+  $("stageCodes").value=JSON.stringify(Stage.report(result,!connection),null,2);
+  $("stageReport").hidden=false;
   $("stageStamp").textContent=(connection?"Проверено":"Демо")+" · "+new Date().toLocaleTimeString("ru-RU");
   const broken=!info||codes.some(code=>code!=="ok");
   $("stageVerdict").className=broken?"bad":info.paused?"warn":"good";
   $("stageVerdict").textContent=!info?"Состояние базы неизвестно. Правки недоступны.":
     codes.includes("binding")?"Одна из служб не подтвердила привязку базы. Не подключайте игроков.":
-    info.paused?"Идёт перенос. Данные доступны для чтения.":
-    broken?"Проверьте службы перед подключением игроков.":"База и обе игровые службы отвечают.";
+    info.paused?(broken?"Запись на паузе. Проверьте доступность служб ниже.":"Идёт перенос. Данные доступны для чтения."):
+    result.sync==="ok"&&result.social==="ok"&&result.guest!=="ok"?"Не удалось проверить сводки игроков без Steam.":
+    broken?"Проверьте службы перед подключением игроков.":
+    "База и игровые службы отвечают. Сравнение гостевых сводок доступно.";
   serviceRow("База диспетчерской",!info?"Нет статуса":info.paused?"Пауза":"Запись открыта",!info?"bad":info.paused?"warn":"",
     info?"Схема 13 · Метка проверена · Время "+date(info.checked_at):"Проверьте привязку базы, миграции и права администратора.");
-  codes.forEach((code,i)=>serviceRow(i===0?"Синхронизация профилей":"Партии и клубы",
+  codes.slice(0,2).forEach((code,i)=>serviceRow(i===0?"Синхронизация профилей":"Партии и клубы",
     code==="ok"?"Доступна":"Проверить",code==="ok"?"":"bad",Stage.hints[code]));
+  serviceRow("Профили без Steam",result.guest==="ok"?"Чтение доступно":result.guest==="skipped"?"Не проверено":"Проверить",
+    result.guest==="ok"?"":result.guest==="skipped"?"warn":"bad",result.guest==="ok"?
+      "Служба ответила на запрос сравнения. Проверка не создаёт профиль и не проверяет запись.":Stage.hints[result.guest]);
   stageCounts(info);
 }
+function clearReport(){
+  $("stageReport").hidden=true;
+  $("stageReport").open=false;
+  $("stageCodes").value=$("copyStatus").textContent="";
+}
+$("copyReport").onclick=async()=>{
+  const text=$("stageCodes").value;
+  if(!text)return;
+  try {
+    await navigator.clipboard.writeText(text);
+    if($("stageCodes").value===text)$("copyStatus").textContent="Скопировано";
+  } catch {
+    if($("stageCodes").value!==text)return;
+    $("stageCodes").select();
+    $("copyStatus").textContent="Скопируйте выделенный текст вручную.";
+  }
+};
 $("writeBadge").onclick=()=>switchTab("stage");
 $("exampleLabel").hidden=!!connection;
 $("example").onchange=checkStage;
@@ -398,6 +435,7 @@ $("stageQueue").onclick=()=>switchTab("delivery");
 $("stageLate").onclick=()=>switchTab("delivery","","late");
 $("stageTransfer").onclick=()=>switchTab("transfer");
 function reset(){
+  clearReport();
   statusRequest++;
   writeBadge(null);
   $("stageServices").replaceChildren();

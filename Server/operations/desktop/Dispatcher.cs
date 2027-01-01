@@ -170,6 +170,17 @@ internal sealed class Dispatcher : Form
                     "return check('guest',3)&&check('legacy',1)&&check('versioned',2)})()" :
                 "!document.querySelector('#login').hidden && document.querySelector('#workspace').hidden";
             if (await view.CoreWebView2.ExecuteScriptAsync(test) != "true") { Fail(); return; }
+            if (Demo && !timerPage)
+            {
+                // A second WebView task runs after the demo's resolved status promises.
+                await view.CoreWebView2.ExecuteScriptAsync(
+                    "document.querySelector('#example').value='guest';document.querySelector('#writeBadge').click()");
+                string check = "(()=>{const report=JSON.parse(document.querySelector('#stageCodes').value);" +
+                    "return report.demo===true&&report.guest==='disabled'&&report.sync==='ok'&&" +
+                    "document.querySelector('#stageVerdict').classList.contains('bad')&&" +
+                    "document.querySelectorAll('#stageServices>div').length===4})()";
+                if (await view.CoreWebView2.ExecuteScriptAsync(check) != "true") { Fail(); return; }
+            }
             if (!timerPage) OpenTimer();
             else { result = 0; Application.Exit(); }
         }

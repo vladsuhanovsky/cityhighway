@@ -39,7 +39,7 @@ test("isolated package has matching targets, all dependencies and only public se
   assert.match(config.stage,/^[0-9a-f]{32}$/);
   assert.notEqual(config.stage,connectionFor(env).stage);
   assert.ok(files.get("admin/index.html").includes(files.get("checks/stage.js")));
-  for(const path of ["checks/stage-check.mjs","admin/index.html"]) {
+  for(const path of ["checks/stage-check.mjs","checks/guest-drill.mjs","admin/index.html"]) {
     assert.ok(files.get(path).includes(config.stage));
     assert.ok(!files.get(path).includes("const connection = null;"));
   }
@@ -87,10 +87,17 @@ test("packaged checker requires both services and never prints credentials", () 
   try {
     writeFileSync(shared, files.get("checks/stage.js"));
     writeFileSync(checker, files.get("checks/stage-check.mjs"));
-    for (const failed of ["", "social", "player-sync"]) {
+    for (const failed of ["", "social", "player-sync", "guest"]) {
       const fixture = `
         globalThis.fetch = async (url, options) => {
           const service = new URL(url).pathname.split("/").pop();
+          const body = JSON.parse(options.body);
+          if(body.action==="guest_review"){
+            if("${failed}"==="guest")return new Response(null,{status:404});
+            const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body.credential));
+            return Response.json({id:"guest:"+Buffer.from(hash).toString("hex").slice(0,32),
+              verified:false,result:"missing",revision:"none"});
+          }
           const ready = service !== "${failed}" && JSON.parse(options.body).stage === "${config.stage}";
           return Response.json({service, protocol:2, ready, database:ready?"match":"unchecked"});
         };`;
@@ -99,6 +106,14 @@ test("packaged checker requires both services and never prints credentials", () 
       assert.equal(run.status, failed ? 1 : 0, run.stderr);
       assert.match(run.stdout, /^player-sync · /m);
       assert.match(run.stdout, /^social · /m);
+      assert.match(run.stdout, /^guest · /m);
+      const json = spawnSync(process.execPath, ["--import","data:text/javascript,"+encodeURIComponent(fixture),checker,"--json"],
+        {encoding:"utf8",timeout:10000});
+      assert.equal(json.status,failed?1:0,json.stderr);
+      const report=JSON.parse(json.stdout);
+      assert.equal(report.demo,false);
+      assert.equal(report.guest,failed==="guest"?"disabled":failed==="player-sync"?"skipped":"ok");
+      for(const value of Object.values(config)) assert.ok(!json.stdout.includes(value));
       for (const value of Object.values(config)) assert.ok(!(run.stdout + run.stderr).includes(value));
     }
   } finally {
