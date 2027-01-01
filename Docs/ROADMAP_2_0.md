@@ -986,6 +986,13 @@ The [x64 desktop app](../Server/operations/desktop/README.md) hosts the same emb
 - The explicit staging drill creates one synthetic QA ViaTopia profile per run. It exercises retries and conflicting updates by two logical clients on one credential. It never uses an existing player key.
 - The disposable database job runs this drill through the game handlers and a local PostgreSQL adapter. Real gateway, WebView2 sign-in, two Unity devices and Russian hosting acceptance remain pending. See [the operator guide](../Server/operations/README.md).
 
+### Stage 12 — Repeatable staging updates
+
+- New kits still isolate the guest identity. For the same deployment, an explicit update keeps the existing origin and stage ID across public key rotation. Legacy kits from PR #501 have a separate import path.
+- Offline verification rebuilds the expected files from the checkout. The desktop packager enforces it. The comparison command lists affected components and flags changed migration history without disclosing connection details.
+- The dispatcher and CLI compare each packaged function's build label, including its local dependencies. On a mismatched player route, the guest read probe is skipped. These labels detect deployment mistakes and cannot attest to the running code.
+- Pending on the Russian staging environment: compare the previous and updated kits, verify both routes through the gateway, then confirm continuity of an opted-in guest and a paused conflict on two Unity devices.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

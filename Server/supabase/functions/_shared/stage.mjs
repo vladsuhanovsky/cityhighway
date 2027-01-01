@@ -1,6 +1,6 @@
 // A public kit label prevents accidental cross-environment traffic. This is
 // independent of Steam authentication and must never grant player privileges.
-export async function guardStage(service, request, body, env, createClient, json) {
+export async function guardStage(service, request, body, env, createClient, json, release = "") {
   const stage = env("CH_STAGE_ID");
   const header = request.headers.get("x-viatopia-stage");
   const probe = body.action === "stage_check";
@@ -25,6 +25,6 @@ export async function guardStage(service, request, body, env, createClient, json
       if (error === null && typeof data === "boolean") database = data ? "match" : "mismatch";
     } catch { /* Do not forward URLs, database errors or credentials. */ }
   }
-  if (probe) return json({ service, protocol: 2, ready, database });
+  if (probe) return json({ service, protocol: 2, ready, database, ...(release ? {release} : {}) });
   return database === "match" ? null : json({ error: "stage unavailable" }, 503);
 }

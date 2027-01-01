@@ -15,7 +15,7 @@ const Stage = (() => {
         !/^https:\/\/[a-z0-9.-]+$/.test(config.url) || new URL(config.url).origin !== config.url ||
         !/^sb_publishable_[a-zA-Z0-9_-]{20,180}$/.test(config.key)) throw Error("Invalid stage settings");
   }
-  async function check(config, service, request = fetch) {
+  async function check(config, service, request = fetch, observed = null) {
     validate(config,service);
     try {
       const response = await request(config.url + "/functions/v1/" + service, {
@@ -31,7 +31,16 @@ const Stage = (() => {
       if (result?.protocol !== 2 || result.service !== service || typeof result.ready !== "boolean")
         return "unexpected";
       if (!result.ready) return result.database === "unchecked" ? "settings" : "unexpected";
-      if (result.database === "match") return "ok";
+      if (result.database === "match") {
+        if (config.releases) {
+          const expected = config.releases[service];
+          if (observed && typeof result.release === "string" && /^[0-9a-f]{24}$/.test(result.release))
+            observed[service] = result.release;
+          if (typeof expected !== "string" || !/^[0-9a-f]{24}$/.test(expected) || result.release !== expected)
+            return "release";
+        }
+        return "ok";
+      }
       if (result.database === "mismatch") return "binding";
       return result.database === "unavailable" ? "database" : "unexpected";
     } catch (error) {
@@ -78,8 +87,8 @@ const Stage = (() => {
     }
   }
 
-  async function diagnose(config, request = fetch) {
-    const [sync,social] = await Promise.all(services.map(service=>check(config,service,request)));
+  async function diagnose(config, request = fetch, observed = null) {
+    const [sync,social] = await Promise.all(services.map(service=>check(config,service,request,observed)));
     const guest = sync === "ok" ? await guests(config,request) : "skipped";
     return { sync, social, guest };
   }
@@ -92,6 +101,7 @@ const Stage = (() => {
   }
 
   const hints = Object.freeze({
+    release: "Версия службы отличается. Разместите функцию с зависимостями из текущего комплекта.",
     disabled: "Проверьте GUEST_PROFILES=1 и версию player-sync.",
     review: "Проверьте миграцию 13 и доступ службы к review_guest_snapshot.",
     limited: "Шлюз ограничил частоту запросов. Повторите проверку позже.",

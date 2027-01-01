@@ -160,7 +160,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <div><h2>Состояние стенда</h2><p class="muted" id="stageStamp" role="status"></p></div>
 <label id="exampleLabel" hidden>Пример <select id="example">
 <option value="open">Рабочий режим</option><option value="pause">Пауза переноса</option>
-<option value="guest">Гости отключены</option><option value="partial">Сбой службы</option><option value="binding">Другая база</option><option value="unknown">База недоступна</option>
+<option value="guest">Гости отключены</option><option value="release">Разные версии служб</option><option value="partial">Сбой службы</option><option value="binding">Другая база</option><option value="unknown">База недоступна</option>
 </select></label>
 </div>
 <div class="stageColumns">
@@ -382,9 +382,10 @@ async function checkStage(){
   stageCounts(null);
   clearReport();
   const example=$("example").value;
+  const observed={};
   const [info,result]=await Promise.all([readStatus(true),connection?
-    Stage.diagnose(connection).catch(()=>({sync:"offline",social:"offline",guest:"skipped"})):
-    {sync:example==="binding"?"binding":"ok",social:example==="partial"?"package":"ok",
+    Stage.diagnose(connection,fetch,observed).catch(()=>({sync:"offline",social:"offline",guest:"skipped"})):
+    {sync:example==="binding"?"binding":"ok",social:example==="release"?"release":example==="partial"?"package":"ok",
       guest:example==="binding"?"skipped":example==="guest"?"disabled":"ok"}]);
   if(turn!==generation||tab!=="stage")return;
   const codes=[result.sync,result.social,result.guest];
@@ -396,13 +397,21 @@ async function checkStage(){
   $("stageVerdict").textContent=!info?"Состояние базы неизвестно. Правки недоступны.":
     codes.includes("binding")?"Одна из служб не подтвердила привязку базы. Не подключайте игроков.":
     info.paused?(broken?"Запись на паузе. Проверьте доступность служб ниже.":"Идёт перенос. Данные доступны для чтения."):
+    codes.includes("release")?"Обнаружены разные версии. Обновите отмеченную службу перед подключением игроков.":
     result.sync==="ok"&&result.social==="ok"&&result.guest!=="ok"?"Не удалось проверить сводки игроков без Steam.":
     broken?"Проверьте службы перед подключением игроков.":
     "База и игровые службы отвечают. Сравнение гостевых сводок доступно.";
   serviceRow("База диспетчерской",!info?"Нет статуса":info.paused?"Пауза":"Запись открыта",!info?"bad":info.paused?"warn":"",
     info?"Схема 13 · Метка проверена · Время "+date(info.checked_at):"Проверьте привязку базы, миграции и права администратора.");
-  codes.slice(0,2).forEach((code,i)=>serviceRow(i===0?"Синхронизация профилей":"Партии и клубы",
-    code==="ok"?"Доступна":"Проверить",code==="ok"?"":"bad",Stage.hints[code]));
+  codes.slice(0,2).forEach((code,i)=>{
+    const service=Stage.services[i];
+    const expected=connection?connection.releases[service].slice(0,8):["8e62aa13","92557cb1"][i];
+    const current=connection?observed[service]?.slice(0,8):code==="release"?"93ac906e":expected;
+    const suffix=code==="ok"?" · Версия "+expected:code==="release"?
+      " Комплект "+expected+" · Сервер "+(current||"без версии"):"";
+    serviceRow(i===0?"Синхронизация профилей":"Партии и клубы",
+      code==="ok"?"Доступна":code==="release"?"Другая версия":"Проверить",code==="ok"?"":"bad",Stage.hints[code]+suffix);
+  });
   serviceRow("Профили без Steam",result.guest==="ok"?"Чтение доступно":result.guest==="skipped"?"Не проверено":"Проверить",
     result.guest==="ok"?"":result.guest==="skipped"?"warn":"bad",result.guest==="ok"?
       "Служба ответила на запрос сравнения. Проверка не создаёт профиль и не проверяет запись.":Stage.hints[result.guest]);

@@ -1,8 +1,10 @@
 // Offline packaging only. Does not connect to either database or deploy anything.
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { dirname, join, resolve, relative, sep, isAbsolute } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { stampRoutes, manifest, changes, inspectKit, compareKit, updateTarget, checkDestination } from "./kit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -37,6 +39,19 @@ export function clientFor(source, config) {
 
 export function packageFiles(config, client) {
   const files = new Map();
+  files.set("functions/_shared/stage.mjs", read("Server/supabase/functions/_shared/stage.mjs"));
+  // Include only local function dependencies. No test fixtures, .env files or database dumps.
+  function addFunction(path) {
+    if (files.has(path)) return;
+    if (!/^functions\/(social|player-sync)\/[a-z0-9-]+\.(mjs|ts)$/.test(path)) throw Error("Unexpected import");
+    const source = read("Server/supabase/" + path);
+    files.set(path,source);
+    for (const [,dep] of source.matchAll(/from\s+["']\.\/([^"']+)["']/g))
+      addFunction(path.slice(0,path.lastIndexOf("/")+1) + dep);
+  }
+  addFunction("functions/player-sync/index.ts");
+  addFunction("functions/social/index.ts");
+  const settings = {url:config.url,key:config.key,stage:config.stage,releases:stampRoutes(files)};
   const drill = read("Server/operations/drill.js");
   const stopwatch = read("Server/operations/drill.html");
   const drillTag = '<script src="drill.js"></script>';
@@ -57,7 +72,7 @@ export function packageFiles(config, client) {
     const source = read("Server/operations/" + script);
     if (source.split("const connection = null;").length !== 2) throw Error("Invalid kit checker");
     files.set("checks/"+script,source.replace("const connection = null;",
-      () => "const connection = " + JSON.stringify(config) + ";"));
+      () => "const connection = " + JSON.stringify(settings) + ";"));
   }
   const ui = template.replace(stageTag, () => "<script>" + stage + "</script>")
     .replace(tag, () => "<script>" + transfer + "</script>")
@@ -66,7 +81,7 @@ export function packageFiles(config, client) {
   for (const check of ["transfer", "pause", "resume"])
     files.set("checks/" + check + ".sql", read("Server/operations/" + check + ".sql"));
   if (ui.split("const connection = null;").length !== 2) throw Error("Invalid console template");
-  files.set("admin/index.html", ui.replace("const connection = null;", "const connection = " + JSON.stringify(config) + ";"));
+  files.set("admin/index.html", ui.replace("const connection = null;", "const connection = " + JSON.stringify(settings) + ";"));
   files.set("unity/CloudProfiles.cs", clientFor(client, config));
   const presence = read("Assets/CityHighways/Presentation/SocialCloud.Presence.cs");
   if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
@@ -79,41 +94,67 @@ export function packageFiles(config, client) {
     files.set(path, read("Server/supabase/" + path));
   }
   files.set("checks/bind-stage.sql", "\\set stage_id " + config.stage + "\n" + read("Server/operations/bind-stage.sql"));
-  files.set("functions/_shared/stage.mjs", read("Server/supabase/functions/_shared/stage.mjs"));
-  // Include only local function dependencies. No test fixtures, .env files or database dumps.
-  function addFunction(path) {
-    if (files.has(path)) return;
-    if (!/^functions\/(social|player-sync)\/[a-z0-9-]+\.(mjs|ts)$/.test(path)) throw Error("Unexpected import");
-    const source = read("Server/supabase/" + path);
-    files.set(path,source);
-    for (const [,dep] of source.matchAll(/from\s+["']\.\/([^"']+)["']/g))
-      addFunction(path.slice(0,path.lastIndexOf("/")+1) + dep);
-  }
-  addFunction("functions/player-sync/index.ts");
-  addFunction("functions/social/index.ts");
   files.set("stage-flags.env", "CH_STAGE_ID=" + config.stage + "\nMATCH_JOURNAL=1\nLIVE_SEATS=1\nSYNC_FINISH=1\nGUEST_PROFILES=1\nALLOW_UNVERIFIED=0\n");
   files.set("checks/preflight.sql",read("Server/operations/preflight.sql"));
   files.set("CHECKLIST.md",read("Server/operations/README.md"));
+  files.set("kit.json",manifest(files));
   return files;
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const destination = process.argv[2] && resolve(process.argv[2]);
-  if (!destination || existsSync(destination)) throw Error("Specify a new, empty output path outside the repository");
-  const config = connectionFor(process.env);
-  const files = packageFiles(config, read("Assets/CityHighways/Presentation/CloudProfiles.cs"));
-  if (process.argv[2] === "--check") {
-    console.log("Verified staging inputs and", files.size, "files. No output written.");
-  } else {
-    const rel = relative(root,destination);
-    if (!rel.startsWith(".."+sep) && !isAbsolute(rel))
-      throw Error("Keep the staging build outside the repository");
-    mkdirSync(destination);
-    for (const [name, text] of files) {
-      const file = join(destination,name);
-      mkdirSync(dirname(file),{recursive:true});
-      writeFileSync(file,text,{flag:"wx"});
-    }
-    console.log("Prepared",files.size,"files for",config.url,"without any deployment.");
+const clientSource = () => read("Assets/CityHighways/Presentation/CloudProfiles.cs");
+
+export function verifyKit(path) {
+  const {config,files}=inspectKit(path,connectionFor);
+  const expected=packageFiles(config,clientSource());
+  compareKit(files,expected);
+  // Only serve regenerated source from this checkout, never HTML supplied by the kit.
+  return {config,files:expected};
+}
+
+function prepare(args) {
+  const [mode,previous,stage,out]=args;
+  if(mode==="--compare" && args.length===3) {
+    const before=inspectKit(previous,connectionFor,true);
+    const after=verifyKit(args[2]);
+    console.log(JSON.stringify(changes(before,after)));
+    return;
+  }
+  if(mode==="--verify" && args.length===2) {
+    const {files}=verifyKit(previous);
+    console.log("Kit matches this checkout ·", files.size, "files");
+    return;
+  }
+  const update=mode==="--update" || mode==="--update-501";
+  if(!mode || (update ? args.length!==4 : args.length!==1 || (mode.startsWith("-") && mode!=="--check")))
+    throw Error("Use OUTPUT, --check, --verify KIT, --compare OLD NEW or --update KIT STAGE_ID OUTPUT");
+  let config=connectionFor(process.env);
+  if(update) {
+    const old=inspectKit(previous,connectionFor,mode==="--update-501");
+    if(old.legacy)console.warn("Legacy kit: identity checks only. Verify its origin independently.");
+    config=updateTarget(old,config,stage);
+  }
+  const files=packageFiles(config,clientSource());
+  if(mode==="--check") {
+    console.log("Verified staging inputs and",files.size,"files. No output written.");
+    return;
+  }
+  const destination=resolve(update?out:mode);
+  if(existsSync(destination))throw Error("Choose a new output directory");
+  checkDestination(destination,update?[root,previous]:[root]);
+  mkdirSync(destination);
+  for(const [name,text] of files) {
+    const file=join(destination,name);
+    mkdirSync(dirname(file),{recursive:true});
+    writeFileSync(file,text,{flag:"wx"});
+  }
+  verifyKit(destination);
+  console.log(update?"Updated kit, same stage.":"New stage.",files.size,"files verified. No deployment.");
+}
+
+if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url) {
+  try { prepare(process.argv.slice(2)); }
+  catch(error) {
+    console.error(error.code ? "Kit file operation failed: "+error.code : error.message);
+    process.exitCode=1;
   }
 }
