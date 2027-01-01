@@ -993,6 +993,12 @@ The [x64 desktop app](../Server/operations/desktop/README.md) hosts the same emb
 - The dispatcher and CLI compare each packaged function's build label, including its local dependencies. On a mismatched player route, the guest read probe is skipped. These labels detect deployment mistakes and cannot attest to the running code.
 - Pending on the Russian staging environment: compare the previous and updated kits, verify both routes through the gateway, then confirm continuity of an opted-in guest and a paused conflict on two Unity devices.
 
+### Stage 12 — Compare Unity and dispatcher diagnostics
+
+- Both Unity overlays now carry a common build stamp and the two expected route versions. A mixed pair prevents startup, including updates that keep the same stage ID. The offline --verify-unity command checks six source files in a separate Unity checkout.
+- The staging account page can check both services on demand without sending profile data. The dispatcher compares a short build and status code locally and identifies differences for each route. Retail builds do not show the card.
+- Pending on the target Russian deployment: check both clients through the actual gateway, compare codes, then confirm the same guest and conflict state across a kit update. This diagnostic does not test the live write path.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

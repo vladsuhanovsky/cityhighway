@@ -1679,6 +1679,8 @@ namespace CityHighways.Presentation
                 if (_content.Contains(identity) && Profiles.Active == profile) _showExperience = value;
             }));
             right.Add(identity);
+            var diagnostics = StageDiagnosticsCard();
+            if (diagnostics != null) right.Add(diagnostics);
             if (GuestProfiles.Eligible(profile) && !Profiles.ReadFailed)
                 right.Add(GuestCard(profile));
 

@@ -30,6 +30,22 @@ export function stampRoutes(files) {
   }
   return versions;
 }
+// Both Unity overlay files must come from the same package even when the database
+// binding survives a rebuild. A rotated public key also changes the build stamp.
+export function stampUnity(files, settings) {
+  const paths=["unity/CloudProfiles.cs","unity/SocialCloud.Presence.cs"];
+  const hashes=paths.map(path=>digest(files.get(path)));
+  const build=digest(JSON.stringify([hashes,settings.releases])).slice(0,24);
+  const marker='internal const string StageBuild = "";';
+  const stamp=[build,settings.releases["player-sync"],settings.releases.social].join(".");
+  for(const path of paths) {
+    const source=files.get(path);
+    if(source.split(marker).length!==2)throw Error("Missing or duplicate Unity build marker");
+    files.set(path,source.replace(marker,'internal const string StageBuild = "'+stamp+'";'));
+  }
+  return build;
+}
+
 export function manifest(files) {
   return JSON.stringify({format, files:sums(files)},null,2)+"\n";
 }

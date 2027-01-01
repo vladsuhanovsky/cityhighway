@@ -9,6 +9,7 @@ namespace CityHighways.Presentation
     public static partial class SocialCloud
     {
         internal const string StageId = "";
+        internal const string StageBuild = "";
         // Observer only. A table cannot be transferred to a different Steam
         // session, even on an A -> B -> A account switch.
         internal sealed class LiveLease

@@ -107,6 +107,7 @@ test("wrong service, invalid contract, network failure or rejected key cannot pa
   assert.equal(await check(async()=>Response.json({service:"social",protocol:1,ready:"true"})),"unexpected");
   assert.equal(await check(async()=>new Response(null,{status:401})),"access");
   assert.equal(await check(async()=>new Response(null,{status:502})),"gateway");
+  assert.equal(await check(async()=>new Response(null,{status:429})),"limited");
   assert.equal(await check(async()=>{throw new TypeError("no route")}),"offline");
   assert.equal(await check(async()=>{throw new DOMException("timeout","TimeoutError")}),"timeout");
 });

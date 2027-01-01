@@ -23,6 +23,7 @@ namespace CityHighways.Presentation
     public static class CloudProfiles
     {
         internal const string StageId = "";
+        internal const string StageBuild = "";
 
         internal static void ApplyStageHeader(UnityWebRequest web)
         {
