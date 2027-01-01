@@ -53,8 +53,12 @@ export function packageFiles(config, client) {
   const stageTag = '<script src="stage.js"></script>';
   if (template.split(stageTag).length !== 2 || /<\/script/i.test(stage)) throw Error("Invalid stage script");
   files.set("checks/stage.js",stage);
-  files.set("checks/stage-check.mjs",read("Server/operations/stage-check.mjs")
-    .replace("const connection = null;", "const connection = " + JSON.stringify(config) + ";"));
+  for (const script of ["stage-check.mjs","guest-drill.mjs"]) {
+    const source = read("Server/operations/" + script);
+    if (source.split("const connection = null;").length !== 2) throw Error("Invalid kit checker");
+    files.set("checks/"+script,source.replace("const connection = null;",
+      () => "const connection = " + JSON.stringify(config) + ";"));
+  }
   const ui = template.replace(stageTag, () => "<script>" + stage + "</script>")
     .replace(tag, () => "<script>" + transfer + "</script>")
     .replace(deliveryTag, () => "<script>" + delivery + "</script>");

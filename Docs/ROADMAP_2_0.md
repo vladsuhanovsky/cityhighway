@@ -980,6 +980,12 @@ The [x64 desktop app](../Server/operations/desktop/README.md) hosts the same emb
 - The dispatcher distinguishes upgraded guests from those still using unversioned uploads. See Server/operations/README.md for rollout and recovery checks.
 - Pending on the target Russian staging environment: deploy the matching kit and verify recovery on two devices, including a second conflict during confirmation.
 
+### Stage 12 — Guest diagnostics and rehearsal
+
+- The dispatcher and packaged CLI check the guest comparison route with a fresh random credential after verifying the player service binding. The support report contains only check codes, format, demo flag and timestamp.
+- The explicit staging drill creates one synthetic QA ViaTopia profile per run. It exercises retries and conflicting updates by two logical clients on one credential. It never uses an existing player key.
+- The disposable database job runs this drill through the game handlers and a local PostgreSQL adapter. Real gateway, WebView2 sign-in, two Unity devices and Russian hosting acceptance remain pending. See [the operator guide](../Server/operations/README.md).
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

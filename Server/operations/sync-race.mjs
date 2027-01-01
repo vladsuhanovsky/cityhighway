@@ -126,3 +126,6 @@ assert.equal(latest.wallet,40);
 assert.deepEqual(confirm(latest.revision,replacement,20),{result:"saved",revision:replacement});
 assert.equal(review().wallet,20);
 console.log("guest read, concurrent change and confirmed replacement passed");
+
+const {testGuestFlow} = await import("./guest-integration.mjs");
+await testGuestFlow(sql);

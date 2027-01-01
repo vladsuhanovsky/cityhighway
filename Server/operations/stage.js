@@ -10,10 +10,13 @@ const Stage = (() => {
     return value;
   }
 
-  async function check(config, service, request = fetch) {
+  function validate(config, service) {
     if (!services.includes(service) || !/^[0-9a-f]{32}$/.test(config.stage) ||
         !/^https:\/\/[a-z0-9.-]+$/.test(config.url) || new URL(config.url).origin !== config.url ||
         !/^sb_publishable_[a-zA-Z0-9_-]{20,180}$/.test(config.key)) throw Error("Invalid stage settings");
+  }
+  async function check(config, service, request = fetch) {
+    validate(config,service);
     try {
       const response = await request(config.url + "/functions/v1/" + service, {
         method: "POST", redirect: "error", cache: "no-store", credentials: "omit",
@@ -36,7 +39,63 @@ const Stage = (() => {
     }
   }
 
+  // Probe the same read path as Unity. A fresh key has no server record.
+  // Never reuse a player's key and never pass admin authorization to a game service.
+  function hex(bytes) {
+    return Array.from(bytes, b=>b.toString(16).padStart(2,"0")).join("");
+  }
+  async function guestSession(config, request = fetch) {
+    validate(config,"player-sync");
+    const credential = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(credential));
+    const id = "guest:" + hex(new Uint8Array(hash,0,16));
+    async function send(fields = {}) {
+      const response = await request(config.url + "/functions/v1/player-sync", {
+        method:"POST", credentials:"omit", cache:"no-store", redirect:"error",
+        headers:{apikey:config.key,"Content-Type":"application/json","X-ViaTopia-Stage":config.stage},
+        body:JSON.stringify({action:"guest_review", ...fields, platform:"guest", credential}),
+        signal:AbortSignal.timeout(8000)
+      });
+      return response;
+    }
+    return { id, send };
+  }
+
+  async function guests(config, request) {
+    try {
+      const probe = await guestSession(config,request);
+      const response = await probe.send();
+      if (response.status === 401 || response.status === 403) return "access";
+      if (response.status === 404) return "disabled";
+      if (response.status === 503) return "review";
+      if (response.status === 429) return "limited";
+      if (response.status !== 200) return "gateway";
+      const data = await response.json().catch(()=>null);
+      return data?.id === probe.id && data.verified === false && data.result === "missing" &&
+        data.revision === "none" && Object.keys(data).length === 4 ? "ok" : "unexpected";
+    } catch (error) {
+      return error?.name === "TimeoutError" ? "timeout" : "offline";
+    }
+  }
+
+  async function diagnose(config, request = fetch) {
+    const [sync,social] = await Promise.all(services.map(service=>check(config,service,request)));
+    const guest = sync === "ok" ? await guests(config,request) : "skipped";
+    return { sync, social, guest };
+  }
+
+  // Explicit allowlist for a shareable diagnostic report. No account or environment fields.
+  function report(codes, demo = false) {
+    const safe = value => typeof value === "string" && Object.hasOwn(hints,value) ? value : "unexpected";
+    return { format:"viatopia-stage-1", checkedAt:new Date().toISOString(), demo:demo === true,
+      sync:safe(codes.sync), social:safe(codes.social), guest:safe(codes.guest) };
+  }
+
   const hints = Object.freeze({
+    disabled: "Проверьте GUEST_PROFILES=1 и версию player-sync.",
+    review: "Проверьте миграцию 13 и доступ службы к review_guest_snapshot.",
+    limited: "Шлюз ограничил частоту запросов. Повторите проверку позже.",
+    skipped: "Сначала восстановите синхронизацию профилей.",
     ok: "Настройки и привязка базы к комплекту проверены.",
     binding: "Метка базы не совпала. Проверьте адрес службы и привязку после восстановления.",
     database: "База не ответила на проверку. Проверьте доступ службы, миграцию 11 и соединение.",
@@ -48,6 +107,6 @@ const Stage = (() => {
     timeout: "Нет ответа за 8 секунд.",
     offline: "Проверьте сеть, HTTPS, разрешения браузера и доступность службы."
   });
-  return { services, status, check, hints };
+  return { services, status, check, hints, diagnose, report, guestSession };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = Stage;
