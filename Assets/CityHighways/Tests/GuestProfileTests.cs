@@ -9,6 +9,16 @@ namespace CityHighways.Tests
     {
         const string Key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
+        static GuestProfiles.Cursor Started()
+        {
+            var cursor = new GuestProfiles.Cursor();
+            cursor.Begin();
+            return cursor;
+        }
+
+        static string Reply(string result, string revision) =>
+            "{\"id\":\"guest:test\",\"verified\":false,\"result\":\"" + result + "\",\"revision\":\"" + revision + "\"}";
+
         [Test]
         public void ScopeIsLocalToOneBookAndDeployment()
         {
@@ -29,7 +39,7 @@ namespace CityHighways.Tests
             var player = new PlayerProfile { name = "Pilot", games = 8, wins = 3, wallet = 9,
                 campaignId = "local-id", cloudRevision = "private-revision" };
             player.owned.Add("hidden-item");
-            var body = GuestProfiles.Body(player, Key, "1.2");
+            var body = GuestProfiles.Body(player, Key, "1.2", Started());
             StringAssert.Contains("\"action\":\"guest_snapshot\"",body);
             StringAssert.Contains("\"wallet\":9",body);
             StringAssert.Contains("\"wins\":3",body);
@@ -37,21 +47,21 @@ namespace CityHighways.Tests
                 StringAssert.DoesNotContain(forbidden,body);
             StringAssert.DoesNotContain(Key,JsonUtility.ToJson(player));
             player.name = "New name";
-            StringAssert.Contains(Key,GuestProfiles.Body(player,Key,"1.2"));
+            StringAssert.Contains(Key,GuestProfiles.Body(player,Key,"1.2",Started()));
             player.steamId = "123456";
-            Assert.IsNull(GuestProfiles.Body(player,Key,"1.2"));
+            Assert.IsNull(GuestProfiles.Body(player,Key,"1.2",Started()));
         }
 
         [Test]
         public void NoAnonymousUploadUntilNamedAndValid()
         {
             var p = new PlayerProfile {name="Test", needsNickname=true};
-            Assert.IsNull(GuestProfiles.Body(p,Key,"v"));
+            Assert.IsNull(GuestProfiles.Body(p,Key,"v",Started()));
             p.needsNickname = false;
-            Assert.IsNull(GuestProfiles.Body(p,"","v"));
-            Assert.IsNull(GuestProfiles.Body(p,new string('0',64),"v"));
+            Assert.IsNull(GuestProfiles.Body(p,"","v",Started()));
+            Assert.IsNull(GuestProfiles.Body(p,new string('0',64),"v",Started()));
             p.wins=2;
-            Assert.IsNull(GuestProfiles.Body(p,Key,"v"));
+            Assert.IsNull(GuestProfiles.Body(p,Key,"v",Started()));
         }
 
         [Test]
@@ -64,11 +74,102 @@ namespace CityHighways.Tests
             StringAssert.StartsWith("guest:",id);
             Assert.AreNotEqual(id,GuestProfiles.SupportId(GuestProfiles.NewKey()));
             Assert.IsNull(GuestProfiles.SupportId(id));
-            string reply = "{\"id\":\"" + id + "\",\"verified\":false}";
-            Assert.True(GuestProfiles.Accepted(reply,id));
-            Assert.False(GuestProfiles.Accepted(reply,"steam:123456"));
-            Assert.False(GuestProfiles.Accepted(reply.Replace("false","true"),id));
-            Assert.False(GuestProfiles.Accepted("{}",id));
+            var cursor = Started();
+            string reply = Reply("saved",cursor.Pending);
+            var before = cursor.Serialized;
+            foreach (var bad in new [] {reply.Replace("false","true"), "{}", "bad json",
+                Reply("repeat",Guid.NewGuid().ToString("N")),reply.Replace("guest:test","steam:123456")})
+                Assert.AreEqual(GuestProfiles.State.Retry, cursor.Receive(200,bad,"guest:test"));
+            Assert.AreEqual(before,cursor.Serialized);
+            Assert.AreEqual(GuestProfiles.State.Current,cursor.Receive(200,reply,"guest:test"));
+        }
+
+        [TestCase("repeat", GuestProfiles.State.Current)]
+        [TestCase("refresh", GuestProfiles.State.Pending)]
+        public void LostReplyUsesThePendingRevisionAfterRestart(string result, object expected)
+        {
+            var cursor = Started();
+            string revision = cursor.Pending;
+            var player = new PlayerProfile {name="Local"};
+            var body = GuestProfiles.Body(player,Key,"1",cursor);
+            StringAssert.Contains("\"baseRevision\":\"none\"",body);
+            StringAssert.Contains(revision,body);
+            cursor = new GuestProfiles.Cursor(cursor.Serialized);
+            cursor.Begin();
+            Assert.AreEqual(revision,cursor.Pending);
+            Assert.AreEqual(expected,cursor.Receive(200,Reply(result,revision),"guest:test"));
+            Assert.AreEqual(revision,cursor.Base);
+            Assert.IsNull(cursor.Pending);
+            cursor.Begin();
+            Assert.AreNotEqual(revision,cursor.Pending);
+            StringAssert.Contains(revision,GuestProfiles.Body(player,Key,"1",cursor));
+        }
+
+        static GuestProfiles.Comparison Review(string revision)
+        {
+            var json = Reply("review",revision).TrimEnd('}') + ",\"name\":\"Guest\",\"games\":5,\"wins\":2,\"wallet\":12}";
+            return GuestProfiles.Comparison.Read(200,json,"guest:test");
+        }
+
+        [Test]
+        public void ComparisonNeverSendsLocalStatisticsOrAcceptsMalformedSummaries()
+        {
+            var body = GuestProfiles.ReviewBody(Key);
+            StringAssert.Contains("guest_review",body);
+            foreach (var field in new[]{"wallet","games","wins","revision","name"})
+                StringAssert.DoesNotContain(field,body);
+            Assert.IsNull(GuestProfiles.ReviewBody("guest:test"));
+            var revision = Guid.NewGuid().ToString("N");
+            var good = Review(revision);
+            Assert.AreEqual("Guest",good.name);
+            Assert.AreEqual(12,good.wallet);
+            Assert.IsNull(Review("none"));
+            var json = JsonUtility.ToJson(good);
+            Assert.IsNull(GuestProfiles.Comparison.Read(503,json,"guest:test"));
+            foreach (var bad in new[]{Reply("review",revision),Reply("missing",revision),
+                json.Replace("guest:test","guest:other"),json.Replace("false","true"),
+                json.Replace("Guest","<tag>"),json.Replace("\"wins\":2","\"wins\":6"),"bad json"})
+                Assert.IsNull(GuestProfiles.Comparison.Read(200,bad,"guest:test"),bad);
+        }
+
+        [Test]
+        public void ReviewUsesTheLatestReadAndAnotherConcurrentChangePausesAgain()
+        {
+            var cursor = Started();
+            string Next() => Guid.NewGuid().ToString("N");
+            Assert.AreEqual(GuestProfiles.State.Conflict,cursor.Receive(409,Reply("conflict",Next()),"guest:test"));
+            var newer = Review(Next());
+            Assert.True(cursor.Confirm(newer));
+            Assert.AreEqual(newer.revision,cursor.Base);
+            Assert.False(cursor.Confirm(newer));
+            cursor.Begin();
+            var latest = Next();
+            Assert.AreEqual(GuestProfiles.State.Conflict,cursor.Receive(409,Reply("conflict",latest),"guest:test"));
+            Assert.AreEqual(latest,new GuestProfiles.Cursor(cursor.Serialized).Conflict);
+        }
+
+        [Test]
+        public void ConflictSurvivesRestartAndOnlyTheReviewedVersionCanBeReplaced()
+        {
+            var cursor = Started();
+            var other = Guid.NewGuid().ToString("N");
+            var conflict = Reply("conflict",other);
+            var pending = cursor.Pending;
+            Assert.AreEqual(GuestProfiles.State.Retry,cursor.Receive(200,conflict,"guest:test"));
+            Assert.AreEqual(GuestProfiles.State.Conflict,cursor.Receive(409,conflict,"guest:test"));
+            cursor = new GuestProfiles.Cursor(cursor.Serialized);
+            cursor.Begin();
+            Assert.AreEqual(other,cursor.Conflict);
+            Assert.IsNull(GuestProfiles.Body(new PlayerProfile {name="Test"},Key,"1",cursor));
+            Assert.False(cursor.Confirm(null));
+            var check = Review(other);
+            Assert.True(cursor.Confirm(check));
+            cursor.Begin();
+            Assert.AreEqual(other,cursor.Base);
+            Assert.AreNotEqual(pending,cursor.Pending);
+            Assert.AreEqual(GuestProfiles.State.Conflict,cursor.Receive(409,Reply("conflict","none"),"guest:test"));
+            Assert.True(cursor.Confirm(GuestProfiles.Comparison.Read(200,Reply("missing","none"),"guest:test")));
+            Assert.AreEqual("none",cursor.Base);
         }
     }
 }

@@ -170,6 +170,7 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <p class="muted">Нажмите на показатель, чтобы открыть список.</p>
 <button id="stagePlayers"><span>В сети за 90 секунд</span><strong>—</strong></button>
 <button id="stageGuests"><span>Профили без Steam</span><strong>—</strong></button>
+<button id="stageLegacy"><span>Сводки без версии</span><strong>—</strong></button>
 <button id="stageQueue"><span>Без подтверждения</span><strong>—</strong></button>
 <button id="stageLate"><span>Ждут от 24 часов</span><strong>—</strong></button>
 <button id="stageTransfer">Проверить перенос →</button>
@@ -255,7 +256,7 @@ const stamp = i => new Date(Date.now()-i*2730000).toISOString();
 const players = examples.map((name,i)=>({name,platform:"steam",id:"steam:10000"+(10+i),wallet:82+i*13,games:31+i,wins:17-i,
   last_seen:stamp(i),updated_at:stamp(i),banned:i===4,verified:i!==3,owned:["helmet","camera"],game_version:"1.0"}));
 const guests = ["Фонарь","Север","Маршрут"].map((name,i)=>({platform:"guest",verified:false,banned:false,
-  id:"guest:"+String(i+1).repeat(32),name,wallet:14+i*7,games:6+i,wins:2+i,
+  guest_updates:[8,0,3][i],id:"guest:"+String(i+1).repeat(32),name,wallet:14+i*7,games:6+i,wins:2+i,
   game_version:"1.0",last_seen:stamp(i*3),updated_at:stamp(i*3)}));
 const demo = { players:[...players,...guests].sort((a,b)=>b.last_seen.localeCompare(a.last_seen)),operation_log:[],admin_actions:[],match_reports:Array.from({length:31},(_,i)=>({
   id:"demo-"+(31-i),player_id:players[i%7].id,mode:Object.keys(modes)[i%3],score:128-i,won:i%3===0,
@@ -337,7 +338,7 @@ async function readStatus(summary=false){
     else{
       if($("example").value==="unknown")throw Error();
       const waiting=demo.admin_actions.filter(a=>!a.applied_at);
-      info={schema:12,guests:guests.length,paused:$("example").value==="pause",checked_at:new Date().toISOString(),
+      info={schema:13,guests:guests.length,guest_legacy:guests.filter(g=>g.guest_updates===0).length,paused:$("example").value==="pause",checked_at:new Date().toISOString(),
         seats:demo.live.reduce((n,r)=>n+r.connected,0),pending:waiting.length,
         late:waiting.filter(a=>Date.now()-Date.parse(a.created_at)>=86400000).length};
     }
@@ -357,7 +358,7 @@ function serviceRow(title,badge,style,hint){
   $("stageServices").append(block);
 }
 function stageCounts(info){
-  for(const [id,key] of [["stagePlayers","seats"],["stageGuests","guests"],["stageQueue","pending"],["stageLate","late"]]){
+  for(const [id,key] of [["stagePlayers","seats"],["stageGuests","guests"],["stageLegacy","guest_legacy"],["stageQueue","pending"],["stageLate","late"]]){
     $(id).disabled=!info;
     $(id).querySelector("strong").textContent=info?String(info[key]):"—";
   }
@@ -382,7 +383,7 @@ async function checkStage(){
     info.paused?"Идёт перенос. Данные доступны для чтения.":
     broken?"Проверьте службы перед подключением игроков.":"База и обе игровые службы отвечают.";
   serviceRow("База диспетчерской",!info?"Нет статуса":info.paused?"Пауза":"Запись открыта",!info?"bad":info.paused?"warn":"",
-    info?"Схема 12 · Метка проверена · Время "+date(info.checked_at):"Проверьте привязку базы, миграции и права администратора.");
+    info?"Схема 13 · Метка проверена · Время "+date(info.checked_at):"Проверьте привязку базы, миграции и права администратора.");
   codes.forEach((code,i)=>serviceRow(i===0?"Синхронизация профилей":"Партии и клубы",
     code==="ok"?"Доступна":"Проверить",code==="ok"?"":"bad",Stage.hints[code]));
   stageCounts(info);
@@ -392,6 +393,7 @@ $("exampleLabel").hidden=!!connection;
 $("example").onchange=checkStage;
 $("stagePlayers").onclick=()=>switchTab("live");
 $("stageGuests").onclick=()=>switchTab("players","","guest");
+$("stageLegacy").onclick=()=>switchTab("players","","legacy");
 $("stageQueue").onclick=()=>switchTab("delivery");
 $("stageLate").onclick=()=>switchTab("delivery","","late");
 $("stageTransfer").onclick=()=>switchTab("transfer");
@@ -532,7 +534,7 @@ function switchTab(next,player="",filter=""){
     return;
   }
   $("query").placeholder=tab==="delivery"?"Ник, Steam ID или #номер назначения":tab==="live"?"Ник, Steam ID или ID стола":tab==="match_reports"?"Steam ID или ID отчёта":tab==="players"?"Ник, Steam ID или guest:…":"Steam ID игрока";
-  const options=tab==="delivery"?Delivery.filters:tab==="live"?{all:"Оба режима",classic:modes.classic,coop:modes.coop}:tab==="players"?{all:"Все профили",guest:"Без Steam",steam:"Steam",banned:"Заблокированы",unverified:"Steam без проверки"}:
+  const options=tab==="delivery"?Delivery.filters:tab==="live"?{all:"Оба режима",classic:modes.classic,coop:modes.coop}:tab==="players"?{all:"Все профили",guest:"Без Steam",legacy:"Без Steam · без версии",versioned:"Без Steam · с версией",steam:"Steam",banned:"Заблокированы",unverified:"Steam без проверки"}:
     tab==="match_reports"?{all:"Все партии",removed:"Вне зачёта",...modes,...states}:{all:"Все действия",...names};
   $("filter").replaceChildren(...Object.entries(options).map(([v,k])=>new Option(k,v)));
   if(tab==="delivery"&&player)$("filter").value="all";
@@ -601,7 +603,7 @@ async function load(message="",silent=false,keep=null){
   $("notice").textContent=message;
   $("prev").disabled=$("next").disabled=true;
   const q=$("query").value.trim(),f=$("filter").value,offset=page*size;
-  const guestFilter=tab==="players"&&f==="guest";
+  const guestFilter=tab==="players"&&["guest","legacy","versioned"].includes(f);
   if(tab==="players")$("query").placeholder=guestFilter?"Ник или guest:…":"Ник, Steam ID или guest:…";
   const id=!guestFilter&&/^\d+$/.test(q)?"steam:"+q:q;
   const byName=tab==="players"&&q&&!/^(steam|epic|guest):/.test(id);
@@ -609,7 +611,7 @@ async function load(message="",silent=false,keep=null){
   const reportId=tab==="match_reports"&&(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(q)||(!connection&&q.startsWith("demo-")));
   const key=tab==="players"||reportId?"id":"player_id";
   const column=tab==="players"?(f==="banned"?"banned":f==="unverified"?"verified":"platform"):tab==="match_reports"?(f==="removed"?"removed_from_results":Object.hasOwn(modes,f)?"mode":"review_state"):"kind";
-  const value=tab==="players"?(f==="steam"||guestFilter?f:f==="banned"):tab==="match_reports"&&f==="removed"?true:f;
+  const value=tab==="players"?(guestFilter?"guest":f==="steam"?f:f==="banned"):tab==="match_reports"&&f==="removed"?true:f;
   try{
     let rows;
     if(tab==="delivery"){
@@ -627,16 +629,18 @@ async function load(message="",silent=false,keep=null){
         demo.live.filter(r=>(f==="all"||f===r.mode)&&(!q||r.id===q||
           r.members.some(m=>m.id===id||m.name.toLowerCase().includes(q.toLowerCase())))).slice(offset,offset+size+1);
     }else if(connection){
-      const params=new URLSearchParams({select:tab==="players"?"id,platform,name,wallet,games,wins,banned,verified,last_seen,updated_at,game_version,ban_reason":"*",
+      const params=new URLSearchParams({select:tab==="players"?"id,platform,name,wallet,games,wins,guest_updates,banned,verified,last_seen,updated_at,game_version,ban_reason":"*",
         limit:size+1,offset,order:order+".desc,"+(tab==="operation_log"?"request_id":"id")+".asc"});
       if(byName)params.set("name","ilike.*"+q.replace(/[\\%_*]/g,"\\$&")+"*");
       else if(q)params.set(key,"eq."+id);
       if(f!=="all")params.set(column,"eq."+value);
+      if(guestFilter&&f!=="guest")params.set("guest_updates",f==="legacy"?"eq.0":"gt.0");
       if(tab==="players"&&f==="unverified")params.set("platform","eq.steam");
       rows=await api("/rest/v1/"+tab+"?"+params);
     }else{
       rows=demo[tab].filter(r=>(!q||(byName?r.name.toLowerCase().includes(q.toLowerCase()):r[key]===id))
-        &&(f==="all"||r[column]===value)&&(tab!=="players"||f!=="unverified"||r.platform==="steam")).slice(offset,offset+size+1);
+        &&(f==="all"||r[column]===value)&&(!guestFilter||f==="guest"||(f==="legacy"?r.guest_updates===0:r.guest_updates>0))
+        &&(tab!=="players"||f!=="unverified"||r.platform==="steam")).slice(offset,offset+size+1);
     }
     if(turn!==generation)return;
     $("page").textContent="Страница "+(page+1);
@@ -653,7 +657,7 @@ async function load(message="",silent=false,keep=null){
       const tr=el("tr"),first=el("td"),btn=el("button",tab==="players"?r.name||"Без имени":tab==="match_reports"?r.map_name:names[r.kind]||r.kind);
       first.append(btn,el("small",tab==="players"?r.id:tab==="delivery"?
         "#"+r.id+" · "+(r.name||r.player_id):r.player_id));tr.append(first);
-      const values=tab==="delivery"?[deliveryTag(r),date(r.created_at)]:tab==="players"?[r.wallet,r.games,r.platform==="guest"?tag("Без Steam","warn"):r.banned?tag("Блокировка","bad"):r.verified?tag("Проверен"):tag("Без проверки","warn"),date(r.last_seen)]:
+      const values=tab==="delivery"?[deliveryTag(r),date(r.created_at)]:tab==="players"?[r.wallet,r.games,r.platform==="guest"?tag(r.guest_updates>0?"Без Steam":"Без версии",r.guest_updates>0?"":"warn"):r.banned?tag("Блокировка","bad"):r.verified?tag("Проверен"):tag("Без проверки","warn"),date(r.last_seen)]:
         tab==="match_reports"?[modes[r.mode],r.reviewed_score??r.score,tag(r.removed_from_results?"Вне зачёта":states[r.review_state],r.removed_from_results?"bad":["excluded","review"].includes(r.review_state)?"warn":""),date(r.created_at)]:
         [r.reason,date(r.created_at)];
       for(const v of values){const td=el("td");td.append(v);tr.append(td)}
@@ -711,11 +715,15 @@ async function show(r,tr){
   d.append(stats);
   if(profile&&r.platform==="guest"){
     const panel=el("div",null,"review");
-    panel.append(tag("Без Steam","warn"),el("p","Сводку отправила локальная игра. Результаты не подтверждены Steam."));
+    const versioned=Number.isSafeInteger(r.guest_updates)&&r.guest_updates>0;
+    panel.append(tag(versioned?"Проверка версии включена":"Нет версии",versioned?"":"warn"),
+      el("p",versioned?"Игра сверяет версию перед записью. Повторная отправка не меняет счётчик.":
+        "Эта сводка ещё не получала обновлений с проверкой версии. Игроку нужна новая сборка ViaTopia."));
+    if(versioned)panel.append(el("b","Принято обновлений · "+r.guest_updates.toLocaleString("ru-RU")));
     d.append(panel);
     line("Последнее обновление",date(r.last_seen));
     line("Версия игры",r.game_version||"—");
-    d.append(el("hr"),el("p","Только просмотр. Прогресс хранится у игрока. Начисления, сообщения и облачное восстановление недоступны.","muted"));
+    d.append(el("hr"),el("p","Без Steam · Только просмотр. Статистика передана игроком. Сохранение остаётся на устройстве.","muted"));
     return;
   }
   if(profile){

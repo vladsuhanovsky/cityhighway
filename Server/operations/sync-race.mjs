@@ -77,3 +77,52 @@ sql(`update public.players set profile=jsonb_set(profile,'{cloudRevision}',to_js
     where id='${player}'`);
 await race(false);
 console.log("two-device lock, commit and rollback passed");
+
+async function guestRace(commit, base) {
+  const guest = "c".repeat(32);
+  const writer = session("fixture_guest_b"), reader = session("fixture_guest_a");
+  const save = (revision, wallet) => `select public.commit_guest_snapshot(
+    '${guest}', 'Pilot', ${wallet},4,3,'next','${base}','${revision}');\n`;
+  try {
+    writer.proc.stdin.write("set role service_role; begin; " + save(b,30));
+    await until(()=>writer.read().includes("saved"),"guest B did not lock row");
+    reader.proc.stdin.end("set role service_role; " + save(commit ? '4'.repeat(32) : a,10));
+    await until(()=>sql(`select exists(select from pg_stat_activity r, pg_stat_activity w
+      where r.application_name='fixture_guest_a' and w.application_name='fixture_guest_b'
+      and w.pid=any(pg_blocking_pids(r.pid)))`) === "t","guest A did not wait for B");
+    writer.proc.stdin.end(commit ? "commit;\n" : "rollback;\n");
+    const [[w],[r]] = await Promise.all([writer.done, reader.done]);
+    assert.equal(w,0);
+    assert.equal(r,0);
+    assert.deepEqual(JSON.parse(reader.read()),commit ? {result:"conflict",revision:b} : {result:"saved",revision:a});
+    assert.equal(sql(`select wallet from public.players where id='guest:${guest}'`),commit ? "30" : "10");
+  } finally {
+    for(const {proc} of [reader,writer]) if(proc.exitCode===null) proc.kill();
+  }
+}
+await guestRace(false,"2".repeat(32));
+await guestRace(true,a);
+console.log("guest revision lock, commit and rollback passed");
+
+// Neither comparison nor a stale confirmation should disturb the winner of the race.
+const guestId = "c".repeat(32);
+const review = () => JSON.parse(sql(`set role service_role;
+  select public.review_guest_snapshot('${guestId}')`));
+const confirm = (base, revision, wallet) => JSON.parse(sql(`set role service_role;
+  select public.commit_guest_snapshot('${guestId}','Pilot',${wallet},4,3,'next','${base}','${revision}')`));
+const before = () => sql(`select row(guest_updates,updated_at,last_seen) from public.players
+  where id='guest:${guestId}'`);
+const stamp = before();
+const reviewed = review();
+assert.deepEqual(reviewed,{result:"review",revision:b,name:"Pilot",wallet:30,games:4,wins:3});
+assert.equal(before(),stamp);
+const newer = "5".repeat(32), replacement = "6".repeat(32);
+assert.deepEqual(confirm(b,newer,40),{result:"saved",revision:newer});
+const changed = before();
+assert.deepEqual(confirm(reviewed.revision,replacement,20),{result:"conflict",revision:newer});
+assert.equal(before(),changed);
+const latest = review();
+assert.equal(latest.wallet,40);
+assert.deepEqual(confirm(latest.revision,replacement,20),{result:"saved",revision:replacement});
+assert.equal(review().wallet,20);
+console.log("guest read, concurrent change and confirmed replacement passed");

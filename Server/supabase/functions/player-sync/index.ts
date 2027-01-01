@@ -74,26 +74,62 @@ function validUpload(p: any) {
 // Guests can publish a display-only summary. No player-selected ID or cloud state.
 async function guestSnapshot(body: any) {
   if (Deno.env.get("GUEST_PROFILES") !== "1") return json({ error: "disabled" }, 404);
-  const fields = ["action","platform","credential","name","wallet","games","wins","version"];
+  const review = body.action === "guest_review";
+  const fields = ["action","platform","credential"];
+  if (!review) fields.push("name","wallet","games","wins","version");
+  const conditional = "baseRevision" in body || "revision" in body;
+  const revision = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v) && !/^0+$/.test(v);
+  if (!review && conditional) {
+    fields.push("baseRevision","revision");
+    if (!revision(body.revision) || body.revision === body.baseRevision ||
+        (body.baseRevision !== "none" && !revision(body.baseRevision)))
+      return json({ error: "invalid revision" }, 400);
+  }
   const clean = (s: unknown, length: number) => typeof s === "string" && s.length <= length &&
     !/[<>\u0000-\u001f\u007f-\u009f]/.test(s);
   if (Object.keys(body).length !== fields.length || !fields.every(k => Object.hasOwn(body,k)) ||
-      body.action !== "guest_snapshot" || body.platform !== "guest" ||
+      body.platform !== "guest" ||
       typeof body.credential !== "string" || !/^[0-9a-f]{64}$/.test(body.credential) ||
-      /^0+$/.test(body.credential) || !clean(body.name,16) || !body.name.trim() ||
-      !clean(body.version,64) || !counter(body.wallet) || !counter(body.games) ||
-      !counter(body.wins) || body.wins > body.games) return json({ error: "invalid guest summary" }, 400);
+      /^0+$/.test(body.credential)) return json({ error: "invalid guest request" }, 400);
+  const summary = (s: any) => clean(s.name,16) && s.name.trim() && counter(s.wallet) &&
+    counter(s.games) && counter(s.wins) && s.wins <= s.games;
+  if (!review && (body.action !== "guest_snapshot" || !summary(body) || !clean(body.version,64)))
+    return json({ error: "invalid guest summary" }, 400);
   try {
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.credential));
     const guest = Array.from(new Uint8Array(hash,0,16), b => b.toString(16).padStart(2,"0")).join("");
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false },
     });
-    const { data, error } = await db.rpc("save_guest_snapshot", {
+    const identity = { id: "guest:" + guest, verified: false };
+    if (review) {
+      const { data, error } = await db.rpc("review_guest_snapshot",{ p_guest: guest });
+      if (error === null && data?.result === "missing" && data.revision === "none")
+        return json({ ...identity, result:"missing", revision:"none" });
+      if (error === null && data?.result === "review" && revision(data.revision) && summary(data)) {
+        const { name, wallet, games, wins } = data;
+        return json({ ...identity, result:"review", revision:data.revision, name, wallet, games, wins });
+      }
+      // An unversioned record could change without detection between review and confirmation.
+      return json({ error: "comparison unavailable" },503);
+    }
+    const args = {
       p_guest: guest, p_name: body.name.trim(), p_wallet: body.wallet,
       p_games: body.games, p_wins: body.wins, p_version: body.version
-    });
-    if (error === null && data === true) return json({ id: "guest:" + guest, verified: false });
+    };
+    if (conditional) {
+      const { data, error } = await db.rpc("commit_guest_snapshot",
+        { ...args, p_base: body.baseRevision, p_revision: body.revision });
+      if (error === null && data?.result === "conflict" && data.revision !== body.revision &&
+          data.revision !== body.baseRevision && (data.revision === "none" || revision(data.revision)))
+        return json({ ...identity, result:"conflict", revision:data.revision },409);
+      if (error === null && data?.revision === body.revision && ["saved","repeat","refresh"].includes(data.result))
+        return json({ ...identity, result:data.result, revision:data.revision });
+    } else {
+      const { data, error } = await db.rpc("save_guest_snapshot",args);
+      if (error === null && data === true) return json(identity);
+      if (error === null && data === false) return json({error:"update required"},409);
+    }
   } catch { /* Never echo a credential or include the submitted summary in an error. */ }
   return json({ error: "guest service unavailable" }, 503);
 }
@@ -114,7 +150,7 @@ Deno.serve(async (req: Request) => {
   const blocked = await guardStage("player-sync", req, body,
     (key: string) => Deno.env.get(key) ?? "", createClient, json);
   if (blocked) return blocked;
-  if (body.platform === "guest" || body.action === "guest_snapshot") {
+  if (body.platform === "guest" || body.action === "guest_snapshot" || body.action === "guest_review") {
     if (raw.length > 1024) return json({ error: "too large" }, 413);
     return guestSnapshot(body);
   }

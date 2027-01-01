@@ -25,7 +25,9 @@ function api(overrides={},result={data:true,error:null}) {
   });
   const post=async(fields={},headers={})=>handle(new Request("https://test.invalid/",{
     method:"POST",headers,body:JSON.stringify({...guest,...fields})}));
-  return {calls,post};
+  const review = async (extra={}) => handle(new Request("https://test.invalid/",{
+    method:"POST",body:JSON.stringify({platform:"guest",action:"guest_review",credential:guest.credential,...extra})}));
+  return {calls,post,review};
 }
 test("a guest can update a summary after renaming, without uploading a local ID or secret to SQL",async()=>{
   const {post,calls}=api();
@@ -63,9 +65,82 @@ test("a missing or mismatched stage does not reach guest writes",async()=>{
   assert.deepEqual(calls.map(c=>c.name),["stage_matches"]);
 });
 test("SQL rejection cannot be acknowledged and does not expose a credential",async()=>{
-  for(const result of [{data:false,error:null},{data:true,error:{message:guest.credential}}]){
+  for(const result of [{data:null,error:null},{data:true,error:{message:guest.credential}}]){
     const response=await api({},result).post();
     assert.equal(response.status,503);
     assert.ok(!(await response.text()).includes(guest.credential));
   }
+});
+
+const revision = "1".repeat(32), baseRevision = "2".repeat(32);
+test("versioned summaries require both markers and echo only the accepted receipt", async()=>{
+  for (const result of ["saved","repeat","refresh"]) {
+    const {post,calls}=api({}, {data:{result,revision,private:"hidden"},error:null});
+    const response=await post({baseRevision,revision});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{id:"guest:"+calls[0].args.p_guest,verified:false,result,revision});
+    assert.equal(calls[0].name,"commit_guest_snapshot");
+    assert.equal(calls[0].args.p_base,baseRevision);
+    assert.equal(calls[0].args.p_revision,revision);
+  }
+  const request = api();
+  for (const value of [{revision},{baseRevision},{revision,baseRevision:revision},{revision,baseRevision:""},
+      {baseRevision,revision:"none"},{baseRevision,revision:"0".repeat(32)},{revision,baseRevision:"steam:123456"}])
+    assert.equal((await request.post(value)).status,400);
+  assert.equal(request.calls.length,0);
+});
+test("conflicts disclose only a valid current revision and never trigger a second write",async()=>{
+  for (const current of ["3".repeat(32),"none"]) {
+    const {post,calls}=api({}, {data:{result:"conflict",revision:current,name:"hidden"},error:null});
+    const res=await post({revision,baseRevision});
+    assert.equal(res.status,409);
+    assert.deepEqual(await res.json(),{id:"guest:"+calls[0].args.p_guest,verified:false,result:"conflict",revision:current});
+    assert.equal(calls.length,1);
+  }
+  for(const data of [{result:"saved",revision:baseRevision},{result:"conflict",revision},
+    {result:"conflict",revision:"invalid"},{result:"conflict",revision:baseRevision},true,null]) {
+    const {post,calls}=api({},{data,error:null});
+    assert.equal((await post({revision,baseRevision})).status,503);
+    assert.equal(calls.length,1);
+  }
+});
+test("unversioned writes are refused after the guest upgrades",async()=>{
+  const {post,calls}=api({},{data:false,error:null});
+  const response=await post();
+  assert.equal(response.status,409);
+  assert.deepEqual(await response.json(),{error:"update required"});
+  assert.equal(calls[0].name,"save_guest_snapshot");
+});
+
+test("comparison reads only the guest's own summary and excludes private columns",async()=>{
+  const stats={name:"Мост",wallet:8,games:4,wins:3};
+  const {review,calls}=api({},{data:{result:"review",revision,...stats,profile:{},private:"hidden"},error:null});
+  const response=await review();
+  assert.equal(response.status,200);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].name,"review_guest_snapshot");
+  assert.deepEqual(Object.keys(calls[0].args),["p_guest"]);
+  const id="guest:"+calls[0].args.p_guest;
+  assert.equal(id,(await (await api().post()).json()).id);
+  assert.deepEqual(await response.json(),{id,verified:false,result:"review",revision,...stats});
+  for (const extra of [{platform:"steam"},{credential:id},{id},{wallet:1},{revision},{baseRevision},{name:"A"}])
+    assert.equal((await review(extra)).status,400);
+  assert.equal(calls.length,1);
+});
+test("comparison cannot turn missing, legacy or malformed rows into a write",async()=>{
+  const missing=api({},{data:{result:"missing",revision:"none",private:"hidden"},error:null});
+  const response=await missing.review();
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{id:"guest:"+missing.calls[0].args.p_guest,
+    verified:false,result:"missing",revision:"none"});
+  const row={result:"review",revision,name:"A",wallet:1,games:2,wins:1};
+  for (const data of [null,{...row,revision:"none"},{...row,name:"<b>"},{...row,wins:3},
+      {...row,wallet:-1},{...row,result:"missing"},{result:"saved",revision}]) {
+    const {review,calls}=api({},{data,error:null});
+    assert.equal((await review()).status,503);
+    assert.deepEqual(calls.map(c=>c.name),["review_guest_snapshot"]);
+  }
+  const disabled=api({GUEST_PROFILES:"0"});
+  assert.equal((await disabled.review()).status,404);
+  assert.equal(disabled.calls.length,0);
 });

@@ -5,6 +5,8 @@ do $$
 declare
   rel text;
   fn regprocedure;
+  guest_review regprocedure := 'public.review_guest_snapshot(text)'::regprocedure;
+  guest_commit regprocedure := 'public.commit_guest_snapshot(text,text,integer,integer,integer,text,text,text)'::regprocedure;
   guest_write regprocedure := 'public.save_guest_snapshot(text,text,integer,integer,integer,text)'::regprocedure;
   bound_status regprocedure := 'public.ops_bound_status(text,boolean)'::regprocedure;
   stage_matches regprocedure := 'public.stage_matches(text)'::regprocedure;
@@ -18,6 +20,20 @@ declare
   apply_op regprocedure := 'public.ops_apply(uuid,text,uuid,timestamptz,text,text,text)'::regprocedure;
 begin
   perform private.cutover_id();
+  if has_function_privilege('anon',guest_review,'EXECUTE')
+    or has_function_privilege('authenticated',guest_review,'EXECUTE')
+    or not has_function_privilege('service_role',guest_review,'EXECUTE')
+    or not exists(select from pg_catalog.pg_proc where oid=guest_review and prosecdef and provolatile='s') then
+    raise exception 'guest review permissions or volatility incorrect';
+  end if;
+  if has_function_privilege('anon',guest_commit,'EXECUTE')
+    or has_function_privilege('authenticated',guest_commit,'EXECUTE')
+    or not has_function_privilege('service_role',guest_commit,'EXECUTE')
+    or not exists(select from pg_catalog.pg_proc where oid=guest_commit and prosecdef)
+    or not exists(select from pg_catalog.pg_constraint where conrelid='public.players'::regclass
+      and conname='guest_revision_shape' and convalidated) then
+    raise exception 'guest revision permissions or constraints missing';
+  end if;
   if has_function_privilege('anon',guest_write,'EXECUTE')
     or has_function_privilege('authenticated',guest_write,'EXECUTE')
     or not has_function_privilege('service_role',guest_write,'EXECUTE')
