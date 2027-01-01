@@ -1,0 +1,203 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, renameSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import vm from "node:vm";
+import { connectionFor, packageFiles, verifyKit } from "./prepare.mjs";
+import { manifest, stampRoutes, changes, inspectKit } from "./kit.mjs";
+import { guardStage } from "../supabase/functions/_shared/stage.mjs";
+import { readBoundedBody, RequestTooLargeError } from "../supabase/functions/social/body-limit.mjs";
+const Stage=createRequire(import.meta.url)("./stage.js");
+const script=fileURLToPath(new URL("./prepare.mjs",import.meta.url));
+const desktop=fileURLToPath(new URL("./desktop/package.mjs",import.meta.url));
+const env={CH_STAGE_URL:"https://stage.example.invalid", CH_STAGE_PUBLISHABLE_KEY:"sb_publishable_"+"x".repeat(26)};
+const call=(args,extra={},entry=script)=>spawnSync(process.execPath,[entry,...args],{
+  env:{...process.env,...env,...extra},encoding:"utf8",timeout:15000
+});
+function good(run) {
+  assert.equal(run.status,0,run.stderr);
+  return run.stdout;
+}
+function fixture(t) {
+  const dir=mkdtempSync(join(tmpdir(),"viatopia-qa-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const kit=join(dir,"original");
+  good(call([kit]));
+  return {dir,kit,stage:verifyKit(kit).config.stage};
+}
+
+test("fresh installs isolate books, updates keep the book even with a rotated key",t=>{
+  const {dir,kit,stage}=fixture(t);
+  const updated=join(dir,"updated"),fresh=join(dir,"fresh");
+  const key="sb_publishable_"+"z".repeat(26);
+  good(call(["--update",kit,stage,updated],{CH_STAGE_PUBLISHABLE_KEY:key}));
+  good(call(["--verify",updated],{CH_STAGE_PUBLISHABLE_KEY:"",CH_STAGE_URL:""}));
+  good(call([fresh]));
+  assert.notEqual(verifyKit(fresh).config.stage,stage);
+  const result=verifyKit(updated);
+  assert.equal(result.config.stage,stage);
+  assert.equal(result.config.key,key);
+  const report=good(call(["--compare",kit,updated]));
+  for(const secret of [key,stage,...Object.values(env)])assert.ok(!report.includes(secret));
+  assert.deepEqual(JSON.parse(report),{format:"viatopia-kit-diff-1",legacy:false,keyChanged:true,
+    changedFiles:4,affected:["unity","dispatcher","checks"],reviewMigrationHistory:false});
+  assert.equal(call(["--compare",kit,fresh]).status,1);
+  assert.equal(verifyKit(kit).config.key,env.CH_STAGE_PUBLISHABLE_KEY);
+});
+
+test("reject other origins, wrong labels, nested targets, unknown options and overwrites",t=>{
+  const {dir,kit,stage}=fixture(t);
+  const output=join(dir,"invalid"),nested=join(kit,"new");
+  for(const [args,extra] of [
+    [["--update",kit,stage,output],{CH_STAGE_URL:"https://another.example.invalid"}],
+    [["--update",kit,"a".repeat(32),output]],
+    [["--update",kit,stage,nested]],[["--update",kit,stage,kit]],
+    [["--update",kit,stage]],[["--typo",output]],[["--verify",kit,output]]
+  ]) {
+    const run=call(args,extra);
+    assert.equal(run.status,1);
+    assert.ok(!run.stderr.includes(stage)&&!run.stderr.includes(env.CH_STAGE_PUBLISHABLE_KEY));
+  }
+  assert.ok(!existsSync(output)&&!existsSync(nested));
+  verifyKit(kit);
+});
+
+test("desktop and verification reject changed dependencies, even with a rewritten manifest",t=>{
+  const {dir,kit}=fixture(t);
+  const out=join(dir,"desktop");
+  mkdirSync(out);
+  const files=verifyKit(kit).files;
+  const path="functions/social/body-limit.mjs";
+  const updated=files.get(path)+"\n// mixed dependency";
+  writeFileSync(join(kit,path),updated);
+  assert.throws(()=>verifyKit(kit),/contents differ/);
+  files.set(path,updated);
+  writeFileSync(join(kit,"kit.json"),manifest(files));
+  assert.throws(()=>verifyKit(kit),/body-limit[.]mjs/);
+  assert.equal(call([out,kit],{},desktop).status,1);
+  assert.ok(!existsSync(join(out,"index.html")));
+});
+
+test("line endings are portable, extra or missing files fail inspection",t=>{
+  const {dir,kit}=fixture(t);
+  const file=join(kit,"unity/CloudProfiles.cs");
+  writeFileSync(file,readFileSync(file,"utf8").replace(/\r?\n/g,"\r\n"));
+  verifyKit(kit);
+  const extra=join(kit,"extra.env");
+  writeFileSync(extra,"unexpected");
+  assert.throws(()=>verifyKit(kit));
+  renameSync(extra,join(dir,"outside"));
+  renameSync(file,join(dir,"missing"));
+  assert.throws(()=>verifyKit(kit));
+});
+
+test("legacy import is explicit and cannot bypass a stripped manifest on a new kit",t=>{
+  const {dir,kit,stage}=fixture(t);
+  const next=join(dir,"next");
+  renameSync(join(kit,"kit.json"),join(dir,"saved.json"));
+  assert.equal(call(["--update-501",kit,stage,next]).status,1);
+  for(const name of ["admin/index.html","checks/stage-check.mjs","checks/guest-drill.mjs"]) {
+    const file=join(kit,name);
+    writeFileSync(file,readFileSync(file,"utf8").replace(/^const connection = (.*);$/m,(_,data)=>{
+      const fields=JSON.parse(data);
+      delete fields.releases;
+      return "const connection = "+JSON.stringify(fields)+";";
+    }));
+  }
+  assert.equal(call(["--update",kit,stage,next]).status,1);
+  good(call(["--update-501",kit,stage,next]));
+  assert.equal(verifyKit(next).config.stage,stage);
+  writeFileSync(join(kit,"stage-flags.env"),"CH_STAGE_ID="+"b".repeat(32));
+  assert.throws(()=>inspectKit(kit,connectionFor,true),/identity/);
+});
+
+test("change plan distinguishes new migrations from changed migration history",()=>{
+  const config=connectionFor(env);
+  const old={config,legacy:false,files:new Map([["migrations/1.sql","one"]])};
+  const next={config,files:new Map([...old.files,["migrations/2.sql","two"]])};
+  assert.equal(changes(old,next).reviewMigrationHistory,false);
+  next.files.set("migrations/1.sql","modified");
+  assert.equal(changes(old,next).reviewMigrationHistory,true);
+  assert.deepEqual(changes(old,next).affected,["database"]);
+});
+
+test("each service label covers its dependencies and the common guard, independently of platform",()=>{
+  const files=new Map([["functions/_shared/stage.mjs","shared"],["functions/social/lib.mjs","abc\n"],
+    ...Stage.services.map(name=>["functions/"+name+"/index.ts","createClient, json);"])]);
+  const original=stampRoutes(new Map(files));
+  files.set("functions/social/lib.mjs","abc\r\n");
+  assert.deepEqual(stampRoutes(new Map(files)),original);
+  files.set("functions/social/lib.mjs","changed");
+  const social=stampRoutes(new Map(files));
+  assert.equal(social["player-sync"],original["player-sync"]);
+  assert.notEqual(social.social,original.social);
+  files.set("functions/_shared/stage.mjs","next");
+  const shared=stampRoutes(new Map(files));
+  for (const service of Stage.services)assert.notEqual(social[service],shared[service]);
+});
+
+test("packaged handlers identify their own release and mismatches prevent a guest probe",async()=>{
+  const config=connectionFor(env);
+  const client=readFileSync(new URL("../../Assets/CityHighways/Presentation/CloudProfiles.cs",import.meta.url),"utf8");
+  const kit=packageFiles(config,client);
+  const target=JSON.parse(kit.get("checks/stage-check.mjs").match(/^const connection = (.*);$/m)[1]);
+  const flags={CH_STAGE_ID:target.stage,STEAM_WEB_API_KEY:"fixture",STEAM_APP_ID:"123456",
+    ALLOW_UNVERIFIED:"0",SUPABASE_URL:"fixture",SUPABASE_SERVICE_ROLE_KEY:"fixture",
+    LIVE_SEATS:"1",MATCH_JOURNAL:"1",SYNC_FINISH:"1"};
+  const routes={};
+  for(const name of Stage.services) {
+    const source=kit.get("functions/"+name+"/index.ts").replace(/^import .*$/gm,"");
+    vm.runInNewContext(stripTypeScriptTypes(source),{
+      Request,Response,guardStage,readBoundedBody,RequestTooLargeError,
+      createClient:()=>({rpc:()=>({abortSignal:()=>({data:true,error:null})})}),
+      Deno:{env:{get:k=>flags[k]},serve:fn=>{routes[name]=fn}}
+    });
+    const send=(url,options)=>routes[name](new Request(url,options));
+    assert.equal(await Stage.check(target,name,send),"ok");
+    assert.equal(await Stage.check(target,name,async()=>Response.json({service:name,protocol:2,
+      ready:true,database:"match"})),"release");
+  }
+  const mixed={...target,releases:{...target.releases,"player-sync":target.releases.social}};
+  let calls=0;
+  const observed={};
+  const codes=await Stage.diagnose(mixed,(url,opts)=>{
+    calls++;
+    return routes[url.split("/").pop()](new Request(url,opts));
+  },observed);
+  assert.deepEqual(observed,target.releases);
+  assert.equal(calls,2);
+  assert.deepEqual(codes,{sync:"release",social:"ok",guest:"skipped"});
+});
+
+test("rebuild into a separate directory is reproducible and never carries an extra file forward",t=>{
+  const {dir,kit,stage}=fixture(t);
+  const target=join(dir,"repeat");
+  const stamp=readFileSync(join(kit,"kit.json"),"utf8");
+  good(call(["--update",kit,stage,target]));
+  assert.equal(readFileSync(join(target,"kit.json"),"utf8"),stamp);
+  assert.deepEqual(JSON.parse(good(call(["--compare",kit,target]))).affected,[]);
+  writeFileSync(join(kit,"notes.txt"),"not a kit input");
+  assert.equal(call(["--update",kit,stage,join(dir,"bad")]).status,1);
+  assert.ok(!existsSync(join(dir,"bad")));
+});
+
+test("inconsistent Unity, flag or binding labels reject an update even with matching checksums",t=>{
+  const {kit}=fixture(t);
+  const files=verifyKit(kit).files;
+  for(const [name,extra] of [
+    ["unity/SocialCloud.Presence.cs",'internal const string StageId = "other";'],
+    ["stage-flags.env","  CH_STAGE_ID=other"], ["checks/bind-stage.sql","\\set stage_id other"]
+  ]) {
+    const original=files.get(name);
+    files.set(name,original+"\n"+extra);
+    writeFileSync(join(kit,name),files.get(name));
+    writeFileSync(join(kit,"kit.json"),manifest(files));
+    assert.throws(()=>inspectKit(kit,connectionFor),/identity/);
+    files.set(name,original);
+    writeFileSync(join(kit,name),original);
+  }
+});

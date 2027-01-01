@@ -82,6 +82,7 @@ test("isolated package has matching targets, all dependencies and only public se
 test("packaged checker requires both services and never prints credentials", () => {
   const files = packageFiles(config, source);
   const dir = mkdtempSync(join(tmpdir(), "cityhighways-check-"));
+  const releases = JSON.parse(files.get("checks/stage-check.mjs").match(/^const connection = (.*);$/m)[1]).releases;
   const checker = join(dir, "stage-check.mjs");
   const shared = join(dir, "stage.js");
   try {
@@ -99,7 +100,7 @@ test("packaged checker requires both services and never prints credentials", () 
               verified:false,result:"missing",revision:"none"});
           }
           const ready = service !== "${failed}" && JSON.parse(options.body).stage === "${config.stage}";
-          return Response.json({service, protocol:2, ready, database:ready?"match":"unchecked"});
+          return Response.json({service, protocol:2, ready, release:(${JSON.stringify(releases)})[service], database:ready?"match":"unchecked"});
         };`;
       const run = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(fixture), checker],
         { encoding: "utf8", timeout: 10000 });
