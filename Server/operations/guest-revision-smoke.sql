@@ -4,6 +4,10 @@ do $$
 begin
   if public.commit_guest_snapshot(repeat('c',32),'Pilot',8,3,2,'demo','none',repeat('1',32))
     <> jsonb_build_object('result','saved','revision',repeat('1',32)) then raise exception 'upgrade failed'; end if;
+  if public.review_guest_snapshot(repeat('c',32)) is distinct from
+      jsonb_build_object('result','review','revision',repeat('1',32),'name','Pilot','wallet',8,'games',3,'wins',2)
+    or public.review_guest_snapshot(repeat('e',32)) is distinct from
+      jsonb_build_object('result','missing','revision','none') then raise exception 'guest comparison failed'; end if;
 end $$;
 reset role;
 -- Inspect the underlying row only as the fixture owner.
@@ -21,6 +25,7 @@ begin
      public.commit_guest_snapshot(guest,'Later',9,4,3,'next','none',a)->>'result'<>'refresh' then
     raise exception 'ambiguous retry';
   end if;
+  perform public.review_guest_snapshot(guest);
   if public.save_guest_snapshot(guest,'Old build',0,0,0,'old') or
     not exists(select from public.players where id='guest:'||guest and guest_updates=1
       and updated_at=stamp and wallet=8) then raise exception 'repeat or legacy write changed data'; end if;

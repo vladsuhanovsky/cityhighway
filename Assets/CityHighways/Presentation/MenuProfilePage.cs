@@ -1928,7 +1928,17 @@ namespace CityHighways.Presentation
             var status = Caption("", 14, Theme.Text, 0, 6);
             status.style.whiteSpace = WhiteSpace.Normal;
             card.Add(status);
-            string reviewed = null;
+            var comparison = Caption("", 14, Theme.Text, 0, 6);
+            comparison.name = "guest-comparison";
+            comparison.enableRichText = false;
+            comparison.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(comparison);
+            GuestProfiles.Comparison reviewed = null;
+            string local = null;
+            string Stats(string nickname, int wallet, int games, int wins) => en
+                ? $"{nickname} · Influence {wallet} · Matches {games} · Wins {wins}"
+                : $"{nickname} · Влияние {wallet} · Партий {games} · Побед {wins}";
+            string LocalStats() => Stats(profile.name, profile.wallet, profile.games, profile.wins);
             var resolution = Ui.Row();
             resolution.style.flexWrap = Wrap.Wrap;
             resolution.style.marginTop = 6;
@@ -1939,23 +1949,25 @@ namespace CityHighways.Presentation
                 if (IsCurrent() && GuestProfiles.SendNow(profile)) redraw?.Invoke();
             }, ButtonKind.Secondary, 14);
             retry.name = "gamepad-guest-retry";
-            var replace = Btn(en ? "Use this device" : "Отправить данные устройства", () =>
+            var replace = Btn(en ? "Compare summaries" : "Сравнить сводки", () =>
             {
                 if (!IsCurrent()) return;
-                reviewed = GuestProfiles.ConflictRevision;
+                GuestProfiles.Compare(profile);
                 redraw?.Invoke();
             }, ButtonKind.Secondary, 14);
             replace.name = "gamepad-guest-review";
             var confirm = Btn(en ? "Confirm upload" : "Подтвердить отправку", () =>
             {
                 if (reviewed == null || !IsCurrent()) return;
-                GuestProfiles.SendNow(profile, reviewed);
+                if (local == LocalStats()) GuestProfiles.Replace(profile, reviewed);
+                else GuestProfiles.DismissComparison();
                 reviewed = null;
                 redraw?.Invoke();
             }, ButtonKind.Primary, 14);
             confirm.name = "gamepad-guest-confirm";
             var cancel = Btn(en ? "Cancel" : "Отмена", () =>
             {
+                if (IsCurrent()) GuestProfiles.DismissComparison();
                 reviewed = null;
                 redraw?.Invoke();
             }, ButtonKind.Secondary, 14);
@@ -1970,18 +1982,35 @@ namespace CityHighways.Presentation
                 var state = shared ? GuestProfiles.Status : GuestProfiles.State.Off;
                 bool conflict = state == GuestProfiles.State.Conflict;
                 bool again = state == GuestProfiles.State.Retry || state == GuestProfiles.State.Unavailable;
-                if (!conflict || reviewed != GuestProfiles.ConflictRevision) reviewed = null;
+                bool loading = conflict && GuestProfiles.Reviewing;
+                reviewed = conflict ? GuestProfiles.Preview : null;
+                Ui.Show(comparison, reviewed != null);
+                if (reviewed != null)
+                {
+                    local = LocalStats();
+                    var remote = reviewed.Missing ? (en ? "No summary" : "Сводки нет")
+                        : Stats(reviewed.name, reviewed.wallet, reviewed.games, reviewed.wins);
+                    comparison.text = en ? $"Device   {local}\nServer   {remote}"
+                        : $"Устройство   {local}\nСервер   {remote}";
+                }
                 Ui.Show(resolution, conflict || again);
                 Ui.Show(retry, again);
-                Ui.Show(replace, conflict && reviewed == null);
+                Ui.Show(replace, conflict && !loading && reviewed == null);
                 Ui.Show(confirm, reviewed != null);
-                Ui.Show(cancel, reviewed != null);
+                Ui.Show(cancel, loading || reviewed != null);
                 status.style.color = conflict || again ? Theme.Gold : Theme.Text;
                 status.text = state switch
                 {
                     GuestProfiles.State.Off => en ? "Sharing is off" : "Отправка выключена",
                     GuestProfiles.State.Current => en ? "Summary received" : "Сводка получена сервером",
                     GuestProfiles.State.Sending => en ? "Sending…" : "Отправка…",
+                    GuestProfiles.State.Conflict when loading => en ? "Reading server summary…" : "Загружаем сводку с сервера…",
+                    GuestProfiles.State.Conflict when GuestProfiles.ReviewFailed => en
+                        ? "Could not compare. Uploads remain paused. Try again."
+                        : "Не удалось сравнить. Отправка приостановлена. Попробуйте ещё раз.",
+                    GuestProfiles.State.Conflict when reviewed != null && reviewed.Missing => en
+                        ? "Create a new server summary using the data on this device?"
+                        : "Создать сводку на сервере по данным этого устройства?",
                     GuestProfiles.State.Conflict => reviewed != null
                         ? (en ? "Update the server summary with these local stats? Your save stays on this device."
                               : "Обновить сводку на сервере данными этого устройства? Локальное сохранение не изменится.")

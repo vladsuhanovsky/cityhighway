@@ -32,6 +32,20 @@ begin
   return found;
 end $$;
 
+-- Explicit comparison only. Return no profile JSON, device key, or operator data.
+create function public.review_guest_snapshot(p_guest text)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select jsonb_build_object('result','review','revision',guest_revision,
+      'name',name,'wallet',wallet,'games',games,'wins',wins)
+    from public.players
+    where p_guest ~ '^[0-9a-f]{32}$' and id='guest:'||p_guest
+      and platform='guest' and platform_user_id=p_guest and not verified
+  ),jsonb_build_object('result','missing','revision','none'));
+$$;
+revoke all on function public.review_guest_snapshot(text) from public, anon, authenticated;
+grant execute on function public.review_guest_snapshot(text) to service_role;
+
 create function public.commit_guest_snapshot(
   p_guest text, p_name text, p_wallet integer, p_games integer, p_wins integer,
   p_version text, p_base text, p_revision text

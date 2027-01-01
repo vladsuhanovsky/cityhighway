@@ -1285,7 +1285,10 @@ namespace CityHighways.PlayModeTests
                     Assert.Greater(board.layout.width, 360f);
                     Assert.AreEqual(board.layout.height, viewer.Root.Q("replay-sidebar").layout.height, 1f);
                 }
-                for (int frame = 0; frame < 300 && !viewer.Review.Done; frame++) yield return null;
+                // The panel schedules verification every 16 ms, independently of the batch renderer's frame rate.
+                float reviewDeadline = Time.realtimeSinceStartup + 15f;
+                while (!viewer.Review.Done && Time.realtimeSinceStartup < reviewDeadline) yield return null;
+                Assert.IsTrue(viewer.Review.Done, "Replay review timed out after 15 s: " + viewer.Review.Status);
                 Assert.IsTrue(viewer.Review.CanLaunch(file), viewer.Review.Status);
                 var slider = root.Q<Slider>("gamepad-replay-seek");
                 var track = slider.Q("replay-track");

@@ -17,7 +17,9 @@ namespace CityHighways.Presentation
         static UnityWebRequest _request;
         static float _due;
         static Cursor _cursor;
-        internal static string ConflictRevision => _cursor?.Conflict;
+        internal static Comparison Preview { get; private set; }
+        internal static bool Reviewing { get; private set; }
+        internal static bool ReviewFailed { get; private set; }
         internal static int RetrySeconds => Mathf.Max(0, Mathf.CeilToInt(_due - Time.realtimeSinceStartup));
         static bool _changed;
 
@@ -37,6 +39,42 @@ namespace CityHighways.Presentation
             public bool verified = true;
             public string result = "", revision = "";
         }
+
+        [Serializable]
+        sealed class ReviewRequest
+        {
+            public string platform = "guest", action = "guest_review", credential;
+        }
+
+        [Serializable]
+        internal sealed class Comparison
+        {
+            public string id = "", result = "", revision = "", name = "";
+            public bool verified = true;
+            public int wallet = -1, games = -1, wins = -1;
+
+            public bool Missing => result == "missing";
+
+            public static Comparison Read(long code, string text, string expected)
+            {
+                if (code != 200 || string.IsNullOrEmpty(expected) ||
+                    string.IsNullOrEmpty(text) || text.Length > 512) return null;
+                var row = new Comparison();
+                try { JsonUtility.FromJsonOverwrite(text, row); }
+                catch (ArgumentException) { return null; }
+                if (row.verified || row.id != expected) return null;
+                if (row.Missing) return row.revision == "none" ? row : null;
+                if (row.result != "review" || !Cursor.Valid(row.revision) ||
+                    string.IsNullOrWhiteSpace(row.name) || row.name.Length > 16 ||
+                    row.wallet < 0 || row.games < 0 || row.wins < 0 || row.wins > row.games) return null;
+                foreach (char c in row.name)
+                    if (char.IsControl(c) || c == '<' || c == '>') return null;
+                return row;
+            }
+        }
+
+        internal static string ReviewBody(string credential) => ValidKey(credential)
+            ? JsonUtility.ToJson(new ReviewRequest { credential = credential }) : null;
 
         internal static string Scope(string bookId, string stage, string url)
         {
@@ -98,7 +136,7 @@ namespace CityHighways.Presentation
             public string Conflict { get; private set; }
             public string Serialized => Base + ":" + Pending + ":" + Conflict;
 
-            static bool Valid(string id) => Guid.TryParseExact(id, "N", out var value) &&
+            internal static bool Valid(string id) => Guid.TryParseExact(id, "N", out var value) &&
                 value != Guid.Empty && value.ToString("N") == id;
 
             public Cursor(string stored = null)
@@ -139,10 +177,11 @@ namespace CityHighways.Presentation
                 return reply.result == "refresh" ? State.Pending : State.Current;
             }
 
-            public bool Confirm(string reviewed)
+            public bool Confirm(Comparison reviewed)
             {
-                if (Conflict == null || reviewed != Conflict) return false;
-                Base = Conflict;
+                if (Conflict == null || reviewed == null) return false;
+                // The read may have observed a newer revision than the original 409.
+                Base = reviewed.revision;
                 Pending = Conflict = null;
                 return true;
             }
@@ -154,21 +193,54 @@ namespace CityHighways.Presentation
             PlayerPrefs.Save();
         }
 
-        internal static bool SendNow(PlayerProfile player, string reviewed = null)
+        internal static bool SendNow(PlayerProfile player)
         {
-            if (!Enabled(player) || _request != null) return false;
-            if (Status == State.Conflict)
-            {
-                if (!_cursor.Confirm(reviewed)) return false;
-            }
-            else if (reviewed != null || (Status != State.Retry && Status != State.Unavailable)) return false;
+            if (!Enabled(player) || _request != null ||
+                (Status != State.Retry && Status != State.Unavailable)) return false;
             Status = State.Pending;
             _due = 0;
             return true;
         }
 
+        internal static void Compare(PlayerProfile player)
+        {
+            if (!Enabled(player) || Status != State.Conflict || _request != null) return;
+            Preview = null;
+            ReviewFailed = false;
+            try
+            {
+                Reviewing = true;
+                Post(ReviewBody(_credential));
+            }
+            catch (Exception)
+            {
+                Cancel();
+                ReviewFailed = true;
+            }
+        }
+
+        internal static void DismissComparison()
+        {
+            if (Reviewing) Cancel();
+            Preview = null;
+            ReviewFailed = false;
+        }
+
+        internal static bool Replace(PlayerProfile player, Comparison reviewed)
+        {
+            if (!Enabled(player) || Status != State.Conflict || _request != null ||
+                reviewed != Preview || !_cursor.Confirm(reviewed)) return false;
+            Preview = null;
+            Status = State.Pending;
+            _due = 0;
+            Tick();
+            return true;
+        }
+
         static void Cancel()
         {
+            Preview = null;
+            Reviewing = ReviewFailed = false;
             var request = _request;
             _request = null;
             if (request == null) return;
@@ -242,10 +314,25 @@ namespace CityHighways.Presentation
             }
         }
 
+        static void Post(string body)
+        {
+            var web = _request = new UnityWebRequest(CloudProfiles.Url + "/functions/v1/player-sync", UnityWebRequest.kHttpVerbPOST);
+            web.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
+            web.downloadHandler = new DownloadHandlerBuffer();
+            web.redirectLimit = 0;
+            web.timeout = CloudProfileSyncSchedule.RequestTimeout;
+            web.SetRequestHeader("Content-Type", "application/json");
+            web.SetRequestHeader("apikey", CloudProfiles.PublishableKey);
+            CloudProfiles.ApplyStageHeader(web);
+            _changed = false;
+            if (!Reviewing) Status = State.Sending;
+            web.SendWebRequest();
+        }
+
         internal static void Tick()
         {
             Observe();
-            if (Status == State.Off || Status == State.Conflict) return;
+            if (Status == State.Off || (Status == State.Conflict && !Reviewing)) return;
             float now = Time.realtimeSinceStartup;
             try
             {
@@ -253,6 +340,15 @@ namespace CityHighways.Presentation
                 {
                     if (!_request.isDone) return;
                     var code = _request.responseCode;
+                    if (Reviewing)
+                    {
+                        Preview = Comparison.Read(code, _request.downloadHandler.text, _publicId);
+                        ReviewFailed = Preview == null;
+                        Reviewing = false;
+                        _request.Dispose();
+                        _request = null;
+                        return; // Stay paused until the player confirms this comparison.
+                    }
                     var state = code == 400 || code == 404 ? State.Unavailable :
                         _cursor.Receive(code, _request.downloadHandler.text, _publicId);
                     _request.Dispose();
@@ -270,21 +366,13 @@ namespace CityHighways.Presentation
                 if (body == null) { Status = State.Unavailable; return; }
                 // Persist the in-flight label before any bytes can leave the device.
                 Remember();
-                var web = _request = new UnityWebRequest(CloudProfiles.Url + "/functions/v1/player-sync", UnityWebRequest.kHttpVerbPOST);
-                web.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
-                web.downloadHandler = new DownloadHandlerBuffer();
-                web.redirectLimit = 0;
-                web.timeout = CloudProfileSyncSchedule.RequestTimeout;
-                web.SetRequestHeader("Content-Type", "application/json");
-                web.SetRequestHeader("apikey", CloudProfiles.PublishableKey);
-                CloudProfiles.ApplyStageHeader(web);
-                _changed = false;
-                Status = State.Sending;
-                web.SendWebRequest();
+                Post(body);
             }
             catch (Exception)
             {
+                bool failedRead = Reviewing;
                 Cancel();
+                ReviewFailed = failedRead;
                 Status = _cursor.Conflict == null ? State.Retry : State.Conflict;
                 _due = now + 60f;
             }

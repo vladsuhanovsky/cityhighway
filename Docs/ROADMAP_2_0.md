@@ -976,6 +976,7 @@ The [x64 desktop app](../Server/operations/desktop/README.md) hosts the same emb
 
 - Schema 13 adds conditional guest updates and an accepted revision counter. After the first versioned upload, older clients cannot overwrite that guest.
 - Unity retains pending requests across restarts, retries lost acknowledgements and pauses on a conflict until the player confirms a replacement. This only publishes the optional guest summary.
+- Before a replacement, a read-only comparison shows the nickname, influence, matches and wins on each side. Confirmation is bound to the reviewed revision. A second change pauses uploads again.
 - The dispatcher distinguishes upgraded guests from those still using unversioned uploads. See Server/operations/README.md for rollout and recovery checks.
 - Pending on the target Russian staging environment: deploy the matching kit and verify recovery on two devices, including a second conflict during confirmation.
 

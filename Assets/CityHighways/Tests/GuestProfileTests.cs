@@ -105,6 +105,49 @@ namespace CityHighways.Tests
             StringAssert.Contains(revision,GuestProfiles.Body(player,Key,"1",cursor));
         }
 
+        static GuestProfiles.Comparison Review(string revision)
+        {
+            var json = Reply("review",revision).TrimEnd('}') + ",\"name\":\"Guest\",\"games\":5,\"wins\":2,\"wallet\":12}";
+            return GuestProfiles.Comparison.Read(200,json,"guest:test");
+        }
+
+        [Test]
+        public void ComparisonNeverSendsLocalStatisticsOrAcceptsMalformedSummaries()
+        {
+            var body = GuestProfiles.ReviewBody(Key);
+            StringAssert.Contains("guest_review",body);
+            foreach (var field in new[]{"wallet","games","wins","revision","name"})
+                StringAssert.DoesNotContain(field,body);
+            Assert.IsNull(GuestProfiles.ReviewBody("guest:test"));
+            var revision = Guid.NewGuid().ToString("N");
+            var good = Review(revision);
+            Assert.AreEqual("Guest",good.name);
+            Assert.AreEqual(12,good.wallet);
+            Assert.IsNull(Review("none"));
+            var json = JsonUtility.ToJson(good);
+            Assert.IsNull(GuestProfiles.Comparison.Read(503,json,"guest:test"));
+            foreach (var bad in new[]{Reply("review",revision),Reply("missing",revision),
+                json.Replace("guest:test","guest:other"),json.Replace("false","true"),
+                json.Replace("Guest","<tag>"),json.Replace("\"wins\":2","\"wins\":6"),"bad json"})
+                Assert.IsNull(GuestProfiles.Comparison.Read(200,bad,"guest:test"),bad);
+        }
+
+        [Test]
+        public void ReviewUsesTheLatestReadAndAnotherConcurrentChangePausesAgain()
+        {
+            var cursor = Started();
+            string Next() => Guid.NewGuid().ToString("N");
+            Assert.AreEqual(GuestProfiles.State.Conflict,cursor.Receive(409,Reply("conflict",Next()),"guest:test"));
+            var newer = Review(Next());
+            Assert.True(cursor.Confirm(newer));
+            Assert.AreEqual(newer.revision,cursor.Base);
+            Assert.False(cursor.Confirm(newer));
+            cursor.Begin();
+            var latest = Next();
+            Assert.AreEqual(GuestProfiles.State.Conflict,cursor.Receive(409,Reply("conflict",latest),"guest:test"));
+            Assert.AreEqual(latest,new GuestProfiles.Cursor(cursor.Serialized).Conflict);
+        }
+
         [Test]
         public void ConflictSurvivesRestartAndOnlyTheReviewedVersionCanBeReplaced()
         {
@@ -118,13 +161,15 @@ namespace CityHighways.Tests
             cursor.Begin();
             Assert.AreEqual(other,cursor.Conflict);
             Assert.IsNull(GuestProfiles.Body(new PlayerProfile {name="Test"},Key,"1",cursor));
-            Assert.False(cursor.Confirm(pending));
-            Assert.True(cursor.Confirm(other));
+            Assert.False(cursor.Confirm(null));
+            var check = Review(other);
+            Assert.True(cursor.Confirm(check));
             cursor.Begin();
             Assert.AreEqual(other,cursor.Base);
             Assert.AreNotEqual(pending,cursor.Pending);
             Assert.AreEqual(GuestProfiles.State.Conflict,cursor.Receive(409,Reply("conflict","none"),"guest:test"));
-            Assert.False(cursor.Confirm(other));
+            Assert.True(cursor.Confirm(GuestProfiles.Comparison.Read(200,Reply("missing","none"),"guest:test")));
+            Assert.AreEqual("none",cursor.Base);
         }
     }
 }

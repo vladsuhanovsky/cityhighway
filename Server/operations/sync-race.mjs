@@ -103,3 +103,26 @@ async function guestRace(commit, base) {
 await guestRace(false,"2".repeat(32));
 await guestRace(true,a);
 console.log("guest revision lock, commit and rollback passed");
+
+// Neither comparison nor a stale confirmation should disturb the winner of the race.
+const guestId = "c".repeat(32);
+const review = () => JSON.parse(sql(`set role service_role;
+  select public.review_guest_snapshot('${guestId}')`));
+const confirm = (base, revision, wallet) => JSON.parse(sql(`set role service_role;
+  select public.commit_guest_snapshot('${guestId}','Pilot',${wallet},4,3,'next','${base}','${revision}')`));
+const before = () => sql(`select row(guest_updates,updated_at,last_seen) from public.players
+  where id='guest:${guestId}'`);
+const stamp = before();
+const reviewed = review();
+assert.deepEqual(reviewed,{result:"review",revision:b,name:"Pilot",wallet:30,games:4,wins:3});
+assert.equal(before(),stamp);
+const newer = "5".repeat(32), replacement = "6".repeat(32);
+assert.deepEqual(confirm(b,newer,40),{result:"saved",revision:newer});
+const changed = before();
+assert.deepEqual(confirm(reviewed.revision,replacement,20),{result:"conflict",revision:newer});
+assert.equal(before(),changed);
+const latest = review();
+assert.equal(latest.wallet,40);
+assert.deepEqual(confirm(latest.revision,replacement,20),{result:"saved",revision:replacement});
+assert.equal(review().wallet,20);
+console.log("guest read, concurrent change and confirmed replacement passed");
