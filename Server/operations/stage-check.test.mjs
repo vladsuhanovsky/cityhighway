@@ -121,13 +121,13 @@ test("reject unsafe origins, private keys or unexpected routes before fetch",asy
   assert.equal(calls,0);
 });
 test("unknown write state is never treated as permission to edit",()=>{
-  const base={schema:12,paused:false,checked_at:"2026-12-31T12:00:00Z"};
-  const full={...base,pending:3,late:1,seats:4,guests:2};
+  const base={schema:13,paused:false,checked_at:"2026-12-31T12:00:00Z"};
+  const full={...base,pending:3,late:1,seats:4,guests:2,guest_legacy:1};
   assert.equal(Stage.status(base).paused,false);
   assert.equal(Stage.status({...full,paused:true},true).paused,true);
-  for(const change of [{paused:0},{paused:null},{schema:10},{checked_at:"invalid"}])
+  for(const change of [{paused:0},{paused:null},{schema:12},{checked_at:"invalid"}])
     assert.throws(()=>Stage.status({...base,...change}));
-  for(const change of [{late:4},{pending:-1},{guests:-1},{guests:undefined},{seats:1.5},{late:"1"}])
+  for(const change of [{late:4},{pending:-1},{guest_legacy:-1},{guest_legacy:3},{guest_legacy:undefined},{guests:-1},{guests:undefined},{seats:1.5},{late:"1"}])
     assert.throws(()=>Stage.status({...full,...change},true));
   assert.throws(()=>Stage.status(base,true));
 });

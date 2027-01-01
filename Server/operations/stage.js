@@ -2,11 +2,11 @@
 const Stage = (() => {
   const services = Object.freeze(["player-sync", "social"]);
   function status(value, summary = false) {
-    if (value?.schema !== 12 || typeof value.paused !== "boolean" ||
+    if (value?.schema !== 13 || typeof value.paused !== "boolean" ||
         typeof value.checked_at !== "string" || !Number.isFinite(Date.parse(value.checked_at)))
       throw Error("Нет достоверного ответа о состоянии записи.");
-    if (summary && (["pending","late","seats","guests"].some(k => !Number.isSafeInteger(value[k]) || value[k] < 0)
-        || value.late > value.pending)) throw Error("Некорректная сводка стенда.");
+    if (summary && (["pending","late","seats","guests","guest_legacy"].some(k => !Number.isSafeInteger(value[k]) || value[k] < 0)
+        || value.late > value.pending || value.guest_legacy > value.guests)) throw Error("Некорректная сводка стенда.");
     return value;
   }
 

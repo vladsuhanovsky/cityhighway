@@ -164,7 +164,10 @@ internal sealed class Dispatcher : Form
         try
         {
             string test = timerPage ? "document.querySelectorAll('#bars li').length===6" :
-                Demo ? "(()=>{const f=document.querySelector('#filter');f.value='guest';f.dispatchEvent(new Event('change'));return document.querySelectorAll('#rows tr').length===3&&!document.querySelector('#kind')})()" :
+                Demo ? "(()=>{const f=document.querySelector('#filter');" +
+                    "const check=(v,n)=>{f.value=v;f.dispatchEvent(new Event('change'));" +
+                    "return document.querySelectorAll('#rows tr').length===n&&!document.querySelector('#kind')};" +
+                    "return check('guest',3)&&check('legacy',1)&&check('versioned',2)})()" :
                 "!document.querySelector('#login').hidden && document.querySelector('#workspace').hidden";
             if (await view.CoreWebView2.ExecuteScriptAsync(test) != "true") { Fail(); return; }
             if (!timerPage) OpenTimer();

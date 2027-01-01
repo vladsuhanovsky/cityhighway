@@ -63,9 +63,49 @@ test("a missing or mismatched stage does not reach guest writes",async()=>{
   assert.deepEqual(calls.map(c=>c.name),["stage_matches"]);
 });
 test("SQL rejection cannot be acknowledged and does not expose a credential",async()=>{
-  for(const result of [{data:false,error:null},{data:true,error:{message:guest.credential}}]){
+  for(const result of [{data:null,error:null},{data:true,error:{message:guest.credential}}]){
     const response=await api({},result).post();
     assert.equal(response.status,503);
     assert.ok(!(await response.text()).includes(guest.credential));
   }
+});
+
+const revision = "1".repeat(32), baseRevision = "2".repeat(32);
+test("versioned summaries require both markers and echo only the accepted receipt", async()=>{
+  for (const result of ["saved","repeat","refresh"]) {
+    const {post,calls}=api({}, {data:{result,revision,private:"hidden"},error:null});
+    const response=await post({baseRevision,revision});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{id:"guest:"+calls[0].args.p_guest,verified:false,result,revision});
+    assert.equal(calls[0].name,"commit_guest_snapshot");
+    assert.equal(calls[0].args.p_base,baseRevision);
+    assert.equal(calls[0].args.p_revision,revision);
+  }
+  const request = api();
+  for (const value of [{revision},{baseRevision},{revision,baseRevision:revision},{revision,baseRevision:""},
+      {baseRevision,revision:"none"},{baseRevision,revision:"0".repeat(32)},{revision,baseRevision:"steam:123456"}])
+    assert.equal((await request.post(value)).status,400);
+  assert.equal(request.calls.length,0);
+});
+test("conflicts disclose only a valid current revision and never trigger a second write",async()=>{
+  for (const current of ["3".repeat(32),"none"]) {
+    const {post,calls}=api({}, {data:{result:"conflict",revision:current,name:"hidden"},error:null});
+    const res=await post({revision,baseRevision});
+    assert.equal(res.status,409);
+    assert.deepEqual(await res.json(),{id:"guest:"+calls[0].args.p_guest,verified:false,result:"conflict",revision:current});
+    assert.equal(calls.length,1);
+  }
+  for(const data of [{result:"saved",revision:baseRevision},{result:"conflict",revision},
+    {result:"conflict",revision:"invalid"},{result:"conflict",revision:baseRevision},true,null]) {
+    const {post,calls}=api({},{data,error:null});
+    assert.equal((await post({revision,baseRevision})).status,503);
+    assert.equal(calls.length,1);
+  }
+});
+test("unversioned writes are refused after the guest upgrades",async()=>{
+  const {post,calls}=api({},{data:false,error:null});
+  const response=await post();
+  assert.equal(response.status,409);
+  assert.deepEqual(await response.json(),{error:"update required"});
+  assert.equal(calls[0].name,"save_guest_snapshot");
 });

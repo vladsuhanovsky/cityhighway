@@ -972,6 +972,13 @@ The disposable database drill includes guest rows across restore, pause, cutover
 
 The [x64 desktop app](../Server/operations/desktop/README.md) hosts the same embedded console and stopwatch in separate WebView2 windows. The Windows build workflow publishes only the offline demo. Build a separate copy for each prepared kit and check its login, gateway CORS and data on the isolated deployment. Signed distribution is still pending.
 
+### Stage 12 — Guest summary recovery
+
+- Schema 13 adds conditional guest updates and an accepted revision counter. After the first versioned upload, older clients cannot overwrite that guest.
+- Unity retains pending requests across restarts, retries lost acknowledgements and pauses on a conflict until the player confirms a replacement. This only publishes the optional guest summary.
+- The dispatcher distinguishes upgraded guests from those still using unversioned uploads. See Server/operations/README.md for rollout and recovery checks.
+- Pending on the target Russian staging environment: deploy the matching kit and verify recovery on two devices, including a second conflict during confirmation.
+
 ### Stage 14 experiment — daily match v1
 
 PR #329 passed Edit Mode (2644 passed, 12 skipped), Play Mode (21 passed), interface and server checks. Stage 12 still needs device and staging acceptance.

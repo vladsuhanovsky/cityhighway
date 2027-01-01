@@ -77,3 +77,29 @@ sql(`update public.players set profile=jsonb_set(profile,'{cloudRevision}',to_js
     where id='${player}'`);
 await race(false);
 console.log("two-device lock, commit and rollback passed");
+
+async function guestRace(commit, base) {
+  const guest = "c".repeat(32);
+  const writer = session("fixture_guest_b"), reader = session("fixture_guest_a");
+  const save = (revision, wallet) => `select public.commit_guest_snapshot(
+    '${guest}', 'Pilot', ${wallet},4,3,'next','${base}','${revision}');\n`;
+  try {
+    writer.proc.stdin.write("set role service_role; begin; " + save(b,30));
+    await until(()=>writer.read().includes("saved"),"guest B did not lock row");
+    reader.proc.stdin.end("set role service_role; " + save(commit ? '4'.repeat(32) : a,10));
+    await until(()=>sql(`select exists(select from pg_stat_activity r, pg_stat_activity w
+      where r.application_name='fixture_guest_a' and w.application_name='fixture_guest_b'
+      and w.pid=any(pg_blocking_pids(r.pid)))`) === "t","guest A did not wait for B");
+    writer.proc.stdin.end(commit ? "commit;\n" : "rollback;\n");
+    const [[w],[r]] = await Promise.all([writer.done, reader.done]);
+    assert.equal(w,0);
+    assert.equal(r,0);
+    assert.deepEqual(JSON.parse(reader.read()),commit ? {result:"conflict",revision:b} : {result:"saved",revision:a});
+    assert.equal(sql(`select wallet from public.players where id='guest:${guest}'`),commit ? "30" : "10");
+  } finally {
+    for(const {proc} of [reader,writer]) if(proc.exitCode===null) proc.kill();
+  }
+}
+await guestRace(false,"2".repeat(32));
+await guestRace(true,a);
+console.log("guest revision lock, commit and rollback passed");

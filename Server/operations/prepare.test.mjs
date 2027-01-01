@@ -26,7 +26,8 @@ test("reject missing or ambiguous Unity settings", () => {
 test("isolated package has matching targets, all dependencies and only public settings",()=>{
   const files=packageFiles(config,source);
   const keys=[...files.keys()];
-  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,12);
+  assert.equal(keys.filter(k=>k.startsWith("migrations/")&&k.endsWith(".sql")).length,13);
+  assert.ok(files.has("migrations/20270108_guest_revisions.sql"));
   assert.ok(files.has("migrations/20270107_guest_profiles.sql"));
   assert.ok(files.has("migrations/20270106_stage_binding.sql"));
   assert.ok(files.get("checks/bind-stage.sql").startsWith("\\set stage_id "+config.stage+"\n"));

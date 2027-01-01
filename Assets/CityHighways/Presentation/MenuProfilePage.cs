@@ -1928,18 +1928,72 @@ namespace CityHighways.Presentation
             var status = Caption("", 14, Theme.Text, 0, 6);
             status.style.whiteSpace = WhiteSpace.Normal;
             card.Add(status);
+            string reviewed = null;
+            var resolution = Ui.Row();
+            resolution.style.flexWrap = Wrap.Wrap;
+            resolution.style.marginTop = 6;
+            bool IsCurrent() => _content.Contains(card) && Profiles.Active == profile && GuestProfiles.Enabled(profile);
+            Action redraw = null;
+            var retry = Btn(en ? "Retry now" : "Повторить сейчас", () =>
+            {
+                if (IsCurrent() && GuestProfiles.SendNow(profile)) redraw?.Invoke();
+            }, ButtonKind.Secondary, 14);
+            retry.name = "gamepad-guest-retry";
+            var replace = Btn(en ? "Use this device" : "Отправить данные устройства", () =>
+            {
+                if (!IsCurrent()) return;
+                reviewed = GuestProfiles.ConflictRevision;
+                redraw?.Invoke();
+            }, ButtonKind.Secondary, 14);
+            replace.name = "gamepad-guest-review";
+            var confirm = Btn(en ? "Confirm upload" : "Подтвердить отправку", () =>
+            {
+                if (reviewed == null || !IsCurrent()) return;
+                GuestProfiles.SendNow(profile, reviewed);
+                reviewed = null;
+                redraw?.Invoke();
+            }, ButtonKind.Primary, 14);
+            confirm.name = "gamepad-guest-confirm";
+            var cancel = Btn(en ? "Cancel" : "Отмена", () =>
+            {
+                reviewed = null;
+                redraw?.Invoke();
+            }, ButtonKind.Secondary, 14);
+            cancel.name = "gamepad-guest-cancel";
+            resolution.Add(retry);
+            resolution.Add(replace);
+            resolution.Add(confirm);
+            resolution.Add(cancel);
+            card.Add(resolution);
             void UpdateStatus()
             {
-                if (!shared) { status.text = en ? "Sharing is off" : "Отправка выключена"; return; }
-                status.text = GuestProfiles.Status switch
+                var state = shared ? GuestProfiles.Status : GuestProfiles.State.Off;
+                bool conflict = state == GuestProfiles.State.Conflict;
+                bool again = state == GuestProfiles.State.Retry || state == GuestProfiles.State.Unavailable;
+                if (!conflict || reviewed != GuestProfiles.ConflictRevision) reviewed = null;
+                Ui.Show(resolution, conflict || again);
+                Ui.Show(retry, again);
+                Ui.Show(replace, conflict && reviewed == null);
+                Ui.Show(confirm, reviewed != null);
+                Ui.Show(cancel, reviewed != null);
+                status.style.color = conflict || again ? Theme.Gold : Theme.Text;
+                status.text = state switch
                 {
+                    GuestProfiles.State.Off => en ? "Sharing is off" : "Отправка выключена",
                     GuestProfiles.State.Current => en ? "Summary received" : "Сводка получена сервером",
                     GuestProfiles.State.Sending => en ? "Sending…" : "Отправка…",
+                    GuestProfiles.State.Conflict => reviewed != null
+                        ? (en ? "Update the server summary with these local stats? Your save stays on this device."
+                              : "Обновить сводку на сервере данными этого устройства? Локальное сохранение не изменится.")
+                        : (en ? "The server summary has changed. Uploads are paused until you choose."
+                              : "Сводка на сервере изменилась. Отправка приостановлена до вашего решения."),
                     GuestProfiles.State.Unavailable => en ? "Service unavailable" : "Служба недоступна",
-                    GuestProfiles.State.Retry => en ? "Could not send. Retrying automatically." : "Не удалось отправить. Игра попробует снова.",
+                    GuestProfiles.State.Retry => en ? $"Retrying in {GuestProfiles.RetrySeconds} s"
+                        : $"Повторная отправка через {GuestProfiles.RetrySeconds} с",
                     _ => en ? "Waiting to send" : "Ожидает отправки"
                 };
             }
+            redraw = UpdateStatus;
             UpdateStatus();
             if (shared) card.schedule.Execute(UpdateStatus).Every(1000);
             var actions = Ui.Row();

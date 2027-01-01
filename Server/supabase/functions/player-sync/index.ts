@@ -75,6 +75,14 @@ function validUpload(p: any) {
 async function guestSnapshot(body: any) {
   if (Deno.env.get("GUEST_PROFILES") !== "1") return json({ error: "disabled" }, 404);
   const fields = ["action","platform","credential","name","wallet","games","wins","version"];
+  const conditional = "baseRevision" in body || "revision" in body;
+  const revision = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v) && !/^0+$/.test(v);
+  if (conditional) {
+    fields.push("baseRevision","revision");
+    if (!revision(body.revision) || body.revision === body.baseRevision ||
+        (body.baseRevision !== "none" && !revision(body.baseRevision)))
+      return json({ error: "invalid revision" }, 400);
+  }
   const clean = (s: unknown, length: number) => typeof s === "string" && s.length <= length &&
     !/[<>\u0000-\u001f\u007f-\u009f]/.test(s);
   if (Object.keys(body).length !== fields.length || !fields.every(k => Object.hasOwn(body,k)) ||
@@ -89,11 +97,24 @@ async function guestSnapshot(body: any) {
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false },
     });
-    const { data, error } = await db.rpc("save_guest_snapshot", {
+    const args = {
       p_guest: guest, p_name: body.name.trim(), p_wallet: body.wallet,
       p_games: body.games, p_wins: body.wins, p_version: body.version
-    });
-    if (error === null && data === true) return json({ id: "guest:" + guest, verified: false });
+    };
+    const identity = { id: "guest:" + guest, verified: false };
+    if (conditional) {
+      const { data, error } = await db.rpc("commit_guest_snapshot",
+        { ...args, p_base: body.baseRevision, p_revision: body.revision });
+      if (error === null && data?.result === "conflict" && data.revision !== body.revision &&
+          data.revision !== body.baseRevision && (data.revision === "none" || revision(data.revision)))
+        return json({ ...identity, result:"conflict", revision:data.revision },409);
+      if (error === null && data?.revision === body.revision && ["saved","repeat","refresh"].includes(data.result))
+        return json({ ...identity, result:data.result, revision:data.revision });
+    } else {
+      const { data, error } = await db.rpc("save_guest_snapshot",args);
+      if (error === null && data === true) return json(identity);
+      if (error === null && data === false) return json({error:"update required"},409);
+    }
   } catch { /* Never echo a credential or include the submitted summary in an error. */ }
   return json({ error: "guest service unavailable" }, 503);
 }
