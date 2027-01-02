@@ -66,6 +66,12 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 .diff b{text-align:right;font-variant-numeric:tabular-nums}
 .diff .changed{color:var(--gold)}
 .diff small{text-align:center}
+#guestBaseline{padding:9px 13px;background:#102338;border-left:3px solid var(--green);margin:10px 0}
+#guestBaseline b{flex:1;overflow-wrap:anywhere}
+#guestDiff{border-color:var(--green)}
+#guestDiff .diffLine{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}
+#guestDiff .diffLine b{text-align:right}
+#guestDiff .changed{color:var(--gold)}
 .review{padding:13px;background:#0d1b2e;border-left:3px solid var(--gold);margin-top:14px}
 .review button{width:100%;margin-right:0}
 #edit{max-height:92vh;overflow:auto}
@@ -235,6 +241,11 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <tbody id="findings"></tbody></table></div>
 <hr><p class="muted">Для точной сверки остановите запись на время переноса. При расхождениях оставьте приём партий выключенным и проверьте указанные разделы. Вход, права доступа и подключение игры проверяются отдельно.</p>
 </section>
+<div id="guestBaseline" class="flex" hidden>
+<b id="guestBaselineTitle"></b>
+<button id="guestCompare">Обновить по ID</button>
+<button id="guestClear">Убрать снимок</button>
+</div>
 <form id="filters" class="tools">
 <input type="search" id="query" aria-label="Поиск" maxlength="64">
 <select id="filter" aria-label="Фильтр"></select><button>Найти</button></form>
@@ -501,6 +512,7 @@ $("stageQueue").onclick=()=>switchTab("delivery");
 $("stageLate").onclick=()=>switchTab("delivery","","late");
 $("stageTransfer").onclick=()=>switchTab("transfer");
 function reset(){
+  clearGuest();
   clearReport();
   statusRequest++;
   writeBadge(null);
@@ -621,6 +633,7 @@ $("compare").onclick=async()=>{
 function switchTab(next,player="",filter=""){
   if(next!=="stage")clearReport();
   tab=next;page=0;liveId="";loadingLive=false;
+  $("guestBaseline").hidden=tab!=="players"||!baseline;
   deliveryCursors.length=0;
   $("browse").classList.toggle("deliveries",tab==="delivery");
   $("liveTools").hidden=tab!=="live";$("query").value=player;
@@ -779,6 +792,61 @@ async function load(message="",silent=false,keep=null){
 function actionButton(text,fn){
   const b=el("button",text);b.onclick=fn;return b;
 }
+let baseline=null;
+function clearGuest(){
+  baseline=null;
+  $("guestBaseline").hidden=true;
+  $("guestBaselineTitle").textContent="";
+}
+$("guestClear").onclick=()=>{
+  clearGuest();
+  if(tab==="players")load();
+};
+$("guestCompare").onclick=()=>{
+  if(tab==="players"&&baseline)switchTab("players",baseline.id,"guest");
+};
+function showGuestDiff(d,r,tr,turn){
+  const current=Stage.guestSnapshot(r);
+  if(!current)return;
+  const panel=el("div",null,"review");
+  panel.id="guestDiff";
+  const pin=()=>{
+    if(turn!==selection||tab!=="players")return;
+    baseline=current;
+    $("guestBaselineTitle").textContent="Снимок · "+current.name+" · …"+current.id.slice(-8)+" · "+new Date().toLocaleTimeString("ru-RU");
+    $("guestBaseline").hidden=false;
+    show(r,tr);
+  };
+  if(!baseline){
+    panel.append(el("b","Сравнение сводок"),el("p","Сохраните показатели до проверки игры. Снимок останется в памяти до выхода из сеанса.","muted"),
+      actionButton("Сделать снимок",pin));
+  } else if(baseline.id!==current.id){
+    panel.append(el("b","Выбран другой игрок"),el("p","Для сравнения откройте профиль по ID кнопкой над списком.","muted"));
+  } else {
+    const delta=Stage.guestDelta(baseline,r);
+    const messages={
+      rollback:"Счётчик уменьшился. Проверьте восстановление базы.",
+      legacy:"Проверка версий ещё не включена.",
+      upgrade:"Игра впервые передала версию.",
+      updated:"Принято обновлений · +"+delta.writes,
+      inconsistent:"Сводка изменилась без новой версии. Проверьте запись.",
+      unchanged:"Новых записей нет"
+    };
+    panel.append(tag(messages[delta.state],["rollback","inconsistent"].includes(delta.state)?"bad":delta.state==="legacy"?"warn":""));
+    const fields={name:"Ник",wallet:"Влияние",games:"Партии",wins:"Победы",game_version:"Версия игры"};
+    for(const [key,title] of Object.entries(fields)){
+      const changed=delta.changed.includes(key);
+      const line=el("div",null,"diffLine");
+      const format=value=>value===""?"—":String(value);
+      line.append(el("span",title),el("b",changed?format(baseline[key])+" → "+format(current[key]):
+        format(current[key]),changed?"changed":""));
+      panel.append(line);
+    }
+    panel.append(el("p","Сверка без записи не меняет счётчик. Результат запроса смотрите в игре.","muted"),
+      actionButton("Обновить снимок",pin));
+  }
+  d.append(panel);
+}
 async function show(r,tr){
   const turn=++selection;
   for(const other of $("rows").children)other.dataset.selected=String(other===tr);
@@ -826,8 +894,9 @@ async function show(r,tr){
         "Эта сводка ещё не получала обновлений с проверкой версии. Игроку нужна новая сборка ViaTopia."));
     if(versioned)panel.append(el("b","Принято обновлений · "+r.guest_updates.toLocaleString("ru-RU")));
     d.append(panel);
-    line("Последнее обновление",date(r.last_seen));
+    line("Последняя запись сводки",date(r.last_seen));
     line("Версия игры",r.game_version||"—");
+    showGuestDiff(d,r,tr,turn);
     d.append(el("hr"),el("p","Без Steam · Только просмотр. Статистика передана игроком. Сохранение остаётся на устройстве.","muted"));
     return;
   }

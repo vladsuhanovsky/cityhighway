@@ -171,5 +171,126 @@ namespace CityHighways.Tests
             Assert.True(cursor.Confirm(GuestProfiles.Comparison.Read(200,Reply("missing","none"),"guest:test")));
             Assert.AreEqual("none",cursor.Base);
         }
+
+        static PlayerProfile LocalGuest() => new PlayerProfile {name="Guest",games=5,wins=2,wallet=12};
+
+        static GuestProfiles.Cursor Confirmed(PlayerProfile player)
+        {
+            var c = new GuestProfiles.Cursor();
+            var body = c.Prepare(player,Key,"1",out var stamp,out var checking);
+            Assert.False(checking);
+            StringAssert.Contains("guest_snapshot",body);
+            Assert.AreEqual(GuestProfiles.State.Current,c.Receive(200,Reply("saved",c.Pending),"guest:test",stamp));
+            return c;
+        }
+
+        [Test]
+        public void RestartAndUnrelatedSavesOnlyReadAnUnchangedSnapshot()
+        {
+            var player = LocalGuest();
+            var c = Confirmed(player);
+            var receipt = c.Receipt;
+            Assert.False(receipt.Contains(Key) || receipt.Contains("Guest"));
+            var revision = c.Base;
+            player.campaignId="new-campaign";
+            player.owned.Add("another-hat");
+            for (var i=0;i<3;i++)
+            {
+                c = new GuestProfiles.Cursor(c.Serialized,receipt);
+                var body = c.Prepare(player,Key,"1",out var stamp,out var checking);
+                Assert.True(checking);
+                Assert.AreEqual(GuestProfiles.ReviewBody(Key),body);
+                Assert.IsNull(c.Pending);
+                Assert.AreEqual(GuestProfiles.State.Current,c.Check(Review(revision),Key,"1",stamp));
+                Assert.AreEqual(revision,c.Base);
+                Assert.AreEqual(receipt,c.Receipt);
+            }
+        }
+
+        [TestCase("name")]
+        [TestCase("wallet")]
+        [TestCase("games")]
+        [TestCase("wins")]
+        [TestCase("version")]
+        public void AnySharedChangeQueuesOneConditionalWrite(string field)
+        {
+            var player=LocalGuest();
+            var c=Confirmed(player);
+            var original=c.Base;
+            if(field=="name") player.name="New";
+            if(field=="wallet") player.wallet++;
+            if(field=="games") player.games++;
+            if(field=="wins") player.wins++;
+            var version=field=="version"?"2":"1";
+            var body=c.Prepare(player,Key,version,out var stamp,out var checking);
+            Assert.False(checking);
+            StringAssert.Contains("\"baseRevision\":\""+original+"\"",body);
+            var pending=c.Pending;
+            c=new GuestProfiles.Cursor(c.Serialized,c.Receipt);
+            Assert.AreEqual(body,c.Prepare(player,Key,version,out _,out checking));
+            Assert.False(checking);
+            Assert.AreEqual(GuestProfiles.State.Current,c.Receive(200,Reply("repeat",pending),"guest:test",stamp));
+            Assert.True(c.Unchanged(stamp));
+        }
+
+        [Test]
+        public void ReceiptCannotHideAPendingRetryOrAChangeDuringARequest()
+        {
+            var p=LocalGuest();
+            var c=Confirmed(p);
+            c.Prepare(p,Key,"1",out var old,out var checking);
+            Assert.True(checking);
+            p.games++;
+            Assert.AreEqual(GuestProfiles.State.Current,c.Check(Review(c.Base),Key,"1",old));
+            Assert.False(c.Unchanged(GuestProfiles.Stamp(p,Key,"1")));
+            c.Prepare(p,Key,"1",out var sent,out checking);
+            Assert.False(checking);
+            var pending=c.Pending;
+            p.games--;
+            var restored=new GuestProfiles.Cursor(c.Serialized,c.Receipt);
+            restored.Prepare(p,Key,"1",out var current,out checking);
+            Assert.False(checking);
+            Assert.AreEqual(pending,restored.Pending);
+            Assert.AreNotEqual(sent,current);
+            Assert.AreEqual(GuestProfiles.State.Pending,
+                restored.Receive(200,Reply("refresh",pending),"guest:test",current));
+            Assert.IsEmpty(restored.Receipt);
+            Assert.False(restored.Unchanged(current));
+        }
+
+        [TestCase("new")]
+        [TestCase("missing")]
+        [TestCase("diverged")]
+        public void ReadCannotOverwriteAMissingOrChangedServerSnapshot(string reason)
+        {
+            var p=LocalGuest();
+            var c=Confirmed(p);
+            var old=c.Base;
+            var remote=reason=="missing"?GuestProfiles.Comparison.Read(200,Reply("missing","none"),"guest:test"):
+                Review(reason=="new"?Guid.NewGuid().ToString("N"):old);
+            if(reason=="diverged")remote.wallet++;
+            c.Prepare(p,Key,"1",out var stamp,out _);
+            Assert.AreEqual(GuestProfiles.State.Conflict,c.Check(remote,Key,"1",stamp));
+            c=new GuestProfiles.Cursor(c.Serialized,c.Receipt);
+            Assert.AreEqual(old,c.Base);
+            Assert.AreEqual(remote.revision,c.Conflict);
+            Assert.IsNull(c.Prepare(p,Key,"1",out _,out _));
+            Assert.True(c.Confirm(remote));
+            StringAssert.Contains("guest_snapshot",c.Prepare(p,Key,"1",out _,out _));
+        }
+
+        [Test]
+        public void MalformedReceiptsAndFailedReadsNeverCountAsAcknowledgements()
+        {
+            var p=LocalGuest();
+            var c=Confirmed(p);
+            var stamp=GuestProfiles.Stamp(p,Key,"1");
+            foreach(var bad in new[]{null,"","invalid",c.Receipt.Replace(c.Base,Guid.NewGuid().ToString("N")),c.Receipt+"0"})
+                Assert.False(new GuestProfiles.Cursor(c.Serialized,bad).Unchanged(stamp));
+            Assert.False(c.Unchanged(GuestProfiles.Stamp(p,new string('b',64),"1")));
+            Assert.AreEqual(GuestProfiles.State.Retry,c.Check(null,Key,"1",stamp));
+            Assert.True(c.Unchanged(stamp));
+            Assert.IsNull(c.Conflict);
+        }
     }
 }

@@ -29,7 +29,14 @@ export async function testGuestFlow(sql) {
     const {p_guest:id,p_base:base,p_revision:revision,p_games:games,p_wins:wins,p_wallet:wallet} = args;
     assert.match(id,/^[a-f0-9]{32}$/);
     const query = stmt => ({data:JSON.parse(sql("set role service_role; select public."+stmt)),error:null});
-    if (name==="review_guest_snapshot") return query("review_guest_snapshot('"+id+"')");
+    if (name==="review_guest_snapshot") {
+      const row = () => sql(`select row(guest_revision,guest_updates,last_seen,updated_at,wallet,games,wins)
+        from public.players where id='guest:${id}'`);
+      const before=row();
+      const result=query("review_guest_snapshot('"+id+"')");
+      assert.equal(row(),before,"review modified guest data or timestamps");
+      return result;
+    }
     assert.equal(name,"commit_guest_snapshot");
     assert.match(base,/^(none|[a-f0-9]{32})$/);
     assert.match(revision,/^[a-f0-9]{32}$/);

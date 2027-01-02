@@ -91,3 +91,36 @@ test("a failed write stops the drill and hides raw transport errors",async()=>{
   assert.notEqual(f.calls[0].body.credential,f.calls[1].body.credential);
   assert.equal(f.calls[1].body.credential,f.calls[2].body.credential);
 });
+
+const row = {platform:"guest",verified:false,id:"guest:"+"1".repeat(32),name:"Pilot",
+  guest_updates:3,games:10,wins:4,wallet:28,game_version:"1.2",last_seen:"2027-01-02T03:04:05Z"};
+
+test("baseline is an immutable allowlist and never joins profiles by nickname",()=>{
+  const original={...row,profile:{},credential:"secret",private:"hidden"};
+  const snapshot=Stage.guestSnapshot(original);
+  assert.ok(Object.isFrozen(snapshot));
+  assert.deepEqual(Object.keys(snapshot).sort(),
+    ["game_version","games","guest_updates","id","last_seen","name","wallet","wins"]);
+  original.wallet++;
+  assert.equal(snapshot.wallet,28);
+  assert.equal(Stage.guestDelta(snapshot,{...row,id:"guest:"+"2".repeat(32)}),null);
+  for(const bad of [{id:"steam:123456"},{verified:true},{platform:"steam"},{wallet:-1},{wins:14},
+    {guest_updates:Number.MAX_SAFE_INTEGER+1},{last_seen:"invalid"}])
+    assert.equal(Stage.guestSnapshot({...row,...bad}),null);
+});
+
+test("comparison separates unchanged reads, new writes, legacy upgrades and counter resets",()=>{
+  const snapshot=Stage.guestSnapshot(row);
+  const delta=patch=>Stage.guestDelta(snapshot,{...row,...patch});
+  assert.equal(delta({}).state,"unchanged");
+  assert.equal(delta({guest_updates:1}).state,"rollback");
+  assert.equal(delta({last_seen:"2027-01-02T04:04:05Z"}).state,"inconsistent");
+  assert.equal(delta({wallet:0}).state,"inconsistent");
+  const change=delta({name:"Renamed",wallet:0,games:11,guest_updates:5});
+  assert.equal(change.state,"updated");
+  assert.equal(change.writes,2);
+  assert.deepEqual(change.changed,["name","wallet","games"]);
+  const old={...row,guest_updates:0};
+  assert.equal(Stage.guestDelta(Stage.guestSnapshot(old),old).state,"legacy");
+  assert.equal(Stage.guestDelta(Stage.guestSnapshot(old),row).state,"upgrade");
+});

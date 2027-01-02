@@ -1930,6 +1930,10 @@ namespace CityHighways.Presentation
             var status = Caption("", 14, Theme.Text, 0, 6);
             status.style.whiteSpace = WhiteSpace.Normal;
             card.Add(status);
+            var confirmed = Caption("", 13, Theme.TextDim, 0, 4);
+            confirmed.name = "guest-last-confirmed";
+            confirmed.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(confirmed);
             var comparison = Caption("", 14, Theme.Text, 0, 6);
             comparison.name = "guest-comparison";
             comparison.enableRichText = false;
@@ -1951,6 +1955,13 @@ namespace CityHighways.Presentation
                 if (IsCurrent() && GuestProfiles.SendNow(profile)) redraw?.Invoke();
             }, ButtonKind.Secondary, 14);
             retry.name = "gamepad-guest-retry";
+            var check = Btn(en ? "Check now" : "Сверить сейчас", () =>
+            {
+                if (!IsCurrent()) return;
+                GuestProfiles.CheckNow(profile);
+                redraw?.Invoke();
+            }, ButtonKind.Secondary, 14);
+            check.name = "gamepad-guest-check";
             var replace = Btn(en ? "Compare summaries" : "Сравнить сводки", () =>
             {
                 if (!IsCurrent()) return;
@@ -1974,6 +1985,7 @@ namespace CityHighways.Presentation
                 redraw?.Invoke();
             }, ButtonKind.Secondary, 14);
             cancel.name = "gamepad-guest-cancel";
+            resolution.Add(check);
             resolution.Add(retry);
             resolution.Add(replace);
             resolution.Add(confirm);
@@ -1995,7 +2007,18 @@ namespace CityHighways.Presentation
                     comparison.text = en ? $"Device   {local}\nServer   {remote}"
                         : $"Устройство   {local}\nСервер   {remote}";
                 }
-                Ui.Show(resolution, conflict || again);
+                bool current = state == GuestProfiles.State.Current;
+                var last = GuestProfiles.LastConfirmedUtc;
+                Ui.Show(confirmed, shared && last.HasValue);
+                if (shared && last.HasValue)
+                {
+                    var time = last.Value.ToLocalTime().ToString("dd.MM HH:mm:ss");
+                    confirmed.text = GuestProfiles.LastWasCheck
+                        ? (en ? $"Last read-only check · {time}" : $"Последняя сверка без записи · {time}")
+                        : (en ? $"Last upload confirmed · {time}" : $"Последняя отправка подтверждена · {time}");
+                }
+                Ui.Show(resolution, conflict || again || current);
+                Ui.Show(check, current);
                 Ui.Show(retry, again);
                 Ui.Show(replace, conflict && !loading && reviewed == null);
                 Ui.Show(confirm, reviewed != null);
@@ -2004,7 +2027,8 @@ namespace CityHighways.Presentation
                 status.text = state switch
                 {
                     GuestProfiles.State.Off => en ? "Sharing is off" : "Отправка выключена",
-                    GuestProfiles.State.Current => en ? "Summary received" : "Сводка получена сервером",
+                    GuestProfiles.State.Current => en ? "Summary up to date" : "Сводка актуальна",
+                    GuestProfiles.State.Checking => en ? "Checking server summary…" : "Сверяем сводку без записи…",
                     GuestProfiles.State.Sending => en ? "Sending…" : "Отправка…",
                     GuestProfiles.State.Conflict when loading => en ? "Reading server summary…" : "Загружаем сводку с сервера…",
                     GuestProfiles.State.Conflict when GuestProfiles.ReviewFailed => en
@@ -2020,7 +2044,7 @@ namespace CityHighways.Presentation
                               : "Сводка на сервере изменилась. Отправка приостановлена до вашего решения."),
                     GuestProfiles.State.Unavailable => en ? "Service unavailable" : "Служба недоступна",
                     GuestProfiles.State.Retry => en ? $"Retrying in {GuestProfiles.RetrySeconds} s"
-                        : $"Повторная отправка через {GuestProfiles.RetrySeconds} с",
+                        : $"Повторная попытка через {GuestProfiles.RetrySeconds} с",
                     _ => en ? "Waiting to send" : "Ожидает отправки"
                 };
             }

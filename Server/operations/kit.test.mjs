@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
 import { connectionFor, packageFiles, verifyKit } from "./prepare.mjs";
-import { manifest, stampRoutes, changes, inspectKit } from "./kit.mjs";
+import { manifest, stampRoutes, stampUnity, changes, inspectKit } from "./kit.mjs";
 import { guardStage } from "../supabase/functions/_shared/stage.mjs";
 import { readBoundedBody, RequestTooLargeError } from "../supabase/functions/social/body-limit.mjs";
 const Stage=createRequire(import.meta.url)("./stage.js");
@@ -249,4 +249,17 @@ test("dispatcher compares only matching Unity builds, preserves each service res
   assert.equal(Stage.compareClient("VT1-"+build+"-ok-ok",build,{sync:"ok",social:"ok"}).state,"ok");
   for(const bad of [null,"",code+"-extra",code.replace("offline","constructor"),"secret",code.repeat(4)])
     assert.throws(()=>compare(bad),/VT1/);
+});
+
+test("client build covers runtime code without changing the database binding or service labels",()=>{
+  const marker='internal const string StageBuild = "";';
+  const settings={stage:"a".repeat(32),releases:{"player-sync":"b".repeat(24),social:"c".repeat(24)}};
+  function stamp(source) {
+    const files=new Map([["unity/CloudProfiles.cs",marker],["unity/SocialCloud.Presence.cs",marker]]);
+    return stampUnity(files,settings,[source]);
+  }
+  assert.notEqual(stamp("old"),stamp("new"));
+  assert.equal(stamp("old\r\n"),stamp("old\n"));
+  assert.equal(settings.stage,"a".repeat(32));
+  assert.equal(settings.releases.social,"c".repeat(24));
 });

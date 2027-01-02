@@ -167,7 +167,11 @@ internal sealed class Dispatcher : Form
                 Demo ? "(()=>{const f=document.querySelector('#filter');" +
                     "const check=(v,n)=>{f.value=v;f.dispatchEvent(new Event('change'));" +
                     "return document.querySelectorAll('#rows tr').length===n&&!document.querySelector('#kind')};" +
-                    "return check('guest',3)&&check('legacy',1)&&check('versioned',2)})()" :
+                    "if(!check('guest',3))return false;" +
+                    "document.querySelector('#guestDiff button').click();" +
+                    "if(document.querySelector('#guestBaseline').hidden)return false;" +
+                    "document.querySelector('#guestClear').click();" +
+                    "return document.querySelector('#guestBaseline').hidden&&check('legacy',1)&&check('versioned',2)})()" :
                 "!document.querySelector('#login').hidden && document.querySelector('#workspace').hidden";
             if (await view.CoreWebView2.ExecuteScriptAsync(test) != "true") { Fail(); return; }
             if (Demo && !timerPage)

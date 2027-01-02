@@ -119,6 +119,29 @@ const Stage = (() => {
     return {state:services.every(s=>s.state==="ok")?"ok":"check",services};
   }
 
+  // Keep the baseline in memory and never compare two accounts by display name.
+  function guestSnapshot(row) {
+    if (row?.platform !== "guest" || row.verified !== false || typeof row.id !== "string" ||
+        !/^guest:[0-9a-f]{32}$/.test(row.id) || typeof row.name !== "string" ||
+        typeof row.game_version !== "string" || typeof row.last_seen !== "string" ||
+        !Number.isFinite(Date.parse(row.last_seen)) ||
+        ![row.guest_updates,row.games,row.wins,row.wallet].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+        row.wins>row.games) return null;
+    const {id,name,guest_updates,games,wins,wallet,last_seen,game_version}=row;
+    return Object.freeze({id,name,guest_updates,games,wins,wallet,last_seen,game_version});
+  }
+
+  function guestDelta(baseline,row) {
+    const current=guestSnapshot(row);
+    if (!current || !baseline || current.id!==baseline.id) return null;
+    const writes=current.guest_updates-baseline.guest_updates;
+    const changed=["name","wallet","games","wins","game_version"].filter(key=>baseline[key]!==current[key]);
+    const touched=baseline.last_seen!==current.last_seen;
+    const state=writes<0?"rollback":!current.guest_updates?"legacy":!baseline.guest_updates?"upgrade":
+      writes?"updated":changed.length||touched?"inconsistent":"unchanged";
+    return {state,writes,changed,current};
+  }
+
   const hints = Object.freeze({
     release: "Версия службы отличается. Разместите функцию с зависимостями из текущего комплекта.",
     disabled: "Проверьте GUEST_PROFILES=1 и версию player-sync.",
@@ -136,6 +159,6 @@ const Stage = (() => {
     timeout: "Нет ответа за 8 секунд.",
     offline: "Проверьте сеть, HTTPS, разрешения браузера и доступность службы."
   });
-  return { services, status, check, hints, diagnose, report, guestSession, compareClient };
+  return { services, status, check, hints, diagnose, report, guestSession, compareClient, guestSnapshot, guestDelta };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = Stage;

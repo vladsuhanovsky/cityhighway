@@ -10,7 +10,7 @@ namespace CityHighways.Presentation
     // profile JSON, Steam uploads, backups, logs and the public support ID.
     internal static class GuestProfiles
     {
-        internal enum State { Off, Pending, Sending, Current, Retry, Unavailable, Conflict }
+        internal enum State { Off, Pending, Sending, Current, Retry, Unavailable, Conflict, Checking }
         internal static State Status { get; private set; }
         static PlayerProfile _owner;
         static string _scope, _bookId, _credential, _publicId;
@@ -21,7 +21,9 @@ namespace CityHighways.Presentation
         internal static bool Reviewing { get; private set; }
         internal static bool ReviewFailed { get; private set; }
         internal static int RetrySeconds => Mathf.Max(0, Mathf.CeilToInt(_due - Time.realtimeSinceStartup));
-        static bool _changed;
+        internal static DateTime? LastConfirmedUtc { get; private set; }
+        internal static bool LastWasCheck { get; private set; }
+        static string _inFlightStamp;
 
         [Serializable]
         sealed class Snapshot
@@ -99,6 +101,27 @@ namespace CityHighways.Presentation
             });
         }
 
+        // Bind a local receipt to exactly the fields the player shares and the device key.
+        // Neither the nickname nor the counters are stored in the receipt.
+        static string Stamp(string credential, string version, string name, int wallet, int games, int wins)
+        {
+            var fields = JsonUtility.ToJson(new Snapshot
+            {
+                credential = credential, version = version ?? "", name = name.Trim(),
+                wallet = wallet, games = games, wins = wins
+            });
+            using (var hash = SHA256.Create())
+                return Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(fields)), 32);
+        }
+
+        internal static string Stamp(PlayerProfile player, string credential, string version)
+        {
+            if (!Eligible(player) || !ValidKey(credential) || Profiles.ValidateNickname(player.name) != null ||
+                player.wallet < 0 || player.games < 0 || player.wins < 0 || player.wins > player.games)
+                return null;
+            return Stamp(credential, version, player.name, player.wallet, player.games, player.wins);
+        }
+
         static bool ValidKey(string key)
         {
             if (key == null || key.Length != 64) return false;
@@ -135,18 +158,25 @@ namespace CityHighways.Presentation
             public string Pending { get; private set; }
             public string Conflict { get; private set; }
             public string Serialized => Base + ":" + Pending + ":" + Conflict;
+            public string Receipt { get; private set; } = "";
+
+            public bool Unchanged(string stamp) => Pending == null && Conflict == null &&
+                Base != "none" && stamp != null && Receipt == Base + ":" + stamp;
 
             internal static bool Valid(string id) => Guid.TryParseExact(id, "N", out var value) &&
                 value != Guid.Empty && value.ToString("N") == id;
 
-            public Cursor(string stored = null)
+            public Cursor(string stored = null, string receipt = null)
             {
                 var parts = stored?.Split(':');
                 if (parts == null || parts.Length != 3 || !(parts[0] == "none" || Valid(parts[0]))) return;
                 Base = parts[0];
                 if (Valid(parts[1]) && parts[1] != Base) Pending = parts[1];
-                if ((parts[2] == "none" || Valid(parts[2])) && parts[2] != Base && parts[2] != Pending)
+                if ((parts[2] == "none" && Base != "none" || Valid(parts[2])) && parts[2] != Pending)
                     Conflict = parts[2];
+                if (Pending == null && Conflict == null && Base != "none" && receipt != null &&
+                    receipt.StartsWith(Base + ":", StringComparison.Ordinal) && ValidKey(receipt.Substring(Base.Length + 1)))
+                    Receipt = receipt;
             }
 
             public void Begin()
@@ -154,7 +184,32 @@ namespace CityHighways.Presentation
                 if (Conflict == null && Pending == null) Pending = Guid.NewGuid().ToString("N");
             }
 
-            public State Receive(long code, string text, string expected)
+            public string Prepare(PlayerProfile player, string credential, string version,
+                out string stamp, out bool checking)
+            {
+                stamp = Stamp(player, credential, version);
+                checking = Unchanged(stamp);
+                if (stamp == null || Conflict != null) return null;
+                if (checking) return ReviewBody(credential);
+                Begin();
+                return Body(player, credential, version, this);
+            }
+
+            // Reads never advance a revision. A different or missing row requires the
+            // same explicit comparison as a conflicting write, including after restart.
+            public State Check(Comparison remote, string credential, string version, string sent)
+            {
+                if (Conflict != null) return State.Conflict;
+                if (!Unchanged(sent) || remote == null || !ValidKey(credential)) return State.Retry;
+                if (!remote.Missing && remote.revision == Base &&
+                    Stamp(credential, version, remote.name, remote.wallet, remote.games, remote.wins) == sent)
+                    return State.Current;
+                Conflict = remote.revision;
+                Receipt = "";
+                return State.Conflict;
+            }
+
+            public State Receive(long code, string text, string expected, string sent = null)
             {
                 if (Conflict != null) return State.Conflict;
                 if (Pending == null || string.IsNullOrEmpty(expected) ||
@@ -174,6 +229,7 @@ namespace CityHighways.Presentation
                     return State.Retry;
                 Base = Pending;
                 Pending = null;
+                Receipt = reply.result != "refresh" && ValidKey(sent) ? Base + ":" + sent : "";
                 return reply.result == "refresh" ? State.Pending : State.Current;
             }
 
@@ -181,6 +237,7 @@ namespace CityHighways.Presentation
             {
                 if (Conflict == null || reviewed == null) return false;
                 // The read may have observed a newer revision than the original 409.
+                Receipt = "";
                 Base = reviewed.revision;
                 Pending = Conflict = null;
                 return true;
@@ -190,6 +247,7 @@ namespace CityHighways.Presentation
         static void Remember()
         {
             PlayerPrefs.SetString(_scope + ".revision", _cursor.Serialized);
+            PlayerPrefs.SetString(_scope + ".receipt", _cursor.Receipt);
             PlayerPrefs.Save();
         }
 
@@ -200,6 +258,20 @@ namespace CityHighways.Presentation
             Status = State.Pending;
             _due = 0;
             return true;
+        }
+
+        internal static void CheckNow(PlayerProfile player)
+        {
+            if (!Enabled(player) || _request != null || Status != State.Current) return;
+            _inFlightStamp = Stamp(player, _credential, Application.version);
+            if (!_cursor.Unchanged(_inFlightStamp)) { MarkDirty(); return; }
+            try { Post(ReviewBody(_credential), true); }
+            catch (Exception)
+            {
+                Cancel();
+                Status = State.Retry;
+                _due = Time.realtimeSinceStartup + 60f;
+            }
         }
 
         internal static void Compare(PlayerProfile player)
@@ -260,11 +332,13 @@ namespace CityHighways.Presentation
             _scope = player == null ? null : Scope(book.playerId, CloudProfiles.StageId, CloudProfiles.Url);
             _credential = _publicId = null;
             _cursor = null;
+            LastConfirmedUtc = null;
             Status = State.Off;
             if (_scope == null) return;
             var key = PlayerPrefs.GetString(_scope, "");
             if (ValidKey(key)) _credential = key;
-            _cursor = new Cursor(_credential == null ? null : PlayerPrefs.GetString(_scope + ".revision", ""));
+            _cursor = _credential == null ? new Cursor() : new Cursor(PlayerPrefs.GetString(_scope + ".revision", ""),
+                PlayerPrefs.GetString(_scope + ".receipt", ""));
             if (_credential == null || PlayerPrefs.GetInt(_scope + ".share", 0) != 1) return;
             _publicId = SupportId(_credential);
             Status = _cursor.Conflict != null ? State.Conflict : State.Pending;
@@ -297,6 +371,7 @@ namespace CityHighways.Presentation
             }
             catch (Exception) { return false; }
             Cancel();
+            LastConfirmedUtc = null;
             _publicId = enabled ? SupportId(_credential) : null;
             Status = !enabled ? State.Off : _cursor.Conflict != null ? State.Conflict : State.Pending;
             _due = 0;
@@ -305,16 +380,13 @@ namespace CityHighways.Presentation
 
         internal static void MarkDirty()
         {
-            if (Status == State.Off) return;
-            if (_request != null) { _changed = true; return; }
-            if (Status == State.Current)
-            {
-                Status = State.Pending;
-                _due = Time.realtimeSinceStartup + CloudProfileSyncSchedule.SaveDelay;
-            }
+            if (Status != State.Current || _request != null) return;
+            if (_cursor.Unchanged(Stamp(_owner, _credential, Application.version))) return;
+            Status = State.Pending;
+            _due = Time.realtimeSinceStartup + CloudProfileSyncSchedule.SaveDelay;
         }
 
-        static void Post(string body)
+        static void Post(string body, bool checking = false)
         {
             var web = _request = new UnityWebRequest(CloudProfiles.Url + "/functions/v1/player-sync", UnityWebRequest.kHttpVerbPOST);
             web.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
@@ -324,8 +396,7 @@ namespace CityHighways.Presentation
             web.SetRequestHeader("Content-Type", "application/json");
             web.SetRequestHeader("apikey", CloudProfiles.PublishableKey);
             CloudProfiles.ApplyStageHeader(web);
-            _changed = false;
-            if (!Reviewing) Status = State.Sending;
+            if (!Reviewing) Status = checking ? State.Checking : State.Sending;
             web.SendWebRequest();
         }
 
@@ -349,24 +420,36 @@ namespace CityHighways.Presentation
                         _request = null;
                         return; // Stay paused until the player confirms this comparison.
                     }
+                    bool checking = Status == State.Checking;
+                    string payload = _request.downloadHandler.text;
                     var state = code == 400 || code == 404 ? State.Unavailable :
-                        _cursor.Receive(code, _request.downloadHandler.text, _publicId);
+                        checking ? _cursor.Check(Comparison.Read(code, payload, _publicId),
+                            _credential, Application.version, _inFlightStamp)
+                        : _cursor.Receive(code, payload, _publicId, _inFlightStamp);
                     _request.Dispose();
                     _request = null;
-                    Status = _changed && state == State.Current ? State.Pending : state;
-                    if (state == State.Current || state == State.Pending || state == State.Conflict) Remember();
+                    Status = state;
+                    if (state == State.Current)
+                    {
+                        LastConfirmedUtc = DateTime.UtcNow;
+                        LastWasCheck = checking;
+                        // A match may have finished during either a read or a write.
+                        if (!_cursor.Unchanged(Stamp(_owner, _credential, Application.version)))
+                            Status = State.Pending;
+                    }
+                    if (state == State.Conflict || (!checking && (state == State.Current || state == State.Pending)))
+                        Remember();
                     _due = now + (Status == State.Pending ? CloudProfileSyncSchedule.SaveDelay :
                         Status == State.Retry ? 60f : CloudProfileSyncSchedule.Period);
                     return;
                 }
                 if (now < _due) return;
                 _due = now + 60f;
-                _cursor.Begin();
-                var body = Body(_owner, _credential, Application.version, _cursor);
+                var body = _cursor.Prepare(_owner, _credential, Application.version, out _inFlightStamp, out bool readOnly);
                 if (body == null) { Status = State.Unavailable; return; }
                 // Persist the in-flight label before any bytes can leave the device.
-                Remember();
-                Post(body);
+                if (!readOnly) Remember();
+                Post(body, readOnly);
             }
             catch (Exception)
             {
