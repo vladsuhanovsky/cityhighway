@@ -56,7 +56,9 @@ export function packageFiles(config, client) {
   const presence = read("Assets/CityHighways/Presentation/SocialCloud.Presence.cs");
   if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
   files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + markStage(presence, config));
-  settings.build=stampUnity(files,settings);
+  const runtime=unitySources.filter(name=>!files.has("unity/"+name))
+    .map(name=>read("Assets/CityHighways/Presentation/"+name));
+  settings.build=stampUnity(files,settings,runtime);
   const drill = read("Server/operations/drill.js");
   const stopwatch = read("Server/operations/drill.html");
   const drillTag = '<script src="drill.js"></script>';

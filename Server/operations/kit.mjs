@@ -32,9 +32,11 @@ export function stampRoutes(files) {
 }
 // Both Unity overlay files must come from the same package even when the database
 // binding survives a rebuild. A rotated public key also changes the build stamp.
-export function stampUnity(files, settings) {
+export function stampUnity(files, settings, runtimeSources) {
   const paths=["unity/CloudProfiles.cs","unity/SocialCloud.Presence.cs"];
   const hashes=paths.map(path=>digest(files.get(path)));
+  // A changed guest client must not present the old diagnostic build code.
+  for(const source of runtimeSources)hashes.push(digest(source));
   const build=digest(JSON.stringify([hashes,settings.releases])).slice(0,24);
   const marker='internal const string StageBuild = "";';
   const stamp=[build,settings.releases["player-sync"],settings.releases.social].join(".");

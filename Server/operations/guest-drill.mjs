@@ -33,6 +33,8 @@ export async function rehearse(config, args, request = fetch, log = console.log)
     const a=revision(), b=revision(), c=revision(), d=revision();
     await send("Новый идентификатор",{},200,{result:"missing",revision:"none"});
     await send("Первая отправка A",write("none",a,1),200,{result:"saved",revision:a});
+    await read("Плановая сверка без записи",a,1);
+    await read("Сверка после перезапуска",a,1);
     await send("Повтор A после потери ответа",write("none",a,1),200,{result:"repeat",revision:a});
     await send("Новая партия без связи",write("none",a,2),200,{result:"refresh",revision:a});
     await read("До повторной отправки",a,1);
