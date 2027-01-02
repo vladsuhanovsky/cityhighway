@@ -8,7 +8,7 @@ import { connectionFor, clientFor, packageFiles } from "./prepare.mjs";
 
 const env = { CH_STAGE_URL:"https://stage.example.invalid", CH_STAGE_PUBLISHABLE_KEY:"sb_publishable_"+"x".repeat(26) };
 const config = connectionFor(env);
-const source = 'public const string Url = "original";\npublic const string PublishableKey = "previous";\ninternal const string StageId = "";';
+const source = 'public const string Url = "original";\npublic const string PublishableKey = "previous";\ninternal const string StageId = "";\ninternal const string StageBuild = "";';
 
 test("reject non-stage origins and server tokens", () => {
   for (const url of ["http://stage.example.invalid","https://prod.supabase.co","https://a.example/path",

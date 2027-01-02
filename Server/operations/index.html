@@ -125,6 +125,12 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 #stageVerdict.good{color:var(--green);background:#143c3f}
 #stageServices>div{padding:15px 0;border-bottom:1px solid var(--line)}
 #stageServices>div:last-child{border:0}
+#clientCheck{margin-top:12px;padding:14px;background:#0d1d30;border:1px solid var(--line);border-radius:4px}
+#clientCheck .flex{margin-top:10px;gap:8px}
+#clientCheck input{font-family:monospace;flex:1 1 270px;min-width:0}
+#clientCheck p{margin-top:5px}
+#clientResult>div{margin-top:10px;border-left:3px solid currentColor;padding:9px 12px}
+#clientResult .good{color:var(--green);background:#143c3f}
 #stageReport{margin-top:10px}
 #stageReport summary{color:var(--text);cursor:pointer;font-weight:600}
 #stageCodes{box-sizing:border-box;width:100%;margin:10px 0;font:13px/1.5 monospace;resize:vertical}
@@ -167,6 +173,16 @@ dialog,#login{width:min(460px,94%);margin:auto;color:inherit}dialog::backdrop{ba
 <div>
 <div id="stageVerdict" role="status"></div>
 <div id="stageServices"></div>
+<form id="clientCheck" hidden>
+<b>Сверить с игрой</b>
+<p class="muted" id="clientBuild"></p>
+<div class="flex">
+<input id="clientCode" aria-label="Код из тестовой игры" maxlength="96" autocomplete="off" spellcheck="false" placeholder="Код VT1 из игры">
+<button type="submit">Сверить</button>
+<button type="button" class="quiet" id="clientSample">Пример</button>
+</div>
+<div role="status" id="clientResult"></div>
+</form>
 <details id="stageReport" hidden>
 <summary>Отчёт для поддержки</summary>
 <p class="muted">Только время и результаты проверки служб. Без адресов, ключей и данных игроков.</p>
@@ -391,6 +407,7 @@ async function checkStage(){
   const codes=[result.sync,result.social,result.guest];
   $("stageCodes").value=JSON.stringify(Stage.report(result,!connection),null,2);
   $("stageReport").hidden=false;
+  showClientCheck(result);
   $("stageStamp").textContent=(connection?"Проверено":"Демо")+" · "+new Date().toLocaleTimeString("ru-RU");
   const broken=!info||codes.some(code=>code!=="ok");
   $("stageVerdict").className=broken?"bad":info.paused?"warn":"good";
@@ -417,7 +434,47 @@ async function checkStage(){
       "Служба ответила на запрос сравнения. Проверка не создаёт профиль и не проверяет запись.":Stage.hints[result.guest]);
   stageCounts(info);
 }
+const demoBuild="8e62aa1392557cb1d5bc8d47";
+function showClientCheck(result){
+  const build=connection?connection.build:demoBuild;
+  const form=$("clientCheck"), input=$("clientCode"), output=$("clientResult");
+  form.hidden=false;
+  $("clientBuild").textContent="Сборка "+build.slice(0,8)+" · В тестовой игре откройте «Профиль → Аккаунт» и нажмите «Проверить службы», затем «Скопировать код». Сверка выполняется локально.";
+  $("clientSample").hidden=!!connection;
+  input.oninput=()=>output.replaceChildren();
+  form.onsubmit=event=>{
+    event.preventDefault();
+    output.replaceChildren();
+    function line(text,style){output.append(el("div",text,style))}
+    let report;
+    try {report=Stage.compareClient(input.value,build,result);}
+    catch {line("Нужен код VT1 из тестовой игры. Повторите проверку и скопируйте код.","warn");return;}
+    finally {input.value="";}
+    if(report.state==="different"){
+      line("Код относится к другой сборке или другому стенду. Проверьте комплект Unity и диспетчерской.","bad");return;
+    }
+    const names=["Профили","Партии и клубы"];
+    report.services.forEach(({client,dispatcher,state},i)=>{
+      const prefix=names[i]+" · ";
+      const gameHint=client==="offline"?"Проверьте сеть устройства и доступ игры к серверу.":Stage.hints[client];
+      if(state==="ok")line(prefix+"Обе проверки прошли.","good");
+      else if(state==="client")line(prefix+"Сбой только в игре. "+gameHint,"warn");
+      else if(state==="dispatcher")line(prefix+"Сбой только в диспетчерской. "+Stage.hints[dispatcher],"warn");
+      else if(state==="both")line(prefix+"Одинаковая ошибка. "+Stage.hints[client],"bad");
+      else line(prefix+"В игре — "+gameHint+" В диспетчерской — "+Stage.hints[dispatcher],"bad");
+    });
+    output.append(el("p","Сравниваются два снимка состояния служб. Для актуального результата обновите обе проверки.","muted"));
+  };
+  if(!connection)$("clientSample").onclick=()=>{
+    input.value="VT1-"+demoBuild+"-offline-ok";
+    form.requestSubmit();
+  };
+}
 function clearReport(){
+  $("clientCheck").hidden=true;
+  $("clientCheck").onsubmit=null;
+  $("clientCode").value="";
+  $("clientResult").replaceChildren();
   $("stageReport").hidden=true;
   $("stageReport").open=false;
   $("stageCodes").value=$("copyStatus").textContent="";
@@ -562,6 +619,7 @@ $("compare").onclick=async()=>{
   }finally{if(request===transferRequest)$("compare").disabled=false}
 };
 function switchTab(next,player="",filter=""){
+  if(next!=="stage")clearReport();
   tab=next;page=0;liveId="";loadingLive=false;
   deliveryCursors.length=0;
   $("browse").classList.toggle("deliveries",tab==="delivery");

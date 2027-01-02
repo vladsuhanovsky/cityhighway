@@ -26,6 +26,7 @@ const Stage = (() => {
       });
       if (response.status === 404) return "package";
       if (response.status === 401 || response.status === 403) return "access";
+      if (response.status === 429) return "limited";
       if (response.status !== 200) return "gateway";
       const result = await response.json();
       if (result?.protocol !== 2 || result.service !== service || typeof result.ready !== "boolean")
@@ -100,6 +101,24 @@ const Stage = (() => {
       sync:safe(codes.sync), social:safe(codes.social), guest:safe(codes.guest) };
   }
 
+  // Parse only the intentionally small Unity support code. Do not retain arbitrary pasted data.
+  function compareClient(code, build, current) {
+    const matched=typeof code==="string" && code.length<=96 &&
+      /^VT1-([a-f0-9]{24})-([a-z]+)-([a-z]+)$/.exec(code.trim());
+    const valid=["ok","access","package","gateway","binding","settings","database","timeout",
+      "offline","unexpected","limited","release"];
+    if(!matched || !valid.includes(matched[2]) || !valid.includes(matched[3]))
+      throw Error("Вставьте код VT1 из раздела «Аккаунт» тестовой игры.");
+    if(matched[1]!==build) return {state:"different"};
+    const services=["sync","social"].map((key,i)=>{
+      const client=matched[i+2], consoleCode=current[key];
+      const state=consoleCode==="ok" ? (client==="ok"?"ok":"client")
+        : client==="ok" ? "dispatcher" : (client===consoleCode?"both":"different");
+      return {client,dispatcher:consoleCode,state};
+    });
+    return {state:services.every(s=>s.state==="ok")?"ok":"check",services};
+  }
+
   const hints = Object.freeze({
     release: "Версия службы отличается. Разместите функцию с зависимостями из текущего комплекта.",
     disabled: "Проверьте GUEST_PROFILES=1 и версию player-sync.",
@@ -117,6 +136,6 @@ const Stage = (() => {
     timeout: "Нет ответа за 8 секунд.",
     offline: "Проверьте сеть, HTTPS, разрешения браузера и доступность службы."
   });
-  return { services, status, check, hints, diagnose, report, guestSession };
+  return { services, status, check, hints, diagnose, report, guestSession, compareClient };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = Stage;

@@ -176,6 +176,8 @@ internal sealed class Dispatcher : Form
                 await view.CoreWebView2.ExecuteScriptAsync(
                     "document.querySelector('#example').value='guest';document.querySelector('#writeBadge').click()");
                 string check = "(()=>{const report=JSON.parse(document.querySelector('#stageCodes').value);" +
+                    "document.querySelector('#clientSample').click();" +
+                    "if(!document.querySelector('#clientResult .warn')||!document.querySelector('#clientResult .good'))return false;" +
                     "return report.demo===true&&report.guest==='disabled'&&report.sync==='ok'&&" +
                     "document.querySelector('#stageVerdict').classList.contains('bad')&&" +
                     "document.querySelectorAll('#stageServices>div').length===4})()";

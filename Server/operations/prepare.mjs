@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { stampRoutes, manifest, changes, inspectKit, compareKit, updateTarget, checkDestination } from "./kit.mjs";
+import { stampUnity, stampRoutes, manifest, changes, inspectKit, compareKit, updateTarget, checkDestination } from "./kit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -52,6 +52,11 @@ export function packageFiles(config, client) {
   addFunction("functions/player-sync/index.ts");
   addFunction("functions/social/index.ts");
   const settings = {url:config.url,key:config.key,stage:config.stage,releases:stampRoutes(files)};
+  files.set("unity/CloudProfiles.cs", clientFor(client, config));
+  const presence = read("Assets/CityHighways/Presentation/SocialCloud.Presence.cs");
+  if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
+  files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + markStage(presence, config));
+  settings.build=stampUnity(files,settings);
   const drill = read("Server/operations/drill.js");
   const stopwatch = read("Server/operations/drill.html");
   const drillTag = '<script src="drill.js"></script>';
@@ -82,10 +87,6 @@ export function packageFiles(config, client) {
     files.set("checks/" + check + ".sql", read("Server/operations/" + check + ".sql"));
   if (ui.split("const connection = null;").length !== 2) throw Error("Invalid console template");
   files.set("admin/index.html", ui.replace("const connection = null;", "const connection = " + JSON.stringify(settings) + ";"));
-  files.set("unity/CloudProfiles.cs", clientFor(client, config));
-  const presence = read("Assets/CityHighways/Presentation/SocialCloud.Presence.cs");
-  if (!presence.includes("#if CITYHIGHWAYS_STAGE_PRESENCE")) throw Error("Missing staging presence gate");
-  files.set("unity/SocialCloud.Presence.cs","#define CITYHIGHWAYS_STAGE_PRESENCE\n" + markStage(presence, config));
   for (const sql of ["20261119_players_admin", "20261120_social_records_clubs",
     "20261125_idempotent_social_records", "20261230_operations", "20261231_live_seats", "20270101_result_review",
     "20270102_delivery", "20270103_sync_finish", "20270104_cutover", "20270105_stage_status", "20270106_stage_binding", "20270107_guest_profiles",
@@ -111,8 +112,31 @@ export function verifyKit(path) {
   return {config,files:expected};
 }
 
+// Compare an unpacked Unity project without modifying it or following paths in the kit.
+const unitySources = ["CloudProfiles.cs","SocialCloud.Presence.cs","GameIdentity.cs",
+  "MenuProfilePage.Stage.cs","GuestProfiles.cs","MenuProfilePage.cs"];
+export function verifyUnity(kit,project) {
+  const {files}=verifyKit(kit);
+  const dir="Assets/CityHighways/Presentation/";
+  const changed=[];
+  for(const name of unitySources) {
+    const expected=files.get("unity/"+name) ?? read(dir+name);
+    let source;
+    try { source=readFileSync(join(project,dir,name),"utf8"); }
+    catch { changed.push(name); continue; }
+    if(source.replaceAll("\r\n","\n")!==expected.replaceAll("\r\n","\n")) changed.push(name);
+  }
+  if(changed.length)throw Error("Unity sources missing or different: "+changed.join(", "));
+  return JSON.parse(files.get("admin/index.html").match(/^const connection = (.*);$/m)[1]).build;
+}
+
 function prepare(args) {
   const [mode,previous,stage,out]=args;
+  if(mode==="--verify-unity" && args.length===3) {
+    const build=verifyUnity(previous,args[2]);
+    console.log("Unity staging sources match ·",build.slice(0,8));
+    return;
+  }
   if(mode==="--compare" && args.length===3) {
     const before=inspectKit(previous,connectionFor,true);
     const after=verifyKit(args[2]);
@@ -126,7 +150,7 @@ function prepare(args) {
   }
   const update=mode==="--update" || mode==="--update-501";
   if(!mode || (update ? args.length!==4 : args.length!==1 || (mode.startsWith("-") && mode!=="--check")))
-    throw Error("Use OUTPUT, --check, --verify KIT, --compare OLD NEW or --update KIT STAGE_ID OUTPUT");
+    throw Error("Use OUTPUT, --check, --verify KIT, --verify-unity KIT PROJECT, --compare OLD NEW or --update KIT STAGE_ID OUTPUT");
   let config=connectionFor(process.env);
   if(update) {
     const old=inspectKit(previous,connectionFor,mode==="--update-501");

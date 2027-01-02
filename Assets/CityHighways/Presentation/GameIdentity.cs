@@ -21,11 +21,34 @@ namespace CityHighways.Presentation
         {
             if (sync != social) return false;
             if (sync == "") return company != StageCompany && product != StageTitle;
-            return sync.Length == 32 && company == StageCompany && product == StageTitle;
+            return LowerHex(sync, 32) && company == StageCompany && product == StageTitle;
+        }
+
+        internal static bool LowerHex(string value, int length)
+        {
+            if (value == null || value.Length != length) return false;
+            bool nonzero = false;
+            foreach (char c in value)
+            {
+                if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) return false;
+                nonzero |= c != '0';
+            }
+            return nonzero;
+        }
+
+        // A stage ID survives updates. Build stamps bind both source files to one update.
+        internal static bool SameBuild(bool staging, string sync, string social)
+        {
+            if (sync == null || sync != social) return false;
+            if (!staging) return sync.Length == 0;
+            var parts = sync.Split('.');
+            return parts.Length == 3 && LowerHex(parts[0], 24) &&
+                LowerHex(parts[1], 24) && LowerHex(parts[2], 24);
         }
 
         public static bool Ready => MatchesKit(CloudProfiles.StageId, SocialCloud.StageId,
-            Application.companyName, Application.productName);
+            Application.companyName, Application.productName) &&
+            SameBuild(Staging, CloudProfiles.StageBuild, SocialCloud.StageBuild);
 
         internal static bool Retail(string company, string product) =>
             company == Company && product == Title;
